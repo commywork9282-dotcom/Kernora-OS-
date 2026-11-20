@@ -29,10 +29,10 @@ TOOLTIP_RADIUS = 6
 TOOLTIP_SHADOW = 6
 CARD_EXPANSION = 24
 FRAME_RADIUS = 5
-CHECK_SIZE = 20
+CHECK_SIZE = 24
 SCROLL_WIDTH = 10
-SLIDER_TRACK = 14
-SLIDER_HANDLE_ACROSS = 28
+SLIDER_TRACK = 16
+SLIDER_HANDLE_ACROSS = 40
 SLIDER_HANDLE_ALONG = 16
 PROGRESS_THICKNESS = 4
 INDICATOR = 16
@@ -291,6 +291,14 @@ def ring_circle(cx, cy, r, width, fill: Fill) -> str:
             + (f' stroke-opacity="{fill.opacity:.3f}"' if fill.opacity < 1 else "") + "/>")
 
 
+def check_mark(x, y, size, fill: Fill) -> str:
+    unit = size / 18
+    points = [(4.2, 9.2), (7.4, 12.4), (13.8, 6.0)]
+    d = "M" + " L".join(f"{fmt(x + px * unit)} {fmt(y + py * unit)}" for px, py in points)
+    return (f'<path d="{d}" fill="none" stroke="{fill.colour}" stroke-width="{fmt(2 * unit)}" '
+            f'stroke-linecap="square" stroke-linejoin="miter"/>')
+
+
 def rounded_rect(x, y, w, h, r, fill: Fill) -> str:
     return rect_markup(x, y, 0, 0, w, h, fill, r)
 
@@ -475,7 +483,7 @@ def build(dark: bool) -> tuple[str, str]:
     t = SLIDER_TRACK // 2
     Slices(t, t, t, t, t, fill=F(p["secondaryContainer"])).emit(s, "slider-normal")
     Slices(t, t, t, t, t, fill=F(p["primary"])).emit(s, "slider-toggled")
-    s.add("slider-tick-normal", 5, 1, lambda x, y: rect_markup(x, y, 0, 0, 5, 1, F(p["outline"])))
+    s.add("slider-tick-normal", 3, 3, lambda x, y: circle(x + 1.5, y + 1.5, 1.5, F(p["outlineVariant"])))
     s.newline()
     across, along = SLIDER_HANDLE_ACROSS, SLIDER_HANDLE_ALONG
     gap_fill = F(p["surface"])
@@ -502,7 +510,7 @@ def build(dark: bool) -> tuple[str, str]:
     Slices(q, q, q, q, q, fill=F(p["onSurface"], 0.38)).emit(s, "progress-pattern-disabled")
 
     n = CHECK_SIZE
-    box = 16
+    box = 18
     o = (n - box) / 2
     outline = F(p["onSurfaceVariant"])
     hover_outline = F(p["onSurface"])
@@ -512,13 +520,15 @@ def build(dark: bool) -> tuple[str, str]:
             markup = ""
             if hover:
                 halo = layer("primary" if state != "off" else "onSurface", 0.14)
-                markup += rounded_rect(x, y, n, n, 7, halo)
+                markup += circle(x + n / 2, y + n / 2, n / 2, halo)
             if state == "off":
-                markup += rounded_ring(x + o, y + o, box, box, 3, 2, hover_outline if hover else outline)
+                markup += rounded_ring(x + o, y + o, box, box, 2, 2, hover_outline if hover else outline)
             else:
-                markup += rounded_rect(x + o, y + o, box, box, 3, F(p["primary"]))
-                symbol = "check" if state == "on" else "remove"
-                markup += glyph(symbol, x + 2, y + 2, 16, F(p["onPrimary"]))
+                markup += rounded_rect(x + o, y + o, box, box, 2, F(p["primary"]))
+                if state == "on":
+                    markup += check_mark(x + o, y + o, box, F(p["onPrimary"]))
+                else:
+                    markup += rect_markup(x, y, o + 4, o + 8, 10, 2, F(p["onPrimary"]))
             return markup
         return body
 
@@ -535,9 +545,9 @@ def build(dark: bool) -> tuple[str, str]:
             if hover:
                 markup += circle(cx, cy, n / 2, layer("primary" if on else "onSurface", 0.14))
             ring = F(p["primary"]) if on else (hover_outline if hover else outline)
-            markup += ring_circle(cx, cy, 8, 2, ring)
+            markup += ring_circle(cx, cy, 10, 2, ring)
             if on:
-                markup += circle(cx, cy, 4, F(p["primary"]))
+                markup += circle(cx, cy, 5, F(p["primary"]))
             return markup
         return body
 

@@ -31,6 +31,8 @@ Item {
         switch (variant) {
         case "filled":
             return M3.primary;
+        case "danger":
+            return M3.error;
         case "tonal":
             return M3.secondaryContainer;
         default:
@@ -41,6 +43,8 @@ Item {
         switch (variant) {
         case "filled":
             return M3.primaryContent;
+        case "danger":
+            return M3.errorContent;
         case "tonal":
             return M3.secondaryContainerContent;
         case "outlined":
@@ -51,7 +55,7 @@ Item {
     }
 
     readonly property var shadowSpec: M3.elevationOf("button")
-    readonly property bool raised: M3.classic && (variant === "filled" || variant === "tonal")
+    readonly property bool raised: M3.classic && (variant === "filled" || variant === "tonal" || variant === "danger")
 
     MMorph { id: pressMorph; active: mouse.pressed }
 

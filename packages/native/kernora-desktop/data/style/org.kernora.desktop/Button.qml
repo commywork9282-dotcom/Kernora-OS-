@@ -21,6 +21,9 @@ T.Button {
     baselineOffset: contentItem.y + contentItem.baselineOffset
 
     readonly property bool iconOnly: display === T.AbstractButton.IconOnly || text.length === 0
+    readonly property int boxRole: T.DialogButtonBox.buttonRole
+    readonly property bool inButtonBox: boxRole !== T.DialogButtonBox.InvalidRole
+    readonly property bool mainAction: boxRole === T.DialogButtonBox.AcceptRole || boxRole === T.DialogButtonBox.YesRole
 
     topPadding: 6
     bottomPadding: 6
@@ -53,8 +56,8 @@ T.Button {
         control: control
         implicitWidth: control.iconOnly ? 36 : 64
         implicitHeight: 36
-        variant: control.highlighted || (control.checkable && control.checked)
+        variant: control.highlighted || (control.checkable && control.checked) || control.mainAction
             ? "filled"
-            : control.flat ? "text" : "tonal"
+            : control.flat ? "text" : control.inButtonBox && !M3.classic ? "outlined" : "tonal"
     }
 }

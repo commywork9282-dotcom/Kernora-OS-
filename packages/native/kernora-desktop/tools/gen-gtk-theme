@@ -29,9 +29,18 @@ def alpha(roles: dict[str, str], role: str, amount: float) -> str:
     return f"rgba({r}, {g}, {b}, {amount})"
 
 
+SYMBOLS = pathlib.Path(__file__).resolve().parent.parent / "data" / "symbols"
+
+
+def symbol_svg(name: str, colour: str) -> str:
+    text = (SYMBOLS / f"{name}_24px.svg").read_text(encoding="utf-8")
+    return text.replace("<path ", f'<path fill="{colour}" ', 1)
+
+
 def stylesheet(dark: bool, gtk4: bool) -> str:
     r = design.DARK if dark else design.LIGHT
     base = "gtk-dark.css" if dark else "gtk.css"
+    variant = "dark" if dark else "light"
     button, field, menu, tooltip = radius("button"), radius("field"), radius("menu"), radius("tooltip")
     check = "2px" if design.GENERATION == "md3" else radius("button")
     outline_radius = "" if gtk4 else f"\n  -gtk-outline-radius: {button};"
@@ -161,6 +170,8 @@ check {{
 }}
 
 radio {{
+  min-width: 16px;
+  min-height: 16px;
   border-radius: 9999px;
 }}
 
@@ -198,47 +209,71 @@ switch:checked {{
 }}
 
 switch slider {{
-  min-width: 16px;
-  min-height: 16px;
-  margin: 6px;
+  min-width: 24px;
+  min-height: 24px;
+  margin: 2px;
   border: none;
   border-radius: 9999px;
-  background-image: none;
+  background-image: url("assets/switch-off-{variant}.svg");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 16px 16px;
   background-color: {r["outline"]};
   box-shadow: none;
 }}
 
 switch:checked slider {{
-  margin: 2px;
-  min-width: 24px;
-  min-height: 24px;
+  background-image: url("assets/switch-on-{variant}.svg");
   background-color: {r["onPrimary"]};
 }}
 
+switch:hover slider {{
+  background-color: {r["onSurfaceVariant"]};
+}}
+
+switch:checked:hover slider {{
+  background-color: {r["primaryContainer"]};
+}}
+
 scale trough {{
-  min-height: 4px;
+  min-height: 16px;
   border: none;
-  border-radius: 9999px;
+  border-radius: 8px;
   background-image: none;
   background-color: {r["secondaryContainer"]};
 }}
 
+scale.vertical trough {{
+  min-width: 16px;
+  min-height: 0;
+}}
+
 scale highlight {{
   border: none;
-  border-radius: 9999px;
+  border-radius: 8px 2px 2px 8px;
   background-image: none;
   background-color: {r["primary"]};
 }}
 
+scale.vertical highlight {{
+  border-radius: 8px 8px 2px 2px;
+}}
+
 scale slider {{
-  min-width: 20px;
-  min-height: 20px;
-  margin: -8px;
+  min-width: 4px;
+  min-height: 44px;
+  margin: -14px 0;
   border: none;
-  border-radius: 9999px;
+  border-radius: 2px;
   background-image: none;
   background-color: {r["primary"]};
-  box-shadow: none;
+  box-shadow: 0 0 0 6px {r["surface"]};
+}}
+
+scale.vertical slider {{
+  min-width: 44px;
+  min-height: 4px;
+  margin: 0 -14px;
 }}
 
 progressbar trough {{
@@ -316,6 +351,13 @@ def main(argv: list[str]) -> int:
     for gtk4 in (False, True):
         folder = output / ("gtk-4.0" if gtk4 else "gtk-3.0")
         folder.mkdir(parents=True, exist_ok=True)
+        assets = folder / "assets"
+        assets.mkdir(exist_ok=True)
+        for dark in (False, True):
+            r = design.DARK if dark else design.LIGHT
+            variant = "dark" if dark else "light"
+            (assets / f"switch-off-{variant}.svg").write_text(symbol_svg("close", r["surfaceContainerHighest"]), encoding="utf-8")
+            (assets / f"switch-on-{variant}.svg").write_text(symbol_svg("check", r["onPrimaryContainer"]), encoding="utf-8")
         (folder / "gtk.css").write_text(stylesheet(False, gtk4), encoding="utf-8")
         (folder / "gtk-dark.css").write_text(stylesheet(True, gtk4), encoding="utf-8")
     (output / "index.theme").write_text(

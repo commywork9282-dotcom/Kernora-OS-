@@ -107,16 +107,15 @@ QQC2.Popup {
             spacing: 8
             visible: root.showAccept || root.showReject
             Item { Layout.fillWidth: true }
-            QQC2.Button {
+            MButton {
                 text: root.rejectText
-                flat: true
+                variant: M3.classic ? "text" : "outlined"
                 visible: root.showReject
                 onClicked: root.rejected()
             }
-            QQC2.Button {
+            MButton {
                 text: root.acceptText
-                flat: !root.destructive
-                highlighted: root.destructive
+                variant: root.destructive ? "danger" : M3.classic ? "text" : "filled"
                 visible: root.showAccept
                 enabled: root.acceptEnabled
                 onClicked: root.accept()
