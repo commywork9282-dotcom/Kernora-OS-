@@ -123,7 +123,7 @@ Item {
 
     readonly property bool split: hasDetails && !compact && available
     readonly property color offColor: M3.dark ? M3.surfaceContainer : M3.surfaceContainerLowest
-    readonly property bool filled: on && (compact || !split)
+    readonly property bool filled: googlebook ? on && compact : on && (compact || !split)
     readonly property color bodyColor: googlebook ? (filled ? M3.primary : offColor)
                                      : compact ? (on ? M3.primary : M3.surfaceContainerHighest)
                                                : (on ? M3.primaryContainer : M3.surfaceContainerHighest)
@@ -133,7 +133,7 @@ Item {
     readonly property color bodySupporting: googlebook ? (filled ? M3.withAlpha(M3.primaryContent, 0.8) : M3.surfaceVariantContent)
                                           : on ? bodyContent : M3.surfaceVariantContent
     readonly property color iconBoxColor: on ? M3.primary : M3.withAlpha(M3.surfaceContent, googlebook ? 0.12 : 0.1)
-    readonly property color iconColor: compact ? bodyContent : googlebook ? (filled || (on && split) ? M3.primaryContent : M3.surfaceContent)
+    readonly property color iconColor: compact ? bodyContent : googlebook ? (on ? M3.primaryContent : M3.surfaceContent)
                                                  : on ? M3.primaryContent : M3.surfaceContent
 
     Rectangle {
@@ -165,7 +165,7 @@ Item {
 
         Rectangle {
             id: iconBox
-            visible: !root.compact && (!root.googlebook || root.split)
+            visible: !root.compact
             x: root.googlebook ? 8 : 12
             anchors.verticalCenter: parent.verticalCenter
             width: root.googlebook ? 48 : 40

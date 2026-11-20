@@ -27,13 +27,14 @@ Item {
 
     readonly property bool pressed: mouse.pressed
     readonly property int stops: stepSize > 0 ? Math.round((to - from) / stepSize) + 1 : 0
-    readonly property bool showStops: stops > 1 && stops <= 21
+    property bool stepDots: true
+    readonly property bool showStops: stepDots && stops > 1 && stops <= 21
 
     signal moved(real value)
     signal iconClicked()
 
     implicitWidth: 280
-    implicitHeight: M3.classic ? 40 : trackHeight >= 32 ? trackHeight + 12 : 44
+    implicitHeight: M3.classic ? 40 : trackHeight >= 32 ? trackHeight + 12 : trackHeight >= 16 ? 44 : trackHeight + 20
     activeFocusOnTab: true
     opacity: enabled ? 1 : 0.38
 

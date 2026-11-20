@@ -493,6 +493,7 @@ AppWindow {
         MSlider {
             Layout.fillWidth: true
             trackHeight: 12
+            stepDots: false
             from: 0
             to: Math.max(1, player.duration)
             value: player.position

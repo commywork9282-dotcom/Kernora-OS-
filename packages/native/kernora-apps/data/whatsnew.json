@@ -1,5 +1,33 @@
 [
   {
+    "id": "2026-11-20-1",
+    "date": "2026-11-20",
+    "items": [
+      {
+        "icon": "preferences-desktop",
+        "title": {
+          "en": "Switches and sliders like Android 17",
+          "ru": "Переключатели и ползунки как в Android 17"
+        },
+        "text": {
+          "en": "Switches show a cross or a check in the handle, check boxes and radio buttons have the Android size, and sliders have a thick track with a thin handle and dots for steps. Programs for KDE, Qt and GTK get the same look.",
+          "ru": "В бегунке переключателя теперь крестик или галочка, флажки и кружки выбора такого же размера, как в Android, а у ползунков толстая дорожка, тонкая ручка и точки для шагов. Программы KDE, Qt и GTK выглядят так же."
+        }
+      },
+      {
+        "icon": "configure",
+        "title": {
+          "en": "Quick settings and dialogs",
+          "ru": "Быстрые настройки и диалоги"
+        },
+        "text": {
+          "en": "A tile that is on keeps its calm background and shows its state in the icon: the round icon turns into a filled rounded square. In dialogs Cancel is outlined and the main button is filled.",
+          "ru": "Включённая плитка остаётся спокойного цвета, а её состояние показывает значок: круг превращается в залитый скруглённый квадрат. В диалогах «Отмена» с контуром, а главная кнопка залита цветом."
+        }
+      }
+    ]
+  },
+  {
     "id": "2026-11-16-2",
     "date": "2026-11-16",
     "items": [

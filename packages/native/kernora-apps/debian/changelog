@@ -1,3 +1,10 @@
+kernora-apps (1.1.97) UNRELEASED; urgency=medium
+
+  * What's new tells about the Android 17 switches, sliders and tiles.
+  * The player's seek bar keeps its size and shows no step dots.
+
+ -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
+
 kernora-apps (1.1.96) UNRELEASED; urgency=medium
 
   * The wallpaper, colour and theme picked in setup are applied at the
