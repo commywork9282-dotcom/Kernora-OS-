@@ -22,16 +22,18 @@ Item {
     property bool iconClickable: false
     readonly property int outerRadius: googlebook ? trackHeight / 2 : Math.min(12, trackHeight / 2)
     readonly property int innerRadius: 2
-    readonly property int gap: trackHeight >= 32 ? 6 : 4
+    readonly property int gap: 6
     readonly property bool iconInTrack: trackHeight >= 32
 
     readonly property bool pressed: mouse.pressed
+    readonly property int stops: stepSize > 0 ? Math.round((to - from) / stepSize) + 1 : 0
+    readonly property bool showStops: stops > 1 && stops <= 21
 
     signal moved(real value)
     signal iconClicked()
 
     implicitWidth: 280
-    implicitHeight: M3.classic ? 40 : trackHeight + (trackHeight >= 32 ? 12 : 20)
+    implicitHeight: M3.classic ? 40 : trackHeight >= 32 ? trackHeight + 12 : 44
     activeFocusOnTab: true
     opacity: enabled ? 1 : 0.38
 
@@ -210,7 +212,25 @@ Item {
                 anchors.right: parent.right
                 anchors.rightMargin: 8
                 color: M3.primary
-                visible: parent.width > 24 && !root.googlebook
+                visible: parent.width > 24 && !root.googlebook && !root.showStops && root.trackHeight >= 24
+            }
+        }
+
+        Repeater {
+            model: root.showStops ? root.stops : 0
+
+            Rectangle {
+                required property int index
+                readonly property real at: Math.min(trackArea.width - root.trackHeight / 2,
+                                                    Math.max(root.trackHeight / 2, root.trackLeft + index / (root.stops - 1) * (trackArea.width - root.trackLeft)))
+                readonly property real handleCenter: root.handleX + root.handleSlot / 2
+                x: at - 2
+                anchors.verticalCenter: parent.verticalCenter
+                width: 4
+                height: 4
+                radius: 2
+                visible: Math.abs(at - handleCenter) > root.gap + root.handleWidth / 2 + 4
+                color: at < handleCenter ? M3.primaryContent : M3.secondaryContainerContent
             }
         }
 

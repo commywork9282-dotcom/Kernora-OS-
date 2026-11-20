@@ -13,8 +13,8 @@ Item {
 
     property T.AbstractButton control
 
-    implicitWidth: 46
-    implicitHeight: 28
+    implicitWidth: 52
+    implicitHeight: 32
     opacity: control.enabled ? 1 : M3.stateDisabledContent + 0.1
 
     readonly property bool on: control.checked
@@ -72,8 +72,8 @@ Item {
         readonly property real centerX: track.x + track.height / 2 + indicator.position * (track.width - track.height)
         x: centerX - width / 2
         anchors.verticalCenter: parent.verticalCenter
-        width: 36
-        height: 36
+        width: 40
+        height: 40
 
         Rectangle {
             anchors.fill: parent
@@ -92,7 +92,7 @@ Item {
             id: handle
 
             anchors.centerIn: parent
-            readonly property real diameter: M3.classic ? 20 : indicator.control.pressed ? 24 : 14 + 6 * indicator.position
+            readonly property real diameter: M3.classic ? 20 : indicator.control.pressed ? 28 : 24
             width: diameter
             height: diameter
             radius: diameter / 2
@@ -120,7 +120,16 @@ Item {
 
             MIcon {
                 anchors.centerIn: parent
-                size: 14
+                size: 16
+                source: "window-close"
+                color: M3.surfaceContainerHighest
+                opacity: Math.max(0, 1 - indicator.position * 2)
+                visible: opacity > 0 && !M3.classic
+            }
+
+            MIcon {
+                anchors.centerIn: parent
+                size: 16
                 source: "checkmark"
                 color: M3.primaryContainerContent
                 opacity: Math.max(0, indicator.position * 2 - 1)

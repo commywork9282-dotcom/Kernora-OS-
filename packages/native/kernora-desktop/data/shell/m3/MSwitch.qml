@@ -87,19 +87,30 @@ Item {
         Kirigami.ShadowedRectangle {
             id: handle
             anchors.centerIn: parent
-            readonly property real diameter: M3.classic ? 20 : mouse.pressed ? 28 : 16 + 8 * root.position
+            readonly property real diameter: M3.classic ? 20 : mouse.pressed ? 28 : 24
             width: diameter
             height: diameter
             radius: diameter / 2
             color: M3.classic
                 ? (root.checked ? M3.secondary : M3.dark ? "#bdbdbd" : "#fafafa")
-                : root.checked ? M3.primaryContent : M3.outline
+                : root.checked
+                ? (mouse.containsMouse || mouse.pressed ? M3.primaryContainer : M3.primaryContent)
+                : (mouse.containsMouse || mouse.pressed ? M3.surfaceVariantContent : M3.outline)
             shadow.size: M3.classic ? 3 : 0
             shadow.yOffset: M3.classic ? 1 : 0
             shadow.color: Qt.rgba(0, 0, 0, 0.35)
             Behavior on width { NumberAnimation { duration: M3.durationShort3 } }
             Behavior on height { NumberAnimation { duration: M3.durationShort3 } }
             Behavior on color { ColorAnimation { duration: M3.durationShort4 } }
+
+            MIcon {
+                anchors.centerIn: parent
+                size: 16
+                source: "window-close"
+                color: M3.surfaceContainerHighest
+                opacity: Math.max(0, 1 - root.position * 2)
+                visible: opacity > 0 && !M3.classic
+            }
 
             MIcon {
                 anchors.centerIn: parent

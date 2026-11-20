@@ -61,27 +61,27 @@ Item {
                 icon: root.icon
                 accent: root.accent
             }
-            MText {
+            ColumnLayout {
                 Layout.fillWidth: true
-                role: "bodyLarge"
-                text: root.title
-            }
-            MText {
-                role: "labelLarge"
-                visible: root.showValue
-                text: root.formatValue(slider.shownValue)
-                color: M3.primary
+                spacing: 0
+                MText {
+                    Layout.fillWidth: true
+                    role: "bodyLarge"
+                    text: root.title
+                }
+                MText {
+                    Layout.fillWidth: true
+                    role: "bodyMedium"
+                    visible: root.showValue
+                    text: root.formatValue(slider.shownValue)
+                    color: M3.surfaceVariantContent
+                }
             }
         }
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 12
-            MIcon {
-                visible: root.startIcon.length > 0
-                size: 20
-                source: root.startIcon
-            }
+            spacing: 16
             MSlider {
                 id: slider
                 Layout.fillWidth: true
@@ -91,9 +91,11 @@ Item {
                 onMoved: value => root.moved(value)
             }
             MIcon {
-                visible: root.endIcon.length > 0
-                size: 20
-                source: root.endIcon
+                readonly property string name: root.endIcon.length > 0 ? root.endIcon : root.startIcon
+                visible: name.length > 0
+                size: 24
+                source: name
+                color: M3.surfaceVariantContent
             }
         }
     }

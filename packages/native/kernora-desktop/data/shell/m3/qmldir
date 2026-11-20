@@ -17,3 +17,5 @@ MLinearProgress MLinearProgress.qml
 MCircularProgress MCircularProgress.qml
 MLoadingIndicator MLoadingIndicator.qml
 MMorph MMorph.qml
+MCheckBox MCheckBox.qml
+MRadio MRadio.qml
