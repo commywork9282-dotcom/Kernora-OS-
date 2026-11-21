@@ -17,6 +17,8 @@ Window {
 
     signal closed()
 
+    property bool open: false
+
     property url shot
     property int shotWidth: 1
     property int shotHeight: 1
@@ -41,6 +43,7 @@ Window {
         mode = "";
         notice = "";
         reading = true;
+        open = true;
         show();
         raise();
         requestActivate();
@@ -62,7 +65,7 @@ Window {
                 continue;
             }
             const text = cells.slice(11).join("\t").trim();
-            if (text.length === 0 || Number(cells[10]) < 0) {
+            if (text.length === 0 || Number(cells[10]) < 50 || !/[0-9A-Za-z\u00C0-\u024F\u0400-\u04FF]/.test(text)) {
                 continue;
             }
             found.push({
@@ -139,20 +142,21 @@ Window {
                                Math.round(region.width / scale), Math.round(region.height / scale));
     }
 
-    function finish(message: string): void {
-        notice = message;
-        closeLater.restart();
+    function clearSelection(): void {
+        first = -1;
+        last = -1;
+        region = Qt.rect(0, 0, 0, 0);
+        mode = "";
     }
 
     function copy(): void {
         if (mode === "image") {
             Screenshot.copyToClipboard(croppedImage());
         } else {
-            clipboard.text = selectedText();
-            clipboard.selectAll();
-            clipboard.copy();
+            Screenshot.copyText(selectedText());
         }
-        finish(i18n("Copied"));
+        notice = i18n("Copied");
+        noticeTimer.restart();
     }
 
     function share(): void {
@@ -177,20 +181,19 @@ Window {
     }
 
     function dismiss(): void {
+        open = false;
         hide();
         Screenshot.discard(shot);
         closed();
     }
 
     Timer {
-        id: closeLater
-        interval: 900
-        onTriggered: view.dismiss()
-    }
-
-    TextEdit {
-        id: clipboard
-        visible: false
+        id: noticeTimer
+        interval: 1500
+        onTriggered: {
+            view.notice = "";
+            view.clearSelection();
+        }
     }
 
     width: Screen.width
@@ -353,7 +356,7 @@ Window {
                 readonly property rect box: view.selectionBox()
                 visible: (view.hasText || (view.mode === "image" && view.hasRegion)) && view.notice.length === 0
                 x: Math.max(0, Math.min(card.width - width, box.x + box.width / 2 - width / 2))
-                y: box.y - height - 12 >= -card.y + 8 ? box.y - height - 12 : box.y + box.height + 12
+                y: box.y - height - 12 >= 8 ? box.y - height - 12 : box.y + box.height + 12
                 width: actions.implicitWidth + 16
                 height: 48
                 radius: 24

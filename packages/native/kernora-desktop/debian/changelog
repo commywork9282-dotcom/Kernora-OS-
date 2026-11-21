@@ -28,6 +28,12 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
   * Right-click on an empty home screen spot opens the home menu; an empty
     notification list shows "You're all caught up"; the main switch on
     settings pages is a bright bar; Settings rows use plain icons.
+  * Recents like on a Pixel (KWin effect kernorarecents, Meta+W): window
+    cards over the blurred wallpaper, the app chip opens App info, Split
+    screen, Pin, Freeform, Screenshot, Select and Close; Screenshot and
+    Select pills under the card; split picks the second app with the
+    Android hint; swipe up or the dismiss button closes a window; Clear
+    all. The KDE overview is switched off and gives Meta+W to Recents.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 

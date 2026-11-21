@@ -206,8 +206,9 @@ KWinComponents.SceneEffect {
             opacity: scene.shown
             scale: 0.92 + 0.08 * scene.shown
             highlightRangeMode: ListView.StrictlyEnforceRange
-            preferredHighlightBegin: (width - scene.cardWidth) / 2
-            preferredHighlightEnd: (width + scene.cardWidth) / 2
+            readonly property real currentWidth: currentItem ? currentItem.width : scene.cardWidth
+            preferredHighlightBegin: (width - currentWidth) / 2
+            preferredHighlightEnd: (width + currentWidth) / 2
             highlightMoveDuration: Math.max(1, Math.round(300 * M3.motionScale))
             boundsBehavior: Flickable.StopAtBounds
             keyNavigationEnabled: true
@@ -287,7 +288,7 @@ KWinComponents.SceneEffect {
                 property bool closing: false
                 property bool menuOpen: false
 
-                width: scene.cardWidth
+                width: Math.round(scene.cardHeight * Math.min(2.2, Math.max(0.45, card.window.width / Math.max(1, card.window.height))))
                 height: scene.cardHeight
                 z: menuOpen ? 10 : 0
 

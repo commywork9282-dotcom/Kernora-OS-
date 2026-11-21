@@ -175,10 +175,18 @@ AppWindow {
 
     SelectView {
         id: selectView
-        onClosed: {
-            if (!app.visible) {
-                Qt.quit();
-            }
+        onClosed: app.quitWhenFree()
+    }
+
+    function quitWhenFree(): void {
+        if (!app.visible && !selectView.open && !Screenshot.holdingClipboard) {
+            Qt.quit();
+        }
+    }
+    Connections {
+        target: Screenshot
+        function onHoldingClipboardChanged(): void {
+            app.quitWhenFree();
         }
     }
 

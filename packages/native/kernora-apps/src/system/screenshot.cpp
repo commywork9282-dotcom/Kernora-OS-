@@ -73,6 +73,25 @@ private:
 Screenshot::Screenshot(QObject *parent)
     : QObject(parent)
 {
+    connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, [this] {
+        if (m_holding && !QGuiApplication::clipboard()->ownsClipboard()) {
+            m_holding = false;
+            Q_EMIT holdingClipboardChanged();
+        }
+    });
+}
+
+bool Screenshot::holdingClipboard() const
+{
+    return m_holding;
+}
+
+void Screenshot::hold()
+{
+    if (!m_holding) {
+        m_holding = true;
+        Q_EMIT holdingClipboardChanged();
+    }
 }
 
 QString Screenshot::temporaryFile() const
@@ -242,4 +261,11 @@ QUrl Screenshot::save(const QUrl &image)
 void Screenshot::copyToClipboard(const QUrl &image)
 {
     QGuiApplication::clipboard()->setImage(QImage(image.toLocalFile()));
+    hold();
+}
+
+void Screenshot::copyText(const QString &text)
+{
+    QGuiApplication::clipboard()->setText(text);
+    hold();
 }

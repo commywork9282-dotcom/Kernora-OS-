@@ -5,6 +5,12 @@ kernora-apps (1.1.97) UNRELEASED; urgency=medium
   * Settings look like on a Pixel: the categories sit in grouped cards
     with a coloured icon, a title and a short description, on one calm
     background with the page.
+  * Screenshot opens kernora-screenshot: links from Recents: window/<id>
+    captures one window without its frame, select/<id> opens Select like
+    on a Pixel: Tesseract finds the text, you select words to copy or
+    share, or circle a picture to copy, share or edit it. Copied text and
+    pictures stay on the clipboard after the window closes.
+  * Depends on tesseract-ocr and tesseract-ocr-rus for Select.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 

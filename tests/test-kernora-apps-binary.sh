@@ -47,7 +47,7 @@ grep -q 'X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2' \
 cmp -s "$temporary_root/usr/share/applications/org.kernora.taskmanager.desktop" "$temporary_root/usr/share/kglobalaccel/org.kernora.taskmanager.desktop" \
   && grep -qx 'X-KDE-Shortcuts=Ctrl+Shift+Esc,Ctrl+Esc' "$temporary_root/usr/share/kglobalaccel/org.kernora.taskmanager.desktop" \
   || fail "Ctrl+Shift+Esc does not open the Task Manager"
-grep -qx 'Exec=/usr/bin/kernora-screenshot' \
+grep -qxE 'Exec=/usr/bin/kernora-screenshot( %u)?' \
   "$temporary_root/usr/share/applications/org.kernora.screenshot.desktop" \
   || fail "Screenshot's Exec is not an absolute path; KWin would refuse it"
 

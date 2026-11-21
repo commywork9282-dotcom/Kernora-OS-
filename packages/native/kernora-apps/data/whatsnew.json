@@ -70,6 +70,17 @@
         }
       },
       {
+        "icon": "view-app-grid",
+        "title": {
+          "en": "Recents like on a Pixel",
+          "ru": "«Недавние» как на Pixel"
+        },
+        "text": {
+          "en": "Press Meta+W to see your windows as cards over a blurred screen. Under the card are Screenshot and Select: Select finds the text in a window so you can copy or share it, or lets you circle a picture. The app chip opens App info, Split screen, Pin, Screenshot, Select and Close; swipe a card up to close it.",
+          "ru": "Нажмите Meta+W, и окна покажутся карточками поверх размытого экрана. Под карточкой «Скриншот» и «Выбрать»: «Выбрать» находит текст в окне, чтобы его скопировать или отправить, а картинку можно обвести. Значок приложения открывает «О приложении», «Разделить экран», «Закрепить», «Скриншот», «Выбрать» и «Закрыть», а карточку можно смахнуть вверх, чтобы закрыть окно."
+        }
+      },
+      {
         "icon": "view-more",
         "title": {
           "en": "More small Android touches",
