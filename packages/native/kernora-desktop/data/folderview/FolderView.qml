@@ -823,7 +823,8 @@ FocusScope {
 
         acceptedButtons: {
             if (hoveredItem === null && main.isRootView) {
-                return root.isPopup ? (Qt.LeftButton | Qt.MiddleButton | Qt.BackButton) : Qt.LeftButton;
+                return root.isPopup ? (Qt.LeftButton | Qt.MiddleButton | Qt.BackButton)
+                    : main.homeView ? (Qt.LeftButton | Qt.RightButton) : Qt.LeftButton;
             }
 
             return root.isPopup ? (Qt.LeftButton | Qt.MiddleButton | Qt.RightButton | Qt.BackButton)
@@ -900,8 +901,10 @@ FocusScope {
                 if (mouse.buttons & Qt.RightButton) {
                     clearPressState();
 
-
-                    if (!dir.usedByContainment) {
+                    if (dir.usedByContainment && main.canHoldForOptions(mouse.x, mouse.y)) {
+                        main.showHomeOptions(mouse.x, mouse.y);
+                        mouse.accepted = true;
+                    } else if (!dir.usedByContainment) {
                         dir.openContextMenu(main, mouse.modifiers);
                         mouse.accepted = true;
                     }
