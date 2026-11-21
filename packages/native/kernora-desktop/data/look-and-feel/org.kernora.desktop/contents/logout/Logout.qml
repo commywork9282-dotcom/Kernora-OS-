@@ -1,15 +1,14 @@
 /*
     SPDX-FileCopyrightText: 2026 Kernora Developers
+    SPDX-FileCopyrightText: 2021 The Android Open Source Project
     SPDX-FileCopyrightText: 2014 Aleix Pol Gonzalez <aleixpol@blue-systems.com>
     SPDX-License-Identifier: GPL-2.0-or-later
 */
 
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Shapes
 import org.kde.plasma.private.sessions
 import org.kernora.m3
-import "timer.js" as AutoTriggerTimer
 
 Item {
     id: root
@@ -29,85 +28,55 @@ Item {
     signal cancelSoftwareUpdateRequested()
 
     property alias backgroundColor: scrim.color
-
-    property real timeout: 30
-    property real remainingTime: root.timeout
-
-    readonly property bool showAllOptions: sdtype === ShutdownType.ShutdownTypeDefault
-    readonly property color ink: "#ffffff"
     property bool keyboardUsed: false
 
     function ui(text: string): string {
         return i18nd("kernora-ui", text);
     }
 
-    property var currentAction: {
-        switch (sdtype) {
-        case ShutdownType.ShutdownTypeReboot:
-            return () => softwareUpdatePending ? rebootUpdateRequested() : rebootRequested();
-        case ShutdownType.ShutdownTypeHalt:
-            return () => softwareUpdatePending ? haltUpdateRequested() : haltRequested();
-        default:
-            return () => logoutRequested();
-        }
-    }
-    onRemainingTimeChanged: {
-        if (remainingTime <= 0) {
-            (currentAction)();
-        }
-    }
-    Timer {
-        id: countDown
-        running: !root.showAllOptions
-        repeat: true
-        interval: 1000
-        onTriggered: root.remainingTime--
-        Component.onCompleted: AutoTriggerTimer.addCancelAutoTriggerCallback(() => countDown.running = false)
-    }
-
     readonly property var actions: {
         const all = [];
-        const halt = sdtype === ShutdownType.ShutdownTypeHalt;
-        const reboot = sdtype === ShutdownType.ShutdownTypeReboot;
-        const none = sdtype === ShutdownType.ShutdownTypeNone;
-        if (showAllOptions) {
-            all.push({ icon: "system-lock-screen", text: ui("Lock"), run: () => root.lockScreenRequested() });
+        all.push({ icon: "system-lock-screen", text: ui("Lock"), run: () => root.lockScreenRequested() });
+        if (maysd) {
+            if (softwareUpdatePending) {
+                all.push({ icon: "system-shutdown-update", text: ui("Update and power off"), run: () => root.haltUpdateRequested() });
+            }
+            all.push({ icon: "system-shutdown", text: ui("Power off"), run: () => root.haltRequested() });
+            if (softwareUpdatePending) {
+                all.push({ icon: "system-reboot-update", text: ui("Update and restart"), run: () => root.rebootUpdateRequested() });
+            }
+            all.push({ icon: "system-reboot", text: ui("Restart"), run: () => root.rebootRequested() });
         }
-        if (spdMethods.SuspendState && showAllOptions) {
+        if (spdMethods.SuspendState) {
             all.push({ icon: "system-suspend", text: ui("Sleep"), run: () => root.suspendRequested(2) });
         }
-        if (spdMethods.HibernateState && showAllOptions) {
+        if (spdMethods.HibernateState) {
             all.push({ icon: "system-suspend-hibernate", text: ui("Hibernate"), run: () => root.suspendRequested(4) });
         }
-        if (canLogout && (none || showAllOptions)) {
-            all.push({ icon: "system-log-out", text: ui("Sign out"), run: () => root.logoutRequested(), primary: none });
-        }
-        if (maysd && (reboot || showAllOptions)) {
-            if (softwareUpdatePending) {
-                all.push({ icon: "system-reboot-update", text: ui("Update and restart"), run: () => root.rebootUpdateRequested(), primary: reboot });
-            }
-            all.push({ icon: "system-reboot", text: ui("Restart"), run: () => root.rebootRequested(), primary: reboot && !softwareUpdatePending });
-        }
-        if (maysd && (halt || showAllOptions)) {
-            if (softwareUpdatePending) {
-                all.push({ icon: "system-shutdown-update", text: ui("Update and power off"), run: () => root.haltUpdateRequested(), primary: halt });
-            }
-            all.push({ icon: "system-shutdown", text: ui("Power off"), run: () => root.haltRequested(), primary: halt && !softwareUpdatePending });
+        if (canLogout) {
+            all.push({ icon: "system-log-out", text: ui("Sign out"), run: () => root.logoutRequested() });
         }
         return all;
     }
     property int focusIndex: {
-        const primary = actions.findIndex(action => action.primary);
-        if (primary >= 0) {
-            return primary;
-        }
-        const off = actions.findIndex(action => action.icon === "system-shutdown");
-        return Math.max(0, off);
+        const wanted = sdtype === ShutdownType.ShutdownTypeReboot ? "system-reboot"
+            : sdtype === ShutdownType.ShutdownTypeNone ? "system-log-out" : "system-shutdown";
+        return Math.max(0, actions.findIndex(action => action.icon === wanted));
     }
 
-    readonly property real cellWidth: 120
     readonly property real buttonSize: 96
-    readonly property int columns: Math.max(1, Math.min(actions.length, Math.floor((width - 48 + grid.columnSpacing) / (cellWidth + grid.columnSpacing))))
+    readonly property int columns: Math.max(1, Math.min(actions.length, width >= 600 ? 3 : 2))
+    readonly property var rows: {
+        const all = [];
+        for (let i = 0; i < actions.length; i += columns) {
+            const row = [];
+            for (let j = i; j < Math.min(actions.length, i + columns); ++j) {
+                row.push(j);
+            }
+            all.push(row);
+        }
+        return all;
+    }
 
     function move(step: int): void {
         if (actions.length > 0) {
@@ -116,7 +85,6 @@ Item {
     }
 
     Keys.onPressed: event => {
-        AutoTriggerTimer.cancelAutoTrigger();
         if (event.key === Qt.Key_Escape) {
             root.cancelRequested();
         } else if (event.key === Qt.Key_Left) {
@@ -144,189 +112,98 @@ Item {
         event.accepted = true;
     }
 
-    SessionsModel {
-        id: sessionsModel
-        includeUnusedSessions: false
+    property real entered: 0
+    NumberAnimation on entered {
+        from: 0
+        to: 1
+        duration: Math.max(1, Math.round(220 * M3.motionScale))
+        easing.type: Easing.Bezier
+        easing.bezierCurve: M3.easingStandard
     }
 
     Rectangle {
         id: scrim
         anchors.fill: parent
-        color: Qt.rgba(0, 0, 0, 0.5)
-        opacity: 0
-        Component.onCompleted: opacity = 1
-        Behavior on opacity {
-            NumberAnimation { duration: M3.durationMedium2; easing.type: Easing.Bezier; easing.bezierCurve: M3.easingStandardDecelerate }
-        }
+        color: Qt.rgba(0, 0, 0, 0.6)
+        opacity: root.entered
     }
     MouseArea {
         anchors.fill: parent
         onClicked: root.cancelRequested()
     }
 
-    ColumnLayout {
-        id: content
+    Rectangle {
+        id: card
         anchors.centerIn: parent
-        width: Math.min(root.width - 48, Math.max(grid.implicitWidth, 600))
-        spacing: 0
+        anchors.horizontalCenterOffset: Math.round(20 * (1 - root.entered))
+        opacity: root.entered
+        width: grid.implicitWidth + 48
+        height: grid.implicitHeight + 48
+        radius: M3.classic ? M3.cornerDialog : 28
+        color: M3.classic ? M3.surfaceContainerLow : M3.dark ? Qt.tint(M3.surfaceContainerHigh, M3.withAlpha(M3.primaryContent, 0.55)) : M3.primaryContainer
 
-        MText {
-            Layout.fillWidth: true
-            Layout.bottomMargin: 32
-            visible: countDown.running
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap
-            role: "headlineSmall"
-            color: root.ink
-            text: {
-                switch (sdtype) {
-                case ShutdownType.ShutdownTypeReboot:
-                    return softwareUpdatePending
-                        ? i18ndp("plasma_lookandfeel_org.kde.lookandfeel", "Installing software updates and restarting in 1 second", "Installing software updates and restarting in %1 seconds", root.remainingTime)
-                        : i18ndp("plasma_lookandfeel_org.kde.lookandfeel", "Restarting in 1 second", "Restarting in %1 seconds", root.remainingTime);
-                case ShutdownType.ShutdownTypeNone:
-                    return i18ndp("plasma_lookandfeel_org.kde.lookandfeel", "Logging out in 1 second", "Logging out in %1 seconds", root.remainingTime);
-                default:
-                    return softwareUpdatePending
-                        ? i18ndp("plasma_lookandfeel_org.kde.lookandfeel", "Installing software updates and shutting down in 1 second", "Installing software updates and shutting down in %1 seconds", root.remainingTime)
-                        : i18ndp("plasma_lookandfeel_org.kde.lookandfeel", "Shutting down in 1 second", "Shutting down in %1 seconds", root.remainingTime);
+        MouseArea {
+            anchors.fill: parent
+        }
+
+        Column {
+            id: grid
+            anchors.centerIn: parent
+            spacing: 24
+            Repeater {
+                model: root.rows
+                delegate: Row {
+                    required property var modelData
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 24
+                    Repeater {
+                        model: parent.modelData
+                        delegate: PowerButton {}
+                    }
                 }
             }
         }
-
-        Grid {
-            id: grid
-            Layout.alignment: Qt.AlignHCenter
-            columns: root.columns
-            columnSpacing: 16
-            rowSpacing: 24
-            Repeater {
-                model: root.actions
-                delegate: PowerButton {}
-            }
-        }
-
-        ColumnLayout {
-            id: notes
-            Layout.fillWidth: true
-            Layout.maximumWidth: 480
-            Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: notes.visibleCount > 0 ? 32 : 0
-            spacing: 8
-            readonly property int visibleCount: (otherUsers.visible ? 1 : 0) + (firmware.visible ? 1 : 0) + (bootMenu.visible ? 1 : 0)
-            Note {
-                id: otherUsers
-                visible: sessionsModel.count > 1 && (sdtype !== ShutdownType.ShutdownTypeNone || root.showAllOptions)
-                text: i18ndp("plasma_lookandfeel_org.kde.lookandfeel",
-                             "One other user is currently logged in. If the computer is shut down or restarted, that user may lose work.",
-                             "%1 other users are currently logged in. If the computer is shut down or restarted, those users may lose work.",
-                             sessionsModel.count - 1)
-            }
-            Note {
-                id: firmware
-                visible: rebootToFirmwareSetup
-                text: i18nd("plasma_lookandfeel_org.kde.lookandfeel", "When restarted, the computer will enter the firmware setup screen.")
-            }
-            Note {
-                id: bootMenu
-                visible: rebootToBootLoaderMenu
-                text: i18nd("plasma_lookandfeel_org.kde.lookandfeel", "When restarted, the computer will enter the boot loader menu.")
-            }
-        }
-
-        Rectangle {
-            Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: 32
-            visible: countDown.running
-            implicitWidth: cancelLabel.implicitWidth + 48
-            implicitHeight: 48
-            radius: height / 2
-            color: M3.surfaceContainerHighest
-            MText {
-                id: cancelLabel
-                anchors.centerIn: parent
-                role: "labelLarge"
-                color: M3.surfaceContent
-                text: root.ui("Cancel")
-            }
-            MStateLayer {
-                radius: parent.radius
-                color: M3.surfaceContent
-                hovered: cancelMouse.containsMouse
-                pressed: cancelMouse.pressed
-                pressPoint: Qt.point(cancelMouse.mouseX, cancelMouse.mouseY)
-            }
-            MouseArea {
-                id: cancelMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.cancelRequested()
-            }
-        }
-    }
-
-    component Note: MText {
-        Layout.fillWidth: true
-        horizontalAlignment: Text.AlignHCenter
-        wrapMode: Text.Wrap
-        role: "bodyMedium"
-        color: root.ink
-        opacity: 0.8
     }
 
     component PowerButton: Item {
         id: cell
-        required property var modelData
-        required property int index
-        readonly property bool primary: modelData.primary === true
-        readonly property bool ringShown: primary && countDown.running
+        required property int modelData
+        readonly property int index: modelData
+        readonly property var action: root.actions[modelData]
         readonly property bool focused: root.focusIndex === index && root.keyboardUsed
-        readonly property color fill: primary ? M3.primary : M3.surfaceContainerHighest
-        readonly property color glyph: primary ? M3.primaryContent : M3.surfaceContent
 
-        property real ring: root.remainingTime / root.timeout
-        Behavior on ring { NumberAnimation { duration: 1000 } }
+        implicitWidth: Math.max(root.buttonSize, Math.min(label.implicitWidth, 160))
+        implicitHeight: root.buttonSize + 8 + label.implicitHeight
 
-        width: root.cellWidth
-        height: root.buttonSize + label.anchors.topMargin + label.implicitHeight
-        opacity: 0
-        scale: 0.8
-
-        Component.onCompleted: appear.start()
-        SequentialAnimation {
-            id: appear
-            PauseAnimation { duration: Math.round(cell.index * 30 * M3.motionScale) }
-            ParallelAnimation {
-                NumberAnimation { target: cell; property: "opacity"; to: 1; duration: M3.durationMedium2; easing.type: Easing.Bezier; easing.bezierCurve: M3.easingStandardDecelerate }
-                NumberAnimation { target: cell; property: "scale"; to: 1; duration: M3.durationMedium4; easing.type: Easing.Bezier; easing.bezierCurve: M3.easingEmphasizedDecelerate }
+        scale: mouse.pressed ? 0.97 : 1
+        Behavior on scale {
+            NumberAnimation {
+                duration: Math.max(1, Math.round((mouse.pressed ? 50 : 250) * M3.motionScale))
+                easing.type: Easing.Bezier
+                easing.bezierCurve: M3.easingStandard
             }
         }
-
-        MMorph { id: hoverMorph; active: (mouse.containsMouse || cell.focused) && !cell.ringShown }
-        MMorph { id: pressMorph; active: mouse.pressed }
 
         Rectangle {
             id: button
             anchors.horizontalCenter: parent.horizontalCenter
             width: root.buttonSize
             height: root.buttonSize
-            readonly property real half: width / 2
-            radius: Math.max(0, half - (half - 28) * hoverMorph.value - (28 - 20) * pressMorph.value)
-            color: cell.fill
+            radius: width / 2
+            color: M3.surfaceContainerHighest
 
             MStateLayer {
                 radius: button.radius
-                color: cell.glyph
+                color: M3.surfaceContent
                 hovered: mouse.containsMouse
                 pressed: mouse.pressed
-                pressPoint: Qt.point(mouse.mouseX, mouse.mouseY)
+                pressPoint: Qt.point(mouse.mouseX - button.x, mouse.mouseY)
             }
             MIcon {
                 anchors.centerIn: parent
-                size: 32
-                source: cell.modelData.icon
-                color: cell.glyph
+                size: 20
+                source: cell.action.icon
+                color: M3.surfaceContent
             }
         }
 
@@ -334,76 +211,36 @@ Item {
             anchors.centerIn: button
             width: button.width + 8
             height: button.height + 8
-            radius: button.radius + 4
+            radius: width / 2
             color: "transparent"
             border.width: 2
-            border.color: root.ink
+            border.color: M3.secondary
             visible: cell.focused
-        }
-
-        Shape {
-            anchors.centerIn: button
-            width: button.width + 16
-            height: button.height + 16
-            visible: cell.ringShown
-            preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-                strokeColor: Qt.rgba(1, 1, 1, 0.24)
-                strokeWidth: 4
-                fillColor: "transparent"
-                capStyle: ShapePath.RoundCap
-                PathAngleArc {
-                    centerX: (root.buttonSize + 16) / 2
-                    centerY: (root.buttonSize + 16) / 2
-                    radiusX: (root.buttonSize + 16) / 2 - 2
-                    radiusY: radiusX
-                    startAngle: -90
-                    sweepAngle: 360
-                }
-            }
-            ShapePath {
-                strokeColor: M3.primary
-                strokeWidth: 4
-                fillColor: "transparent"
-                capStyle: ShapePath.RoundCap
-                PathAngleArc {
-                    centerX: (root.buttonSize + 16) / 2
-                    centerY: (root.buttonSize + 16) / 2
-                    radiusX: (root.buttonSize + 16) / 2 - 2
-                    radiusY: radiusX
-                    startAngle: -90
-                    sweepAngle: 360 * Math.max(0, cell.ring)
-                }
-            }
         }
 
         MText {
             id: label
             anchors.top: button.bottom
-            anchors.topMargin: cell.ringShown ? 20 : 12
+            anchors.topMargin: 8
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap
-            maximumLineCount: 2
+            maximumLineCount: 1
             elide: Text.ElideRight
-            role: "labelLarge"
-            color: root.ink
-            text: cell.modelData.text
+            role: "bodyMedium"
+            color: M3.surfaceContent
+            text: cell.action.text
         }
 
         MouseArea {
             id: mouse
-            x: button.x
-            y: button.y
-            width: button.width
-            height: label.y + label.height
+            anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onEntered: {
                 root.keyboardUsed = false;
                 root.focusIndex = cell.index;
             }
-            onClicked: cell.modelData.run()
+            onClicked: cell.action.run()
         }
     }
 }

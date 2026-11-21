@@ -334,3 +334,15 @@ msgstr "Обновить и перезагрузить"
 
 msgid "Update and power off"
 msgstr "Обновить и выключить"
+
+msgid "Mute"
+msgstr "Без звука"
+
+msgid "Sound on"
+msgstr "Со звуком"
+
+msgid "Volume"
+msgstr "Громкость"
+
+msgid "Sound settings"
+msgstr "Настройки звука"

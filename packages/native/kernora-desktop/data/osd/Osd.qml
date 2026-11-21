@@ -7,11 +7,10 @@
 import QtQuick
 import org.kde.plasma.core as PlasmaCore
 
-PlasmaCore.Dialog {
-    location: PlasmaCore.Types.Floating
-    type: PlasmaCore.Dialog.OnScreenDisplay
-    backgroundHints: PlasmaCore.Dialog.NoBackground
-    outputOnly: true
+QtObject {
+    id: root
+
+    property bool visible: false
 
     property alias timeout: osd.timeout
     property alias osdValue: osd.osdValue
@@ -20,7 +19,28 @@ PlasmaCore.Dialog {
     property alias icon: osd.icon
     property alias showingProgress: osd.showingProgress
 
-    mainItem: KernoraOsdItem {
-        id: osd
+    onVisibleChanged: {
+        if (visible) {
+            dialog.visible = true;
+        }
+        osd.requested = visible;
+    }
+
+    property PlasmaCore.Dialog dialog: PlasmaCore.Dialog {
+        id: dialog
+
+        location: PlasmaCore.Types.Floating
+        type: PlasmaCore.Dialog.CriticalNotification
+        backgroundHints: PlasmaCore.Dialog.NoBackground
+        outputOnly: !osd.volumeKind
+        visible: false
+
+        x: osd.wantedX
+        y: osd.wantedY
+
+        mainItem: KernoraOsdItem {
+            id: osd
+            onDismissed: dialog.visible = false
+        }
     }
 }

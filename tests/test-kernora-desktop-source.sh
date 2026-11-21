@@ -2168,7 +2168,7 @@ grep -Fq 'function kernoraRecolor()' "$package_root/data/systemmonitor/main.qml"
   && grep -Fq 'org.kde.plasma.systemmonitor/contents/config/main.xml' "$package_root/debian/kernora-desktop.postrm" \
   || fail "system monitor colours ignore the theme"
 grep -Fq 'session.requestReboot()' "$package_root/data/shell/launcher/contents/ui/main.qml" \
-  && grep -Fq 'if (maysd && (reboot || showAllOptions))' "$package_root/data/look-and-feel/org.kernora.desktop/contents/logout/Logout.qml" \
+  && grep -Fq 'all.push({ icon: "system-reboot", text: ui("Restart"), run: () => root.rebootRequested() });' "$package_root/data/look-and-feel/org.kernora.desktop/contents/logout/Logout.qml" \
   || fail "the power menu has no restart"
 grep -Fq 'org.freedesktop.policykit.exec.path">/usr/libexec/kernora-greeter-background' "$package_root/data/greeter/org.kernora.greeter-background.policy" \
   && grep -Fq 'config.wallpaper' "$package_root/data/sddm-theme/kernora/Main.qml" \
@@ -2260,8 +2260,11 @@ grep -Fq 'i18nd("plasmashellprivateplugin", "Download New Plasma Widgets")' "$pa
   && grep -Fq '.filter(action => !action.separator && action.text.length > 0 && action.text !== store)' "$package_root/data/explorer/WidgetExplorer.qml" \
   && grep -Fq 'readonly property real widestRow' "$package_root/data/shell/m3/MMenu.qml" \
   || fail "the widgets menu still offers the KDE store or clips its labels"
-grep -Fq 'readonly property real handleX: track.level * (width - slot)' "$package_root/data/osd/KernoraOsdItem.qml" \
-  || fail "the volume pop-up is not the expressive slider"
+grep -Fq 'readonly property real thumbY: (1 - level) * (height - thumb)' "$package_root/data/osd/KernoraOsdItem.qml" \
+  && grep -Fq 'KCMUtils.KCMLauncher.openSystemSettings("sound");' "$package_root/data/osd/KernoraOsdItem.qml" \
+  && grep -Fq 'type: PlasmaCore.Dialog.CriticalNotification' "$package_root/data/osd/Osd.qml" \
+  && grep -Fq 'property bool visible: false' "$package_root/data/osd/Osd.qml" \
+  || fail "the volume pop-up is not the Android 17 side panel"
 for wallpaper in shapes pastel rhythm starfall ribbon; do
   main="$package_root/data/wallpaper/org.kernora.$wallpaper/contents/ui/main.qml"
   grep -Fq 'readonly property bool lockScreen: typeof authenticator !== "undefined"' "$main" \
@@ -2297,7 +2300,7 @@ grep -Fxq 'FloatingToolbar 1.0 FloatingToolbar.qml' "$package_root/data/ui/qmldi
   && grep -Fq 'checkedFill: M3.secondaryContainer' "$package_root/data/ui/IconButton.qml" \
   || fail "there is no floating toolbar"
 for file in shell/shade/contents/ui/PanelRow.qml shell/shade/contents/ui/MediaCard.qml shell/launcher/contents/ui/LauncherButton.qml \
-    lockscreen/LockScreen.qml lockscreen/KernoraMediaControls.qml look-and-feel/org.kernora.desktop/contents/logout/Logout.qml \
+    lockscreen/LockScreen.qml lockscreen/KernoraMediaControls.qml \
     calamares/branding/kernora/keyboardq.qml calamares/branding/kernora/finishedq.qml; do
   ! grep -Fq 'Behavior on radius' "$package_root/data/$file" && grep -Fq 'MMorph {' "$package_root/data/$file" \
     || fail "$file still changes shape on a plain curve"
