@@ -16,6 +16,18 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
     tile that is off is round, a tile that is on becomes a rounded
     rectangle with a springy morph; tiles with details keep a dark body
     and fill their icon square.
+  * Copied from Android 17 code: the volume panel slides in on the right
+    edge with a mute drawer on top, a draggable slider and a sound
+    settings button; the power menu is a card with round buttons and no
+    countdown, and the quick settings power button opens it.
+  * Menus like Material 3 Expressive in Android 17: groups with 2 px gaps,
+    44 px rows, state layer on hover. Qt Quick, Kvantum and GTK menus get
+    the same sizes.
+  * Window title bars like the Android desktop header: 40 px bar, 44x40
+    buttons with 24 px icons and Android focus colours.
+  * Right-click on an empty home screen spot opens the home menu; an empty
+    notification list shows "You're all caught up"; the main switch on
+    settings pages is a bright bar; Settings rows use plain icons.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 

@@ -35,6 +35,50 @@
           "en": "Categories sit in grouped cards with a coloured icon and a short description, and pages open with a round back button next to the title.",
           "ru": "Разделы собраны в карточки с цветным значком и коротким описанием, а у страниц круглая кнопка «назад» рядом с заголовком."
         }
+      },
+      {
+        "icon": "audio-volume-high",
+        "title": {
+          "en": "Volume panel like Android 17",
+          "ru": "Громкость как в Android 17"
+        },
+        "text": {
+          "en": "When you change the volume, a tall panel slides in on the right edge, just like on a Pixel. You can drag the slider, mute the sound with the button on top and open sound settings with the button below.",
+          "ru": "Когда меняешь громкость, справа выезжает высокая панель, как на Pixel. Ползунок можно тянуть, кнопкой сверху выключить звук, а кнопкой снизу открыть настройки звука."
+        }
+      },
+      {
+        "icon": "system-shutdown",
+        "title": {
+          "en": "Power menu like Android 17",
+          "ru": "Меню питания как в Android 17"
+        },
+        "text": {
+          "en": "The power button opens a card with big round buttons: Lock, Power off, Restart, Sleep and Sign out, over a blurred screen.",
+          "ru": "Кнопка питания открывает карточку с большими круглыми кнопками: «Заблокировать», «Выключить», «Перезагрузить», «Сон» и «Выйти» поверх размытого экрана."
+        }
+      },
+      {
+        "icon": "application-menu",
+        "title": {
+          "en": "Menus and window title bars",
+          "ru": "Меню и заголовки окон"
+        },
+        "text": {
+          "en": "Right-click menus are split into rounded groups with taller rows, like in Android 17 apps. Window title bars look like Android desktop mode with bigger buttons.",
+          "ru": "Меню по правому клику разбиты на скруглённые группы с высокими строками, как в приложениях Android 17. Заголовки окон как в режиме рабочего стола Android, с крупными кнопками."
+        }
+      },
+      {
+        "icon": "view-more",
+        "title": {
+          "en": "More small Android touches",
+          "ru": "И ещё по мелочи"
+        },
+        "text": {
+          "en": "Right-click on an empty spot of the home screen opens the home menu, an empty notification list says You're all caught up, the main switch on settings pages is a bright bar, and rows in Settings have simple icons.",
+          "ru": "Правый клик по пустому месту рабочего стола открывает меню главного экрана, пустой список уведомлений говорит «Вы всё просмотрели», главный переключатель на страницах настроек — яркая полоса, а у строк в настройках простые значки."
+        }
       }
     ]
   },
