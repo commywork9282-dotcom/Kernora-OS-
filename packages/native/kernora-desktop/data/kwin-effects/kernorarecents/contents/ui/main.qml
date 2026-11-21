@@ -6,7 +6,6 @@
 
 import QtQuick
 import QtQuick.Effects
-import QtCore
 import org.kde.kwin as KWinComponents
 import org.kde.kirigami as Kirigami
 import org.kernora.m3
@@ -25,8 +24,11 @@ KWinComponents.SceneEffect {
         readonly property real cardHeight: Math.round(height * 0.62)
         readonly property real cardWidth: Math.round(cardHeight * width / Math.max(1, height))
         readonly property real cardTop: Math.round((height - cardHeight - 24 - 48) / 2)
+        readonly property color pill: M3.dark ? M3.withAlpha(M3.surfaceContainerHighest, 0.72) : M3.withAlpha("#ffffff", 0.62)
         property real shown: 0
         property bool leaving: false
+        property QtObject splitFirst: null
+        property Item menuCard: null
 
         focus: true
         Component.onCompleted: {
@@ -54,6 +56,73 @@ KWinComponents.SceneEffect {
             exit.start();
         }
 
+        function closeMenu(): void {
+            if (menuCard) {
+                menuCard.menuOpen = false;
+                menuCard = null;
+            }
+        }
+
+        function isLarge(window): bool {
+            if (!window) {
+                return false;
+            }
+            if (window.fullScreen) {
+                return true;
+            }
+            const screen = scene.targetScreen.geometry;
+            return window.width >= screen.width - 2 && window.height >= screen.height * 0.85;
+        }
+
+        function makeFreeform(window): void {
+            if (window.fullScreen) {
+                window.fullScreen = false;
+            } else {
+                window.setMaximize(false, false);
+            }
+            leave(window);
+        }
+
+        function startSplit(window): void {
+            closeMenu();
+            splitFirst = window;
+        }
+
+        function finishSplit(second): void {
+            const first = splitFirst;
+            splitFirst = null;
+            KWinComponents.Workspace.activeWindow = first;
+            KWinComponents.Workspace.slotWindowQuickTileLeft();
+            KWinComponents.Workspace.activeWindow = second;
+            KWinComponents.Workspace.slotWindowQuickTileRight();
+            leave(second);
+        }
+
+        function screenshot(card): void {
+            closeMenu();
+            card.flash();
+            const window = card.window;
+            later.callback = () => {
+                Qt.openUrlExternally("kernora-screenshot:window/" + String(window.internalId).replace(/[{}]/g, ""));
+                leave(null);
+            };
+            later.restart();
+        }
+
+        function select(card): void {
+            closeMenu();
+            const window = card.window;
+            Qt.openUrlExternally("kernora-screenshot:select/" + String(window.internalId).replace(/[{}]/g, ""));
+            leave(null);
+        }
+
+        Timer {
+            id: later
+            property var callback: null
+            interval: 320
+            onTriggered: if (callback) callback()
+        }
+
         SequentialAnimation {
             id: exit
             NumberAnimation {
@@ -67,12 +136,20 @@ KWinComponents.SceneEffect {
             ScriptAction { script: effect.visible = false }
         }
 
-        Keys.onEscapePressed: leave(null)
+        Keys.onEscapePressed: {
+            if (menuCard) {
+                closeMenu();
+            } else if (splitFirst) {
+                splitFirst = null;
+            } else {
+                leave(null);
+            }
+        }
         Keys.onLeftPressed: cards.decrementCurrentIndex()
         Keys.onRightPressed: cards.incrementCurrentIndex()
         Keys.onReturnPressed: {
             if (cards.currentItem) {
-                leave(cards.currentItem.window);
+                cards.currentItem.open();
             }
         }
         Keys.onDeletePressed: {
@@ -105,7 +182,13 @@ KWinComponents.SceneEffect {
         }
 
         TapHandler {
-            onTapped: scene.leave(null)
+            onTapped: {
+                if (scene.menuCard) {
+                    scene.closeMenu();
+                } else if (!scene.splitFirst) {
+                    scene.leave(null);
+                }
+            }
         }
 
         KWinComponents.WindowModel {
@@ -129,6 +212,7 @@ KWinComponents.SceneEffect {
             boundsBehavior: Flickable.StopAtBounds
             keyNavigationEnabled: true
             cacheBuffer: 2000
+            interactive: !scene.menuCard
 
             model: KWinComponents.WindowFilterModel {
                 activity: KWinComponents.Workspace.currentActivity
@@ -141,9 +225,9 @@ KWinComponents.SceneEffect {
             }
 
             header: Item {
-                width: clearAll.width + 16 + Math.max(0, (cards.width - scene.cardWidth) / 2 - clearAll.width - 16)
+                width: Math.max(clearAll.width + 32, (cards.width - scene.cardWidth) / 2)
                 height: cards.height
-                visible: cards.count > 0
+                visible: cards.count > 0 && !scene.splitFirst
 
                 Rectangle {
                     id: clearAll
@@ -153,7 +237,7 @@ KWinComponents.SceneEffect {
                     width: clearLabel.implicitWidth + 32
                     height: 48
                     radius: 24
-                    color: M3.dark ? M3.surfaceContainer : M3.surfaceBright
+                    color: scene.pill
 
                     MText {
                         id: clearLabel
@@ -195,19 +279,62 @@ KWinComponents.SceneEffect {
 
                 required property QtObject window
                 required property int index
-                readonly property bool current: ListView.isCurrentItem
                 readonly property string appName: {
                     const parts = (card.window.caption || "").split(" — ");
                     return parts[parts.length - 1] || card.window.resourceClass || "";
                 }
+                readonly property bool splitSource: scene.splitFirst === card.window
                 property bool closing: false
+                property bool menuOpen: false
 
                 width: scene.cardWidth
                 height: scene.cardHeight
+                z: menuOpen ? 10 : 0
 
                 function dismiss(): void {
+                    menuOpen = false;
                     closing = true;
                     flyAway.start();
+                }
+
+                function open(): void {
+                    if (scene.splitFirst) {
+                        if (!splitSource) {
+                            scene.finishSplit(card.window);
+                        }
+                        return;
+                    }
+                    scene.leave(card.window);
+                }
+
+                function flash(): void {
+                    flashAnimation.restart();
+                }
+
+                function toggleMenu(): void {
+                    if (menuOpen) {
+                        scene.closeMenu();
+                        return;
+                    }
+                    scene.closeMenu();
+                    cards.currentIndex = card.index;
+                    menuOpen = true;
+                    scene.menuCard = card;
+                }
+
+                readonly property var menuItems: {
+                    const items = [
+                        { icon: "kernora-app-info", text: i18nd("kernora-ui", "App info"), run: () => { Qt.openUrlExternally("kernora-settings:apps"); scene.leave(null); } },
+                        { icon: "osd-sbs-left", text: i18nd("kernora-ui", "Split screen"), run: () => scene.startSplit(card.window) },
+                        { icon: "pin", text: card.window.keepAbove ? i18nd("kernora-ui", "Unpin") : i18nd("kernora-ui", "Pin"), run: () => { card.window.keepAbove = !card.window.keepAbove; scene.closeMenu(); } }
+                    ];
+                    if (scene.isLarge(card.window)) {
+                        items.push({ icon: "kernora-select-window", text: i18nd("kernora-ui", "Freeform"), run: () => scene.makeFreeform(card.window) });
+                    }
+                    items.push({ icon: "kernora-recents-screenshot", text: i18nd("kernora-ui", "Screenshot"), run: () => scene.screenshot(card) });
+                    items.push({ icon: "kernora-recents-select", text: i18nd("kernora-ui", "Select"), run: () => scene.select(card) });
+                    items.push({ icon: "window-close", text: i18nd("kernora-ui", "Close"), run: () => card.dismiss() });
+                    return items;
                 }
 
                 SequentialAnimation {
@@ -223,7 +350,7 @@ KWinComponents.SceneEffect {
                     id: body
                     width: parent.width
                     height: parent.height
-                    opacity: 1 - Math.min(1, Math.max(0, -y) / (scene.cardHeight * 0.6))
+                    opacity: (card.splitSource ? 0.35 : 1) * (1 - Math.min(1, Math.max(0, -y) / (scene.cardHeight * 0.6)))
 
                     Behavior on y {
                         enabled: !drag.active && !card.closing
@@ -246,20 +373,18 @@ KWinComponents.SceneEffect {
                             color: M3.surfaceContainer
                         }
                         KWinComponents.WindowThumbnail {
-                            id: thumbnail
                             anchors.fill: parent
                             wId: card.window.internalId
                         }
                         Rectangle {
-                            id: flash
                             anchors.fill: parent
                             color: "#ffffff"
                             opacity: 0
                             SequentialAnimation on opacity {
                                 id: flashAnimation
                                 running: false
-                                NumberAnimation { to: 0.8; duration: 60 }
-                                NumberAnimation { to: 0; duration: 300 }
+                                NumberAnimation { to: 0.85; duration: 60 }
+                                NumberAnimation { to: 0; duration: 260 }
                             }
                         }
                     }
@@ -272,63 +397,6 @@ KWinComponents.SceneEffect {
                     }
 
                     Rectangle {
-                        id: chip
-                        x: 8
-                        y: 8
-                        height: 36
-                        width: Math.min(156, chipRow.implicitWidth + 6 + 8)
-                        radius: 18
-                        color: M3.surfaceBright
-
-                        Row {
-                            id: chipRow
-                            x: 6
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 8
-                            Kirigami.Icon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 24
-                                height: 24
-                                source: card.window.icon
-                            }
-                            MText {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: Math.min(implicitWidth, 86)
-                                role: "titleSmall"
-                                color: M3.surfaceContent
-                                elide: Text.ElideRight
-                                text: card.appName
-                            }
-                            MIcon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                size: 24
-                                source: "arrow-down"
-                                color: M3.surfaceContent
-                            }
-                        }
-                        MStateLayer {
-                            radius: chip.radius
-                            color: M3.surfaceContent
-                            hovered: chipMouse.containsMouse
-                            pressed: chipMouse.pressed
-                            pressPoint: Qt.point(chipMouse.mouseX, chipMouse.mouseY)
-                        }
-                        MouseArea {
-                            id: chipMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: {
-                                cards.currentIndex = card.index;
-                                taskMenu.items = [
-                                    { icon: "osd-sbs-left", text: i18nd("kernora-ui", "Split"), action: () => scene.split(card.window) },
-                                    { icon: "window-close", text: i18nd("kernora-ui", "Close window"), action: () => card.dismiss() }
-                                ];
-                                taskMenu.openAt(chip, 0, chip.height + 4);
-                            }
-                        }
-                    }
-
-                    Rectangle {
                         id: dismissButton
                         anchors.right: parent.right
                         anchors.top: parent.top
@@ -337,7 +405,7 @@ KWinComponents.SceneEffect {
                         height: 24
                         radius: 12
                         color: M3.primary
-                        visible: cardHover.hovered && !card.closing
+                        visible: cardHover.hovered && !card.closing && !card.menuOpen && !scene.splitFirst
                         MIcon {
                             anchors.centerIn: parent
                             size: 16
@@ -358,6 +426,7 @@ KWinComponents.SceneEffect {
                 DragHandler {
                     id: drag
                     target: body
+                    enabled: !card.menuOpen && !scene.splitFirst
                     xAxis.enabled: false
                     yAxis.maximum: 0
                     onActiveChanged: {
@@ -372,25 +441,150 @@ KWinComponents.SceneEffect {
                 }
                 TapHandler {
                     acceptedButtons: Qt.LeftButton
-                    onTapped: scene.leave(card.window)
+                    enabled: !card.menuOpen
+                    onTapped: card.open()
                 }
                 TapHandler {
                     acceptedButtons: Qt.MiddleButton
                     onTapped: card.dismiss()
                 }
 
-                function screenshot(): void {
-                    const folder = StandardPaths.writableLocation(StandardPaths.PicturesLocation).toString().replace("file://", "");
-                    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "_").slice(0, 15);
-                    const size = Qt.size(card.window.width, card.window.height);
-                    thumbnail.grabToImage(result => {
-                        result.saveToFile(folder + "/Screenshot_" + stamp + ".png");
-                        flashAnimation.restart();
-                    }, size);
+                Item {
+                    id: chipArea
+                    x: 8
+                    y: 8
+                    width: chip.width
+                    height: chip.height + (card.menuOpen ? 2 + menuBox.height : 0)
+                    visible: !card.splitSource
+
+                    Rectangle {
+                        id: chip
+                        readonly property real progress: card.menuOpen ? 1 : 0
+                        property real morph: progress
+                        Behavior on morph {
+                            NumberAnimation { duration: Math.max(1, Math.round(300 * M3.motionScale)); easing.type: Easing.Bezier; easing.bezierCurve: M3.easingEmphasizedDecelerate }
+                        }
+                        readonly property real collapsedWidth: Math.min(156, 6 + chipRow.implicitWidth + 8 + 24 + 8)
+                        width: Math.round(collapsedWidth + (216 - collapsedWidth) * morph)
+                        height: Math.round(36 + 16 * morph)
+                        radius: height / 2
+                        color: M3.surfaceBright
+
+                        Row {
+                            id: chipRow
+                            x: 6 + 4 * chip.morph
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 8
+                            Kirigami.Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.round(24 + 8 * chip.morph)
+                                height: width
+                                source: card.window.icon
+                            }
+                            MText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, card.menuOpen ? 118 : 86)
+                                role: "titleSmall"
+                                color: M3.surfaceContent
+                                elide: Text.ElideRight
+                                text: card.appName
+                            }
+                        }
+                        MIcon {
+                            anchors.right: parent.right
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            size: 24
+                            source: card.menuOpen ? "arrow-up" : "arrow-down"
+                            color: M3.surfaceContent
+                        }
+                        MStateLayer {
+                            radius: chip.radius
+                            color: M3.surfaceContent
+                            hovered: chipMouse.containsMouse
+                            pressed: chipMouse.pressed
+                            pressPoint: Qt.point(chipMouse.mouseX, chipMouse.mouseY)
+                        }
+                        MouseArea {
+                            id: chipMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: card.toggleMenu()
+                        }
+                    }
+
+                    Rectangle {
+                        id: menuBox
+                        y: chip.height + 2
+                        width: 216
+                        height: menuColumn.implicitHeight
+                        radius: 26
+                        color: M3.surfaceBright
+                        visible: card.menuOpen || opacity > 0
+                        opacity: card.menuOpen ? 1 : 0
+                        scale: card.menuOpen ? 1 : 0.9
+                        transformOrigin: Item.Top
+                        clip: true
+                        Behavior on opacity { NumberAnimation { duration: Math.max(1, Math.round(150 * M3.motionScale)) } }
+                        Behavior on scale { NumberAnimation { duration: Math.max(1, Math.round(300 * M3.motionScale)); easing.type: Easing.Bezier; easing.bezierCurve: M3.easingEmphasizedDecelerate } }
+
+                        Column {
+                            id: menuColumn
+                            width: parent.width
+                            Repeater {
+                                model: card.menuOpen ? card.menuItems : []
+                                delegate: Item {
+                                    id: option
+                                    required property var modelData
+                                    required property int index
+                                    width: menuColumn.width
+                                    height: 52
+
+                                    MStateLayer {
+                                        radius: 0
+                                        topLeftRadius: option.index === 0 ? 26 : 0
+                                        topRightRadius: option.index === 0 ? 26 : 0
+                                        bottomLeftRadius: option.index === card.menuItems.length - 1 ? 26 : 0
+                                        bottomRightRadius: option.index === card.menuItems.length - 1 ? 26 : 0
+                                        color: M3.surfaceContent
+                                        hovered: optionMouse.containsMouse
+                                        pressed: optionMouse.pressed
+                                        pressPoint: Qt.point(optionMouse.mouseX, optionMouse.mouseY)
+                                    }
+                                    MIcon {
+                                        id: optionIcon
+                                        x: 16
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        size: 20
+                                        source: option.modelData.icon
+                                        color: M3.surfaceContent
+                                    }
+                                    MText {
+                                        anchors.left: optionIcon.right
+                                        anchors.leftMargin: 18
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 16
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        role: "bodyLarge"
+                                        color: M3.surfaceContent
+                                        elide: Text.ElideRight
+                                        text: option.modelData.text
+                                    }
+                                    MouseArea {
+                                        id: optionMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        onClicked: option.modelData.run()
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
             WheelHandler {
+                enabled: !scene.menuCard
                 onWheel: event => {
                     const delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x;
                     if (delta > 0) {
@@ -402,12 +596,6 @@ KWinComponents.SceneEffect {
             }
         }
 
-        function split(window): void {
-            KWinComponents.Workspace.activeWindow = window;
-            KWinComponents.Workspace.slotWindowQuickTileLeft();
-            leave(window);
-        }
-
         MText {
             anchors.centerIn: parent
             visible: cards.count === 0
@@ -417,18 +605,53 @@ KWinComponents.SceneEffect {
             text: i18nd("kernora-ui", "No recent items")
         }
 
+        Rectangle {
+            id: splitHint
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: Math.max(16, cards.y - height - 24)
+            visible: !!scene.splitFirst
+            width: splitRow.implicitWidth + 48
+            height: 48
+            radius: 24
+            color: M3.surfaceBright
+
+            Row {
+                id: splitRow
+                anchors.centerIn: parent
+                spacing: 16
+                MText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    role: "bodyLarge"
+                    color: M3.surfaceContent
+                    text: i18nd("kernora-ui", "Tap another app to use split screen")
+                }
+                MText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    role: "labelLarge"
+                    color: M3.primary
+                    text: i18nd("kernora-ui", "Cancel")
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -8
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: scene.splitFirst = null
+                    }
+                }
+            }
+        }
+
         Row {
             id: actions
             anchors.horizontalCenter: parent.horizontalCenter
             y: cards.y + cards.height + 24
             spacing: 16
-            visible: cards.count > 0
+            visible: cards.count > 0 && !scene.splitFirst
             opacity: scene.shown
 
             Repeater {
                 model: [
-                    { icon: "camera-photo", text: i18nd("kernora-ui", "Screenshot"), run: () => { if (cards.currentItem) cards.currentItem.screenshot(); } },
-                    { icon: "osd-sbs-left", text: i18nd("kernora-ui", "Split"), run: () => { if (cards.currentItem) scene.split(cards.currentItem.window); } }
+                    { icon: "kernora-recents-screenshot", text: i18nd("kernora-ui", "Screenshot"), run: () => { if (cards.currentItem) scene.screenshot(cards.currentItem); } },
+                    { icon: "kernora-recents-select", text: i18nd("kernora-ui", "Select"), run: () => { if (cards.currentItem) scene.select(cards.currentItem); } }
                 ]
                 delegate: Rectangle {
                     id: action
@@ -436,7 +659,7 @@ KWinComponents.SceneEffect {
                     width: actionRow.implicitWidth + 32
                     height: 48
                     radius: 24
-                    color: M3.dark ? M3.surfaceContainer : M3.surfaceBright
+                    color: scene.pill
 
                     Row {
                         id: actionRow
@@ -471,23 +694,12 @@ KWinComponents.SceneEffect {
                 }
             }
         }
-
-        MMenu {
-            id: taskMenu
-            parent: scene
-        }
     }
 
     KWinComponents.ShortcutHandler {
         name: "Kernora Recents"
         text: i18nd("kernora-ui", "Recents")
         sequence: "Meta+W"
-        onActivated: effect.toggle()
-    }
-
-    KWinComponents.ScreenEdgeHandler {
-        enabled: true
-        edge: KWinComponents.ScreenEdgeHandler.TopLeftEdge
         onActivated: effect.toggle()
     }
 }

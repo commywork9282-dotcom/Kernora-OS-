@@ -98,3 +98,27 @@ msgstr "Снимок экрана"
 #: apps/screenshot/qml/Main.qml:377
 msgid "Screenshot taken"
 msgstr "Снимок сделан"
+
+msgid "Copied"
+msgstr "Скопировано"
+
+msgid "Looking for text…"
+msgstr "Ищу текст…"
+
+msgid "Select text or drag over a picture"
+msgstr "Выделите текст или обведите картинку"
+
+msgid "Drag over a picture to select it"
+msgstr "Обведите картинку, чтобы выбрать её"
+
+msgid "Copy"
+msgstr "Копировать"
+
+msgid "Share"
+msgstr "Поделиться"
+
+msgid "Edit"
+msgstr "Изменить"
+
+msgid "Select"
+msgstr "Выбрать"

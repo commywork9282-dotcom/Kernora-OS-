@@ -138,10 +138,49 @@ AppWindow {
         }
     }
 
-    function handleArguments(args: var): void {
-        start();
+    function route(args: var): bool {
+        for (const argument of args || []) {
+            const match = String(argument).match(/^kernora-screenshot:(window|select)\/([0-9A-Fa-f-]+)$/);
+            if (match) {
+                captureWindow(match[1], match[2]);
+                return true;
+            }
+        }
+        return false;
     }
-    Component.onCompleted: start()
+
+    function captureWindow(kind: string, id: string): void {
+        app.hide();
+        Screenshot.captureWindow("{" + id + "}", (ok, url) => {
+            if (!ok) {
+                app.fail(url);
+            } else if (kind === "select") {
+                selectView.begin(url);
+            } else {
+                app.finish(url);
+            }
+        });
+    }
+
+    function handleArguments(args: var): void {
+        if (!route(args)) {
+            start();
+        }
+    }
+    Component.onCompleted: {
+        if (!route(startArguments)) {
+            start();
+        }
+    }
+
+    SelectView {
+        id: selectView
+        onClosed: {
+            if (!app.visible) {
+                Qt.quit();
+            }
+        }
+    }
 
     Instantiator {
         id: overlays

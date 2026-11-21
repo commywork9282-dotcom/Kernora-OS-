@@ -364,3 +364,24 @@ msgstr "Нет недавних приложений"
 
 msgid "Recents"
 msgstr "Недавние"
+
+msgid "App info"
+msgstr "О приложении"
+
+msgid "Split screen"
+msgstr "Разделить экран"
+
+msgid "Pin"
+msgstr "Закрепить"
+
+msgid "Unpin"
+msgstr "Открепить"
+
+msgid "Freeform"
+msgstr "Произвольное окно"
+
+msgid "Select"
+msgstr "Выбрать"
+
+msgid "Tap another app to use split screen"
+msgstr "Для разделения экрана выберите другое приложение."

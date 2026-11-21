@@ -187,6 +187,13 @@ void Screenshot::captureScreen(const QString &name, bool cursor, const QJSValue 
     capture(QStringLiteral("CaptureScreen"), {name, options(cursor)}, callback);
 }
 
+void Screenshot::captureWindow(const QString &handle, const QJSValue &callback)
+{
+    QVariantMap content = options(false);
+    content.insert(QStringLiteral("include-decoration"), false);
+    capture(QStringLiteral("CaptureWindow"), {handle, content}, callback);
+}
+
 bool Screenshot::discard(const QUrl &image)
 {
     const QString path = image.toLocalFile();
