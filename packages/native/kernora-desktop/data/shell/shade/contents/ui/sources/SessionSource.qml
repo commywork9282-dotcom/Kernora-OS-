@@ -10,4 +10,5 @@ SessionManagement {
     function logout(): void { requestLogout(); }
     function reboot(): void { requestReboot(); }
     function shutdown(): void { requestShutdown(); }
+    function powerMenu(): void { requestLogoutPrompt(); }
 }

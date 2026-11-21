@@ -1521,7 +1521,7 @@ grep -Fq 'readonly property bool googlebook: fromTop' "$shade_ui/ShadeSheet.qml"
   && grep -Fq 'category: "GooglebookTiles"' "$shade_ui/QuickPanel.qml" \
   && grep -Fq '["quickshare", 2], ["mic", 2], ["dark", 2], ["keyboard", 2]' "$shade_ui/QuickPanel.qml" \
   && grep -Fq 'icon: "kernora-tiles-edit"' "$shade_ui/QuickPanel.qml" \
-  && grep -Fq 'text: i18n("Power off")' "$shade_ui/QuickPanel.qml" \
+  && grep -Fq 'panel.backend.powerMenu();' "$shade_ui/QuickPanel.qml" \
   && grep -Fq 'onIconClicked: panel.backend.toggleMute()' "$shade_ui/QuickPanel.qml" \
   && grep -Fq 'onClicked: panel.sheet.detail = "audio"' "$shade_ui/QuickPanel.qml" \
   && grep -Fq 'Keyboards.KeyboardLayout' "$shade_ui/KeyboardPanel.qml" \
@@ -2168,7 +2168,7 @@ grep -Fq 'function kernoraRecolor()' "$package_root/data/systemmonitor/main.qml"
   && grep -Fq 'org.kde.plasma.systemmonitor/contents/config/main.xml' "$package_root/debian/kernora-desktop.postrm" \
   || fail "system monitor colours ignore the theme"
 grep -Fq 'session.requestReboot()' "$package_root/data/shell/launcher/contents/ui/main.qml" \
-  && grep -Fq 'if (maysd && (reboot || halt || showAllOptions))' "$package_root/data/look-and-feel/org.kernora.desktop/contents/logout/Logout.qml" \
+  && grep -Fq 'if (maysd && (reboot || showAllOptions))' "$package_root/data/look-and-feel/org.kernora.desktop/contents/logout/Logout.qml" \
   || fail "the power menu has no restart"
 grep -Fq 'org.freedesktop.policykit.exec.path">/usr/libexec/kernora-greeter-background' "$package_root/data/greeter/org.kernora.greeter-background.policy" \
   && grep -Fq 'config.wallpaper' "$package_root/data/sddm-theme/kernora/Main.qml" \

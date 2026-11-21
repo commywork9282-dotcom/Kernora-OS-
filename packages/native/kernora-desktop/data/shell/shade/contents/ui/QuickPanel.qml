@@ -117,82 +117,15 @@ ColumnLayout {
         Item {
             Layout.fillWidth: true
         }
-        Item {
+        MIconButton {
             id: powerButton
-            Layout.preferredWidth: powerRow.implicitWidth + 20
-            Layout.preferredHeight: 40
-            Accessible.role: Accessible.ButtonMenu
-            Accessible.name: i18n("Power")
-            activeFocusOnTab: true
-
-            Rectangle {
-                id: powerShape
-                anchors.fill: parent
-                radius: height / 2
-                color: powerMenu.opened ? M3.secondaryContainer : "transparent"
-
-                Row {
-                    id: powerRow
-                    anchors.centerIn: parent
-                    spacing: 2
-                    MIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        size: 22
-                        source: "system-shutdown"
-                        color: M3.surfaceContent
-                    }
-                    MIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        size: 18
-                        source: "arrow-down"
-                        color: M3.surfaceContent
-                    }
-                }
-                MStateLayer {
-                    radius: powerShape.radius
-                    color: M3.surfaceContent
-                    hovered: powerMouse.containsMouse
-                    pressed: powerMouse.pressed
-                    focused: powerButton.activeFocus
-                    pressPoint: Qt.point(powerMouse.mouseX, powerMouse.mouseY)
-                }
+            icon: "system-shutdown"
+            text: i18n("Power")
+            onClicked: {
+                panel.sheet.requestClose();
+                panel.backend.powerMenu();
             }
-            MouseArea {
-                id: powerMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: panel.openPowerMenu()
-            }
-            Keys.onReturnPressed: panel.openPowerMenu()
-            Keys.onSpacePressed: panel.openPowerMenu()
         }
-    }
-
-    function openPowerMenu(): void {
-        const items = [];
-        if (panel.backend.canLock) {
-            items.push({ icon: "system-lock-screen", text: i18n("Lock"), action: () => { panel.sheet.requestClose(); panel.backend.lock(); } });
-        }
-        if (panel.backend.canSuspend) {
-            items.push({ icon: "system-suspend", text: i18n("Sleep"), action: () => { panel.sheet.requestClose(); panel.backend.suspend(); } });
-        }
-        if (panel.backend.canLogout) {
-            items.push({ icon: "system-log-out", text: i18n("Sign out"), action: () => { panel.sheet.requestClose(); panel.backend.logout(); } });
-        }
-        if (panel.backend.canReboot) {
-            items.push({ icon: "system-reboot", text: i18n("Restart"), action: () => { panel.sheet.requestClose(); panel.backend.reboot(); } });
-        }
-        if (panel.backend.canShutdown) {
-            items.push({ icon: "system-shutdown", text: i18n("Power off"), action: () => { panel.sheet.requestClose(); panel.backend.shutdown(); } });
-        }
-        powerMenu.items = items;
-        powerMenu.openAt(powerButton, powerButton.width - powerMenu.implicitWidth, powerButton.height + 4);
-    }
-
-    MMenu {
-        id: powerMenu
-        parent: panel.sheet
     }
 
     RowLayout {

@@ -310,3 +310,27 @@ msgstr "Print делает снимок экрана"
 
 msgid "Choose an area, the screen or a window"
 msgstr "Область, весь экран или окно"
+
+msgid "Lock"
+msgstr "Заблокировать"
+
+msgid "Sleep"
+msgstr "Сон"
+
+msgid "Hibernate"
+msgstr "Гибернация"
+
+msgid "Sign out"
+msgstr "Выйти"
+
+msgid "Restart"
+msgstr "Перезагрузить"
+
+msgid "Power off"
+msgstr "Выключить"
+
+msgid "Update and restart"
+msgstr "Обновить и перезагрузить"
+
+msgid "Update and power off"
+msgstr "Обновить и выключить"

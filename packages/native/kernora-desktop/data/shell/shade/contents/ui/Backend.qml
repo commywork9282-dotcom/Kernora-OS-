@@ -69,6 +69,7 @@ Item {
     function logout(): void { session?.logout(); }
     function reboot(): void { session?.reboot(); }
     function shutdown(): void { session?.shutdown(); }
+    function powerMenu(): void { session?.powerMenu(); }
 
     readonly property bool brightnessAvailable: display ? display.brightnessAvailable : false
     readonly property real brightness: display ? display.brightness : 0
