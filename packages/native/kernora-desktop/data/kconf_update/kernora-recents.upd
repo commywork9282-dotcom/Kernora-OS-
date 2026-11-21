@@ -1,0 +1,4 @@
+Version=6
+
+Id=kernora_recents
+Script=kernora-recents.sh,sh

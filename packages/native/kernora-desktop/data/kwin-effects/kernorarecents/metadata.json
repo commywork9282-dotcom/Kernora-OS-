@@ -1,0 +1,20 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Kernora Developers"
+            }
+        ],
+        "Category": "Window Management",
+        "Description": "Recent windows as cards, like Recents on Android",
+        "Description[ru]": "Недавние окна карточками, как «Недавние» в Android",
+        "EnabledByDefault": true,
+        "Id": "kernorarecents",
+        "License": "GPL-2.0-or-later",
+        "Name": "Recents",
+        "Name[ru]": "Недавние"
+    },
+    "X-KDE-Ordering": 60,
+    "X-Plasma-API": "declarativescript"
+}

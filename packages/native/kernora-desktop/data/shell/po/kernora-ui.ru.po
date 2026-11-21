@@ -346,3 +346,21 @@ msgstr "Громкость"
 
 msgid "Sound settings"
 msgstr "Настройки звука"
+
+msgid "Clear all"
+msgstr "Очистить всё"
+
+msgid "Screenshot"
+msgstr "Скриншот"
+
+msgid "Split"
+msgstr "Разделить"
+
+msgid "Close window"
+msgstr "Закрыть окно"
+
+msgid "No recent items"
+msgstr "Нет недавних приложений"
+
+msgid "Recents"
+msgstr "Недавние"

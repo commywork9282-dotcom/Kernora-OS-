@@ -33,3 +33,6 @@ Exclusions=org.kernora.appgroup,org.kernora.appsplash,org.kernora.androiddialog,
 
 [Effect-overview]
 BlurBackground=true
+
+[Plugins]
+overviewEnabled=false
