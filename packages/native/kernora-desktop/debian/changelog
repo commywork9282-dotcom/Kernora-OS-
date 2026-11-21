@@ -20,6 +20,13 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
     edge with a mute drawer on top, a draggable slider and a sound
     settings button; the power menu is a card with round buttons and no
     countdown, and the quick settings power button opens it.
+  * Edit tiles copied from Android 17: a two-row top bar with a back
+    arrow, Undo and Remove that folds while scrolling; current tiles sit
+    in a primary frame; a selected tile has an inner border and a handle
+    to resize by tap or drag; double-click or long-press to move,
+    dragging out of the frame removes; available tiles are full-width
+    stadiums in category blocks with a plus on the arc, also draggable
+    into the grid; Reset asks in a centred dialog.
   * Menus like Material 3 Expressive in Android 17: groups with 2 px gaps,
     44 px rows, state layer on hover. Qt Quick, Kvantum and GTK menus get
     the same sizes.

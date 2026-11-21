@@ -87,8 +87,8 @@
           "ru": "Быстрые настройки двигаются как в Android"
         },
         "text": {
-          "en": "A tile you press stretches and nudges its neighbours, icons like Bluetooth, Do Not Disturb, Dark theme, Night Light and Airplane mode animate when they switch, and editing tiles works like Android 17: select a tile to resize it, move it or remove it, and add tiles from groups below.",
-          "ru": "Нажатая плитка растягивается и подталкивает соседей, значки Bluetooth, «Не беспокоить», тёмной темы, ночного света и режима полёта анимируются при переключении, а редактор плиток как в Android 17: выберите плитку, чтобы изменить её размер, переставить или удалить, а новые плитки добавляйте из разделов ниже."
+          "en": "A tile you press stretches and nudges its neighbours, and icons like Bluetooth, Do Not Disturb, Dark theme, Night Light and Airplane mode animate when they switch. Edit tiles is the one from Android 17: your tiles sit in a frame, pull the handle of a selected tile to resize it, double-click or press and hold it to move it, drag it out of the frame to remove it, and add tiles with the plus or drag them in from the groups below.",
+          "ru": "Нажатая плитка растягивается и подталкивает соседей, а значки Bluetooth, «Не беспокоить», тёмной темы, ночного света и режима полёта анимируются при переключении. «Изменить плитки» как в Android 17: ваши плитки в рамке, у выбранной плитки потяните ручку, чтобы изменить размер, нажмите дважды или удерживайте, чтобы переставить, вытащите за рамку, чтобы убрать, а новые плитки добавляйте плюсом или перетаскивайте из разделов ниже."
         }
       },
       {

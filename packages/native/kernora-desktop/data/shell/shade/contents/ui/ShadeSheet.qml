@@ -62,6 +62,19 @@ Item {
         function onResetRequested(): void {
             root.confirmReset = true;
         }
+        function onScrollToTopRequested(): void {
+            scrollTop.restart();
+        }
+    }
+
+    NumberAnimation {
+        id: scrollTop
+        target: scroller
+        property: "contentY"
+        to: 0
+        duration: Math.max(1, Math.round(M3.durationMedium4 * M3.motionScale))
+        easing.type: Easing.Bezier
+        easing.bezierCurve: M3.easingEmphasizedDecelerate
     }
 
     NumberAnimation {

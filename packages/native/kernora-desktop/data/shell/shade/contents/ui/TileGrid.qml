@@ -25,9 +25,12 @@ Item {
     property string selected: ""
     property bool placing: false
     property string dragged: ""
+    property string adding: ""
+    property point addPoint
     readonly property bool canUndo: history.length > 0
 
     signal resetRequested()
+    signal scrollToTopRequested()
 
     onEditingChanged: {
         if (!editing) {
@@ -188,6 +191,57 @@ Item {
         const to = Math.max(0, Math.min(layout.count - 1, target));
         if (from >= 0 && from !== to) {
             layout.move(from, to, 1);
+        }
+    }
+
+    function hover(id: string, target: int): void {
+        if (indexOf(id) < 0) {
+            layout.insert(Math.max(0, Math.min(layout.count, target)), { tileId: id, span: 1 });
+        } else {
+            move(id, target);
+        }
+    }
+
+    function startAdd(id: string, scenePoint: point): void {
+        if (indexOf(id) >= 0) {
+            return;
+        }
+        selected = id;
+        placing = false;
+        dragged = id;
+        addPoint = scenePoint;
+        adding = id;
+        placeGhost();
+        scrollToTopRequested();
+    }
+
+    function placeGhost(): void {
+        if (adding.length === 0) {
+            return;
+        }
+        const point = grid.mapFromItem(null, addPoint.x, addPoint.y);
+        ghost.x = point.x - ghost.width / 2;
+        ghost.y = point.y - ghost.height / 2;
+        const inside = point.x >= currentBox.x && point.x <= currentBox.x + currentBox.width
+            && point.y >= currentBox.y && point.y <= currentBox.y + currentBox.height;
+        const index = indexOf(adding);
+        if (!inside && index >= 0) {
+            layout.remove(index);
+        } else if (inside && index < 0) {
+            layout.append({ tileId: adding, span: 1 });
+        }
+    }
+
+    function finishAdd(): void {
+        if (adding.length === 0) {
+            return;
+        }
+        const id = adding;
+        adding = "";
+        dragged = "";
+        if (indexOf(id) >= 0) {
+            save();
+            selected = id;
         }
     }
 
@@ -367,7 +421,7 @@ Item {
 
             onEntered: drag => {
                 if (drag.source && drag.source.tileId !== undefined && drag.source.tileId !== slot.tileId) {
-                    grid.move(drag.source.tileId, slot.visualIndex);
+                    grid.hover(drag.source.tileId, slot.visualIndex);
                 }
             }
 
@@ -400,7 +454,7 @@ Item {
                 anchors.fill: parent
                 radius: height / 2
                 color: M3.withAlpha(M3.secondary, 0.3)
-                visible: slot.lifted && !slot.outside
+                visible: (slot.lifted && !slot.outside) || grid.adding === slot.tileId
             }
 
             Item {
@@ -411,7 +465,7 @@ Item {
                 height: slot.height
                 anchors.left: slot.left
                 anchors.verticalCenter: slot.verticalCenter
-                opacity: slot.greyed ? 0.4 : 1
+                opacity: grid.adding === slot.tileId ? 0 : slot.greyed ? 0.4 : 1
                 activeFocusOnTab: grid.editing
                 Accessible.role: Accessible.Button
                 Accessible.name: grid.names[slot.tileId] || slot.tileId
@@ -600,6 +654,13 @@ Item {
         }
     }
 
+    Timer {
+        interval: 16
+        repeat: true
+        running: grid.adding.length > 0
+        onTriggered: grid.placeGhost()
+    }
+
     Flow {
         id: flow
         x: grid.editing ? grid.inset : 0
@@ -627,7 +688,7 @@ Item {
         visible: grid.editing
         y: currentBox.y + currentBox.height + 10
         width: parent.width
-        height: grid.placing ? 200 : spareColumn.implicitHeight
+        height: grid.placing || grid.adding.length > 0 ? 200 : spareColumn.implicitHeight
 
         Behavior on height {
             enabled: grid.editing && M3.motionScale > 0
@@ -638,8 +699,8 @@ Item {
             id: spareColumn
             width: parent.width
             spacing: 10
-            opacity: grid.placing ? 0 : 1
-            visible: opacity > 0
+            opacity: grid.placing || grid.adding.length > 0 ? 0 : 1
+            visible: opacity > 0 || grid.adding.length > 0
 
             Behavior on opacity { Fade {} }
 
@@ -738,13 +799,24 @@ Item {
                                             }
                                             MouseArea {
                                                 id: offerMouse
+                                                readonly property bool carrying: grid.adding === offer.modelData
                                                 anchors.fill: parent
                                                 hoverEnabled: true
-                                                enabled: !offer.added
-                                                cursorShape: Qt.PointingHandCursor
+                                                enabled: !offer.added || carrying
+                                                preventStealing: carrying
+                                                pressAndHoldInterval: 400
+                                                cursorShape: carrying ? Qt.ClosedHandCursor : Qt.PointingHandCursor
                                                 Accessible.role: Accessible.Button
                                                 Accessible.name: i18n("Add %1 to the last position", offerLabel.text)
                                                 onClicked: grid.add(offer.modelData)
+                                                onPressAndHold: mouse => grid.startAdd(offer.modelData, mapToItem(null, mouse.x, mouse.y))
+                                                onPositionChanged: mouse => {
+                                                    if (carrying) {
+                                                        grid.addPoint = mapToItem(null, mouse.x, mouse.y);
+                                                    }
+                                                }
+                                                onReleased: grid.finishAdd()
+                                                onCanceled: grid.finishAdd()
                                             }
                                         }
 
@@ -834,6 +906,32 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    Rectangle {
+        id: ghost
+
+        readonly property string tileId: grid.adding
+
+        z: 20
+        width: grid.cell
+        height: grid.offerHeight
+        radius: height / 2
+        color: M3.surface
+        visible: grid.adding.length > 0
+        scale: 1.05
+
+        Drag.active: grid.adding.length > 0
+        Drag.source: ghost
+        Drag.hotSpot.x: width / 2
+        Drag.hotSpot.y: height / 2
+
+        MIcon {
+            anchors.centerIn: parent
+            size: 24
+            source: grid.icons[grid.adding] || "configure"
+            color: M3.surfaceContent
         }
     }
 }

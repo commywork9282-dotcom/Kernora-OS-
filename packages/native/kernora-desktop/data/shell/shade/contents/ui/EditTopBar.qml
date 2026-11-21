@@ -18,7 +18,7 @@ Item {
     signal back()
 
     readonly property real rowHeight: 64
-    readonly property real expandedHeight: 72
+    readonly property real expandedHeight: Math.max(72, titles.implicitHeight + 16)
     readonly property real fullHeight: 8 + rowHeight + expandedHeight + 8
     readonly property real fraction: Math.max(0, Math.min(1, collapsed / expandedHeight))
     readonly property bool canUndo: grid !== null && grid.canUndo
@@ -204,6 +204,7 @@ Item {
         clip: true
 
         Column {
+            id: titles
             x: 16
             width: parent.width - 32
             anchors.bottom: parent.bottom
@@ -227,7 +228,7 @@ Item {
                 width: parent.width
                 role: "bodyMedium"
                 color: M3.surfaceContent
-                elide: Text.ElideRight
+                wrapMode: Text.Wrap
                 Component.onCompleted: text = wanted
                 onWantedChanged: {
                     if (M3.motionScale <= 0) {
