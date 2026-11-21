@@ -123,7 +123,7 @@ Item {
 
     readonly property bool split: hasDetails && !compact && available
     readonly property color offColor: M3.dark ? M3.surfaceContainer : M3.surfaceContainerLowest
-    readonly property bool filled: googlebook ? on && compact : on && (compact || !split)
+    readonly property bool filled: on && (compact || !split)
     readonly property color bodyColor: googlebook ? (filled ? M3.primary : offColor)
                                      : compact ? (on ? M3.primary : M3.surfaceContainerHighest)
                                                : (on ? M3.primaryContainer : M3.surfaceContainerHighest)
@@ -132,8 +132,8 @@ Item {
                                                  : (on ? M3.primaryContainerContent : M3.surfaceContent)
     readonly property color bodySupporting: googlebook ? (filled ? M3.withAlpha(M3.primaryContent, 0.8) : M3.surfaceVariantContent)
                                           : on ? bodyContent : M3.surfaceVariantContent
-    readonly property color iconBoxColor: on ? M3.primary : M3.withAlpha(M3.surfaceContent, googlebook ? 0.12 : 0.1)
-    readonly property color iconColor: compact ? bodyContent : googlebook ? (on ? M3.primaryContent : M3.surfaceContent)
+    readonly property color iconBoxColor: on ? M3.primary : googlebook ? M3.withAlpha(M3.primary, 0) : M3.withAlpha(M3.surfaceContent, 0.1)
+    readonly property color iconColor: compact ? bodyContent : googlebook ? (split ? (on ? M3.primaryContent : M3.surfaceContent) : bodyContent)
                                                  : on ? M3.primaryContent : M3.surfaceContent
 
     Rectangle {
@@ -141,7 +141,7 @@ Item {
 
         visible: !M3.classic
         anchors.fill: parent
-        readonly property real rest: root.googlebook ? height / 2 : height / 2 + (20 - height / 2) * onMorph.value
+        readonly property real rest: height / 2 + ((root.googlebook ? Math.round(height * 0.3) : 20) - height / 2) * onMorph.value
         radius: Math.max(0, rest + (14 - rest) * bodyPress.value)
         color: root.bodyColor
         opacity: root.available ? 1 : 0.5
@@ -165,12 +165,12 @@ Item {
 
         Rectangle {
             id: iconBox
-            visible: !root.compact
+            visible: !root.compact && (!root.googlebook || root.split)
             x: root.googlebook ? 8 : 12
             anchors.verticalCenter: parent.verticalCenter
             width: root.googlebook ? 48 : 40
             height: width
-            readonly property real rest: width / 2 + ((root.googlebook ? 14 : 12) - width / 2) * onMorph.value
+            readonly property real rest: width / 2 + ((root.googlebook ? Math.round(width * 0.3) : 12) - width / 2) * onMorph.value
             radius: Math.max(0, rest + (8 - rest) * iconPress.value)
             color: root.iconBoxColor
             Behavior on color { ColorAnimation { duration: M3.durationMedium2 } }

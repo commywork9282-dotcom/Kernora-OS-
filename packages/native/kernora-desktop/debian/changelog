@@ -9,8 +9,10 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
   * Settings slider rows show the title, the value below it and one icon
     after the slider, like Android.
   * Dialogs: Cancel is outlined, the main action is filled.
-  * Quick settings tiles keep their calm background when on; the round
-    icon turns into a filled rounded square.
+  * Quick settings tiles change shape like on a Pixel with Android 17: a
+    tile that is off is round, a tile that is on becomes a rounded
+    rectangle with a springy morph; tiles with details keep a dark body
+    and fill their icon square.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 

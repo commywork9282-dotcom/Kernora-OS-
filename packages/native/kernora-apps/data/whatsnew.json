@@ -21,8 +21,8 @@
           "ru": "Быстрые настройки и диалоги"
         },
         "text": {
-          "en": "A tile that is on keeps its calm background and shows its state in the icon: the round icon turns into a filled rounded square. In dialogs Cancel is outlined and the main button is filled.",
-          "ru": "Включённая плитка остаётся спокойного цвета, а её состояние показывает значок: круг превращается в залитый скруглённый квадрат. В диалогах «Отмена» с контуром, а главная кнопка залита цветом."
+          "en": "Tiles change shape like on a Pixel: a tile that is off is round, and when you turn it on it springs into a rounded rectangle. In dialogs Cancel is outlined and the main button is filled.",
+          "ru": "Плитки меняют форму как на Pixel: выключенная плитка круглая, а при включении упруго превращается в скруглённый прямоугольник. В диалогах «Отмена» с контуром, а главная кнопка залита цветом."
         }
       }
     ]
