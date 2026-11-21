@@ -5,6 +5,7 @@
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import QtQuick.Controls as QQC2
 import org.kernora.m3
 
@@ -15,7 +16,7 @@ Item {
     property string subtitle
     property string icon
     property int accent: -1
-    property string iconStyle: "circle"
+    property string iconStyle: root.Window.window && root.Window.window.plainRowIcons === true ? "plain" : "circle"
     property Component leading
     property Component trailing
     property string value

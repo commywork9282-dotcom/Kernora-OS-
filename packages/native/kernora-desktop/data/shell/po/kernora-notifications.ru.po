@@ -17,3 +17,6 @@ msgstr "Нет уведомлений"
 
 msgid "Silent"
 msgstr "Беззвучные"
+
+msgid "You're all caught up"
+msgstr "Вы всё просмотрели"

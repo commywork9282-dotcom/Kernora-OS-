@@ -12,6 +12,7 @@ import org.kernora.system
 import "components"
 
 AppWindow {
+    readonly property bool plainRowIcons: true
     id: app
 
     required property var catalog

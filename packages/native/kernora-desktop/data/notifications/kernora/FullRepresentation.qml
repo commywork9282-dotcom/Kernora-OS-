@@ -699,12 +699,27 @@ PlasmaExtras.Representation {
             Component {
                 id: noUnreadMessage
 
-                EmptyState {
+                Column {
                     anchors.centerIn: parent
                     width: parent.width
+                    spacing: 12
 
-                    icon: "notifications"
-                    title: i18nd("kernora-notifications", "No notifications")
+                    MIcon {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        size: 32
+                        source: "kernora-emoji-activities"
+                        color: M3.surfaceContent
+                    }
+
+                    MText {
+                        width: parent.width
+                        role: "bodyLarge"
+                        horizontalAlignment: Text.AlignHCenter
+                        text: i18nd("kernora-notifications", "You're all caught up")
+                        color: M3.surfaceContent
+                        wrapMode: Text.Wrap
+                        elide: Text.ElideNone
+                    }
                 }
             }
 

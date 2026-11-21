@@ -21,6 +21,7 @@ AppWindow {
     minimumHeight: 520
     color: M3.surface
     visible: !startsFullscreen
+    readonly property bool plainRowIcons: true
 
     readonly property bool narrow: width < 880
     readonly property bool startsFullscreen: (startArguments || []).some(argument => String(argument) === "--fullscreen")

@@ -11,6 +11,7 @@ Item {
 
     property bool checked: false
     property string text
+    property bool inverted: false
 
     signal toggled()
 
@@ -51,8 +52,8 @@ Item {
         radius: height / 2
         color: M3.classic
             ? (root.checked ? M3.withAlpha(M3.secondary, 0.5) : M3.withAlpha(M3.surfaceContent, 0.38))
-            : root.checked ? M3.primary : M3.surfaceContainerHighest
-        border.width: root.checked || M3.classic ? 0 : 2
+            : root.inverted ? M3.primaryContent : root.checked ? M3.primary : M3.surfaceContainerHighest
+        border.width: root.checked || root.inverted || M3.classic ? 0 : 2
         border.color: M3.outline
 
         Behavior on color {
@@ -93,6 +94,7 @@ Item {
             radius: diameter / 2
             color: M3.classic
                 ? (root.checked ? M3.secondary : M3.dark ? "#bdbdbd" : "#fafafa")
+                : root.inverted ? (root.checked ? M3.primary : M3.withAlpha(M3.primary, 0.55))
                 : root.checked
                 ? (mouse.containsMouse || mouse.pressed ? M3.primaryContainer : M3.primaryContent)
                 : (mouse.containsMouse || mouse.pressed ? M3.surfaceVariantContent : M3.outline)
@@ -107,7 +109,7 @@ Item {
                 anchors.centerIn: parent
                 size: 16
                 source: "window-close"
-                color: M3.surfaceContainerHighest
+                color: root.inverted ? M3.primaryContent : M3.surfaceContainerHighest
                 opacity: Math.max(0, 1 - root.position * 2)
                 visible: opacity > 0 && !M3.classic
             }
@@ -116,7 +118,7 @@ Item {
                 anchors.centerIn: parent
                 size: 16
                 source: "checkmark"
-                color: M3.primaryContainerContent
+                color: root.inverted ? M3.primaryContent : M3.primaryContainerContent
                 opacity: Math.max(0, root.position * 2 - 1)
                 visible: opacity > 0 && !M3.classic
             }
