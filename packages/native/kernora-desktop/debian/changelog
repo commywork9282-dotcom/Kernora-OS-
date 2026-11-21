@@ -9,6 +9,9 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
   * Settings slider rows show the title, the value below it and one icon
     after the slider, like Android.
   * Dialogs: Cancel is outlined, the main action is filled.
+  * Page headers like Pixel sub-pages: a round back button next to the
+    title, the description below. Navigation items can be drawn as
+    grouped cards.
   * Quick settings tiles change shape like on a Pixel with Android 17: a
     tile that is off is round, a tile that is on becomes a rounded
     rectangle with a springy morph; tiles with details keep a dark body

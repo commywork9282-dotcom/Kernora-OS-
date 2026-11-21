@@ -19,7 +19,7 @@ AppWindow {
     height: 780
     minimumWidth: 380
     minimumHeight: 520
-    color: M3.surfaceContainer
+    color: M3.surface
     visible: !startsFullscreen
 
     readonly property bool narrow: width < 880
@@ -176,7 +176,7 @@ AppWindow {
             id: navigation
 
             Layout.fillHeight: true
-            Layout.preferredWidth: app.narrow ? app.width : 340
+            Layout.preferredWidth: app.narrow ? app.width : 360
             visible: !app.narrow || !app.pageShown
 
             ColumnLayout {
@@ -223,21 +223,35 @@ AppWindow {
                         Item { width: 1; height: 10 }
 
                         Repeater {
-                            model: catalog.categories
-                            delegate: NavigationItem {
+                            model: catalog.groups
+                            delegate: Column {
+                                id: group
                                 required property var modelData
-                                visible: modelData.id !== "account"
-                                height: visible ? implicitHeight : 0
-                                title: modelData.title
-                                subtitle: app.narrow ? modelData.subtitle : ""
-                                icon: modelData.icon
-                                accent: modelData.accent
-                                current: app.currentCategory === modelData.id && !app.narrow
-                                onClicked: app.openCategory(modelData.id, "", {})
+                                width: parent.width
+                                spacing: 2
+                                bottomPadding: 12
+
+                                Repeater {
+                                    model: group.modelData
+                                    delegate: NavigationItem {
+                                        required property int index
+                                        required property string modelData
+                                        readonly property var entry: catalog.category(modelData)
+                                        card: true
+                                        firstInGroup: index === 0
+                                        lastInGroup: index === group.modelData.length - 1
+                                        title: entry ? entry.title : ""
+                                        subtitle: entry ? entry.subtitle : ""
+                                        icon: entry ? entry.icon : ""
+                                        accent: entry ? entry.accent : -1
+                                        current: app.currentCategory === modelData && !app.narrow
+                                        onClicked: app.openCategory(modelData, "", {})
+                                    }
+                                }
                             }
                         }
 
-                        Item { width: 1; height: 16 }
+                        Item { width: 1; height: 4 }
                     }
                 }
 

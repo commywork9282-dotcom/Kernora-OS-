@@ -26,8 +26,8 @@ Item {
     Rectangle {
         id: surface
         anchors.fill: parent
-        radius: M3.classic ? M3.cornerCard : 28
-        color: root.current ? M3.secondaryContainer : M3.surfaceContainerHigh
+        radius: M3.classic ? M3.cornerCard : 20
+        color: root.current ? M3.secondaryContainer : M3.surfaceContainer
         Behavior on color { ColorAnimation { duration: M3.durationShort4 } }
         MStateLayer {
             radius: surface.radius

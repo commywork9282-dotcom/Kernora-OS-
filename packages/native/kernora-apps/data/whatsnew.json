@@ -24,6 +24,17 @@
           "en": "Tiles change shape like on a Pixel: a tile that is off is round, and when you turn it on it springs into a rounded rectangle. In dialogs Cancel is outlined and the main button is filled.",
           "ru": "Плитки меняют форму как на Pixel: выключенная плитка круглая, а при включении упруго превращается в скруглённый прямоугольник. В диалогах «Отмена» с контуром, а главная кнопка залита цветом."
         }
+      },
+      {
+        "icon": "preferences-system",
+        "title": {
+          "en": "Settings like on a Pixel",
+          "ru": "Настройки как на Pixel"
+        },
+        "text": {
+          "en": "Categories sit in grouped cards with a coloured icon and a short description, and pages open with a round back button next to the title.",
+          "ru": "Разделы собраны в карточки с цветным значком и коротким описанием, а у страниц круглая кнопка «назад» рядом с заголовком."
+        }
       }
     ]
   },

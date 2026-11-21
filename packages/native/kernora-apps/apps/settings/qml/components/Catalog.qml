@@ -27,6 +27,15 @@ QtObject {
         { id: "about", title: i18n("About Kernora"), subtitle: i18n("Device name, hardware, legal"), icon: "help-about", accent: 0, page: "AboutPage.qml" }
     ]
 
+    readonly property var groups: [
+        ["network", "bluetooth", "quickshare"],
+        ["display", "sound", "notifications", "appearance"],
+        ["apps", "android"],
+        ["power", "input"],
+        ["accessibility", "privacy"],
+        ["system", "about"]
+    ]
+
     function category(id: string): var {
         return categories.find(c => c.id === id) || null;
     }

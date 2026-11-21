@@ -51,48 +51,63 @@ Item {
                 sourceComponent: root.hero
             }
 
-            RowLayout {
+            Column {
                 id: header
                 width: parent.width
-                spacing: 8
+                spacing: 12
 
-                IconButton {
-                    visible: root.canGoBack && !root.edgeBack
-                    iconName: Qt.application.layoutDirection === Qt.RightToLeft ? "go-next" : "go-previous"
-                    text: (typeof i18nd === "function" ? i18nd("kernora-ui", "Back") : qsTr("Back"))
-                    onClicked: root.back()
-                    Layout.alignment: Qt.AlignTop
-                    Layout.topMargin: 6
-                }
+                RowLayout {
+                    width: parent.width
+                    spacing: 16
 
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 4
+                    Item {
+                        visible: root.canGoBack && !root.edgeBack
+                        Layout.alignment: Qt.AlignVCenter
+                        implicitWidth: 40
+                        implicitHeight: 40
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: width / 2
+                            color: M3.classic ? "transparent" : M3.surfaceContainerHigh
+                        }
+
+                        IconButton {
+                            anchors.centerIn: parent
+                            iconName: Qt.application.layoutDirection === Qt.RightToLeft ? "go-next" : "go-previous"
+                            ink: M3.surfaceContent
+                            text: (typeof i18nd === "function" ? i18nd("kernora-ui", "Back") : qsTr("Back"))
+                            onClicked: root.back()
+                        }
+                    }
+
                     MText {
                         id: bigTitle
                         Layout.fillWidth: true
-                        role: "headlineLarge"
+                        Layout.alignment: Qt.AlignVCenter
+                        role: "headlineMedium"
                         text: root.title
                         wrapMode: Text.Wrap
                         elide: Text.ElideNone
                     }
-                    MText {
-                        Layout.fillWidth: true
-                        role: "bodyLarge"
-                        text: root.subtitle
-                        visible: text.length > 0
-                        color: M3.surfaceVariantContent
-                        wrapMode: Text.Wrap
-                        lineHeightMode: Text.ProportionalHeight
-                        lineHeight: 1.1
+
+                    Loader {
+                        Layout.alignment: Qt.AlignVCenter
+                        active: root.actions !== null
+                        visible: active
+                        sourceComponent: root.actions
                     }
                 }
 
-                Loader {
-                    Layout.alignment: Qt.AlignTop
-                    active: root.actions !== null
-                    visible: active
-                    sourceComponent: root.actions
+                MText {
+                    width: parent.width
+                    role: "bodyLarge"
+                    text: root.subtitle
+                    visible: text.length > 0
+                    color: M3.surfaceVariantContent
+                    wrapMode: Text.Wrap
+                    lineHeightMode: Text.ProportionalHeight
+                    lineHeight: 1.1
                 }
             }
 

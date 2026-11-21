@@ -16,11 +16,17 @@ Item {
     property int accent: -1
     property bool current: false
     property Component leading
+    property bool card: false
+    property bool firstInGroup: true
+    property bool lastInGroup: true
+
+    readonly property real outerRadius: M3.classic ? M3.cornerCard : 20
+    readonly property real innerRadius: M3.classic ? 0 : 4
     signal clicked()
 
     width: parent ? parent.width : implicitWidth
     implicitWidth: 300
-    implicitHeight: subtitle.length > 0 ? 68 : 56
+    implicitHeight: card ? (subtitle.length > 0 ? 72 : 60) : subtitle.length > 0 ? 68 : 56
     activeFocusOnTab: true
 
     Accessible.role: Accessible.PageTab
@@ -39,6 +45,25 @@ Item {
     }
 
     Rectangle {
+        id: cardSurface
+        visible: root.card
+        anchors.fill: parent
+        color: root.current ? M3.secondaryContainer : M3.surfaceContainer
+        topLeftRadius: root.firstInGroup ? root.outerRadius : root.innerRadius
+        topRightRadius: root.firstInGroup ? root.outerRadius : root.innerRadius
+        bottomLeftRadius: root.lastInGroup ? root.outerRadius : root.innerRadius
+        bottomRightRadius: root.lastInGroup ? root.outerRadius : root.innerRadius
+        Behavior on color {
+            enabled: M3.motionScale > 0
+            ColorAnimation {
+                duration: M3.durationShort4
+                easing.type: Easing.Bezier
+                easing.bezierCurve: M3.easingStandard
+            }
+        }
+    }
+    Rectangle {
+        visible: !root.card
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
         height: parent.height
@@ -59,6 +84,10 @@ Item {
         color: "transparent"
         MStateLayer {
             radius: pill.radius
+            topLeftRadius: root.card ? cardSurface.topLeftRadius : pill.radius
+            topRightRadius: root.card ? cardSurface.topRightRadius : pill.radius
+            bottomLeftRadius: root.card ? cardSurface.bottomLeftRadius : pill.radius
+            bottomRightRadius: root.card ? cardSurface.bottomRightRadius : pill.radius
             color: root.current ? M3.secondaryContainerContent : M3.surfaceContent
             hovered: mouse.containsMouse
             pressed: mouse.pressed
@@ -69,9 +98,9 @@ Item {
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 12
+        anchors.leftMargin: root.card ? 16 : 12
         anchors.rightMargin: 16
-        spacing: 14
+        spacing: root.card ? 16 : 14
 
         Loader {
             active: root.leading !== null || root.icon.length > 0
@@ -101,7 +130,7 @@ Item {
     Component {
         id: iconComponent
         IconCircle {
-            size: 36
+            size: root.card ? 40 : 36
             icon: root.icon
             accent: root.accent
         }

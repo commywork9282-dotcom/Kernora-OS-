@@ -2,6 +2,9 @@ kernora-apps (1.1.97) UNRELEASED; urgency=medium
 
   * What's new tells about the Android 17 switches, sliders and tiles.
   * The player's seek bar keeps its size and shows no step dots.
+  * Settings look like on a Pixel: the categories sit in grouped cards
+    with a coloured icon, a title and a short description, on one calm
+    background with the page.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 
