@@ -314,6 +314,7 @@ ICONS: list[tuple[str, bool, str, list[str]]] = [
     ("new_window", False, "actions", ["kernora-new-window"]),
     ("waving_hand", False, "actions", ["kernora-hello"]),
     ("wifi", True, "status", ["kernora-tile-wifi-on"]),
+    ("encrypted", True, "status", ["kernora-tiles-privacy"]),
     ("wifi_off", True, "status", ["kernora-tile-wifi-off"]),
     ("bluetooth", True, "status", ["kernora-tile-bluetooth-on"]),
     ("dark_mode", True, "status", ["kernora-tile-nightlight-on"]),

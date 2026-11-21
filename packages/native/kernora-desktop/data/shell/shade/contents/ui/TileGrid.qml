@@ -24,7 +24,10 @@ Item {
     property var history: []
     property string selected: ""
     property bool placing: false
+    property string dragged: ""
     readonly property bool canUndo: history.length > 0
+
+    signal resetRequested()
 
     onEditingChanged: {
         if (!editing) {
@@ -32,15 +35,23 @@ Item {
         }
         selected = "";
         placing = false;
+        dragged = "";
+        autoSelect.restart();
     }
+    onSelectedChanged: autoSelect.restart()
+    onShownChanged: autoSelect.restart()
+    onDraggedChanged: autoSelect.restart()
 
     property var defaultLayout: [
         ["internet", 2], ["bluetooth", 2], ["sound", 2], ["dark", 2], ["dnd", 2], ["night", 2],
         ["quickshare", 2], ["mic", 1], ["airplane", 1], ["awake", 1], ["screenshot", 1]
     ]
     readonly property real gap: 8
-    readonly property real cell: (width - gap * 3) / 4
+    readonly property real inset: 10
+    readonly property real editTop: 26
+    readonly property real cell: (flow.width - gap * 3) / 4
     readonly property real tileHeight: M3.classic ? 100 : 64
+    readonly property real offerHeight: M3.classic ? 56 : tileHeight
     readonly property var shown: {
         const list = [];
         for (let i = 0; i < layout.count; ++i) {
@@ -65,7 +76,7 @@ Item {
         return result;
     }
 
-    implicitHeight: flow.implicitHeight + (editing ? 16 + spare.implicitHeight : 0)
+    implicitHeight: editing ? spareBox.y + spareBox.height : flow.implicitHeight
 
     Settings {
         id: store
@@ -76,6 +87,17 @@ Item {
 
     ListModel {
         id: layout
+    }
+
+    Timer {
+        id: autoSelect
+        interval: 100
+        onTriggered: {
+            if (!grid.editing || grid.dragged.length > 0 || layout.count === 0 || grid.indexOf(grid.selected) >= 0) {
+                return;
+            }
+            grid.selected = layout.get(0).tileId;
+        }
     }
 
     function load(): void {
@@ -108,13 +130,14 @@ Item {
         grid.history = grid.history.slice(0, -1);
         store.layout = previous;
         store.sync();
+        placing = false;
         load();
     }
 
     function save(): void {
         const entries = [];
-        for (let i = 0; i < visual.items.count; ++i) {
-            const item = visual.items.get(i).model;
+        for (let i = 0; i < layout.count; ++i) {
+            const item = layout.get(i);
             entries.push(item.tileId + ":" + item.span);
         }
         const next = entries.join(",");
@@ -123,7 +146,6 @@ Item {
         }
         store.layout = next;
         store.sync();
-        load();
     }
 
     function reset(): void {
@@ -138,30 +160,60 @@ Item {
     }
 
     function indexOf(id: string): int {
-        for (let i = 0; i < visual.items.count; ++i) {
-            if (visual.items.get(i).model.tileId === id) {
+        for (let i = 0; i < layout.count; ++i) {
+            if (layout.get(i).tileId === id) {
                 return i;
             }
         }
         return -1;
     }
 
-    function resize(id: string): void {
-        for (let i = 0; i < layout.count; ++i) {
-            if (layout.get(i).tileId === id) {
-                layout.setProperty(i, "span", layout.get(i).span === 1 ? 2 : 1);
-            }
+    function setSpan(id: string, span: int): void {
+        const index = indexOf(id);
+        if (index >= 0 && layout.get(index).span !== span) {
+            layout.setProperty(index, "span", span);
         }
-        save();
+    }
+
+    function resize(id: string): void {
+        const index = indexOf(id);
+        if (index >= 0) {
+            layout.setProperty(index, "span", layout.get(index).span === 1 ? 2 : 1);
+            save();
+        }
+    }
+
+    function move(id: string, target: int): void {
+        const from = indexOf(id);
+        const to = Math.max(0, Math.min(layout.count - 1, target));
+        if (from >= 0 && from !== to) {
+            layout.move(from, to, 1);
+        }
     }
 
     function place(id: string, target: int): void {
-        const from = indexOf(id);
-        if (from >= 0 && target >= 0 && from !== target) {
-            visual.items.move(from, target);
-            save();
-        }
+        move(id, target);
+        save();
         placing = false;
+    }
+
+    function placeBefore(id: string, before: int): void {
+        place(id, before > indexOf(id) ? before - 1 : before);
+    }
+
+    function tap(id: string): void {
+        if (placing && selected === id) {
+            placing = false;
+        } else if (placing) {
+            place(selected, indexOf(id));
+        } else {
+            selected = id;
+        }
+    }
+
+    function enterPlacement(id: string): void {
+        selected = id;
+        placing = true;
     }
 
     function removeSelected(): void {
@@ -169,17 +221,42 @@ Item {
         if (index < 0) {
             return;
         }
-        visual.items.remove(index);
-        save();
-        const next = Math.min(index, layout.count - 1);
-        selected = next >= 0 ? layout.get(next).tileId : "";
+        selected = index + 1 < layout.count ? layout.get(index + 1).tileId : index > 0 ? layout.get(index - 1).tileId : "";
         placing = false;
+        layout.remove(index);
+        save();
+    }
+
+    function removeTile(id: string): void {
+        const index = indexOf(id);
+        if (index >= 0) {
+            layout.remove(index);
+            save();
+        }
     }
 
     function add(id: string): void {
+        if (indexOf(id) >= 0) {
+            return;
+        }
         layout.append({ tileId: id, span: 1 });
         save();
         selected = id;
+    }
+
+    function slotBefore(x: real, y: real): int {
+        for (let i = 0; i < tileRepeater.count; ++i) {
+            const item = tileRepeater.itemAt(i);
+            if (!item) {
+                continue;
+            }
+            const above = y < item.y - grid.gap / 2;
+            const sameRow = y >= item.y - grid.gap / 2 && y < item.y + item.height + grid.gap / 2;
+            if (above || (sameRow && x < item.x + item.width / 2)) {
+                return i;
+            }
+        }
+        return layout.count;
     }
 
     Component.onCompleted: load()
@@ -187,6 +264,35 @@ Item {
     function neighbour(slot: Item, step: int): Item {
         const other = tileRepeater.itemAt(slot.visualIndex + step);
         return other && Math.abs(other.y - slot.y) < 1 ? other : null;
+    }
+
+    component Fade: NumberAnimation {
+        duration: M3.durationMedium2
+        easing.type: Easing.Bezier
+        easing.bezierCurve: M3.easingStandard
+    }
+
+    Rectangle {
+        id: currentBox
+        visible: grid.editing
+        y: grid.editTop
+        width: parent.width
+        height: flow.implicitHeight + grid.inset * 2 + grid.gap
+        radius: 28
+        color: M3.withAlpha(M3.primary, 0.15)
+        border.width: 2
+        border.color: M3.primary
+
+        Behavior on height {
+            enabled: grid.editing && M3.motionScale > 0
+            NumberAnimation { duration: M3.durationMedium4; easing.type: Easing.Bezier; easing.bezierCurve: M3.easingEmphasizedDecelerate }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            enabled: grid.placing
+            onClicked: mouse => grid.placeBefore(grid.selected, grid.slotBefore(mouse.x - flow.x, mouse.y - grid.inset))
+        }
     }
 
     DelegateModel {
@@ -201,8 +307,12 @@ Item {
             required property int span
             readonly property int visualIndex: DelegateModel.itemsIndex
             readonly property bool chosen: grid.editing && grid.selected === tileId
+            readonly property bool greyed: grid.editing && grid.placing && !chosen
+            readonly property real spanWidth: M3.classic || span === 1 ? grid.cell : grid.cell * 2 + grid.gap
+            property real stretch: -1
+            property bool outside: false
 
-            width: M3.classic || span === 1 ? grid.cell : grid.cell * 2 + grid.gap
+            width: spanWidth
             height: grid.tileHeight
 
             readonly property real bounce: bounceSpring.value
@@ -245,33 +355,98 @@ Item {
                 }
             }
 
+            NumberAnimation {
+                id: settleStretch
+                target: slot
+                property: "stretch"
+                duration: Math.max(1, Math.round(M3.durationMedium2 * M3.motionScale))
+                easing.type: Easing.Bezier
+                easing.bezierCurve: M3.easingEmphasizedDecelerate
+                onStopped: slot.stretch = -1
+            }
+
             onEntered: drag => {
-                const from = drag.source.visualIndex;
-                if (from !== slot.visualIndex) {
-                    visual.items.move(from, slot.visualIndex);
+                if (drag.source && drag.source.tileId !== undefined && drag.source.tileId !== slot.tileId) {
+                    grid.move(drag.source.tileId, slot.visualIndex);
                 }
+            }
+
+            property bool lifted: false
+
+            function checkOutside(): void {
+                if (!lifted) {
+                    return;
+                }
+                const point = content.mapToItem(currentBox, content.width / 2, content.height / 2);
+                outside = point.x < 0 || point.y < 0 || point.x > currentBox.width || point.y > currentBox.height;
+            }
+
+            function finishLift(): void {
+                if (!lifted) {
+                    return;
+                }
+                const remove = outside;
+                lifted = false;
+                outside = false;
+                grid.dragged = "";
+                if (remove) {
+                    Qt.callLater(grid.removeTile, tileId);
+                } else {
+                    grid.save();
+                }
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                radius: height / 2
+                color: M3.withAlpha(M3.secondary, 0.3)
+                visible: slot.lifted && !slot.outside
             }
 
             Item {
                 id: content
 
-                readonly property int visualIndex: slot.visualIndex
-                width: slot.width
+                readonly property string tileId: slot.tileId
+                width: slot.stretch >= 0 ? slot.stretch : slot.width
                 height: slot.height
-                anchors.horizontalCenter: slot.horizontalCenter
+                anchors.left: slot.left
                 anchors.verticalCenter: slot.verticalCenter
+                opacity: slot.greyed ? 0.4 : 1
+                activeFocusOnTab: grid.editing
+                Accessible.role: Accessible.Button
+                Accessible.name: grid.names[slot.tileId] || slot.tileId
 
-                Drag.active: dragger.active
+                Behavior on opacity { Fade {} }
+
+                Drag.active: slot.lifted
                 Drag.source: content
                 Drag.hotSpot.x: width / 2
                 Drag.hotSpot.y: height / 2
 
+                onXChanged: slot.checkOutside()
+                onYChanged: slot.checkOutside()
+
+                Keys.onReturnPressed: grid.tap(slot.tileId)
+                Keys.onEnterPressed: grid.tap(slot.tileId)
+                Keys.onPressed: event => {
+                    if (!grid.editing) {
+                        return;
+                    }
+                    if (event.key === Qt.Key_M) {
+                        grid.enterPlacement(slot.tileId);
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_R) {
+                        grid.resize(slot.tileId);
+                        event.accepted = true;
+                    }
+                }
+
                 states: State {
-                    when: dragger.active
+                    when: slot.lifted
                     ParentChange { target: content; parent: grid }
                     AnchorChanges {
                         target: content
-                        anchors.horizontalCenter: undefined
+                        anchors.left: undefined
                         anchors.verticalCenter: undefined
                     }
                     PropertyChanges { content.z: 10; content.scale: 1.05 }
@@ -293,68 +468,133 @@ Item {
                     }
                 }
 
+                MStateLayer {
+                    visible: grid.editing && !M3.classic
+                    radius: height / 2
+                    color: M3.surfaceContent
+                    hovered: editMouse.containsMouse || slot.lifted
+                    pressed: editMouse.pressed
+                    pressPoint: Qt.point(editMouse.mouseX, editMouse.mouseY)
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: height / 2
+                    color: "transparent"
+                    border.width: 2
+                    border.color: M3.primary
+                    opacity: slot.chosen && !M3.classic ? 1 : 0
+                    visible: opacity > 0
+                    Behavior on opacity { Fade {} }
+                }
+
                 Rectangle {
                     anchors.fill: parent
                     anchors.margins: -4
                     radius: height / 2
                     color: "transparent"
                     border.width: 2
-                    border.color: M3.primary
-                    visible: slot.chosen && !M3.classic
+                    border.color: M3.secondary
+                    visible: content.activeFocus && grid.editing
                 }
+            }
+
+            MouseArea {
+                id: editMouse
+
+                property point grab
+
+                anchors.fill: parent
+                visible: grid.editing
+                hoverEnabled: true
+                preventStealing: slot.lifted
+                pressAndHoldInterval: 400
+                cursorShape: slot.lifted ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                onClicked: grid.tap(slot.tileId)
+                onDoubleClicked: {
+                    if (!grid.placing) {
+                        grid.enterPlacement(slot.tileId);
+                    }
+                }
+                onPressAndHold: mouse => {
+                    grid.selected = slot.tileId;
+                    grid.placing = false;
+                    grid.dragged = slot.tileId;
+                    const pointer = mapToItem(grid, mouse.x, mouse.y);
+                    const corner = slot.mapToItem(grid, 0, 0);
+                    grab = Qt.point(pointer.x - corner.x, pointer.y - corner.y);
+                    slot.outside = false;
+                    slot.lifted = true;
+                }
+                onPositionChanged: mouse => {
+                    if (!slot.lifted) {
+                        return;
+                    }
+                    const pointer = mapToItem(grid, mouse.x, mouse.y);
+                    content.x = pointer.x - grab.x;
+                    content.y = pointer.y - grab.y;
+                }
+                onReleased: slot.finishLift()
+                onCanceled: slot.finishLift()
+            }
+
+            Rectangle {
+                id: handle
+                readonly property bool shown: slot.chosen && !grid.placing && !slot.lifted && !M3.classic
+                x: content.width - 2 - width / 2
+                y: (slot.height - height) / 2
+                width: shown ? 8 : 0
+                height: shown ? 16 : 0
+                radius: Math.min(width, height) / 2
+                color: M3.primary
+                visible: width > 0.5
+
+                Behavior on width { Fade {} }
+                Behavior on height { Fade {} }
 
                 MouseArea {
-                    anchors.fill: parent
-                    visible: grid.editing
-                    cursorShape: dragger.active ? Qt.ClosedHandCursor : Qt.PointingHandCursor
-                    onClicked: {
-                        if (grid.placing && grid.selected !== slot.tileId) {
-                            grid.place(grid.selected, slot.visualIndex);
-                        } else if (grid.selected === slot.tileId) {
-                            grid.placing = !grid.placing;
-                        } else {
-                            grid.selected = slot.tileId;
-                            grid.placing = false;
-                        }
+                    anchors.centerIn: parent
+                    width: 48
+                    height: 48
+                    enabled: handle.shown
+                    hoverEnabled: true
+                    preventStealing: true
+                    cursorShape: Qt.SizeHorCursor
+                    Accessible.role: Accessible.Button
+                    Accessible.name: i18n("Toggle tile size")
+                    property real startX: 0
+                    property real startWidth: 0
+                    property bool moved: false
+                    onPressed: mouse => {
+                        settleStretch.stop();
+                        startX = mapToItem(grid, mouse.x, mouse.y).x;
+                        startWidth = slot.spanWidth;
+                        moved = false;
                     }
-                }
-
-                DragHandler {
-                    id: dragger
-                    enabled: grid.editing
-                    onActiveChanged: {
-                        if (active) {
-                            grid.selected = slot.tileId;
-                            grid.placing = false;
-                        } else {
-                            grid.save();
+                    onPositionChanged: mouse => {
+                        if (!pressed) {
+                            return;
                         }
-                    }
-                }
-
-                Rectangle {
-                    id: handle
-                    visible: slot.chosen && !M3.classic && !dragger.active
-                    x: parent.width - width / 2
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 8
-                    height: 16
-                    radius: 4
-                    color: M3.primary
-
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -12
-                        cursorShape: Qt.SizeHorCursor
-                        property real startX: 0
-                        onPressed: mouse => startX = mouse.x
-                        onReleased: mouse => {
-                            const moved = mouse.x - startX;
-                            if (Math.abs(moved) < 4 || (moved > grid.cell / 3 && slot.span === 1) || (moved < -grid.cell / 3 && slot.span === 2)) {
-                                grid.resize(slot.tileId);
-                            }
+                        const shift = mapToItem(grid, mouse.x, mouse.y).x - startX;
+                        if (!moved && Math.abs(shift) < 6) {
+                            return;
                         }
+                        moved = true;
+                        const small = grid.cell;
+                        const large = grid.cell * 2 + grid.gap;
+                        slot.stretch = Math.max(small, Math.min(large, startWidth + shift));
+                        grid.setSpan(slot.tileId, slot.stretch > (small + large) / 2 ? 2 : 1);
                     }
+                    onReleased: {
+                        if (!moved) {
+                            grid.resize(slot.tileId);
+                            return;
+                        }
+                        grid.save();
+                        settleStretch.to = slot.spanWidth;
+                        settleStretch.restart();
+                    }
+                    onCanceled: slot.stretch = -1
                 }
             }
         }
@@ -362,7 +602,9 @@ Item {
 
     Flow {
         id: flow
-        width: parent.width
+        x: grid.editing ? grid.inset : 0
+        y: grid.editing ? grid.editTop + grid.inset : 0
+        width: parent.width - x * 2
         spacing: grid.gap
 
         move: Transition {
@@ -380,138 +622,215 @@ Item {
         }
     }
 
-    Rectangle {
-        id: spare
+    Item {
+        id: spareBox
         visible: grid.editing
-        anchors.top: flow.bottom
-        anchors.topMargin: 16
+        y: currentBox.y + currentBox.height + 10
         width: parent.width
-        implicitHeight: spareColumn.implicitHeight + 16
-        radius: 28
-        color: M3.dark ? M3.surfaceContainerLow : M3.surfaceContainerLowest
+        height: grid.placing ? 200 : spareColumn.implicitHeight
+
+        Behavior on height {
+            enabled: grid.editing && M3.motionScale > 0
+            NumberAnimation { duration: M3.durationMedium4; easing.type: Easing.Bezier; easing.bezierCurve: M3.easingEmphasizedDecelerate }
+        }
 
         Column {
             id: spareColumn
-            y: 8
             width: parent.width
+            spacing: 10
+            opacity: grid.placing ? 0 : 1
+            visible: opacity > 0
 
-            Repeater {
-                model: grid.groups
-                delegate: Column {
-                    id: section
-                    required property var modelData
-                    required property int index
-                    width: spareColumn.width
-                    topPadding: 16
-                    bottomPadding: 12
+            Behavior on opacity { Fade {} }
 
-                    Rectangle {
-                        visible: section.index > 0
-                        x: 0
-                        y: 0
-                        width: parent.width
-                        height: 1
-                        color: M3.outlineVariant
-                    }
+            Column {
+                width: parent.width
+                spacing: 2
 
-                    Row {
-                        x: 16
-                        spacing: 8
-                        height: 32
-                        visible: section.modelData.name.length > 0
-                        MIcon {
-                            anchors.verticalCenter: parent.verticalCenter
-                            size: 20
-                            source: section.modelData.icon
-                            color: M3.surfaceContent
-                        }
-                        MText {
-                            anchors.verticalCenter: parent.verticalCenter
-                            role: "titleMedium"
-                            font.weight: Font.DemiBold
-                            color: M3.surfaceContent
-                            text: section.modelData.name
-                        }
-                    }
+                Repeater {
+                    model: grid.groups
+                    delegate: Rectangle {
+                        id: section
 
-                    Grid {
-                        x: 8
-                        columns: 4
-                        rowSpacing: 8
-                        topPadding: 12
-                        width: parent.width - 16
+                        required property var modelData
+                        required property int index
+                        readonly property real offerWidth: (sectionColumn.width - grid.gap * 3) / 4
+                        readonly property bool first: index === 0
+                        readonly property bool last: !first && index === grid.groups.length - 1
 
-                        Repeater {
-                            model: section.modelData.tiles
-                            delegate: Item {
-                                id: offer
-                                required property string modelData
-                                readonly property bool added: grid.shown.includes(modelData)
-                                width: (spareColumn.width - 16) / 4
-                                height: circle.height + 8 + label.implicitHeight + 4
+                        width: spareColumn.width
+                        height: sectionColumn.implicitHeight + 32
+                        color: M3.withAlpha(M3.surface, 0.32)
+                        topLeftRadius: first ? 28 : 0
+                        topRightRadius: first ? 28 : 0
+                        bottomLeftRadius: last ? 28 : 0
+                        bottomRightRadius: last ? 28 : 0
 
-                                Rectangle {
-                                    id: circle
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    width: 56
-                                    height: 56
-                                    radius: 28
-                                    color: M3.dark ? M3.surfaceContainerHigh : M3.surfaceContainer
-                                    opacity: offer.added ? 0.38 : 1
+                        Column {
+                            id: sectionColumn
+                            x: 16
+                            y: 16
+                            width: section.width - 32
+                            spacing: 16
+
+                            Item {
+                                width: parent.width
+                                height: header.height + 16
+                                visible: section.modelData.name.length > 0
+
+                                Row {
+                                    id: header
+                                    spacing: 8
 
                                     MIcon {
-                                        anchors.centerIn: parent
+                                        anchors.verticalCenter: parent.verticalCenter
                                         size: 24
-                                        source: grid.icons[offer.modelData] || "configure"
+                                        source: section.modelData.icon
                                         color: M3.surfaceContent
                                     }
-                                    MStateLayer {
-                                        radius: circle.radius
+                                    MText {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        role: "titleMediumEmphasized"
                                         color: M3.surfaceContent
-                                        hovered: offerMouse.containsMouse && !offer.added
-                                        pressed: offerMouse.pressed && !offer.added
-                                        pressPoint: Qt.point(offerMouse.mouseX, offerMouse.mouseY)
+                                        text: section.modelData.name
                                     }
                                 }
-                                Rectangle {
-                                    visible: !offer.added
-                                    x: circle.x + circle.width - width / 2 - 4
-                                    y: circle.y - height / 2 + 4
-                                    width: 24
-                                    height: 24
-                                    radius: 12
-                                    color: M3.primary
-                                    MIcon {
-                                        anchors.centerIn: parent
-                                        size: 16
-                                        source: "list-add"
-                                        color: M3.primaryContent
+                            }
+
+                            Grid {
+                                columns: 4
+                                columnSpacing: grid.gap
+                                rowSpacing: 16
+
+                                Repeater {
+                                    model: section.modelData.tiles
+                                    delegate: Item {
+                                        id: offer
+
+                                        required property string modelData
+                                        readonly property bool added: grid.shown.includes(modelData)
+
+                                        width: section.offerWidth
+                                        height: offerTile.height + 8 + offerLabel.implicitHeight
+                                        opacity: added ? 0.38 : 1
+
+                                        Behavior on opacity { Fade {} }
+
+                                        Rectangle {
+                                            id: offerTile
+                                            width: parent.width
+                                            height: grid.offerHeight
+                                            radius: height / 2
+                                            color: M3.surface
+
+                                            MIcon {
+                                                anchors.centerIn: parent
+                                                size: 24
+                                                source: grid.icons[offer.modelData] || "configure"
+                                                color: M3.surfaceContent
+                                            }
+                                            MStateLayer {
+                                                radius: offerTile.radius
+                                                color: M3.surfaceContent
+                                                hovered: offerMouse.containsMouse && !offer.added
+                                                pressed: offerMouse.pressed && !offer.added
+                                                pressPoint: Qt.point(offerMouse.mouseX, offerMouse.mouseY)
+                                            }
+                                            MouseArea {
+                                                id: offerMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                enabled: !offer.added
+                                                cursorShape: Qt.PointingHandCursor
+                                                Accessible.role: Accessible.Button
+                                                Accessible.name: i18n("Add %1 to the last position", offerLabel.text)
+                                                onClicked: grid.add(offer.modelData)
+                                            }
+                                        }
+
+                                        MText {
+                                            id: offerLabel
+                                            anchors.top: offerTile.bottom
+                                            anchors.topMargin: 8
+                                            width: parent.width
+                                            horizontalAlignment: Text.AlignHCenter
+                                            wrapMode: Text.Wrap
+                                            maximumLineCount: 2
+                                            elide: Text.ElideRight
+                                            role: "labelMedium"
+                                            color: M3.surfaceContent
+                                            text: grid.names[offer.modelData] || offer.modelData
+                                        }
+
+                                        Rectangle {
+                                            readonly property real arc: offerTile.height / 2
+                                            x: offerTile.width - arc + arc * Math.cos(-0.8) - 4 - width / 2
+                                            y: arc + arc * Math.sin(-0.8) + 4 - height / 2
+                                            width: 24
+                                            height: 24
+                                            radius: 12
+                                            color: M3.primary
+                                            opacity: offer.added ? 0 : 1
+
+                                            Behavior on opacity { Fade {} }
+
+                                            MIcon {
+                                                anchors.centerIn: parent
+                                                size: 16
+                                                source: "list-add"
+                                                color: M3.primaryContent
+                                            }
+                                            MouseArea {
+                                                anchors.centerIn: parent
+                                                width: 48
+                                                height: 48
+                                                enabled: !offer.added
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: grid.add(offer.modelData)
+                                            }
+                                        }
                                     }
-                                }
-                                MText {
-                                    id: label
-                                    anchors.top: circle.bottom
-                                    anchors.topMargin: 8
-                                    width: parent.width
-                                    horizontalAlignment: Text.AlignHCenter
-                                    wrapMode: Text.Wrap
-                                    maximumLineCount: 2
-                                    elide: Text.ElideRight
-                                    role: "bodySmall"
-                                    color: M3.surfaceContent
-                                    opacity: offer.added ? 0.38 : 1
-                                    text: grid.names[offer.modelData] || offer.modelData
-                                }
-                                MouseArea {
-                                    id: offerMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    enabled: !offer.added
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: grid.add(offer.modelData)
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            Item {
+                width: parent.width
+                height: resetButton.height + 32
+
+                Rectangle {
+                    id: resetButton
+                    anchors.centerIn: parent
+                    width: Math.max(58, resetLabel.implicitWidth + 24)
+                    height: 40
+                    radius: height / 2
+                    color: M3.primary
+                    Accessible.role: Accessible.Button
+                    Accessible.name: resetLabel.text
+
+                    MText {
+                        id: resetLabel
+                        anchors.centerIn: parent
+                        role: "labelLarge"
+                        color: M3.primaryContent
+                        text: i18n("Reset")
+                    }
+                    MStateLayer {
+                        radius: resetButton.radius
+                        color: M3.primaryContent
+                        hovered: resetMouse.containsMouse
+                        pressed: resetMouse.pressed
+                        pressPoint: Qt.point(resetMouse.mouseX, resetMouse.mouseY)
+                    }
+                    MouseArea {
+                        id: resetMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: grid.resetRequested()
                     }
                 }
             }

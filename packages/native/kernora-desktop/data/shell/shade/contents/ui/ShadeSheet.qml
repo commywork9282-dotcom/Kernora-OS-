@@ -38,7 +38,10 @@ Item {
     }
     readonly property real cornerRadius: surface.radius
     property bool editing: false
+    property bool confirmReset: false
     readonly property bool googlebook: fromTop
+    readonly property Item editGrid: googlebook ? (quickLoader.item ? quickLoader.item.grid : null) : tileGrid
+    readonly property bool editShown: editing && detail.length === 0
 
     onProgressChanged: {
         if (progress <= 0) {
@@ -46,13 +49,38 @@ Item {
             editing = false;
         }
     }
+    onEditingChanged: {
+        confirmReset = false;
+        scroller.contentY = 0;
+        if (M3.motionScale > 0) {
+            bodyFade.restart();
+        }
+    }
+
+    Connections {
+        target: root.editGrid
+        function onResetRequested(): void {
+            root.confirmReset = true;
+        }
+    }
+
+    NumberAnimation {
+        id: bodyFade
+        targets: [scroller, editBar]
+        property: "opacity"
+        from: 0
+        to: 1
+        duration: Math.round(500 * M3.motionScale)
+        easing.type: Easing.Bezier
+        easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+    }
 
     function scrollToTop(): void {
         scroller.contentY = 0;
     }
 
     implicitWidth: googlebook ? 448 : 412
-    implicitHeight: handleArea.height + content.implicitHeight + 16
+    implicitHeight: handleArea.height + (editShown ? editBar.fullHeight : 0) + content.implicitHeight + 16
 
     function stage(start: real): real {
         const t = Math.max(0, Math.min(1, (progress - start) / (1 - start)));
@@ -104,15 +132,29 @@ Item {
         }
     }
 
+    EditTopBar {
+        id: editBar
+        anchors.top: handleArea.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.leftMargin: 16
+        anchors.rightMargin: 16
+        visible: root.editShown
+        height: visible ? implicitHeight : 0
+        grid: root.editGrid
+        collapsed: Math.max(0, scroller.contentY)
+        onBack: root.editing = false
+    }
+
     Flickable {
         id: scroller
-        anchors.top: handleArea.bottom
+        anchors.top: editBar.visible ? editBar.bottom : handleArea.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 16
         contentWidth: width
-        contentHeight: content.implicitHeight
+        contentHeight: content.implicitHeight + content.y
         interactive: contentHeight > height + 1
         clip: interactive
         boundsBehavior: Flickable.StopAtBounds
@@ -120,6 +162,7 @@ Item {
         ColumnLayout {
             id: content
             x: 16
+            y: root.editShown ? Math.min(editBar.expandedHeight, Math.max(0, scroller.contentY)) : 0
             width: scroller.width - 32
             spacing: 16
 
@@ -134,6 +177,7 @@ Item {
             }
 
             Loader {
+                id: quickLoader
                 Layout.fillWidth: true
                 active: root.googlebook
                 visible: active && root.detail.length === 0
@@ -150,6 +194,7 @@ Item {
 
             RowLayout {
                 Layout.fillWidth: true
+                visible: !root.editing
                 spacing: 4
                 opacity: root.stage(0.15)
 
@@ -222,6 +267,7 @@ Item {
 
             Item {
                 Layout.fillWidth: true
+                visible: !root.editing
                 Layout.preferredHeight: powerButton.checked ? sessionFlow.implicitHeight : 0
                 Layout.topMargin: powerButton.checked ? 0 : -16
                 clip: true
@@ -297,6 +343,7 @@ Item {
 
             ColumnLayout {
                 Layout.fillWidth: true
+                visible: !root.editing
                 spacing: 4
                 opacity: root.stage(0.3)
                 transform: Translate { y: (1 - root.stage(0.3)) * 24 }
@@ -341,40 +388,107 @@ Item {
                 categories: [
                     { name: i18n("Connectivity"), icon: "network-wireless-on", tiles: ["internet", "bluetooth", "airplane", "quickshare"] },
                     { name: i18n("Utilities"), icon: "configure", tiles: ["dnd", "screenshot", "sound", "awake"] },
-                    { name: i18n("Display"), icon: "kernora-brightness", tiles: ["dark", "night"] },
-                    { name: i18n("Privacy"), icon: "preferences-security", tiles: ["mic"] }
+                    { name: i18n("Display"), icon: "display-brightness", tiles: ["dark", "night"] },
+                    { name: i18n("Privacy"), icon: "kernora-tiles-privacy", tiles: ["mic"] }
                 ]
                 opacity: root.stage(0.45)
                 transform: Translate { y: (1 - root.stage(0.45)) * 32 }
             }
 
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.bottomMargin: 8
-                visible: root.editing
-                spacing: 8
-                Item { Layout.fillWidth: true }
-                MButton {
-                    variant: "text"
-                    text: i18n("Reset")
-                    onClicked: tileGrid.reset()
-                }
-                MButton {
-                    variant: "filled"
-                    text: i18n("Done")
-                    onClicked: root.editing = false
-                }
-            }
-
             MediaCard {
                 Layout.fillWidth: true
                 Layout.bottomMargin: 8
-                visible: root.backend.mediaActive
+                visible: root.backend.mediaActive && !root.editing
                 backend: root.backend
                 opacity: root.stage(0.6)
                 transform: Translate { y: (1 - root.stage(0.6)) * 40 }
                 onRequestClose: root.requestClose()
             }
+            }
+        }
+    }
+
+    Item {
+        id: resetDialog
+        anchors.fill: parent
+        z: 30
+        opacity: root.confirmReset ? 1 : 0
+        visible: opacity > 0
+
+        Behavior on opacity {
+            NumberAnimation { duration: M3.durationShort4; easing.type: Easing.Bezier; easing.bezierCurve: M3.easingStandard }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: surface.radius
+            color: Qt.rgba(0, 0, 0, 0.32)
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: root.confirmReset = false
+            }
+        }
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.max(280, Math.min(parent.width - 48, 560))
+            height: dialogColumn.implicitHeight + 24 + 18
+            radius: 28
+            color: M3.surfaceContainerHigh
+            scale: 0.9 + 0.1 * resetDialog.opacity
+
+            MouseArea {
+                anchors.fill: parent
+            }
+
+            ColumnLayout {
+                id: dialogColumn
+                x: 24
+                y: 24
+                width: parent.width - 48
+                spacing: 0
+
+                MText {
+                    Layout.fillWidth: true
+                    role: "headlineSmall"
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: i18n("Reset all tiles?")
+                }
+                MText {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 16
+                    role: "bodyMedium"
+                    color: M3.surfaceVariantContent
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: i18n("All Quick Settings tiles will reset to the device’s original settings")
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 32
+                    spacing: 8
+
+                    Item {
+                        Layout.fillWidth: true
+                    }
+                    MButton {
+                        variant: "text"
+                        text: i18n("Cancel")
+                        onClicked: root.confirmReset = false
+                    }
+                    MButton {
+                        variant: "filled"
+                        text: i18n("OK")
+                        onClicked: {
+                            if (root.editGrid) {
+                                root.editGrid.reset();
+                            }
+                            root.confirmReset = false;
+                        }
+                    }
+                }
             }
         }
     }

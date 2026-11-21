@@ -154,15 +154,18 @@ Item {
     readonly property bool split: hasDetails && !compact && available
     readonly property color offColor: M3.dark ? M3.surfaceContainer : M3.surfaceContainerLowest
     readonly property bool filled: on && (compact || !split)
-    readonly property color bodyColor: googlebook ? (filled ? M3.primary : offColor)
+    readonly property color bodyColor: editLook ? M3.surface
+                                     : googlebook ? (filled ? M3.primary : offColor)
                                      : compact ? (on ? M3.primary : M3.surfaceContainerHighest)
                                                : (on ? M3.primaryContainer : M3.surfaceContainerHighest)
-    readonly property color bodyContent: googlebook ? (filled ? M3.primaryContent : M3.surfaceContent)
+    readonly property color bodyContent: editLook ? M3.surfaceContent
+                                       : googlebook ? (filled ? M3.primaryContent : M3.surfaceContent)
                                        : compact ? (on ? M3.primaryContent : M3.surfaceContent)
                                                  : (on ? M3.primaryContainerContent : M3.surfaceContent)
     readonly property color bodySupporting: googlebook ? (filled ? M3.withAlpha(M3.primaryContent, 0.8) : M3.surfaceVariantContent)
                                           : on ? bodyContent : M3.surfaceVariantContent
-    readonly property color iconBoxColor: on ? M3.primary : googlebook ? M3.withAlpha(M3.primary, 0) : M3.withAlpha(M3.surfaceContent, 0.1)
+    readonly property color iconBoxColor: editLook ? (hasDetails ? M3.withAlpha(M3.surfaceContent, 0.1) : M3.withAlpha(M3.surfaceContent, 0))
+                                        : on ? M3.primary : googlebook ? M3.withAlpha(M3.primary, 0) : M3.withAlpha(M3.surfaceContent, 0.1)
     readonly property color iconColor: compact ? bodyContent : googlebook ? (split ? (on ? M3.primaryContent : M3.surfaceContent) : bodyContent)
                                                  : on ? M3.primaryContent : M3.surfaceContent
 
@@ -174,7 +177,7 @@ Item {
         readonly property real rest: height / 2 + ((root.googlebook ? Math.round(height * 0.3) : 20) - height / 2) * onMorph.value
         radius: Math.max(0, rest + (14 - rest) * bodyPress.value)
         color: root.bodyColor
-        opacity: root.available ? 1 : 0.5
+        opacity: root.available || root.editLook ? 1 : 0.5
 
         Behavior on color {
             ColorAnimation {
@@ -195,7 +198,7 @@ Item {
 
         Rectangle {
             id: iconBox
-            visible: !root.compact && (!root.googlebook || root.split)
+            visible: !root.compact && (!root.googlebook || root.split || (root.editLook && root.hasDetails))
             x: root.googlebook ? 8 : 12
             anchors.verticalCenter: parent.verticalCenter
             width: root.googlebook ? 48 : 40
@@ -292,7 +295,7 @@ Item {
                 text: root.subtitle
                 color: root.bodySupporting
                 opacity: root.on ? 0.85 : 1
-                visible: text.length > 0
+                visible: text.length > 0 && !root.editLook
             }
         }
 
@@ -302,7 +305,7 @@ Item {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             width: 36
-            visible: root.split && !root.googlebook
+            visible: root.split && !root.googlebook && !root.editLook
 
             MIcon {
                 anchors.centerIn: parent

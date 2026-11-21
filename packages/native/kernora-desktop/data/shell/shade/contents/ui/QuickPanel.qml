@@ -18,7 +18,7 @@ ColumnLayout {
     required property QtObject backend
     required property Item sheet
 
-    property bool confirmReset: false
+    readonly property alias grid: tileGrid
     property string versionText: ""
 
     spacing: 12
@@ -37,13 +37,6 @@ ColumnLayout {
             const lines = String(data.stdout || "").trim().split("\n");
             panel.versionText = lines.length > 1 ? i18nc("system name and build", "%1 (%2)", lines[0], lines[1]) : lines[0];
             disconnectSource(source);
-        }
-    }
-
-    Connections {
-        target: panel.sheet
-        function onEditingChanged(): void {
-            panel.confirmReset = false;
         }
     }
 
@@ -128,118 +121,6 @@ ColumnLayout {
         }
     }
 
-    RowLayout {
-        Layout.fillWidth: true
-        visible: panel.sheet.editing
-        spacing: 8
-
-        Rectangle {
-            Layout.preferredWidth: 40
-            Layout.preferredHeight: 40
-            radius: 20
-            color: M3.surfaceContainerHighest
-            MIcon {
-                anchors.centerIn: parent
-                size: 24
-                source: "go-previous"
-                color: M3.surfaceContent
-            }
-            MStateLayer {
-                radius: 20
-                color: M3.surfaceContent
-                hovered: backMouse.containsMouse
-                pressed: backMouse.pressed
-                pressPoint: Qt.point(backMouse.mouseX, backMouse.mouseY)
-            }
-            MouseArea {
-                id: backMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                Accessible.role: Accessible.Button
-                Accessible.name: i18n("Done")
-                onClicked: panel.sheet.editing = false
-            }
-        }
-        MText {
-            Layout.fillWidth: true
-            Layout.leftMargin: 4
-            role: "titleLarge"
-            text: i18n("Edit tiles")
-            elide: Text.ElideRight
-        }
-        Rectangle {
-            Layout.preferredWidth: 40
-            Layout.preferredHeight: 40
-            radius: 20
-            visible: tileGrid.canUndo
-            color: M3.surfaceContainerHighest
-            MIcon {
-                anchors.centerIn: parent
-                size: 24
-                source: "edit-undo"
-                color: M3.surfaceContent
-            }
-            MStateLayer {
-                radius: 20
-                color: M3.surfaceContent
-                hovered: undoMouse.containsMouse
-                pressed: undoMouse.pressed
-                pressPoint: Qt.point(undoMouse.mouseX, undoMouse.mouseY)
-            }
-            MouseArea {
-                id: undoMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                Accessible.role: Accessible.Button
-                Accessible.name: i18n("Undo")
-                onClicked: tileGrid.undo()
-            }
-        }
-        Rectangle {
-            id: removePill
-            readonly property bool active: tileGrid.selected.length > 0
-            Layout.preferredWidth: removeLabel.implicitWidth + 32
-            Layout.preferredHeight: 40
-            radius: 20
-            color: active ? M3.primary : M3.withAlpha(M3.surfaceContent, 0.1)
-            Behavior on color { ColorAnimation { duration: M3.durationShort4 } }
-            MText {
-                id: removeLabel
-                anchors.centerIn: parent
-                role: "labelLarge"
-                color: removePill.active ? M3.primaryContent : M3.withAlpha(M3.surfaceContent, 0.38)
-                text: i18n("Remove")
-            }
-            MStateLayer {
-                radius: 20
-                color: M3.primaryContent
-                hovered: removeMouse.containsMouse && removePill.active
-                pressed: removeMouse.pressed && removePill.active
-                pressPoint: Qt.point(removeMouse.mouseX, removeMouse.mouseY)
-            }
-            MouseArea {
-                id: removeMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                enabled: removePill.active
-                cursorShape: Qt.PointingHandCursor
-                onClicked: tileGrid.removeSelected()
-            }
-        }
-    }
-
-    MText {
-        Layout.fillWidth: true
-        visible: panel.sheet.editing
-        horizontalAlignment: Text.AlignHCenter
-        wrapMode: Text.Wrap
-        role: "bodyMedium"
-        color: M3.surfaceVariantContent
-        text: tileGrid.placing ? i18n("Tap to position the tile") : i18n("Select tiles to rearrange and resize")
-    }
-
     ColumnLayout {
         Layout.fillWidth: true
         visible: !panel.sheet.editing
@@ -319,67 +200,9 @@ ColumnLayout {
         categories: [
             { name: i18n("Connectivity"), icon: "network-wireless-on", tiles: ["internet", "bluetooth", "airplane", "quickshare"] },
             { name: i18n("Utilities"), icon: "configure", tiles: ["dnd", "screenshot", "sound", "keyboard", "awake"] },
-            { name: i18n("Display"), icon: "kernora-brightness", tiles: ["dark", "night"] },
-            { name: i18n("Privacy"), icon: "preferences-security", tiles: ["mic"] }
+            { name: i18n("Display"), icon: "display-brightness", tiles: ["dark", "night"] },
+            { name: i18n("Privacy"), icon: "kernora-tiles-privacy", tiles: ["mic"] }
         ]
-    }
-
-    MButton {
-        Layout.alignment: Qt.AlignHCenter
-        visible: panel.sheet.editing && !panel.confirmReset
-        variant: "tonal"
-        text: i18n("Reset")
-        onClicked: panel.confirmReset = true
-    }
-
-    Rectangle {
-        Layout.fillWidth: true
-        Layout.preferredHeight: confirmColumn.implicitHeight + 32
-        visible: panel.sheet.editing && panel.confirmReset
-        radius: 24
-        color: M3.dark ? M3.surfaceContainer : M3.surfaceContainerLowest
-
-        ColumnLayout {
-            id: confirmColumn
-            anchors.fill: parent
-            anchors.margins: 16
-            spacing: 8
-
-            MText {
-                Layout.fillWidth: true
-                role: "headlineSmall"
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                text: i18n("Reset all tiles?")
-            }
-            MText {
-                Layout.fillWidth: true
-                role: "bodyMedium"
-                color: M3.surfaceVariantContent
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                text: i18n("Quick settings will get back the original set of tiles.")
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Item {
-                    Layout.fillWidth: true
-                }
-                MButton {
-                    variant: "text"
-                    text: i18n("Cancel")
-                    onClicked: panel.confirmReset = false
-                }
-                MButton {
-                    variant: "filled"
-                    text: i18n("OK")
-                    onClicked: {
-                        tileGrid.reset();
-                        panel.confirmReset = false;
-                    }
-                }
-            }
-        }
     }
 
     MText {
