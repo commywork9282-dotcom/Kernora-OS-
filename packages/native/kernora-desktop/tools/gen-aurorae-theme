@@ -16,18 +16,23 @@ SYMBOLS = TOOLS.parent / "data" / "symbols"
 
 THEME = "kernora" + design.COLOUR_SLUG + ("" if design.GENERATION == "md3" else f"-{design.GENERATION}")
 
-TITLE = 32
+ANDROID = design.GENERATION == "md3"
+TITLE = 40 if ANDROID else 32
 TITLE_EDGE = 0
 RADIUS = design.corner("window")
 PAD_SIDE = 20
 PAD_TOP = 20
 PAD_BOTTOM = 40
-BUTTON = 32
-GLYPH = 18
+BUTTON = 44 if ANDROID else 32
+BUTTON_H = 40 if ANDROID else 32
+GLYPH = 24 if ANDROID else 18
 HIGHLIGHT = 13
-ICON = 20
-BUTTON_SPACING = 0
+ICON = 24 if ANDROID else 20
+BUTTON_SPACING = 8 if ANDROID else 0
 EDGE = 6
+EDGE_LEFT = 18 if ANDROID else EDGE
+EDGE_RIGHT = 8 if ANDROID else EDGE
+TITLE_GAP = 8 if ANDROID else 4
 ANIMATION = 150
 
 SHADOW_ACTIVE = 0.50
@@ -170,18 +175,37 @@ def frame(doc: Doc, prefix: str, ox: float, oy: float, bar: str, body: str, shad
     doc.element(f"{prefix}-bottomright", ox + LEFT + span, y, LEFT, PAD_BOTTOM, corner_bottom(ox + LEFT + span, True))
 
 
+def blend(base: str, over: str, amount: float) -> str:
+    a = [int(base[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(over[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * amount):02x}" for x, y in zip(a, b))
+
+
+def header(roles: dict[str, str]) -> dict:
+    dark = roles is design.DARK
+    if not ANDROID:
+        return {"active": roles["surfaceContainer"], "inactive": roles["surfaceContainerLow"],
+                "fg": roles["onSurface"], "inactive_fg": roles["onSurfaceVariant"], "fade": 1.0}
+    fg = roles["onSurface"] if dark else roles["onSecondaryContainer"]
+    inactive = roles["surfaceDim"] if dark else roles["surfaceContainerLow"]
+    fade = 0.55 if dark else 0.65
+    return {"active": roles["surfaceContainerHigh"] if dark else roles["secondaryContainer"],
+            "inactive": inactive, "fg": fg, "inactive_fg": blend(inactive, fg, fade), "fade": fade}
+
+
 def decoration(roles: dict[str, str]) -> str:
     doc = Doc()
     body = roles["surface"]
+    bars = header(roles)
     height = TOP + 16 + PAD_BOTTOM + 20
-    frame(doc, "decoration", 0, 0, roles["surfaceContainer"], body, SHADOW_ACTIVE)
-    frame(doc, "decoration-inactive", 0, height, roles["surfaceContainerLow"], body, SHADOW_INACTIVE)
+    frame(doc, "decoration", 0, 0, bars["active"], body, SHADOW_ACTIVE)
+    frame(doc, "decoration-inactive", 0, height, bars["inactive"], body, SHADOW_INACTIVE)
     for hint in ("hint-stretch-borders", "decoration-hint-stretch-borders",
                  "decoration-inactive-hint-stretch-borders"):
         doc.element(hint, 0, 3 * height, 4, 4, "")
     y = 2 * height
-    for prefix, colour in (("decoration-maximized", roles["surfaceContainer"]),
-                           ("decoration-maximized-inactive", roles["surfaceContainerLow"])):
+    for prefix, colour in (("decoration-maximized", bars["active"]),
+                           ("decoration-maximized-inactive", bars["inactive"])):
         doc.element(f"{prefix}-center", 0, y, 16, BAR, rect(0, y, 16, BAR, colour))
         y += BAR + 20
     return doc.render()
@@ -195,36 +219,56 @@ def symbol_path(name: str) -> str:
 def glyph(name: str, x: float, y: float, colour: str, opacity: float = 1.0) -> str:
     scale = GLYPH / 960
     offset = (BUTTON - GLYPH) / 2
+    offset_y = (BUTTON_H - GLYPH) / 2
     alpha = f' fill-opacity="{opacity:.3f}"' if opacity < 1 else ""
-    return (f'<path transform="translate({fmt(x + offset)} {fmt(y + offset)}) scale({scale:.6f}) translate(0 960)" '
+    return (f'<path transform="translate({fmt(x + offset)} {fmt(y + offset_y)}) scale({scale:.6f}) translate(0 960)" '
             f'd="{symbol_path(name)}" fill="{colour}"{alpha}/>')
 
 
 def circle(x: float, y: float, colour: str, opacity: float = 1.0) -> str:
     alpha = f' fill-opacity="{opacity:.3f}"' if opacity < 1 else ""
+    if ANDROID:
+        return (f'<rect x="{fmt(x + 6)}" y="{fmt(y + 4)}" width="{fmt(BUTTON - 12)}" height="{fmt(BUTTON_H - 8)}" '
+                f'rx="16" fill="{colour}"{alpha}/>')
     return f'<circle cx="{fmt(x + BUTTON / 2)}" cy="{fmt(y + BUTTON / 2)}" r="{fmt(HIGHLIGHT)}" fill="{colour}"{alpha}/>'
 
 
 def button(roles: dict[str, str], symbol: str) -> str:
     doc = Doc()
-    ink = roles["onSurfaceVariant"]
-    strong = roles["onSurface"]
     states: list[tuple[str, str]] = []
-    hover = circle(0, 0, strong, 0.10) + glyph(symbol, 0, 0, strong)
-    pressed = circle(0, 0, strong, 0.18) + glyph(symbol, 0, 0, strong)
-    states = [
-        ("active", glyph(symbol, 0, 0, ink)),
-        ("hover", hover),
-        ("pressed", pressed),
-        ("inactive", glyph(symbol, 0, 0, roles["outline"])),
-        ("hover-inactive", hover),
-        ("pressed-inactive", pressed),
-        ("deactivated", glyph(symbol, 0, 0, strong, 0.38)),
-        ("deactivated-inactive", glyph(symbol, 0, 0, strong, 0.38)),
-    ]
+    if ANDROID:
+        bars = header(roles)
+        fg = bars["fg"]
+        hover = circle(0, 0, fg, 0.11) + glyph(symbol, 0, 0, fg)
+        pressed = circle(0, 0, fg, 0.15) + glyph(symbol, 0, 0, fg)
+        states = [
+            ("active", glyph(symbol, 0, 0, fg)),
+            ("hover", hover),
+            ("pressed", pressed),
+            ("inactive", glyph(symbol, 0, 0, fg, bars["fade"])),
+            ("hover-inactive", hover),
+            ("pressed-inactive", pressed),
+            ("deactivated", glyph(symbol, 0, 0, fg, 0.38)),
+            ("deactivated-inactive", glyph(symbol, 0, 0, fg, 0.38)),
+        ]
+    else:
+        ink = roles["onSurfaceVariant"]
+        strong = roles["onSurface"]
+        hover = circle(0, 0, strong, 0.10) + glyph(symbol, 0, 0, strong)
+        pressed = circle(0, 0, strong, 0.18) + glyph(symbol, 0, 0, strong)
+        states = [
+            ("active", glyph(symbol, 0, 0, ink)),
+            ("hover", hover),
+            ("pressed", pressed),
+            ("inactive", glyph(symbol, 0, 0, roles["outline"])),
+            ("hover-inactive", hover),
+            ("pressed-inactive", pressed),
+            ("deactivated", glyph(symbol, 0, 0, strong, 0.38)),
+            ("deactivated-inactive", glyph(symbol, 0, 0, strong, 0.38)),
+        ]
     for index, (state, markup) in enumerate(states):
         x = index * (BUTTON + 4)
-        doc.element(f"{state}-center", x, 0, BUTTON, BUTTON, f'<g transform="translate({fmt(x)} 0)">{markup}</g>')
+        doc.element(f"{state}-center", x, 0, BUTTON, BUTTON_H, f'<g transform="translate({fmt(x)} 0)">{markup}</g>')
     return doc.render()
 
 
@@ -232,7 +276,7 @@ BUTTONS = {
     "close": "close",
     "maximize": "crop_square",
     "restore": "filter_none",
-    "minimize": "remove",
+    "minimize": "minimize" if ANDROID else "remove",
     "alldesktops": "keep",
     "keepabove": "arrow_upward",
     "keepbelow": "arrow_downward",
@@ -242,11 +286,12 @@ BUTTONS = {
 
 
 def rc(roles: dict[str, str]) -> str:
+    bars = header(roles)
     lines = [
         "# Kernora window decoration. Generated by tools/gen-aurorae-theme; do not edit.",
         "[General]",
-        f"ActiveTextColor={kde(roles['onSurface'])}",
-        f"InactiveTextColor={kde(roles['onSurfaceVariant'])}",
+        f"ActiveTextColor={kde(bars['fg'])}",
+        f"InactiveTextColor={kde(bars['inactive_fg'])}",
         "TitleAlignment=Left",
         "TitleVerticalAlignment=Center",
         f"Animation={ANIMATION}",
@@ -258,17 +303,17 @@ def rc(roles: dict[str, str]) -> str:
         "BorderBottom=0",
         f"TitleEdgeTop={TITLE_EDGE}",
         f"TitleEdgeBottom={TITLE_EDGE}",
-        f"TitleEdgeLeft={EDGE}",
-        f"TitleEdgeRight={EDGE}",
+        f"TitleEdgeLeft={EDGE_LEFT}",
+        f"TitleEdgeRight={EDGE_RIGHT}",
         f"TitleEdgeTopMaximized={TITLE_EDGE}",
         f"TitleEdgeBottomMaximized={TITLE_EDGE}",
-        f"TitleEdgeLeftMaximized={EDGE}",
-        f"TitleEdgeRightMaximized={EDGE}",
-        "TitleBorderLeft=4",
-        "TitleBorderRight=4",
+        f"TitleEdgeLeftMaximized={EDGE_LEFT}",
+        f"TitleEdgeRightMaximized={EDGE_RIGHT}",
+        f"TitleBorderLeft={TITLE_GAP}",
+        f"TitleBorderRight={TITLE_GAP}",
         f"TitleHeight={TITLE}",
         f"ButtonWidth={BUTTON}",
-        f"ButtonHeight={BUTTON}",
+        f"ButtonHeight={BUTTON_H}",
         f"ButtonSpacing={BUTTON_SPACING}",
         f"ButtonWidthMenu={ICON}",
         "ButtonMarginTop=0",
