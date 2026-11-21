@@ -11,6 +11,7 @@ Item {
 
     property string icon
     property string iconOn
+    property string symbol
     property string title
     property string subtitle
     property bool checked: false
@@ -18,6 +19,34 @@ Item {
     property bool hasDetails: false
     property bool compact: false
     property bool googlebook: false
+    property bool toggleable: true
+
+    readonly property bool bounceOnPress: !M3.classic && toggleable && available && (compact || !split)
+    readonly property bool pressing: mouse.pressed
+    property real iconBounce: 1
+    property real textBounce: 1
+
+    function contentBounce(): void {
+        if (M3.classic || M3.motionScale <= 0) {
+            return;
+        }
+        if (compact) {
+            iconBounceAnimation.restart();
+        } else {
+            textBounceAnimation.restart();
+        }
+    }
+
+    SequentialAnimation {
+        id: iconBounceAnimation
+        NumberAnimation { target: root; property: "iconBounce"; to: 1.1; duration: Math.round(167 * M3.motionScale); easing.type: Easing.Bezier; easing.bezierCurve: [0.05, 0, 0, 1, 1, 1] }
+        NumberAnimation { target: root; property: "iconBounce"; to: 1; duration: Math.round(167 * M3.motionScale); easing.type: Easing.Bezier; easing.bezierCurve: [1, 0, 0.95, 1, 1, 1] }
+    }
+    SequentialAnimation {
+        id: textBounceAnimation
+        NumberAnimation { target: root; property: "textBounce"; to: 1.06; duration: Math.round(167 * M3.motionScale); easing.type: Easing.Bezier; easing.bezierCurve: [0.05, 0, 0, 1, 1, 1] }
+        NumberAnimation { target: root; property: "textBounce"; to: 1; duration: Math.round(167 * M3.motionScale); easing.type: Easing.Bezier; easing.bezierCurve: [1, 0, 0.95, 1, 1, 1] }
+    }
 
     signal toggled()
     signal detailsRequested()
@@ -43,7 +72,8 @@ Item {
     Keys.onReturnPressed: activate()
     Keys.onMenuPressed: if (hasDetails) detailsRequested()
 
-    readonly property bool on: checked && available
+    property bool editLook: false
+    readonly property bool on: checked && available && !editLook
 
     readonly property color containerColor: on ? M3.primary : M3.surfaceContainerHighest
     readonly property color contentColor: on ? M3.primaryContent : M3.surfaceContent
@@ -189,9 +219,20 @@ Item {
             anchors.centerIn: root.compact ? parent : iconBox
             width: 24
             height: 24
+            scale: root.iconBounce
 
+            MAnimatedSymbol {
+                id: animatedIcon
+                anchors.fill: parent
+                symbol: root.symbol
+                on: root.checked && root.available
+                color: root.iconColor
+                size: 24
+                visible: available
+            }
             MIcon {
                 anchors.fill: parent
+                visible: !animatedIcon.available
                 source: root.icon
                 color: root.iconColor
                 opacity: root.on && root.iconOn.length > 0 ? 0 : 1
@@ -201,7 +242,7 @@ Item {
                 anchors.fill: parent
                 source: root.iconOn
                 color: root.iconColor
-                visible: root.iconOn.length > 0
+                visible: root.iconOn.length > 0 && !animatedIcon.available
                 opacity: root.on ? 1 : 0
                 scale: 0.7 + 0.3 * Math.min(1, onMorph.value)
                 Behavior on opacity { NumberAnimation { duration: M3.durationShort4 } }
@@ -210,6 +251,8 @@ Item {
 
         Column {
             visible: !root.compact
+            transformOrigin: Item.Left
+            scale: root.textBounce
             anchors.left: iconBox.right
             anchors.leftMargin: 12
             anchors.right: chevron.visible ? chevron.left : parent.right
@@ -290,6 +333,9 @@ Item {
                 }
                 root.activate();
                 return;
+            }
+            if (!root.bounceOnPress && event.button === Qt.LeftButton) {
+                root.contentBounce();
             }
             if (event.button === Qt.RightButton || (root.split && !onIcon) || (!root.available && root.hasDetails)) {
                 if (root.hasDetails) {

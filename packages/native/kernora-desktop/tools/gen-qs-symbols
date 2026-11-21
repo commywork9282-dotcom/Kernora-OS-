@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""usage: gen-qs-symbols AOSP_SYSTEMUI_RES OUTPUT_JS
+       converts the animated quick settings icons of Android (animated vector
+       drawables) into data for org.kernora.m3 AnimatedSymbol
+"""
+from __future__ import annotations
+
+import json
+import pathlib
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+ANDROID = "{http://schemas.android.com/apk/res/android}"
+AAPT = "{http://schemas.android.com/aapt}"
+
+SYMBOLS = {
+    "bluetooth": ("qs_bluetooth_icon_on", "qs_bluetooth_icon_off"),
+    "dnd": ("qs_dnd_icon_on", "qs_dnd_icon_off"),
+    "dark": ("qs_light_dark_theme_icon_on", "qs_light_dark_theme_icon_off"),
+    "night": ("qs_nightlight_icon_on", "qs_nightlight_icon_off"),
+    "airplane": ("qs_airplane_icon_on", "qs_airplane_icon_off"),
+}
+
+FRAMEWORK_INTERPOLATORS = {
+    "fast_out_slow_in": [0.4, 0.0, 0.2, 1.0],
+    "linear_out_slow_in": [0.0, 0.0, 0.2, 1.0],
+    "fast_out_linear_in": [0.4, 0.0, 1.0, 1.0],
+    "linear": [0.0, 0.0, 1.0, 1.0],
+    "accelerate_decelerate": [0.42, 0.0, 0.58, 1.0],
+    "accelerate_cubic": [0.55, 0.055, 0.675, 0.19],
+    "decelerate_cubic": [0.215, 0.61, 0.355, 1.0],
+}
+
+NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+COMMAND = re.compile(r"[MmLlHhVvCcSsQqTtAaZz]")
+
+
+class Resources:
+    def __init__(self, root: pathlib.Path) -> None:
+        self.root = root
+        self.strings: dict[str, str] = {}
+        for file in (root / "values").glob("*.xml"):
+            try:
+                tree = ET.parse(file)
+            except ET.ParseError:
+                continue
+            for node in tree.getroot().iter("string"):
+                name = node.get("name")
+                if name and node.text:
+                    self.strings[name] = node.text.strip()
+
+    def value(self, raw: str | None) -> str | None:
+        if raw and raw.startswith("@string/"):
+            return self.strings[raw.split("/", 1)[1]]
+        return raw
+
+    def interpolator(self, raw: str | None, inline: ET.Element | None) -> list[float]:
+        if inline is not None:
+            return self.path_interpolator(inline)
+        if not raw:
+            return FRAMEWORK_INTERPOLATORS["accelerate_decelerate"]
+        name = raw.split("/", 1)[1]
+        if raw.startswith("@android:"):
+            return FRAMEWORK_INTERPOLATORS[name]
+        return self.path_interpolator(ET.parse(self.root / "anim" / f"{name}.xml").getroot())
+
+    def path_interpolator(self, node: ET.Element) -> list[float]:
+        data = node.get(ANDROID + "pathData")
+        if data:
+            numbers = [float(n) for n in NUMBER.findall(data)]
+            return numbers[2:6]
+        return [float(node.get(ANDROID + key, default)) for key, default in
+                (("controlX1", "0"), ("controlY1", "0"), ("controlX2", "1"), ("controlY2", "1"))]
+
+
+def split_path(data: str) -> tuple[list[str], list[float]]:
+    parts: list[str] = []
+    numbers: list[float] = []
+    text = ""
+    position = 0
+    for match in re.finditer(rf"{COMMAND.pattern}|{NUMBER.pattern}", data):
+        token = match.group(0)
+        if COMMAND.fullmatch(token):
+            text += token + " "
+        else:
+            parts.append(text)
+            numbers.append(float(token))
+            text = " "
+        position = match.end()
+    parts.append(text)
+    return parts, numbers
+
+
+def number(raw: str | None, default: float) -> float:
+    return float(raw) if raw is not None else default
+
+
+def drawable(resources: Resources, element: ET.Element) -> ET.Element:
+    reference = element.get(ANDROID + "drawable")
+    if reference:
+        return ET.parse(resources.root / "drawable" / f"{reference.split('/', 1)[1]}.xml").getroot()
+    for attr in element.findall(AAPT + "attr"):
+        if attr.get("name") == "android:drawable":
+            return attr[0]
+    raise ValueError("animated vector has no drawable")
+
+
+def walk(resources: Resources, node: ET.Element, chain: list[str], clip: str | None,
+         groups: list, paths: list, clips: list, counter: list[int]) -> None:
+    current_clip = clip
+    for child in node:
+        if child.tag == "group":
+            counter[0] += 1
+            name = child.get(ANDROID + "name") or f"group{counter[0]}"
+            groups.append({
+                "name": name,
+                "pivotX": number(child.get(ANDROID + "pivotX"), 0),
+                "pivotY": number(child.get(ANDROID + "pivotY"), 0),
+                "rotation": number(child.get(ANDROID + "rotation"), 0),
+                "scaleX": number(child.get(ANDROID + "scaleX"), 1),
+                "scaleY": number(child.get(ANDROID + "scaleY"), 1),
+                "translateX": number(child.get(ANDROID + "translateX"), 0),
+                "translateY": number(child.get(ANDROID + "translateY"), 0),
+            })
+            walk(resources, child, chain + [name], current_clip, groups, paths, clips, counter)
+        elif child.tag == "clip-path":
+            counter[0] += 1
+            name = child.get(ANDROID + "name") or f"clip{counter[0]}"
+            parts, numbers = split_path(resources.value(child.get(ANDROID + "pathData")))
+            clips.append({"name": name, "chain": chain, "parts": parts, "numbers": numbers})
+            current_clip = name
+        elif child.tag == "path":
+            counter[0] += 1
+            name = child.get(ANDROID + "name") or f"path{counter[0]}"
+            parts, numbers = split_path(resources.value(child.get(ANDROID + "pathData")))
+            fill = child.get(ANDROID + "fillColor")
+            stroke = child.get(ANDROID + "strokeColor")
+            paths.append({
+                "name": name,
+                "chain": chain,
+                "clip": current_clip,
+                "parts": parts,
+                "numbers": numbers,
+                "fill": fill is not None and not fill.startswith("#00"),
+                "stroke": stroke is not None and not stroke.startswith("#00"),
+                "strokeWidth": number(child.get(ANDROID + "strokeWidth"), 0),
+                "fillAlpha": number(child.get(ANDROID + "fillAlpha"), 1),
+                "strokeAlpha": number(child.get(ANDROID + "strokeAlpha"), 1),
+                "evenOdd": child.get(ANDROID + "fillType") == "evenOdd",
+                "cap": child.get(ANDROID + "strokeLineCap") or "butt",
+            })
+
+
+def animators(resources: Resources, node: ET.Element, start: float, target: str, out: list) -> float:
+    tag = node.tag
+    if tag == "set":
+        sequential = node.get(ANDROID + "ordering") == "sequentially"
+        end = start
+        cursor = start
+        for child in node:
+            if child.tag not in ("set", "objectAnimator"):
+                continue
+            finish = animators(resources, child, cursor if sequential else start, target, out)
+            end = max(end, finish)
+            if sequential:
+                cursor = finish
+        return end
+    if tag != "objectAnimator":
+        return start
+    inline = None
+    for attr in node.findall(AAPT + "attr"):
+        if attr.get("name") == "android:interpolator":
+            inline = attr[0]
+    offset = start + number(node.get(ANDROID + "startOffset"), 0)
+    duration = number(node.get(ANDROID + "duration"), 300)
+    entry = {
+        "target": target,
+        "property": node.get(ANDROID + "propertyName"),
+        "start": offset,
+        "duration": duration,
+        "easing": resources.interpolator(node.get(ANDROID + "interpolator"), inline),
+    }
+    if node.get(ANDROID + "valueType") == "pathType":
+        from_parts, from_numbers = split_path(resources.value(node.get(ANDROID + "valueFrom")))
+        to_parts, to_numbers = split_path(resources.value(node.get(ANDROID + "valueTo")))
+        if len(from_numbers) != len(to_numbers):
+            raise ValueError(f"{target}: paths do not match")
+        entry.update({"parts": to_parts, "from": from_numbers, "to": to_numbers})
+    else:
+        entry.update({"from": float(node.get(ANDROID + "valueFrom")), "to": float(node.get(ANDROID + "valueTo"))})
+    out.append(entry)
+    return offset + duration
+
+
+def convert(resources: Resources, name: str) -> dict:
+    root = ET.parse(resources.root / "drawable" / f"{name}.xml").getroot()
+    vector = drawable(resources, root)
+    groups: list = []
+    paths: list = []
+    clips: list = []
+    walk(resources, vector, [], None, groups, paths, clips, [0])
+    timeline: list = []
+    total = 0.0
+    for target in root.findall("target"):
+        target_name = target.get(ANDROID + "name")
+        animation = None
+        for attr in target.findall(AAPT + "attr"):
+            if attr.get("name") == "android:animation":
+                animation = attr[0]
+        if animation is None:
+            continue
+        total = max(total, animators(resources, animation, 0.0, target_name, timeline))
+    return {
+        "viewport": [number(vector.get(ANDROID + "viewportWidth"), 24), number(vector.get(ANDROID + "viewportHeight"), 24)],
+        "groups": groups,
+        "clips": clips,
+        "paths": paths,
+        "timeline": timeline,
+        "duration": total,
+    }
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 3:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    resources = Resources(pathlib.Path(argv[1]))
+    data = {}
+    for symbol, (on, off) in SYMBOLS.items():
+        data[symbol] = {"on": convert(resources, on), "off": convert(resources, off)}
+    text = json.dumps(data, separators=(",", ":"))
+    pathlib.Path(argv[2]).write_text(
+        "// SPDX-FileCopyrightText: 2024 The Android Open Source Project\n"
+        "// SPDX-License-Identifier: Apache-2.0\n"
+        ".pragma library\n\n"
+        f"var symbols = {text};\n",
+        encoding="utf-8",
+    )
+    print(f"qs symbols: {len(data)} -> {argv[2]}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

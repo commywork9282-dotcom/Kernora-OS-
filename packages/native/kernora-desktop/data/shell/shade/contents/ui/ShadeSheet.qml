@@ -332,6 +332,18 @@ Item {
                 editing: root.editing
                 tiles: root.tileComponents
                 names: root.tileNames
+                icons: ({
+                    internet: "network-wireless-on", bluetooth: "bluetooth", sound: "audio-volume-high",
+                    mic: "audio-input-microphone", dnd: "dnd", night: "redshift-status-on",
+                    airplane: "airplane-mode", awake: "kernora-tile-caffeine", dark: "kernora-tile-darktheme",
+                    screenshot: "kernora-screen-capture", quickshare: "kernora-quickshare"
+                })
+                categories: [
+                    { name: i18n("Connectivity"), icon: "network-wireless-on", tiles: ["internet", "bluetooth", "airplane", "quickshare"] },
+                    { name: i18n("Utilities"), icon: "configure", tiles: ["dnd", "screenshot", "sound", "awake"] },
+                    { name: i18n("Display"), icon: "kernora-brightness", tiles: ["dark", "night"] },
+                    { name: i18n("Privacy"), icon: "preferences-security", tiles: ["mic"] }
+                ]
                 opacity: root.stage(0.45)
                 transform: Translate { y: (1 - root.stage(0.45)) * 32 }
             }

@@ -131,26 +131,113 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         visible: panel.sheet.editing
-        spacing: 4
+        spacing: 8
 
-        MIconButton {
-            icon: "go-previous"
-            text: i18n("Done")
-            onClicked: panel.sheet.editing = false
+        Rectangle {
+            Layout.preferredWidth: 40
+            Layout.preferredHeight: 40
+            radius: 20
+            color: M3.surfaceContainerHighest
+            MIcon {
+                anchors.centerIn: parent
+                size: 24
+                source: "go-previous"
+                color: M3.surfaceContent
+            }
+            MStateLayer {
+                radius: 20
+                color: M3.surfaceContent
+                hovered: backMouse.containsMouse
+                pressed: backMouse.pressed
+                pressPoint: Qt.point(backMouse.mouseX, backMouse.mouseY)
+            }
+            MouseArea {
+                id: backMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                Accessible.role: Accessible.Button
+                Accessible.name: i18n("Done")
+                onClicked: panel.sheet.editing = false
+            }
         }
         MText {
             Layout.fillWidth: true
+            Layout.leftMargin: 4
             role: "titleLarge"
             text: i18n("Edit tiles")
             elide: Text.ElideRight
         }
-        MIconButton {
-            icon: "edit-undo"
-            text: i18n("Undo")
-            enabled: tileGrid.canUndo
-            opacity: enabled ? 1 : 0.38
-            onClicked: tileGrid.undo()
+        Rectangle {
+            Layout.preferredWidth: 40
+            Layout.preferredHeight: 40
+            radius: 20
+            visible: tileGrid.canUndo
+            color: M3.surfaceContainerHighest
+            MIcon {
+                anchors.centerIn: parent
+                size: 24
+                source: "edit-undo"
+                color: M3.surfaceContent
+            }
+            MStateLayer {
+                radius: 20
+                color: M3.surfaceContent
+                hovered: undoMouse.containsMouse
+                pressed: undoMouse.pressed
+                pressPoint: Qt.point(undoMouse.mouseX, undoMouse.mouseY)
+            }
+            MouseArea {
+                id: undoMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                Accessible.role: Accessible.Button
+                Accessible.name: i18n("Undo")
+                onClicked: tileGrid.undo()
+            }
         }
+        Rectangle {
+            id: removePill
+            readonly property bool active: tileGrid.selected.length > 0
+            Layout.preferredWidth: removeLabel.implicitWidth + 32
+            Layout.preferredHeight: 40
+            radius: 20
+            color: active ? M3.primary : M3.withAlpha(M3.surfaceContent, 0.1)
+            Behavior on color { ColorAnimation { duration: M3.durationShort4 } }
+            MText {
+                id: removeLabel
+                anchors.centerIn: parent
+                role: "labelLarge"
+                color: removePill.active ? M3.primaryContent : M3.withAlpha(M3.surfaceContent, 0.38)
+                text: i18n("Remove")
+            }
+            MStateLayer {
+                radius: 20
+                color: M3.primaryContent
+                hovered: removeMouse.containsMouse && removePill.active
+                pressed: removeMouse.pressed && removePill.active
+                pressPoint: Qt.point(removeMouse.mouseX, removeMouse.mouseY)
+            }
+            MouseArea {
+                id: removeMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                enabled: removePill.active
+                cursorShape: Qt.PointingHandCursor
+                onClicked: tileGrid.removeSelected()
+            }
+        }
+    }
+
+    MText {
+        Layout.fillWidth: true
+        visible: panel.sheet.editing
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
+        role: "bodyMedium"
+        color: M3.surfaceVariantContent
+        text: tileGrid.placing ? i18n("Tap to position the tile") : i18n("Select tiles to rearrange and resize")
     }
 
     ColumnLayout {
@@ -228,19 +315,21 @@ ColumnLayout {
         editing: panel.sheet.editing
         tiles: panel.tileComponents
         names: panel.tileNames
+        icons: panel.tileIcons
+        categories: [
+            { name: i18n("Connectivity"), icon: "network-wireless-on", tiles: ["internet", "bluetooth", "airplane", "quickshare"] },
+            { name: i18n("Utilities"), icon: "configure", tiles: ["dnd", "screenshot", "sound", "keyboard", "awake"] },
+            { name: i18n("Display"), icon: "kernora-brightness", tiles: ["dark", "night"] },
+            { name: i18n("Privacy"), icon: "preferences-security", tiles: ["mic"] }
+        ]
     }
 
-    RowLayout {
-        Layout.fillWidth: true
+    MButton {
+        Layout.alignment: Qt.AlignHCenter
         visible: panel.sheet.editing && !panel.confirmReset
-        MButton {
-            variant: "text"
-            text: i18n("Reset")
-            onClicked: panel.confirmReset = true
-        }
-        Item {
-            Layout.fillWidth: true
-        }
+        variant: "tonal"
+        text: i18n("Reset")
+        onClicked: panel.confirmReset = true
     }
 
     Rectangle {
@@ -258,9 +347,18 @@ ColumnLayout {
 
             MText {
                 Layout.fillWidth: true
-                role: "bodyMedium"
+                role: "headlineSmall"
+                horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
-                text: i18n("Reset tiles to the default order and size?")
+                text: i18n("Reset all tiles?")
+            }
+            MText {
+                Layout.fillWidth: true
+                role: "bodyMedium"
+                color: M3.surfaceVariantContent
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                text: i18n("Quick settings will get back the original set of tiles.")
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -309,6 +407,21 @@ ColumnLayout {
         awake: i18n("Keep Awake")
     })
 
+    readonly property var tileIcons: ({
+        internet: "network-wireless-on",
+        bluetooth: "bluetooth",
+        screenshot: "kernora-screen-capture",
+        dnd: "dnd",
+        quickshare: "kernora-quickshare",
+        mic: "audio-input-microphone",
+        dark: "kernora-tile-darktheme",
+        keyboard: "input-keyboard",
+        sound: "audio-volume-high",
+        night: "redshift-status-on",
+        airplane: "airplane-mode",
+        awake: "kernora-tile-caffeine"
+    })
+
     readonly property var tileComponents: ({
         internet: internetTile,
         bluetooth: bluetoothTile,
@@ -340,6 +453,7 @@ ColumnLayout {
     Component {
         id: bluetoothTile
         MTile {
+            symbol: "bluetooth"
             icon: panel.backend.btOn ? "bluetooth" : "bluetooth-disabled"
             iconOn: "kernora-tile-bluetooth-on"
             title: i18n("Bluetooth")
@@ -354,6 +468,7 @@ ColumnLayout {
     Component {
         id: screenshotTile
         MTile {
+            toggleable: false
             icon: "kernora-screen-capture"
             title: i18n("Screen capture")
             checked: false
@@ -366,6 +481,7 @@ ColumnLayout {
     Component {
         id: dndTile
         MTile {
+            symbol: "dnd"
             icon: "dnd"
             iconOn: "kernora-tile-dnd-on"
             title: i18n("Do Not Disturb")
@@ -412,6 +528,7 @@ ColumnLayout {
     Component {
         id: darkTile
         MTile {
+            symbol: "dark"
             icon: "kernora-tile-darktheme"
             title: i18n("Dark theme")
             subtitle: panel.backend.themeBusy ? i18n("Switching…") : ""
@@ -423,6 +540,7 @@ ColumnLayout {
     Component {
         id: keyboardTile
         MTile {
+            toggleable: false
             icon: "input-keyboard"
             title: i18n("Keyboard")
             subtitle: panel.currentLayout ? (panel.currentLayout.longName || panel.currentLayout.displayName || panel.currentLayout.shortName) : ""
@@ -446,6 +564,7 @@ ColumnLayout {
     Component {
         id: nightTile
         MTile {
+            symbol: "night"
             icon: "redshift-status-on"
             iconOn: "kernora-tile-nightlight-on"
             title: i18n("Night Light")
@@ -463,6 +582,7 @@ ColumnLayout {
     Component {
         id: airplaneTile
         MTile {
+            symbol: "airplane"
             icon: "airplane-mode"
             iconOn: "kernora-tile-airplane-on"
             title: i18n("Airplane Mode")

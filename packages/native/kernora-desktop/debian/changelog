@@ -34,6 +34,15 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
     Select pills under the card; split picks the second app with the
     Android hint; swipe up or the dismiss button closes a window; Clear
     all. The KDE overview is switched off and gives Meta+W to Recents.
+  * Quick settings mechanics from AOSP: a pressed tile stretches 8 px into
+    its row neighbours on a spring, tiles that open details bounce their
+    text or icon on click, and Bluetooth, Do Not Disturb, Dark theme,
+    Night Light and Airplane mode play the Android animated icons
+    (tools/gen-qs-symbols turns the AVDs into data for MAnimatedSymbol).
+  * Edit tiles like Android 17: round back button, Undo and Remove,
+    select a tile to get an outline and a resize pill, tap it again and
+    tap a spot to place it, drag to move, tiles look neutral while
+    editing; available tiles sit in one card by category with a + badge.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 

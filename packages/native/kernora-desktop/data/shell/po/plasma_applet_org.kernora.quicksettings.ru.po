@@ -353,3 +353,30 @@ msgstr "Настройки клавиатуры"
 msgctxt "system name and build"
 msgid "%1 (%2)"
 msgstr "%1 (%2)"
+
+msgid "Remove"
+msgstr "Удалить"
+
+msgid "Tap to position the tile"
+msgstr "Чтобы разместить плитку, нажмите здесь."
+
+msgid "Select tiles to rearrange and resize"
+msgstr "Выберите плитки, чтобы изменить их порядок или размер"
+
+msgid "Connectivity"
+msgstr "Подключение"
+
+msgid "Utilities"
+msgstr "Утилиты"
+
+msgid "Display"
+msgstr "Экран"
+
+msgid "Privacy"
+msgstr "Конфиденциальность"
+
+msgid "Reset all tiles?"
+msgstr "Сбросить все плитки?"
+
+msgid "Quick settings will get back the original set of tiles."
+msgstr "В быстрых настройках будет восстановлен исходный набор плиток."

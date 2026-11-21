@@ -81,6 +81,17 @@
         }
       },
       {
+        "icon": "kernora-tiles-edit",
+        "title": {
+          "en": "Quick settings move like Android",
+          "ru": "Быстрые настройки двигаются как в Android"
+        },
+        "text": {
+          "en": "A tile you press stretches and nudges its neighbours, icons like Bluetooth, Do Not Disturb, Dark theme, Night Light and Airplane mode animate when they switch, and editing tiles works like Android 17: select a tile to resize it, move it or remove it, and add tiles from groups below.",
+          "ru": "Нажатая плитка растягивается и подталкивает соседей, значки Bluetooth, «Не беспокоить», тёмной темы, ночного света и режима полёта анимируются при переключении, а редактор плиток как в Android 17: выберите плитку, чтобы изменить её размер, переставить или удалить, а новые плитки добавляйте из разделов ниже."
+        }
+      },
+      {
         "icon": "view-more",
         "title": {
           "en": "More small Android touches",
