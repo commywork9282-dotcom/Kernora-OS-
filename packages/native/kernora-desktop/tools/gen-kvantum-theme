@@ -23,8 +23,9 @@ FIELD_FRAME = 4
 ITEM_EXPANSION = 16
 MENU_RADIUS = 16
 MENU_SHADOW = 12
-MENU_ITEM_INSET = 6
-MENU_ITEM_RADIUS = 8
+MENU_ITEM_INSET = 4
+MENU_ITEM_RADIUS = 12
+MENU_ITEM_HOVER_RADIUS = 4
 TOOLTIP_RADIUS = 6
 TOOLTIP_SHADOW = 6
 CARD_EXPANSION = 24
@@ -44,7 +45,7 @@ FIELD_SHAPE = design.corner("field") if CLASSIC else FIELD_EXPANSION // 2
 ITEM_SHAPE = design.corner("listItem") if CLASSIC else ITEM_EXPANSION // 2
 CARD_SHAPE = design.corner("card") if CLASSIC else CARD_EXPANSION // 2
 FRAME_SHAPE = 2 if CLASSIC else FRAME_RADIUS
-MENU_SHAPE = design.corner("menu")
+MENU_SHAPE = design.corner("menu") if CLASSIC else MENU_RADIUS
 TOOLTIP_SHAPE = design.corner("tooltip") if CLASSIC else TOOLTIP_RADIUS
 if CLASSIC:
     MENU_RADIUS = 12
@@ -441,20 +442,27 @@ def build(dark: bool) -> tuple[str, str]:
 
     Slices(2, 2, 2, 2, 2, ring=(F(p["primary"]), 2)).emit(s, "focus", interior=False)
 
-    menu_surface = F(p["surfaceContainerHigh"])
-    hairline = F(p["outlineVariant"], 0.5)
+    menu_surface = F(p["surfaceContainerHigh"] if CLASSIC else p["surfaceContainerLow"])
     shadowed_surface(s, "menu", MENU_SHADOW, MENU_RADIUS, MENU_SHAPE, menu_surface,
-                     None if CLASSIC else hairline, 0.5 if CLASSIC else 0.42 if dark else 0.16)
+                     None, 0.5 if CLASSIC else 0.4 if dark else 0.16)
     Slices(MENU_RADIUS, MENU_RADIUS, MENU_RADIUS, MENU_RADIUS, MENU_SHAPE,
-           fill=menu_surface, ring=None if CLASSIC else (hairline, 1)).emit(s, "menu-normal")
+           fill=menu_surface, ring=None).emit(s, "menu-normal")
     side = MENU_ITEM_INSET + MENU_ITEM_RADIUS
-    mr = 0 if CLASSIC else MENU_ITEM_RADIUS
     mh = MENU_ITEM_RADIUS
-    Slices(side, mh, side, mh, mr, fill=F(tonal), inset_x=MENU_ITEM_INSET).emit(s, "menuitem-toggled")
-    Slices(side, mh, side, mh, mr, fill=F(p.over("secondaryContainer", "onSecondaryContainer", 0.12)),
-           inset_x=MENU_ITEM_INSET).emit(s, "menuitem-pressed")
-    Slices(side, mh, side, mh, mr, fill=F(tonal), inset_x=MENU_ITEM_INSET).emit(s, "menuitem-focused")
-    s.add("menuitem-separator", 40, 9, lambda x, y: rect_markup(x, y, 0, 4, 40, 1, F(p["outlineVariant"])))
+    if CLASSIC:
+        Slices(side, mh, side, mh, 0, fill=F(tonal), inset_x=MENU_ITEM_INSET).emit(s, "menuitem-toggled")
+        Slices(side, mh, side, mh, 0, fill=F(p.over("secondaryContainer", "onSecondaryContainer", 0.12)),
+               inset_x=MENU_ITEM_INSET).emit(s, "menuitem-pressed")
+        Slices(side, mh, side, mh, 0, fill=F(tonal), inset_x=MENU_ITEM_INSET).emit(s, "menuitem-focused")
+        s.add("menuitem-separator", 40, 9, lambda x, y: rect_markup(x, y, 0, 4, 40, 1, F(p["outlineVariant"])))
+    else:
+        Slices(side, mh, side, mh, MENU_ITEM_HOVER_RADIUS, fill=layer("onSurface", 0.08),
+               inset_x=MENU_ITEM_INSET).emit(s, "menuitem-toggled")
+        Slices(side, mh, side, mh, MENU_ITEM_HOVER_RADIUS, fill=layer("onSurface", 0.10),
+               inset_x=MENU_ITEM_INSET).emit(s, "menuitem-pressed")
+        Slices(side, mh, side, mh, MENU_ITEM_HOVER_RADIUS, fill=layer("onSurface", 0.08),
+               inset_x=MENU_ITEM_INSET).emit(s, "menuitem-focused")
+        s.add("menuitem-separator", 40, 10, lambda x, y: rect_markup(x, y, 0, 4, 40, 2, F(p["surface"])))
     s.add("menuitem-tearoff-normal", 20, 8, lambda x, y: rect_markup(x, y, 2, 3.5, 12, 1, F(p["outline"])))
     s.add("menuitem-tearoff-focused", 20, 8, lambda x, y: rect_markup(x, y, 2, 3.5, 12, 1, F(p["primary"])))
     s.newline()
@@ -715,7 +723,7 @@ def config(p: Palette) -> str:
         spread_menuitems="true",
         composite="true",
         scrollable_menu="true",
-        menu_separator_height=9,
+        menu_separator_height=9 if CLASSIC else 10,
         submenu_overlap=0,
         submenu_delay=150,
         menu_shadow_depth=MENU_SHADOW,
@@ -1003,9 +1011,10 @@ def config(p: Palette) -> str:
         frame__expansion=0,
         text__margin__top=0, text__margin__bottom=0, text__margin__left=0, text__margin__right=4,
         text__iconspacing=12,
-        min_height=36,
-        text__normal__color=p["onSurface"], text__focus__color=on_tonal,
-        text__press__color=on_tonal, text__toggle__color=on_tonal,
+        min_height=36 if CLASSIC else 44,
+        text__normal__color=p["onSurface"], text__focus__color=on_tonal if CLASSIC else p["onSurface"],
+        text__press__color=on_tonal if CLASSIC else p["onSurface"],
+        text__toggle__color=on_tonal if CLASSIC else p["onSurface"],
         **text_off,
     )
     section(

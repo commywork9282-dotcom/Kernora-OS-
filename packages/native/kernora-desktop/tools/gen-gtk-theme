@@ -48,6 +48,120 @@ def stylesheet(dark: bool, gtk4: bool) -> str:
     tonal_pressed = mix(r, "secondaryContainer", "onSecondaryContainer", 0.14)
     primary_hover = mix(r, "primary", "onPrimary", 0.08)
     primary_pressed = mix(r, "primary", "onPrimary", 0.14)
+    if design.GENERATION == "md3":
+        menu_css = f"""menu, .menu, .context-menu {{
+  padding: 4px;
+  border: none;
+  border-radius: 16px;
+  background-color: {r["surfaceContainerLow"]};
+}}
+
+menu menuitem, .menu menuitem, .context-menu menuitem {{
+  min-height: 24px;
+  padding: 10px 12px;
+  border-radius: 4px;
+  color: {r["onSurface"]};
+}}
+
+menu menuitem:first-child, menu separator + menuitem, .menu menuitem:first-child, .context-menu menuitem:first-child {{
+  border-top-left-radius: 12px;
+  border-top-right-radius: 12px;
+}}
+
+menu menuitem:last-child, .menu menuitem:last-child, .context-menu menuitem:last-child {{
+  border-bottom-left-radius: 12px;
+  border-bottom-right-radius: 12px;
+}}
+
+menu menuitem:hover, .menu menuitem:hover, .context-menu menuitem:hover {{
+  background-color: {alpha(r, "onSurface", 0.08)};
+  color: {r["onSurface"]};
+}}
+
+menu separator, .menu separator, .context-menu separator, popover separator {{
+  min-height: 2px;
+  margin: 4px 0;
+  background-color: {r["surface"]};
+}}
+
+popover, popover.background, popover > contents {{
+  border-radius: 16px;
+  background-color: {r["surfaceContainerLow"]};
+  color: {r["onSurface"]};
+}}
+
+popover.menu > contents {{
+  padding: 4px;
+}}
+
+popover.menu modelbutton, popover modelbutton {{
+  min-height: 24px;
+  padding: 10px 12px;
+  border-radius: 4px;
+}}
+
+popover.menu modelbutton:first-child, popover modelbutton:first-child {{
+  border-top-left-radius: 12px;
+  border-top-right-radius: 12px;
+}}
+
+popover.menu modelbutton:last-child, popover modelbutton:last-child {{
+  border-bottom-left-radius: 12px;
+  border-bottom-right-radius: 12px;
+}}
+
+popover.menu modelbutton:hover, popover modelbutton:hover,
+popover.menu modelbutton:selected, popover modelbutton:selected,
+popover.menu modelbutton:focus, popover modelbutton:focus {{
+  background-color: {alpha(r, "onSurface", 0.08)};
+  border-color: transparent;
+  outline: none;
+  box-shadow: none;
+}}
+
+popover.menu modelbutton:active, popover modelbutton:active {{
+  background-color: {alpha(r, "onSurface", 0.10)};
+}}
+
+popover.menu modelbutton:checked, menu menuitem:checked {{
+  background-color: {r["tertiaryContainer"]};
+  color: {r["onTertiaryContainer"]};
+  border-radius: 12px;
+}}"""
+    else:
+        menu_css = f"""menu, .menu, .context-menu {{
+  padding: 6px 0;
+  border: none;
+  border-radius: {menu};
+  background-color: {r["surfaceContainer"]};
+}}
+
+menuitem {{
+  min-height: 24px;
+  padding: 6px 16px;
+  color: {r["onSurface"]};
+}}
+
+menuitem:hover {{
+  background-color: {alpha(r, "onSurface", 0.08)};
+  color: {r["onSurface"]};
+}}
+
+popover, popover.background, popover > contents {{
+  border-radius: {menu};
+  background-color: {r["surfaceContainer"]};
+  color: {r["onSurface"]};
+}}
+
+modelbutton {{
+  min-height: 24px;
+  padding: 6px 12px;
+  border-radius: {radius("listItem")};
+}}
+
+modelbutton:hover {{
+  background-color: {alpha(r, "onSurface", 0.08)};
+}}"""
     return f"""@import url("../../Breeze/gtk-{'4' if gtk4 else '3'}.0/{base}");
 
 button {{
@@ -291,39 +405,7 @@ progressbar progress {{
   background-color: {r["primary"]};
 }}
 
-menu, .menu, .context-menu {{
-  padding: 6px 0;
-  border: none;
-  border-radius: {menu};
-  background-color: {r["surfaceContainer"]};
-}}
-
-menuitem {{
-  min-height: 24px;
-  padding: 6px 16px;
-  color: {r["onSurface"]};
-}}
-
-menuitem:hover {{
-  background-color: {alpha(r, "onSurface", 0.08)};
-  color: {r["onSurface"]};
-}}
-
-popover, popover.background, popover > contents {{
-  border-radius: {menu};
-  background-color: {r["surfaceContainer"]};
-  color: {r["onSurface"]};
-}}
-
-modelbutton {{
-  min-height: 24px;
-  padding: 6px 12px;
-  border-radius: {radius("listItem") if design.GENERATION != "md3" else "8px"};
-}}
-
-modelbutton:hover {{
-  background-color: {alpha(r, "onSurface", 0.08)};
-}}
+{menu_css}
 
 tooltip, tooltip.background {{
   border: none;

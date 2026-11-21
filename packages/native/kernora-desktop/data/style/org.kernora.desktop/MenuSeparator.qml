@@ -1,5 +1,6 @@
 /*
     SPDX-FileCopyrightText: 2026 Kernora Developers
+    SPDX-FileCopyrightText: 2024 The Android Open Source Project
     SPDX-License-Identifier: GPL-2.0-or-later
 */
 
@@ -17,14 +18,19 @@ T.MenuSeparator {
 
     width: parent?.width
 
-    topPadding: 4
-    bottomPadding: 4
+    topPadding: M3.classic ? 4 : 0
+    bottomPadding: M3.classic ? 4 : 0
     hoverEnabled: false
     focusPolicy: Qt.NoFocus
 
-    contentItem: Rectangle {
-        implicitWidth: 160
-        implicitHeight: 1
-        color: M3.outlineVariant
+    contentItem: Item {
+        implicitWidth: 112
+        implicitHeight: M3.classic ? 1 : 10
+
+        Rectangle {
+            visible: M3.classic
+            anchors.fill: parent
+            color: M3.outlineVariant
+        }
     }
 }

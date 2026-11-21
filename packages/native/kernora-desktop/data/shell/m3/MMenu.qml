@@ -1,5 +1,6 @@
 /*
     SPDX-FileCopyrightText: 2026 Kernora Developers
+    SPDX-FileCopyrightText: 2024 The Android Open Source Project
     SPDX-License-Identifier: GPL-2.0-or-later
 */
 
@@ -22,8 +23,8 @@ T.Popup {
     }
 
     padding: 0
-    topPadding: 12
-    bottomPadding: 12
+    topPadding: M3.classic ? 12 : 4
+    bottomPadding: M3.classic ? 12 : 4
     readonly property real widestRow: {
         let widest = 0;
         for (const row of list.children) {
@@ -32,30 +33,28 @@ T.Popup {
         return widest;
     }
 
-    implicitWidth: Math.max(200, widestRow)
+    implicitWidth: M3.classic ? Math.max(200, widestRow) : Math.min(280, Math.max(112, widestRow))
     implicitHeight: list.implicitHeight + topPadding + bottomPadding
     modal: false
     focus: true
     closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
 
     background: Kirigami.ShadowedRectangle {
-        radius: M3.cornerMenu
-        color: M3.surfaceContainerHigh
-        border.width: M3.classic ? 0 : 1
-        border.color: M3.withAlpha(M3.outlineVariant, 0.5)
+        radius: M3.classic ? M3.cornerMenu : 16
+        color: M3.classic ? M3.surfaceContainerHigh : M3.surfaceContainerLow
         readonly property var shadowSpec: M3.elevationOf("menu")
         shadow.xOffset: 0
-        shadow.yOffset: M3.classic ? shadowSpec.offset : 3
-        shadow.size: M3.classic ? shadowSpec.blur : 14
-        shadow.color: Qt.rgba(0, 0, 0, M3.classic ? shadowSpec.opacity : M3.dark ? 0.45 : 0.18)
+        shadow.yOffset: M3.classic ? shadowSpec.offset : 2
+        shadow.size: M3.classic ? shadowSpec.blur : 8
+        shadow.color: Qt.rgba(0, 0, 0, M3.classic ? shadowSpec.opacity : M3.dark ? 0.4 : 0.16)
     }
 
     enter: Transition {
         NumberAnimation {
             property: "scale"
-            from: 0.85
+            from: 0.8
             to: 1
-            duration: M3.durationMedium2
+            duration: M3.durationMedium1
             easing.type: Easing.Bezier
             easing.bezierCurve: M3.easingEmphasizedDecelerate
         }
@@ -74,6 +73,13 @@ T.Popup {
             easing.type: Easing.Bezier
             easing.bezierCurve: M3.easingEmphasizedAccelerate
         }
+        NumberAnimation {
+            property: "scale"
+            to: M3.classic ? 1 : 0.8
+            duration: M3.durationShort3
+            easing.type: Easing.Bezier
+            easing.bezierCurve: M3.easingEmphasizedAccelerate
+        }
     }
     transformOrigin: T.Popup.TopLeft
 
@@ -87,18 +93,26 @@ T.Popup {
                 id: row
 
                 required property var modelData
+                required property int index
+                readonly property int count: root.items.length
+                readonly property real topShape: count === 1 || index === 0 ? 12 : 4
+                readonly property real bottomShape: count === 1 || index === count - 1 ? 12 : 4
 
                 width: root.width
-                implicitWidth: 6 + 12 + 18 + 12 + label.implicitWidth + 24 + 6
-                height: 36
+                implicitWidth: M3.classic ? 6 + 12 + 18 + 12 + label.implicitWidth + 24 + 6 : 4 + 12 + 20 + 12 + label.implicitWidth + 12 + 4
+                height: M3.classic ? 36 : 44
 
                 Rectangle {
                     id: pill
                     anchors.fill: parent
-                    anchors.leftMargin: M3.classic ? 0 : 6
-                    anchors.rightMargin: M3.classic ? 0 : 6
+                    anchors.leftMargin: M3.classic ? 0 : 4
+                    anchors.rightMargin: M3.classic ? 0 : 4
                     radius: M3.classic ? 0 : 12
-                    color: mouse.containsMouse ? M3.secondaryContainer : M3.withAlpha(M3.secondaryContainer, 0)
+                    topLeftRadius: M3.classic ? 0 : row.topShape
+                    topRightRadius: M3.classic ? 0 : row.topShape
+                    bottomLeftRadius: M3.classic ? 0 : row.bottomShape
+                    bottomRightRadius: M3.classic ? 0 : row.bottomShape
+                    color: M3.classic && mouse.containsMouse ? M3.secondaryContainer : M3.withAlpha(M3.secondaryContainer, 0)
 
                     Behavior on color {
                         ColorAnimation {
@@ -110,8 +124,12 @@ T.Popup {
 
                     MStateLayer {
                         radius: pill.radius
-                        color: M3.secondaryContainerContent
-                        hovered: false
+                        topLeftRadius: pill.topLeftRadius
+                        topRightRadius: pill.topRightRadius
+                        bottomLeftRadius: pill.bottomLeftRadius
+                        bottomRightRadius: pill.bottomRightRadius
+                        color: M3.classic ? M3.secondaryContainerContent : M3.surfaceContent
+                        hovered: !M3.classic && mouse.containsMouse
                         pressed: mouse.pressed
                         pressPoint: Qt.point(mouse.mouseX - pill.x, mouse.mouseY)
                     }
@@ -119,20 +137,20 @@ T.Popup {
 
                 MIcon {
                     id: glyph
-                    x: 6 + 12
+                    x: M3.classic ? 6 + 12 : 4 + 12
                     anchors.verticalCenter: parent.verticalCenter
-                    size: 18
+                    size: M3.classic ? 18 : 20
                     source: row.modelData.icon
-                    color: mouse.containsMouse ? M3.secondaryContainerContent : M3.surfaceVariantContent
+                    color: M3.classic && mouse.containsMouse ? M3.secondaryContainerContent : M3.surfaceVariantContent
                 }
                 MText {
                     id: label
                     anchors.left: glyph.right
                     anchors.leftMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
-                    role: "bodyMedium"
+                    role: M3.classic ? "bodyMedium" : "bodyLarge"
                     text: row.modelData.text
-                    color: mouse.containsMouse ? M3.secondaryContainerContent : M3.surfaceContent
+                    color: M3.classic && mouse.containsMouse ? M3.secondaryContainerContent : M3.surfaceContent
                 }
 
                 MouseArea {

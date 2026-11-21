@@ -17,29 +17,35 @@ T.MenuItem {
                             implicitContentWidth + leftPadding + rightPadding)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding,
-                             36)
+                             M3.classic ? 36 : 44)
     baselineOffset: contentItem.y + contentItem.baselineOffset
 
     height: visible ? undefined : 0
 
-    readonly property int inset: 6
+    readonly property int inset: M3.classic ? 6 : 4
+    readonly property int place: !M3.classic && menu && menu.placeOf ? menu.placeOf(control, menu.count + menu.groups.length) : 0
+    readonly property real topShape: selected ? 12 : place === 0 || place === 1 ? 12 : 4
+    readonly property real bottomShape: selected ? 12 : place === 0 || place === 3 ? 12 : 4
     readonly property bool listHasCheckables: (ListView.view && ListView.view.hasCheckables) || checkable
     readonly property bool listHasIcons: (ListView.view && ListView.view.hasIcons)
                                          || icon.name !== "" || icon.source.toString() !== ""
     readonly property bool selected: checked && !M3.classic
     readonly property color ink: selected ? M3.tertiaryContainerContent
-                               : highlighted || down ? M3.secondaryContainerContent : M3.surfaceContent
+                               : M3.classic && (highlighted || down) ? M3.secondaryContainerContent : M3.surfaceContent
+    readonly property color iconInk: selected ? M3.tertiaryContainerContent
+                                   : M3.classic ? ink : M3.surfaceVariantContent
 
     leftPadding: inset + 12
     rightPadding: inset + 12
     topPadding: 6
     bottomPadding: 6
     spacing: 12
+    font: M3.classic ? Kirigami.Theme.defaultFont : M3.bodyLarge
     hoverEnabled: !Kirigami.Settings.isMobile
     opacity: enabled ? 1 : M3.stateDisabledContent
 
-    icon.width: Kirigami.Units.iconSizes.small
-    icon.height: Kirigami.Units.iconSizes.small
+    icon.width: M3.classic ? Kirigami.Units.iconSizes.small : 20
+    icon.height: M3.classic ? Kirigami.Units.iconSizes.small : 20
 
     Kirigami.MnemonicData.enabled: enabled && visible
     Kirigami.MnemonicData.controlType: Kirigami.MnemonicData.MenuItem
@@ -80,7 +86,7 @@ T.MenuItem {
             Layout.preferredHeight: control.icon.height
             visible: control.listHasIcons
             source: control.icon.name !== "" ? control.icon.name : control.icon.source
-            color: Qt.colorEqual(control.icon.color, "transparent") ? control.ink : control.icon.color
+            color: Qt.colorEqual(control.icon.color, "transparent") ? control.iconInk : control.icon.color
             animated: false
         }
 
@@ -114,25 +120,25 @@ T.MenuItem {
             }
 
             text: itemShortcut.nativeText
-            font: control.font
+            font: M3.classic ? control.font : M3.labelSmall
             color: control.selected ? M3.tertiaryContainerContent
-                 : control.highlighted || control.down ? M3.secondaryContainerContent : M3.surfaceVariantContent
+                 : M3.classic && (control.highlighted || control.down) ? M3.secondaryContainerContent : M3.surfaceVariantContent
             horizontalAlignment: Text.AlignRight
             verticalAlignment: Text.AlignVCenter
         }
 
         Item {
-            Layout.preferredWidth: control.subMenu ? Kirigami.Units.iconSizes.small : 0
+            Layout.preferredWidth: control.subMenu ? (M3.classic ? Kirigami.Units.iconSizes.small : 24) : 0
         }
     }
 
     arrow: Kirigami.Icon {
         x: control.mirrored ? control.leftPadding : control.width - width - control.rightPadding
         y: control.topPadding + (control.availableHeight - height) / 2
-        width: Kirigami.Units.iconSizes.small
+        width: M3.classic ? Kirigami.Units.iconSizes.small : 24
         height: width
         source: control.mirrored ? "arrow-left" : "arrow-right"
-        color: control.ink
+        color: control.iconInk
         visible: control.subMenu
         animated: false
     }
@@ -141,7 +147,7 @@ T.MenuItem {
 
     background: Item {
         implicitWidth: 160
-        implicitHeight: 36
+        implicitHeight: M3.classic ? 36 : 44
 
         Rectangle {
             id: pill
@@ -150,8 +156,12 @@ T.MenuItem {
             anchors.leftMargin: M3.classic ? 0 : control.inset
             anchors.rightMargin: M3.classic ? 0 : control.inset
             radius: M3.classic ? 0 : 12
+            topLeftRadius: M3.classic ? 0 : control.topShape
+            topRightRadius: M3.classic ? 0 : control.topShape
+            bottomLeftRadius: M3.classic ? 0 : control.bottomShape
+            bottomRightRadius: M3.classic ? 0 : control.bottomShape
             color: control.selected ? M3.tertiaryContainer
-                 : control.highlighted || control.down ? M3.secondaryContainer : M3.withAlpha(M3.secondaryContainer, 0)
+                 : M3.classic && (control.highlighted || control.down) ? M3.secondaryContainer : M3.withAlpha(M3.tertiaryContainer, 0)
 
             Behavior on color {
                 enabled: M3.motionScale > 0
@@ -164,8 +174,12 @@ T.MenuItem {
 
             MStateLayer {
                 radius: pill.radius
-                color: control.selected ? M3.tertiaryContainerContent : M3.secondaryContainerContent
-                hovered: control.selected && control.highlighted
+                topLeftRadius: pill.topLeftRadius
+                topRightRadius: pill.topRightRadius
+                bottomLeftRadius: pill.bottomLeftRadius
+                bottomRightRadius: pill.bottomRightRadius
+                color: control.selected ? M3.tertiaryContainerContent : M3.classic ? M3.secondaryContainerContent : M3.surfaceContent
+                hovered: M3.classic ? control.selected && control.highlighted : control.highlighted
                 pressed: control.down
                 pressPoint: Qt.point(control.pressX - pill.x, control.pressY - pill.y)
             }
