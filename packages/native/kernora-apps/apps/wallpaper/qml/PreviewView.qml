@@ -16,6 +16,7 @@ FocusScope {
     property var item: null
     property real speed: 1
     property real phase: 0.35
+    property var clock: null
     property alias page: pager.currentIndex
     property bool animating: visible
 
@@ -132,6 +133,7 @@ FocusScope {
             image: view.item && !view.live ? view.item.image : ""
             scene: view.live ? view.item.scene : ""
             phase: view.phase
+            clock: view.clock
         }
     }
 

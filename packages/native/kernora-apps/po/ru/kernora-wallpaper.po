@@ -204,3 +204,66 @@ msgstr "Экономит энергию, пока развёрнутое окн�
 
 msgid "Pictures (*.png *.jpg *.jpeg *.webp *.avif *.svg)"
 msgstr "Изображения (*.png *.jpg *.jpeg *.webp *.avif *.svg)"
+
+msgid "Clock face option %1"
+msgstr "Циферблат, вариант %1"
+
+msgid "Digital default"
+msgstr "Цифровые часы, стандартный"
+
+msgid "Clock face width"
+msgstr "Ширина циферблата"
+
+msgid "Clock color"
+msgstr "Цвет часов"
+
+msgid "Match the wallpaper theme or choose your own color"
+msgstr "Подберите цвет к теме обоев или задайте собственный."
+
+msgid "Grey"
+msgstr "Серый"
+
+msgid "Red"
+msgstr "Красный"
+
+msgid "Orange"
+msgstr "Оранжевый"
+
+msgid "Yellow"
+msgstr "Жёлтый"
+
+msgid "Green"
+msgstr "Зелёный"
+
+msgid "Blue"
+msgstr "Синий"
+
+msgid "Indigo"
+msgstr "Индиго"
+
+msgid "Violet"
+msgstr "Фиолетовый"
+
+msgid "Teal"
+msgstr "Тёмно-бирюзовый"
+
+msgid "Large"
+msgstr "Крупные часы"
+
+msgid "Shown when notifications aren't visible"
+msgstr "Показывать, когда не видны уведомления"
+
+msgid "Color"
+msgstr "Цвет"
+
+msgid "Size"
+msgstr "Размер"
+
+msgid "round"
+msgstr "круглый"
+
+msgid "sharp"
+msgstr "прямой"
+
+msgid "Style changed to %1. Tap again to undo."
+msgstr "Стиль изменён на %1. Нажмите снова, чтобы отменить."

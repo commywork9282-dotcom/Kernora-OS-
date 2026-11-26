@@ -14,7 +14,9 @@ Item {
     property url image
     property url scene
     property real phase: 0.35
-    property color ink: "white"
+    property var clock: null
+    readonly property var spec: clock ? clock : ({ preset: MClockStyle.defaultPreset, round: true, colour: "default", tone: MClockStyle.defaultTone, large: true })
+    property color ink: M3.darkScheme.surfaceContent
     property real radius: 16
     property date now: new Date()
     readonly property real scaleFactor: width / Math.max(1, Screen.width)
@@ -57,22 +59,33 @@ Item {
             cache: false
         }
 
-        Column {
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: parent.height * 0.3
+        Rectangle {
+            anchors.fill: parent
+            color: M3.darkScheme.surface
+            opacity: 0.3
+        }
 
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: preview.now.toLocaleTimeString(Qt.locale(), Qt.locale().name === "C" ? "HH:mm" : Locale.ShortFormat)
-                color: preview.ink
-                font.family: M3.typeface
-                font.weight: Font.Light
-                font.pixelSize: Math.max(1, Math.round(136 * preview.scaleFactor))
-                font.variableAxes: { "ROND": 100, "opsz": 136 }
-                renderType: Text.QtRendering
+        Column {
+            id: clockColumn
+            readonly property bool large: preview.spec.large !== false
+            readonly property real s: preview.scaleFactor
+            x: large ? (parent.width - width) / 2 : 28 * s
+            y: large ? Math.max(24 * s, (parent.height - (48 + 56) * s - height) / 2) : 28 * s
+
+            MClock {
+                x: clockColumn.large ? (clockColumn.width - width) / 2 : 0
+                now: preview.now
+                ticking: false
+                large: clockColumn.large
+                fontSize: (clockColumn.large ? 150 : 86) * clockColumn.s
+                preset: preview.spec.preset
+                round: preview.spec.round
+                colourId: preview.spec.colour
+                tone: preview.spec.tone
+                darkBackground: true
             }
             Text {
-                anchors.horizontalCenter: parent.horizontalCenter
+                x: clockColumn.large ? (clockColumn.width - width) / 2 : 6 * clockColumn.s
                 text: preview.now.toLocaleDateString(Qt.locale(), "dddd, d MMMM")
                 color: preview.ink
                 font.family: M3.typeface

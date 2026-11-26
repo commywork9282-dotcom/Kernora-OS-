@@ -146,6 +146,18 @@ GreeterSync::Wallpaper GreeterSync::desktopWallpaper() const
     const QString configDir = QFileInfo(m_appletsrc).absolutePath();
     KConfig style(configDir + QStringLiteral("/kernorarc"), KConfig::SimpleConfig);
     found.colour = style.group(QStringLiteral("Style")).readEntry("colour", QStringLiteral("kernora"));
+    const KConfigGroup clock = style.group(QStringLiteral("LockClock"));
+    static const QRegularExpression clockColour(QStringLiteral("^(default|[A-Z]+)$"));
+    QString clockColourId = clock.readEntry("colour", QStringLiteral("default"));
+    if (!clockColour.match(clockColourId).hasMatch()) {
+        clockColourId = QStringLiteral("default");
+    }
+    found.clock = QStringLiteral("%1:%2:%3:%4:%5")
+                      .arg(std::clamp(clock.readEntry("preset", 3), 0, 6))
+                      .arg(clock.readEntry("round", true) ? 1 : 0)
+                      .arg(clockColourId)
+                      .arg(std::clamp(clock.readEntry("tone", 75), 0, 100))
+                      .arg(clock.readEntry("large", true) ? 1 : 0);
     static const QRegularExpression colourName(QStringLiteral("^[a-z]+(-[a-z]+)*$"));
     if (!colourName.match(found.colour).hasMatch()) {
         found.colour = QStringLiteral("kernora");
@@ -187,13 +199,14 @@ bool GreeterSync::alreadySynced(const Wallpaper &wallpaper) const
     if (wallpaper.plugin == QLatin1String("org.kde.image") && general.readEntry("wallpaperImage").isEmpty()) {
         return false;
     }
-    if (general.readEntry("colour") != wallpaper.colour || general.readEntry("mode") != wallpaper.mode) {
+    if (general.readEntry("colour") != wallpaper.colour || general.readEntry("mode") != wallpaper.mode
+        || general.readEntry("clock") != wallpaper.clock) {
         return false;
     }
     const KConfigGroup state = KSharedConfig::openStateConfig()->group(QStringLiteral("Greeter"));
     return state.readEntry("plugin") == wallpaper.plugin && state.readEntry("image") == wallpaper.image
         && state.readEntry("stamp", qint64(0)) == wallpaper.stamp && state.readEntry("colour") == wallpaper.colour
-        && state.readEntry("mode") == wallpaper.mode;
+        && state.readEntry("mode") == wallpaper.mode && state.readEntry("clock") == wallpaper.clock;
 }
 
 void GreeterSync::sync()
@@ -207,7 +220,7 @@ void GreeterSync::sync()
     if (wallpaper.plugin.isEmpty() || alreadySynced(wallpaper) || !administrator() || !QFileInfo::exists(GreeterHelper)) {
         return;
     }
-    const QStringList arguments{GreeterHelper, wallpaper.plugin, wallpaper.image, wallpaper.colour, wallpaper.mode};
+    const QStringList arguments{GreeterHelper, wallpaper.plugin, wallpaper.image, wallpaper.colour, wallpaper.mode, wallpaper.clock};
     QProcess *process = new QProcess(this);
     m_process = process;
     connect(process, &QProcess::finished, this, [this, process, wallpaper](int code, QProcess::ExitStatus status) {
@@ -218,6 +231,7 @@ void GreeterSync::sync()
             state.writeEntry("stamp", wallpaper.stamp);
             state.writeEntry("colour", wallpaper.colour);
             state.writeEntry("mode", wallpaper.mode);
+            state.writeEntry("clock", wallpaper.clock);
             state.sync();
         }
         process->deleteLater();

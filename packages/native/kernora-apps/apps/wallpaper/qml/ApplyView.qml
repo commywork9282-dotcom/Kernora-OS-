@@ -15,6 +15,7 @@ FocusScope {
 
     property var item: null
     property real phase: 0.35
+    property var clock: null
     property bool lockChecked: true
     property bool homeChecked: true
     property bool busy: false
@@ -130,6 +131,7 @@ FocusScope {
                 image: view.item && !view.live ? view.item.image : ""
                 scene: view.live ? view.item.scene : ""
                 phase: view.phase
+                clock: view.clock
             }
             LabelCheckbox {
                 anchors.horizontalCenter: parent.horizontalCenter

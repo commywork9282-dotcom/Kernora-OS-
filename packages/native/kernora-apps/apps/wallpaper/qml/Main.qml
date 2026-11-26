@@ -68,7 +68,42 @@ AppWindow {
     readonly property bool originalIcons: String(originalConfig.value) === "true"
     readonly property bool canApply: option === "colours"
         ? (stagedColour !== Appearance.colour || stagedSource !== currentSource() || stagedDark !== Appearance.dark)
-        : option === "icons" ? (stagedThemed !== themedIcons || stagedOriginal !== originalIcons) : false
+        : option === "icons" ? (stagedThemed !== themedIcons || stagedOriginal !== originalIcons)
+        : option === "clock" ? (stagedPreset !== clockPreset || stagedRound !== clockRound || stagedClockColour !== clockColour
+                                || stagedTone !== clockTone || stagedLarge !== clockLarge)
+        : false
+
+    component ClockKey: ConfigEntry {
+        file: "kernorarc"
+        group: "LockClock"
+    }
+    ClockKey { id: presetConfig; key: "preset"; defaultValue: MClockStyle.defaultPreset }
+    ClockKey { id: roundConfig; key: "round"; defaultValue: "true" }
+    ClockKey { id: clockColourConfig; key: "colour"; defaultValue: "default" }
+    ClockKey { id: toneConfig; key: "tone"; defaultValue: MClockStyle.defaultTone }
+    ClockKey { id: largeConfig; key: "large"; defaultValue: "true" }
+
+    readonly property int clockPreset: Math.max(0, Math.min(MClockStyle.presets.length - 1, Number(presetConfig.value)))
+    readonly property bool clockRound: String(roundConfig.value) !== "false"
+    readonly property string clockColour: MClockStyle.find(String(clockColourConfig.value)) ? String(clockColourConfig.value) : "default"
+    readonly property int clockTone: Math.max(0, Math.min(100, Number(toneConfig.value)))
+    readonly property bool clockLarge: String(largeConfig.value) !== "false"
+
+    property int stagedPreset: MClockStyle.defaultPreset
+    property bool stagedRound: true
+    property string stagedClockColour: "default"
+    property int stagedTone: MClockStyle.defaultTone
+    property bool stagedLarge: true
+    readonly property bool clockStaged: option === "clock"
+    readonly property var clockShown: clockStaged
+        ? { preset: stagedPreset, round: stagedRound, colour: stagedClockColour, tone: stagedTone, large: stagedLarge }
+        : { preset: clockPreset, round: clockRound, colour: clockColour, tone: clockTone, large: clockLarge }
+
+    function toggleClockShape(): void {
+        stagedRound = !stagedRound;
+        const shape = stagedRound ? i18n("round") : i18n("sharp");
+        app.showMessage(i18n("Style changed to %1. Tap again to undo.", shape), "", null);
+    }
 
     ConfigEntry {
         id: originalConfig
@@ -238,6 +273,9 @@ AppWindow {
         const live = !!item.scene;
         setting = true;
         if (home) {
+            if (Accounts.administrator) {
+                Files.syncGreeterBackground(live ? item.id : "org.kde.image", live ? "" : item.image);
+            }
             if (live) {
                 Files.setLiveWallpaper(item.id);
             } else {
@@ -254,9 +292,6 @@ AppWindow {
                 Files.setLockScreenPlugin(item.id);
             } else {
                 Files.setLockScreenWallpaper(item.image);
-            }
-            if (Accounts.administrator) {
-                Files.syncGreeterBackground(live ? item.id : "org.kde.image", live ? "" : item.image);
             }
         }
         settle.restart();
@@ -291,6 +326,12 @@ AppWindow {
         } else if (name === "icons") {
             stagedThemed = themedIcons;
             stagedOriginal = originalIcons;
+        } else if (name === "clock") {
+            stagedPreset = clockPreset;
+            stagedRound = clockRound;
+            stagedClockColour = clockColour;
+            stagedTone = clockTone;
+            stagedLarge = clockLarge;
         }
         option = name;
         page.contentY = 0;
@@ -322,6 +363,15 @@ AppWindow {
     }
 
     function apply(): void {
+        if (option === "clock") {
+            presetConfig.value = stagedPreset;
+            roundConfig.value = stagedRound ? "true" : "false";
+            clockColourConfig.value = stagedClockColour;
+            toneConfig.value = stagedTone;
+            largeConfig.value = stagedLarge ? "true" : "false";
+            closeOption();
+            return;
+        }
         if (option === "icons") {
             originalConfig.value = stagedOriginal ? "true" : "false";
             themedConfig.value = stagedThemed && !stagedOriginal ? "true" : "false";
@@ -551,7 +601,7 @@ AppWindow {
                 case "preview":
                     return i18n("Preview");
                 }
-                return app.option === "colours" ? i18n("Colors") : app.option === "icons" ? i18n("Icons") : i18n("Wallpaper & style");
+                return app.option === "colours" ? i18n("Colors") : app.option === "icons" ? i18n("Icons") : app.option === "clock" ? i18n("Clock") : i18n("Wallpaper & style");
             }
         }
 
@@ -615,7 +665,13 @@ AppWindow {
                     homeScene: app.sceneOf(app.homePlugin)
                     dark: app.option === "colours" ? app.stagedDark : Appearance.dark
                     swatch: app.option === "colours" ? app.stagedSwatch : ({})
+                    clock: app.clockShown
                     onChoose: which => app.screen = which
+                    onLockClicked: {
+                        if (app.option === "clock") {
+                            app.toggleClockShape();
+                        }
+                    }
                 }
 
                 Column {
@@ -644,23 +700,16 @@ AppWindow {
                             width: parent.width
                             first: true
                             title: i18n("Clock")
+                            onClicked: app.openOption("clock")
 
-                            Column {
+                            MClock {
                                 anchors.centerIn: parent
-                                spacing: -6
-
-                                Repeater {
-                                    model: [Qt.formatTime(app.now, "hh"), Qt.formatTime(app.now, "mm")]
-                                    delegate: MText {
-                                        required property string modelData
-                                        anchors.horizontalCenter: parent.horizontalCenter
-                                        role: "titleLarge"
-                                        font.pixelSize: 18
-                                        font.weight: Font.Light
-                                        color: M3.surfaceContent
-                                        text: modelData
-                                    }
-                                }
+                                now: app.now
+                                ticking: false
+                                fontSize: 21
+                                preset: app.clockPreset
+                                round: app.clockRound
+                                colour: M3.surfaceContent
                             }
                         }
                         OptionEntry {
@@ -710,6 +759,34 @@ AppWindow {
                                 original: app.originalIcons
                             }
                         }
+                    }
+                }
+
+                Item {
+                    x: 16
+                    width: parent.width - 32
+                    height: clockSheet.implicitHeight
+                    visible: app.option === "clock"
+
+                    ClockSheet {
+                        id: clockSheet
+                        width: parent.width
+                        preset: app.stagedPreset
+                        round: app.stagedRound
+                        colour: app.stagedClockColour
+                        tone: app.stagedTone
+                        large: app.stagedLarge
+                        themeColours: {
+                            const entry = app.colours.find(c => c.id === Appearance.colour);
+                            return entry ? (Appearance.dark ? entry.previewDark : entry.previewLight) : [];
+                        }
+                        onPresetPicked: value => app.stagedPreset = value
+                        onColourPicked: id => {
+                            app.stagedClockColour = id;
+                            app.stagedTone = MClockStyle.defaultTone;
+                        }
+                        onTonePicked: value => app.stagedTone = value
+                        onLargePicked: on => app.stagedLarge = on
                     }
                 }
 
@@ -801,6 +878,7 @@ AppWindow {
             anchors.fill: parent
             focus: visible
             item: app.previewItem
+            clock: app.clockShown
             speed: app.liveSpeed
             animating: app.route === "preview"
             onShowInfo: infoSheet.opened = true
@@ -820,6 +898,7 @@ AppWindow {
             id: applyView
             anchors.fill: parent
             item: app.previewItem
+            clock: app.clockShown
             phase: previewView.phase
             busy: app.setting
             onApply: app.applyWallpaper()

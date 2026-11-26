@@ -69,10 +69,11 @@ Item {
 
     function setUserValue(v: real): void {
         const snapped = snap(v);
+        const previous = shownValue;
+        userValue = snapped;
         userOwnsValue = true;
         releaseTimer.restart();
-        if (snapped !== userValue) {
-            userValue = snapped;
+        if (snapped !== previous) {
             moved(snapped);
         }
     }

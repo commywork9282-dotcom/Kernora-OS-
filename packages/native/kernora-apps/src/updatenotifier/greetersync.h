@@ -22,6 +22,7 @@ private:
         qint64 stamp = 0;
         QString colour;
         QString mode;
+        QString clock;
     };
 
     void watch();

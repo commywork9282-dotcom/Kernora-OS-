@@ -4,6 +4,7 @@
     SPDX-License-Identifier: GPL-2.0-or-later
 */
 
+import QtCore
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
@@ -343,25 +344,38 @@ Item {
             repeat: true
             onTriggered: lockScreen.now = new Date()
         }
+        Settings {
+            id: clockStore
+            location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kernorarc"
+            category: "LockClock"
+            property int preset: MClockStyle.defaultPreset
+            property bool round: true
+            property string colour: "default"
+            property int tone: MClockStyle.defaultTone
+            property bool large: true
+        }
         ColumnLayout {
             id: clock
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: parent.height * (0.3 - 0.2 * lockScreen.reveal)
+            readonly property real lockSpace: 48 + 56
+            x: clockStore.large ? (parent.width - width) / 2 : 28
+            y: clockStore.large ? Math.max(24, (parent.height - lockSpace - height) / 2) * (1 - 0.6 * lockScreen.reveal) : 28
             spacing: 0
-            scale: 1 - 0.18 * lockScreen.reveal
-            transformOrigin: Item.Top
-            Text {
-                Layout.alignment: Qt.AlignHCenter
-                text: lockScreen.now.toLocaleTimeString(Qt.locale(), Qt.locale().name === "C" ? "HH:mm" : Locale.ShortFormat)
-                color: lockScreen.wallpaperInk
-                font.family: M3.typeface
-                font.weight: Font.Light
-                font.pixelSize: 136
-                font.variableAxes: { "ROND": 100, "opsz": 136 }
-                renderType: Text.QtRendering
+            scale: 1 - (clockStore.large ? 0.35 : 0.1) * lockScreen.reveal
+            transformOrigin: clockStore.large ? Item.Top : Item.TopLeft
+            MClock {
+                Layout.alignment: clockStore.large ? Qt.AlignHCenter : Qt.AlignLeft
+                now: lockScreen.now
+                ticking: false
+                large: clockStore.large
+                preset: clockStore.preset
+                round: clockStore.round
+                colourId: clockStore.colour
+                tone: clockStore.tone
+                darkBackground: true
             }
             Text {
-                Layout.alignment: Qt.AlignHCenter
+                Layout.alignment: clockStore.large ? Qt.AlignHCenter : Qt.AlignLeft
+                Layout.leftMargin: clockStore.large ? 0 : 6
                 text: lockScreen.now.toLocaleDateString(Qt.locale(), "dddd, d MMMM")
                 color: lockScreen.wallpaperInk
                 font.family: M3.typeface

@@ -20,3 +20,5 @@ MMorph MMorph.qml
 MCheckBox MCheckBox.qml
 MRadio MRadio.qml
 MAnimatedSymbol MAnimatedSymbol.qml
+MClock MClock.qml
+singleton MClockStyle MClockStyle.qml

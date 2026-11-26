@@ -21,6 +21,7 @@ Item {
     property url homeScene
     property bool dark: M3.dark
     property var swatch: ({})
+    property var clock: null
 
     signal choose(string screen)
     signal lockClicked()
@@ -141,6 +142,7 @@ Item {
             anchors.fill: parent
             image: header.lockImage
             scene: header.lockScene
+            clock: header.clock
         }
     }
 

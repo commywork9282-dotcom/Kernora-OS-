@@ -260,26 +260,37 @@ Rectangle {
         }
     }
 
+    readonly property var clockSpec: {
+        const parts = String(config.clock || "").split(":");
+        const valid = parts.length === 5 && /^[0-6]$/.test(parts[0]) && /^[01]$/.test(parts[1])
+            && /^(default|[A-Z]+)$/.test(parts[2]) && /^[0-9]{1,3}$/.test(parts[3]) && /^[01]$/.test(parts[4]);
+        return valid ? { preset: Number(parts[0]), round: parts[1] === "1", colour: parts[2], tone: Math.min(100, Number(parts[3])), large: parts[4] === "1" }
+                     : { preset: MClockStyle.defaultPreset, round: true, colour: "default", tone: MClockStyle.defaultTone, large: true };
+    }
+
     ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: parent.height * (0.3 - 0.2 * root.reveal)
+        readonly property real lockSpace: 48 + 56
+        x: root.clockSpec.large ? (parent.width - width) / 2 : 28
+        y: root.clockSpec.large ? Math.max(24, (parent.height - lockSpace - height) / 2) * (1 - 0.6 * root.reveal) : 28
         spacing: 0
-        scale: 1 - 0.18 * root.reveal
-        transformOrigin: Item.Top
+        scale: 1 - (root.clockSpec.large ? 0.35 : 0.1) * root.reveal
+        transformOrigin: root.clockSpec.large ? Item.Top : Item.TopLeft
         opacity: 1 - root.exit
         transform: Translate { y: -64 * root.exit }
-        Text {
-            Layout.alignment: Qt.AlignHCenter
-            text: root.now.toLocaleTimeString(Qt.locale(), Qt.locale().name === "C" ? "HH:mm" : Locale.ShortFormat)
-            color: M3.darkScheme.surfaceContent
-            font.family: "Google Sans Flex"
-            font.weight: Font.Light
-            font.pixelSize: 136
-            font.variableAxes: { "ROND": 100, "opsz": 136 }
-            renderType: Text.QtRendering
+        MClock {
+            Layout.alignment: root.clockSpec.large ? Qt.AlignHCenter : Qt.AlignLeft
+            now: root.now
+            ticking: false
+            large: root.clockSpec.large
+            preset: root.clockSpec.preset
+            round: root.clockSpec.round
+            colourId: root.clockSpec.colour
+            tone: root.clockSpec.tone
+            darkBackground: true
         }
         Text {
-            Layout.alignment: Qt.AlignHCenter
+            Layout.alignment: root.clockSpec.large ? Qt.AlignHCenter : Qt.AlignLeft
+            Layout.leftMargin: root.clockSpec.large ? 0 : 6
             text: root.now.toLocaleDateString(Qt.locale(), "dddd, d MMMM")
             color: M3.darkScheme.surfaceContent
             font.family: "Google Sans Flex"
