@@ -152,12 +152,20 @@ GreeterSync::Wallpaper GreeterSync::desktopWallpaper() const
     if (!clockColour.match(clockColourId).hasMatch()) {
         clockColourId = QStringLiteral("default");
     }
-    found.clock = QStringLiteral("%1:%2:%3:%4:%5")
+    static const QStringList clockFaces{QStringLiteral("flex"), QStringLiteral("overlap"), QStringLiteral("bignum"), QStringLiteral("handwritten"),
+                                         QStringLiteral("calligraphy"), QStringLiteral("inflate"), QStringLiteral("weather"), QStringLiteral("growth"),
+                                         QStringLiteral("metro")};
+    QString clockFace = clock.readEntry("style", QStringLiteral("flex"));
+    if (!clockFaces.contains(clockFace)) {
+        clockFace = QStringLiteral("flex");
+    }
+    found.clock = QStringLiteral("%1:%2:%3:%4:%5:%6")
                       .arg(std::clamp(clock.readEntry("preset", 3), 0, 6))
                       .arg(clock.readEntry("round", true) ? 1 : 0)
                       .arg(clockColourId)
                       .arg(std::clamp(clock.readEntry("tone", 75), 0, 100))
-                      .arg(clock.readEntry("large", true) ? 1 : 0);
+                      .arg(clock.readEntry("large", true) ? 1 : 0)
+                      .arg(clockFace);
     static const QRegularExpression colourName(QStringLiteral("^[a-z]+(-[a-z]+)*$"));
     if (!colourName.match(found.colour).hasMatch()) {
         found.colour = QStringLiteral("kernora");

@@ -15,7 +15,8 @@ Item {
     property url scene
     property real phase: 0.35
     property var clock: null
-    readonly property var spec: clock ? clock : ({ preset: MClockStyle.defaultPreset, round: true, colour: "default", tone: MClockStyle.defaultTone, large: true })
+    readonly property var spec: clock ? clock : ({ face: "flex", preset: MClockStyle.defaultPreset, round: true, colour: "default", tone: MClockStyle.defaultTone, large: true, weather: null })
+    readonly property bool board: spec.face === "weather" && spec.large !== false
     property color ink: M3.darkScheme.surfaceContent
     property real radius: 16
     property date now: new Date()
@@ -65,8 +66,25 @@ Item {
             opacity: 0.3
         }
 
+        MClock {
+            visible: preview.board
+            x: 28 * preview.scaleFactor
+            y: 28 * preview.scaleFactor
+            width: parent.width - 56 * preview.scaleFactor
+            height: parent.height - (28 + 48 + 56) * preview.scaleFactor
+            face: "weather"
+            now: preview.now
+            ticking: false
+            fontSize: 150 * preview.scaleFactor
+            colourId: preview.spec.colour
+            tone: preview.spec.tone
+            weather: preview.spec.weather || null
+            darkBackground: true
+        }
+
         Column {
             id: clockColumn
+            visible: !preview.board
             readonly property bool large: preview.spec.large !== false
             readonly property real s: preview.scaleFactor
             x: large ? (parent.width - width) / 2 : 28 * s
@@ -77,6 +95,8 @@ Item {
                 now: preview.now
                 ticking: false
                 large: clockColumn.large
+                face: preview.spec.face || "flex"
+                weather: preview.spec.weather || null
                 fontSize: (clockColumn.large ? 150 : 86) * clockColumn.s
                 preset: preview.spec.preset
                 round: preview.spec.round

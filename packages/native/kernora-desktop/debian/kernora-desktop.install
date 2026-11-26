@@ -195,3 +195,4 @@ data/xdg-ksmserverrc/ksmserverrc usr/share/kernora/xdg
 data/plasma-env/kernora-config-dirs.sh etc/xdg/plasma-workspace/env
 data/plasma-env/kernora-video-decoding.sh etc/xdg/plasma-workspace/env
 data/locales/kernora-locales usr/libexec
+data/clock-fonts/* usr/share/kernora/clock-fonts

@@ -348,14 +348,42 @@ Item {
             id: clockStore
             location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kernorarc"
             category: "LockClock"
+            property string style: "flex"
             property int preset: MClockStyle.defaultPreset
             property bool round: true
             property string colour: "default"
             property int tone: MClockStyle.defaultTone
             property bool large: true
         }
+        Settings {
+            id: weatherStore
+            location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kernorarc"
+            category: "Weather"
+            property var nowTemperature
+            property var nowCode
+            property var nowDay
+            property var nowTime
+        }
+        readonly property string clockFace: MClockStyle.validFace(clockStore.style)
+        readonly property bool clockBoard: clockFace === "weather" && clockStore.large
+        MClock {
+            visible: lockScreen.clockBoard
+            x: 28
+            y: 28
+            width: parent.width - 56
+            height: parent.height - 28 - 48 - 56 - 24
+            opacity: 1 - lockScreen.reveal
+            face: "weather"
+            now: lockScreen.now
+            ticking: false
+            colourId: clockStore.colour
+            tone: clockStore.tone
+            weather: MClockStyle.weather(weatherStore.nowTemperature, weatherStore.nowCode, weatherStore.nowDay, weatherStore.nowTime)
+            darkBackground: true
+        }
         ColumnLayout {
             id: clock
+            visible: !lockScreen.clockBoard
             readonly property real lockSpace: 48 + 56
             x: clockStore.large ? (parent.width - width) / 2 : 28
             y: clockStore.large ? Math.max(24, (parent.height - lockSpace - height) / 2) * (1 - 0.6 * lockScreen.reveal) : 28
@@ -367,6 +395,8 @@ Item {
                 now: lockScreen.now
                 ticking: false
                 large: clockStore.large
+                face: lockScreen.clockFace
+                weather: MClockStyle.weather(weatherStore.nowTemperature, weatherStore.nowCode, weatherStore.nowDay, weatherStore.nowTime)
                 preset: clockStore.preset
                 round: clockStore.round
                 colourId: clockStore.colour

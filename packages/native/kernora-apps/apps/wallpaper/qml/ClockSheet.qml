@@ -13,6 +13,7 @@ Column {
     id: sheet
 
     property string tab: "style"
+    property string face: "flex"
     property int preset: MClockStyle.defaultPreset
     property bool round: true
     property string colour: "default"
@@ -20,10 +21,23 @@ Column {
     property bool large: true
     property var themeColours: []
 
+    signal facePicked(string face)
     signal presetPicked(int value)
     signal colourPicked(string id)
     signal tonePicked(int value)
     signal largePicked(bool on)
+
+    readonly property var faceNames: ({
+        "flex": i18n("Digital default"),
+        "overlap": i18n("Overlapping numbers"),
+        "bignum": i18n("Analog with big numbers"),
+        "handwritten": i18n("Handwritten"),
+        "calligraphy": i18n("Calligraphy"),
+        "inflate": i18n("Inflated"),
+        "weather": i18n("Weather"),
+        "growth": i18n("Growth"),
+        "metro": i18n("Metro")
+    })
 
     readonly property var colourNames: ({
         "GRAY": i18n("Grey"),
@@ -71,24 +85,58 @@ Column {
                 width: parent.width
                 visible: sheet.tab === "style"
 
-                Row {
-                    x: 20
-                    spacing: 8
+                Flickable {
+                    width: parent.width
+                    height: 80
+                    contentWidth: faceRow.width + 40
+                    contentHeight: height
+                    flickableDirection: Flickable.HorizontalFlick
+                    boundsBehavior: Flickable.StopAtBounds
+                    clip: true
 
-                    IconTile {
-                        size: 80
-                        selected: true
-                        text: i18n("Clock face option %1", i18n("Digital default"))
+                    Row {
+                        id: faceRow
+                        x: 20
+                        spacing: 8
 
-                        MClock {
-                            anchors.centerIn: parent
-                            ticking: false
-                            now: new Date(2026, 0, 1, 10, 30)
-                            use24: true
-                            fontSize: 27
-                            preset: sheet.preset
-                            round: sheet.round
-                            colour: M3.primaryFixedContent
+                        Repeater {
+                            model: MClockStyle.faces
+
+                            delegate: IconTile {
+                                id: option
+
+                                required property string modelData
+
+                                size: 80
+                                selected: sheet.face === modelData
+                                text: i18n("Clock face option %1", sheet.faceNames[modelData])
+                                onClicked: sheet.facePicked(modelData)
+
+                                Item {
+                                    anchors.centerIn: parent
+                                    width: 56
+                                    height: 56
+                                    clip: option.modelData === "weather"
+
+                                    MClock {
+                                        readonly property real fit: Math.min(1, 52 / Math.max(1, implicitWidth), 52 / Math.max(1, implicitHeight))
+                                        anchors.centerIn: option.modelData === "weather" ? undefined : parent
+                                        width: option.modelData === "weather" ? 56 : implicitWidth
+                                        height: option.modelData === "weather" ? 56 : implicitHeight
+                                        scale: option.modelData === "weather" ? 1 : fit
+                                        face: option.modelData
+                                        ticking: false
+                                        now: new Date(2026, 0, 1, 10, 30)
+                                        use24: true
+                                        fontSize: option.modelData === "weather" ? 30 : 27
+                                        preset: sheet.preset
+                                        round: sheet.round
+                                        weather: ({ degrees: "21°", icon: "weather-clear" })
+                                        mono: true
+                                        colour: option.selected ? M3.primaryFixedContent : M3.surfaceContent
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -96,10 +144,12 @@ Column {
                 Item {
                     width: 1
                     height: 10
+                    visible: sheet.face === "flex"
                 }
 
                 MText {
                     x: 20
+                    visible: sheet.face === "flex"
                     topPadding: 8
                     role: "labelMedium"
                     font.pixelSize: 12
@@ -110,11 +160,13 @@ Column {
                 Item {
                     width: 1
                     height: 7
+                    visible: sheet.face === "flex"
                 }
 
                 MSlider {
                     x: 20
                     width: parent.width - 40
+                    visible: sheet.face === "flex"
                     text: i18n("Clock face width")
                     from: 0
                     to: MClockStyle.presets.length - 1

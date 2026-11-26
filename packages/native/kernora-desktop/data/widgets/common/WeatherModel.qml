@@ -130,6 +130,10 @@ QtObject {
                 model.store.setValue("cacheUnit", model.fahrenheit ? "fahrenheit" : "celsius");
                 model.store.setValue("cachePlace", place);
                 model.store.setValue("cacheVersion", model.cacheVersion);
+                model.store.setValue("nowTemperature", Math.round(model.temperature));
+                model.store.setValue("nowCode", model.code);
+                model.store.setValue("nowDay", model.day ? 1 : 0);
+                model.store.setValue("nowTime", Math.round(Date.now() / 1000));
                 model.store.sync();
             } else if (!model.ready) {
                 model.failed = true;

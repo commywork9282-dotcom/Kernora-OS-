@@ -1,5 +1,20 @@
 kernora-apps (1.1.97) UNRELEASED; urgency=medium
 
+  * Wallpaper & style is its own app, copied from the AOSP 17 desktop
+    picker: lock screen and Home screen previews, the wallpaper carousel,
+    View all with collections, Choose a photo, a collection grid, Preview
+    with Info and Customize for live wallpapers, and Apply wallpaper?
+    with Lock screen and Home screen check boxes. Colors and Icons sheets
+    stage changes until Apply.
+  * Clock sheet like Pixel: Style with the clock face width slider and a
+    tap on the preview for round or sharp digits, Color with Default and
+    nine colours plus a tone slider, Size with the Large clock switch.
+    Settings go to kernorarc [LockClock].
+  * Settings: Wallpaper & style opens the new app. Dark theme, interface
+    style, text size, animations and fonts moved to Display & brightness,
+    the panel options to Home settings. The old wallpaper pages are gone.
+  * The login screen sync also carries the lock screen clock settings.
+  * Depends on kernora-desktop 1.4.86 for the shared clock.
   * What's new tells about the Android 17 switches, sliders and tiles.
   * The player's seek bar keeps its size and shows no step dots.
   * Settings look like on a Pixel: the categories sit in grouped cards

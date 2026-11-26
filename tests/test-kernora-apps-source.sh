@@ -71,7 +71,7 @@ done
 [[ -s "$package_root/src/apps/drivers.cpp" && -s "$package_root/po/ru/kernora-drivers.po" ]] \
   && grep -Fq 'Icon=org.kernora.drivers' "$package_root/apps/drivers/org.kernora.drivers.desktop" \
   && grep -Eq 'set\(KERNORA_APPS .* drivers ' "$package_root/CMakeLists.txt" \
-  && grep -Fq 'kernora-desktop (>= 1.4.81)' "$package_root/debian/control" \
+  && grep -Fq 'kernora-desktop (>= 1.4.86)' "$package_root/debian/control" \
   || fail "the Drivers app is not packaged"
 grep -Fq 'QStringLiteral("fullscreen")' "$package_root/src/apps/host.cpp" \
   && grep -Fq 'function openFullscreen' "$package_root/apps/settings/qml/Main.qml" \

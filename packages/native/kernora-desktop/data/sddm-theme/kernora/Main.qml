@@ -262,13 +262,30 @@ Rectangle {
 
     readonly property var clockSpec: {
         const parts = String(config.clock || "").split(":");
-        const valid = parts.length === 5 && /^[0-6]$/.test(parts[0]) && /^[01]$/.test(parts[1])
+        const valid = (parts.length === 5 || parts.length === 6) && /^[0-6]$/.test(parts[0]) && /^[01]$/.test(parts[1])
             && /^(default|[A-Z]+)$/.test(parts[2]) && /^[0-9]{1,3}$/.test(parts[3]) && /^[01]$/.test(parts[4]);
-        return valid ? { preset: Number(parts[0]), round: parts[1] === "1", colour: parts[2], tone: Math.min(100, Number(parts[3])), large: parts[4] === "1" }
-                     : { preset: MClockStyle.defaultPreset, round: true, colour: "default", tone: MClockStyle.defaultTone, large: true };
+        return valid ? { face: MClockStyle.validFace(parts[5] || "flex"), preset: Number(parts[0]), round: parts[1] === "1", colour: parts[2], tone: Math.min(100, Number(parts[3])), large: parts[4] === "1" }
+                     : { face: "flex", preset: MClockStyle.defaultPreset, round: true, colour: "default", tone: MClockStyle.defaultTone, large: true };
+    }
+    readonly property bool clockBoard: clockSpec.face === "weather" && clockSpec.large
+
+    MClock {
+        visible: root.clockBoard
+        x: 28
+        y: 28
+        width: parent.width - 56
+        height: parent.height - 28 - 48 - 56 - 24
+        opacity: (1 - root.reveal) * (1 - root.exit)
+        face: "weather"
+        now: root.now
+        ticking: false
+        colourId: root.clockSpec.colour
+        tone: root.clockSpec.tone
+        darkBackground: true
     }
 
     ColumnLayout {
+        visible: !root.clockBoard
         readonly property real lockSpace: 48 + 56
         x: root.clockSpec.large ? (parent.width - width) / 2 : 28
         y: root.clockSpec.large ? Math.max(24, (parent.height - lockSpace - height) / 2) * (1 - 0.6 * root.reveal) : 28
@@ -282,6 +299,7 @@ Rectangle {
             now: root.now
             ticking: false
             large: root.clockSpec.large
+            face: root.clockSpec.face
             preset: root.clockSpec.preset
             round: root.clockSpec.round
             colourId: root.clockSpec.colour

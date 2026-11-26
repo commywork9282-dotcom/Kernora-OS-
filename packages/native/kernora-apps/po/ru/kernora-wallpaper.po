@@ -267,3 +267,27 @@ msgstr "прямой"
 
 msgid "Style changed to %1. Tap again to undo."
 msgstr "Стиль изменён на %1. Нажмите снова, чтобы отменить."
+
+msgid "Overlapping numbers"
+msgstr "Наложенные цифры"
+
+msgid "Analog with big numbers"
+msgstr "Стрелочные с крупными цифрами"
+
+msgid "Handwritten"
+msgstr "Рукописные"
+
+msgid "Calligraphy"
+msgstr "Каллиграфия"
+
+msgid "Inflated"
+msgstr "Объёмные"
+
+msgid "Weather"
+msgstr "Погода"
+
+msgid "Growth"
+msgstr "Рост"
+
+msgid "Metro"
+msgstr "Метро"

@@ -6,6 +6,7 @@
 
 pragma ComponentBehavior: Bound
 
+import QtCore
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Window
@@ -69,7 +70,7 @@ AppWindow {
     readonly property bool canApply: option === "colours"
         ? (stagedColour !== Appearance.colour || stagedSource !== currentSource() || stagedDark !== Appearance.dark)
         : option === "icons" ? (stagedThemed !== themedIcons || stagedOriginal !== originalIcons)
-        : option === "clock" ? (stagedPreset !== clockPreset || stagedRound !== clockRound || stagedClockColour !== clockColour
+        : option === "clock" ? (stagedFace !== clockFace || stagedPreset !== clockPreset || stagedRound !== clockRound || stagedClockColour !== clockColour
                                 || stagedTone !== clockTone || stagedLarge !== clockLarge)
         : false
 
@@ -77,18 +78,21 @@ AppWindow {
         file: "kernorarc"
         group: "LockClock"
     }
+    ClockKey { id: faceConfig; key: "style"; defaultValue: "flex" }
     ClockKey { id: presetConfig; key: "preset"; defaultValue: MClockStyle.defaultPreset }
     ClockKey { id: roundConfig; key: "round"; defaultValue: "true" }
     ClockKey { id: clockColourConfig; key: "colour"; defaultValue: "default" }
     ClockKey { id: toneConfig; key: "tone"; defaultValue: MClockStyle.defaultTone }
     ClockKey { id: largeConfig; key: "large"; defaultValue: "true" }
 
+    readonly property string clockFace: MClockStyle.validFace(String(faceConfig.value))
     readonly property int clockPreset: Math.max(0, Math.min(MClockStyle.presets.length - 1, Number(presetConfig.value)))
     readonly property bool clockRound: String(roundConfig.value) !== "false"
     readonly property string clockColour: MClockStyle.find(String(clockColourConfig.value)) ? String(clockColourConfig.value) : "default"
     readonly property int clockTone: Math.max(0, Math.min(100, Number(toneConfig.value)))
     readonly property bool clockLarge: String(largeConfig.value) !== "false"
 
+    property string stagedFace: "flex"
     property int stagedPreset: MClockStyle.defaultPreset
     property bool stagedRound: true
     property string stagedClockColour: "default"
@@ -96,10 +100,24 @@ AppWindow {
     property bool stagedLarge: true
     readonly property bool clockStaged: option === "clock"
     readonly property var clockShown: clockStaged
-        ? { preset: stagedPreset, round: stagedRound, colour: stagedClockColour, tone: stagedTone, large: stagedLarge }
-        : { preset: clockPreset, round: clockRound, colour: clockColour, tone: clockTone, large: clockLarge }
+        ? { face: stagedFace, preset: stagedPreset, round: stagedRound, colour: stagedClockColour, tone: stagedTone, large: stagedLarge, weather: clockWeather }
+        : { face: clockFace, preset: clockPreset, round: clockRound, colour: clockColour, tone: clockTone, large: clockLarge, weather: clockWeather }
+
+    Settings {
+        id: weatherCache
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kernorarc"
+        category: "Weather"
+        property var nowTemperature
+        property var nowCode
+        property var nowDay
+        property var nowTime
+    }
+    readonly property var clockWeather: MClockStyle.weather(weatherCache.nowTemperature, weatherCache.nowCode, weatherCache.nowDay, weatherCache.nowTime)
 
     function toggleClockShape(): void {
+        if (stagedFace !== "flex") {
+            return;
+        }
         stagedRound = !stagedRound;
         const shape = stagedRound ? i18n("round") : i18n("sharp");
         app.showMessage(i18n("Style changed to %1. Tap again to undo.", shape), "", null);
@@ -327,6 +345,7 @@ AppWindow {
             stagedThemed = themedIcons;
             stagedOriginal = originalIcons;
         } else if (name === "clock") {
+            stagedFace = clockFace;
             stagedPreset = clockPreset;
             stagedRound = clockRound;
             stagedClockColour = clockColour;
@@ -364,6 +383,7 @@ AppWindow {
 
     function apply(): void {
         if (option === "clock") {
+            faceConfig.value = stagedFace;
             presetConfig.value = stagedPreset;
             roundConfig.value = stagedRound ? "true" : "false";
             clockColourConfig.value = stagedClockColour;
@@ -706,9 +726,16 @@ AppWindow {
                                 anchors.centerIn: parent
                                 now: app.now
                                 ticking: false
-                                fontSize: 21
+                                readonly property real fit: Math.min(1, 46 / Math.max(1, implicitWidth), 46 / Math.max(1, implicitHeight))
+                                width: app.clockFace === "weather" ? 52 : implicitWidth
+                                height: app.clockFace === "weather" ? 52 : implicitHeight
+                                scale: app.clockFace === "weather" ? 1 : fit
+                                face: app.clockFace
+                                fontSize: app.clockFace === "weather" ? 28 : 21
                                 preset: app.clockPreset
                                 round: app.clockRound
+                                weather: app.clockWeather
+                                mono: true
                                 colour: M3.surfaceContent
                             }
                         }
@@ -771,6 +798,7 @@ AppWindow {
                     ClockSheet {
                         id: clockSheet
                         width: parent.width
+                        face: app.stagedFace
                         preset: app.stagedPreset
                         round: app.stagedRound
                         colour: app.stagedClockColour
@@ -780,6 +808,7 @@ AppWindow {
                             const entry = app.colours.find(c => c.id === Appearance.colour);
                             return entry ? (Appearance.dark ? entry.previewDark : entry.previewLight) : [];
                         }
+                        onFacePicked: face => app.stagedFace = face
                         onPresetPicked: value => app.stagedPreset = value
                         onColourPicked: id => {
                             app.stagedClockColour = id;
