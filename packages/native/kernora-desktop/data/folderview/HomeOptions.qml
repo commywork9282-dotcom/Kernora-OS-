@@ -60,7 +60,7 @@ PlasmaCore.Dialog {
         readonly property bool rtl: Qt.application.layoutDirection === Qt.RightToLeft
 
         readonly property var options: [
-            { label: i18nd("kernora-ui", "Wallpaper & style"), icon: "preferences-desktop-color", page: "appearance" },
+            { label: i18nd("kernora-ui", "Wallpaper & style"), icon: "preferences-desktop-color", page: "appearance", app: "kernora-wallpaper", splash: "preferences-desktop-wallpaper" },
             { label: i18nd("kernora-ui", "Widgets"), icon: "preferences-desktop-widgets", page: "" },
             { label: i18nd("kernora-ui", "Home settings"), icon: "configure", page: "home" }
         ]
@@ -198,6 +198,7 @@ PlasmaCore.Dialog {
             card.startY = glyph.y + glyph.height / 2;
             card.startSize = glyph.width;
             card.icon = options[index].icon;
+            card.splashIcon = options[index].splash || "org.kernora.settings";
             card.progress = 0;
             card.xProgress = 0;
             card.fill = 0;
@@ -208,7 +209,8 @@ PlasmaCore.Dialog {
             cardAnimation.restart();
             splashTimer.restart();
             fallbackTimer.restart();
-            executable.connectSource("kernora-settings --fullscreen " + page + " >/dev/null 2>&1 &");
+            const command = options[index].app ? options[index].app + " --fullscreen" : "kernora-settings --fullscreen " + page;
+            executable.connectSource(command + " >/dev/null 2>&1 &");
         }
 
         function settingsShown(): void {
@@ -464,6 +466,7 @@ PlasmaCore.Dialog {
             property real glyphOpacity: 1
             property real splash: 0
             property string icon: ""
+            property string splashIcon: "org.kernora.settings"
 
             readonly property real centreX: startX + (scene.width / 2 - startX) * xProgress
             readonly property real centreY: startY + (scene.height / 2 - startY) * progress
@@ -490,7 +493,7 @@ PlasmaCore.Dialog {
                 anchors.centerIn: parent
                 width: 128
                 height: 128
-                source: "org.kernora.settings"
+                source: card.splashIcon
                 opacity: card.splash
                 visible: opacity > 0
                 animated: false

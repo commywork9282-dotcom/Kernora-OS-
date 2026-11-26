@@ -57,37 +57,13 @@ Rectangle {
 
                         width: entry.wideFirst && index === 0 ? unit * 2 : unit
                         height: carousel.height
-                        Accessible.role: Accessible.Button
-                        Accessible.name: modelData.name || ""
 
-                        RoundedClip {
+                        Thumbnail {
                             anchors.fill: parent
                             radius: 28
-
-                            Rectangle {
-                                anchors.fill: parent
-                                color: M3.surfaceContainerHigh
-                            }
-                            Image {
-                                anchors.fill: parent
-                                source: tile.modelData.preview || tile.modelData.image || ""
-                                sourceSize: Qt.size(width * 2, height * 2)
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                            }
-                            MStateLayer {
-                                radius: 28
-                                color: "white"
-                                hovered: tileMouse.containsMouse
-                                pressed: tileMouse.pressed
-                                pressPoint: Qt.point(tileMouse.mouseX, tileMouse.mouseY)
-                            }
-                        }
-                        MouseArea {
-                            id: tileMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
+                            name: tile.modelData.name || ""
+                            image: tile.modelData.scene ? "" : (tile.modelData.preview || tile.modelData.image || "")
+                            scene: tile.modelData.scene || ""
                             onClicked: entry.picked(tile.modelData)
                         }
                     }
@@ -109,6 +85,7 @@ Rectangle {
                     anchors.fill: parent
                     anchors.margins: 8
                     horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
                     role: "labelLargeEmphasized"
                     font.pixelSize: 16
                     color: M3.primary

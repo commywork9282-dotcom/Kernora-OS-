@@ -50,12 +50,12 @@ fi
 grep -Fq 'void Appearance::apply(' "$package_root/src/system/appearance.cpp" \
   && grep -Fq 'kernorarc' "$package_root/src/system/appearance.cpp" \
   || fail "Appearance cannot switch the Material generation"
-grep -Fq 'page.setGeneration(value)' "$package_root/apps/settings/qml/pages/AppearancePage.qml" \
+grep -Fq 'page.setGeneration(value)' "$package_root/apps/settings/qml/pages/DisplayPage.qml" \
   && grep -Fq 'Appearance.setGeneration(modelData.value' "$package_root/apps/welcome/qml/Main.qml" \
   || fail "Settings and Welcome do not offer the Material generations"
-grep -Fq 'Files.liveWallpapers()' "$package_root/apps/settings/qml/pages/AppearancePage.qml" \
+grep -Fq 'Files.liveWallpapers()' "$package_root/apps/wallpaper/qml/Main.qml" \
   && grep -Fq 'Files.liveWallpapers()' "$package_root/apps/welcome/qml/Main.qml" \
-  || fail "Settings and Welcome do not list the live wallpapers"
+  || fail "Wallpaper & style and Welcome do not list the live wallpapers"
 grep -Fq '!SystemInfo.live && Updates.available' "$package_root/apps/settings/qml/pages/UpdatesPage.qml" \
   && grep -Fq 'org.kernora.installer.desktop' "$package_root/apps/settings/qml/pages/UpdatesPage.qml" \
   || fail "Settings downloads updates in the live session"
@@ -76,7 +76,7 @@ done
 grep -Fq 'QStringLiteral("fullscreen")' "$package_root/src/apps/host.cpp" \
   && grep -Fq 'function openFullscreen' "$package_root/apps/settings/qml/Main.qml" \
   && grep -Fq 'flags: Qt.Window | Qt.FramelessWindowHint' "$package_root/apps/settings/qml/FullscreenWindow.qml" \
-  && grep -Fq '"home": ["appearance", "HomePage.qml"]' "$package_root/apps/settings/qml/components/Catalog.qml" \
+  && grep -Fq '"home": ["display", "HomePage.qml"]' "$package_root/apps/settings/qml/components/Catalog.qml" \
   && grep -Fq 'key: "addAppIcons"' "$package_root/apps/settings/qml/pages/HomePage.qml" \
   && grep -Fq 'readEntry("addAppIcons", true)' "$package_root/src/updatenotifier/homeiconsync.cpp" \
   || fail "the full screen settings or the Home settings page are missing"
@@ -174,7 +174,7 @@ for dependency in ksystemstats libksysguard-bin qml6-module-org-kde-ksysguard qm
   grep -Eq "^ $dependency,?$" "$package_root/debian/control" || fail "Task Manager needs $dependency"
 done
 msgfmt --check -o /dev/null "$package_root/po/ru/kernora-taskmanager.po" || fail "the Task Manager translation is broken"
-grep -Fq 'key: "themedApps"' "$package_root/apps/settings/qml/pages/AppearancePage.qml" \
+grep -Fq 'key: "themedApps"' "$package_root/apps/wallpaper/qml/Main.qml" \
   && grep -Fq 'msgid "Themed app icons"' "$package_root/po/ru/kernora-settings.po" \
   && grep -Eq '^ qt6-svg-plugins,$' "$package_root/debian/control" \
   || fail "themed app icons cannot be turned on"
@@ -184,7 +184,7 @@ grep -Fq 'msgid "Demo updates"' "$package_root/po/ru/kernora-settings.po" \
   || fail "the demo updates switch is not translated"
 
 grep -Fq 'void Files::setLockScreenPlugin' "$package_root/src/system/files.cpp" \
-  && grep -Fq 'Files.syncGreeterBackground' "$package_root/apps/settings/qml/pages/AppearancePage.qml" \
+  && grep -Fq 'Files.syncGreeterBackground' "$package_root/apps/wallpaper/qml/Main.qml" \
   || fail "live wallpapers cannot reach the lock and login screens"
 
 grep -Fq 'GreeterSync greeter;' "$package_root/src/updatenotifier/main.cpp" \
@@ -220,7 +220,7 @@ grep -Fq 'FloatingToolbar {' "$package_root/apps/photos/qml/Main.qml" \
   && grep -Fq 'shown: chrome.shown' "$package_root/apps/photos/qml/Main.qml" \
   || fail "the photo viewer has no floating toolbar"
 for file in apps/calculator/qml/Main.qml apps/player/qml/Main.qml apps/photos/qml/Main.qml apps/screenshot/qml/Main.qml \
-    apps/welcome/qml/Main.qml apps/settings/qml/components/WallpaperTile.qml; do
+    apps/welcome/qml/Main.qml; do
   ! grep -Fq 'Behavior on radius' "$package_root/$file" && grep -Fq 'MMorph {' "$package_root/$file" \
     || fail "$file still changes shape on a plain curve"
 done
@@ -316,10 +316,10 @@ grep -Fq 'm_recheck = true;' "$package_root/src/updatenotifier/main.cpp" \
   && grep -Fq '"id": "2026-11-08-1"' "$package_root/data/whatsnew.json" \
   || fail "an app fix from 1.1.86 is missing"
 
-grep -Fq 'readonly property string layoutTool: "/usr/libexec/kernora-panel-layout"' "$package_root/apps/settings/qml/pages/AppearancePage.qml" \
-  && grep -Fq 'page.changeLayout(["style", value])' "$package_root/apps/settings/qml/pages/AppearancePage.qml" \
-  && grep -Fq 'page.changeLayout(["panel", value])' "$package_root/apps/settings/qml/pages/AppearancePage.qml" \
-  && grep -Fq 'page.changeLayout(["shape", value])' "$package_root/apps/settings/qml/pages/AppearancePage.qml" \
+grep -Fq 'readonly property string layoutTool: "/usr/libexec/kernora-panel-layout"' "$package_root/apps/settings/qml/pages/HomePage.qml" \
+  && grep -Fq 'page.changeLayout(["style", value])' "$package_root/apps/settings/qml/pages/HomePage.qml" \
+  && grep -Fq 'page.changeLayout(["panel", value])' "$package_root/apps/settings/qml/pages/HomePage.qml" \
+  && grep -Fq 'page.changeLayout(["shape", value])' "$package_root/apps/settings/qml/pages/HomePage.qml" \
   && grep -Fq 'msgid "Status bar at the top"' "$package_root/po/ru/kernora-settings.po" \
   && grep -Fq "readConfig('panelShape')" "$package_root/src/system/appearance.cpp" \
   && grep -Fq "panel.widgets('org.kernora.datetime').length > 0" "$package_root/src/system/appearance.cpp" \
@@ -345,7 +345,7 @@ grep -Fq 'Q_CLASSINFO("D-Bus Interface", "org.kde.krunner1")' "$package_root/src
   && grep -Fq 'it.value().desktopId == desktop' "$package_root/src/store/store.cpp" \
   && grep -Fq 'QString Store::openInstalled(const QString &desktopId)' "$package_root/src/store/store.cpp" \
   && grep -Fq 'visible: page.installed && page.info.removable !== false' "$package_root/apps/store/qml/AppPage.qml" \
-  && grep -Fq 'visible: page.layoutStyle === "classic"' "$package_root/apps/settings/qml/pages/AppearancePage.qml" \
+  && grep -Fq 'visible: page.layoutStyle === "classic"' "$package_root/apps/settings/qml/pages/HomePage.qml" \
   && grep -Fq 'KWindowEffects::enableBlurBehind(m_window, true, roundedRegion(' "$package_root/src/shell/windowblur.cpp" \
   && grep -Fq 'windowblur.cpp windowblur.h' "$package_root/src/shell/CMakeLists.txt" \
   || fail "the apps menu cannot find Settings pages or open Store pages"
@@ -354,9 +354,9 @@ grep -Fq 'KConfigGroup corners(kwin, QStringLiteral("Round-Corners"));' "$packag
   && grep -Fq 'QStringLiteral("kwin4_effect_shapecorners")' "$package_root/src/system/appearance.cpp" \
   || fail "the dark theme does not switch the window outline"
 grep -Fq '{QStringLiteral("category"), category}' "$package_root/src/system/files.cpp" \
-  && grep -Fq 'page.open("WallpaperCollectionPage.qml"' "$package_root/apps/settings/qml/pages/AppearancePage.qml" \
-  && grep -Fq 'required property string collection' "$package_root/apps/settings/qml/pages/WallpaperCollectionPage.qml" \
-  && grep -Fq 'msgstr "Живые обои Kernora"' "$package_root/po/ru/kernora-settings.po" \
+  && grep -Fq 'onOpenCollection: entry => app.openCollection(entry)' "$package_root/apps/wallpaper/qml/Main.qml" \
+  && grep -Fq 'model: collection ? collection.items : []' "$package_root/apps/wallpaper/qml/CollectionView.qml" \
+  && grep -Fq 'msgstr "Живые обои"' "$package_root/po/ru/kernora-wallpaper.po" \
   || fail "wallpapers are not grouped into collections"
 grep -Fq '    const KDesktopFile file(path);' "$package_root/src/system/appgroups.cpp" \
   && grep -Fq 'painter.drawRoundedRect(QRectF(4, 4, 248, 248), 76, 76);' "$package_root/src/system/appgroups.cpp" \
@@ -376,7 +376,7 @@ grep -Fq 'notes.some(note => note.hero === "ked2")' "$package_root/apps/welcome/
   && grep -Fq '"hero": "ked2"' "$package_root/data/whatsnew.json" \
   || fail "Meet KED 2 is not a dialog with a screenshot and a tour of arrow tips"
 ! grep -Fq '"Roboto,10.5' "$package_root/apps/settings/qml/pages/FontsPage.qml" \
-  && ! grep -Fq '"Roboto,10.5' "$package_root/apps/settings/qml/pages/AppearancePage.qml" \
+  && ! grep -Fq '"Roboto,10.5' "$package_root/apps/settings/qml/pages/DisplayPage.qml" \
   && ! grep -Fq '"Roboto,10.5' "$package_root/apps/settings/qml/pages/AccessibilityPage.qml" \
   && grep -Fq 'page.setInterface("Google Sans Flex", 10.5);' "$package_root/apps/settings/qml/pages/FontsPage.qml" \
   && grep -Fq 'previousFace = previousGeneration == QLatin1String("md3")' "$package_root/src/system/appearance.cpp" \
@@ -386,7 +386,7 @@ grep -Fq 'wallpapercolours.cpp wallpapercolours.h' "$package_root/src/system/CMa
   && grep -Fq 'QList<QRgb> result = score(population, desired, true);' "$package_root/src/system/wallpapercolours.cpp" \
   && grep -Fq 'quantizeWsmeans(pixels, quantizeWu(pixels, 128), 128)' "$package_root/src/system/wallpapercolours.cpp" \
   && grep -Fq 'Q_INVOKABLE void followWallpaper(' "$package_root/src/system/appearance.h" \
-  && grep -Fq 'Appearance.followWallpaper(String(url)' "$package_root/apps/settings/qml/pages/AppearancePage.qml" \
+  && grep -Fq 'Appearance.followWallpaper(String(item.image)' "$package_root/apps/wallpaper/qml/Main.qml" \
   && grep -Fq 'Appearance.followWallpaper(' "$package_root/apps/files/qml/Main.qml" \
   && grep -Fq 'Appearance.followWallpaper(' "$package_root/apps/photos/qml/Main.qml" \
   && grep -Fq 'Appearance.followWallpaper(' "$package_root/apps/welcome/qml/Main.qml" \
@@ -431,8 +431,8 @@ grep -Fq 'add_subdirectory(src/terminal)' "$package_root/CMakeLists.txt" \
   || fail "the Googlebook-style terminal is missing"
 grep -Fq 'readEntry("originalShapes", false)' "$package_root/src/updatenotifier/appiconsync.cpp" \
   && grep -Fq 'const bool themed = !original &&' "$package_root/src/updatenotifier/appiconsync.cpp" \
-  && grep -Fq 'key: "originalShapes"' "$package_root/apps/settings/qml/pages/AppearancePage.qml" \
-  && grep -Fq 'defaultValue: "false"' <<<"$(grep -A4 'id: originalIcons' "$package_root/apps/settings/qml/pages/AppearancePage.qml")" \
+  && grep -Fq 'key: "originalShapes"' "$package_root/apps/wallpaper/qml/Main.qml" \
+  && grep -Fq 'defaultValue: "false"' <<<"$(grep -A4 'id: originalConfig' "$package_root/apps/wallpaper/qml/Main.qml")" \
   || fail "the original icon shapes switch is missing or on by default"
 unit="$package_root/data/systemd/kernora-setup-style.service"
 grep -Fxq 'ExecStart=/usr/libexec/kernora-setup-apply --early' "$unit" \

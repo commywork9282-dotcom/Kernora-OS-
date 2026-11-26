@@ -20,17 +20,24 @@ AppWindow {
     minimumWidth: 380
     minimumHeight: 520
     color: M3.surface
-    visible: !startsFullscreen
+    visible: !startsFullscreen && !startsApp
     readonly property bool plainRowIcons: true
 
     readonly property bool narrow: width < 880
     readonly property bool startsFullscreen: (startArguments || []).some(argument => String(argument) === "--fullscreen")
+    readonly property bool startsApp: (startArguments || []).some(argument => appFor(String(argument)).length > 0)
     property bool stayHidden: false
     property FullscreenWindow fullscreenWindow: null
 
     Component {
         id: fullscreenComponent
         FullscreenWindow {}
+    }
+
+    function appFor(name: string): string {
+        const target = catalog.resolve(name);
+        const category = target && !(target.page && target.page.length > 0) ? catalog.category(target.category) : null;
+        return category && category.app ? category.app : "";
     }
 
     function openFullscreen(name: string): bool {
@@ -90,6 +97,10 @@ AppWindow {
         if (!category) {
             return;
         }
+        if (category.app && !(subpage && subpage.length > 0)) {
+            Process.startDetached(category.app, []);
+            return;
+        }
         search.text = "";
         currentCategory = id;
         stack.clear(QQC2.StackView.Immediate);
@@ -121,6 +132,15 @@ AppWindow {
             const name = String(argument);
             if (name.startsWith("-")) {
                 continue;
+            }
+            const external = appFor(name);
+            if (external.length > 0) {
+                Process.startDetached(external, fullscreen ? ["--fullscreen"] : []);
+                stayHidden = true;
+                if (!app.visible && !(fullscreenWindow && fullscreenWindow.visible)) {
+                    Qt.callLater(Qt.quit);
+                }
+                return;
             }
             if (fullscreen && openFullscreen(name)) {
                 stayHidden = true;

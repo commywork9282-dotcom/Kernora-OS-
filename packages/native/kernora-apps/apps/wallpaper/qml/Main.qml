@@ -10,6 +10,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Window
 import QtQuick.Controls as QQC2
+import QtQuick.Dialogs as Dialogs
 import org.kernora.m3
 import org.kernora.ui
 import org.kernora.system
@@ -28,6 +29,15 @@ AppWindow {
     property string screen: "lock"
     property string option: ""
     readonly property bool inOption: option.length > 0
+    property string route: "main"
+    property var history: []
+    property var collection: null
+    property var previewItem: null
+    property bool applying: false
+    property bool setting: false
+    property bool forward: true
+    property date now: new Date()
+    readonly property bool compactBar: route === "collection" || route === "preview"
 
     readonly property var colours: Appearance.colours()
     readonly property string appletsrc: "plasma-org.kde.plasma.desktop-appletsrc"
@@ -113,10 +123,61 @@ AppWindow {
             : homeImage;
     }
 
+    readonly property var collections: {
+        const names = {
+            "landscapes": i18n("Landscapes"),
+            "earth": i18n("Earth"),
+            "art": i18n("Art"),
+            "curated": i18n("Curated"),
+            "culture": i18n("Culture"),
+            "life": i18n("Life"),
+            "motif": i18n("Motif"),
+            "textures": i18n("Textures"),
+            "minerals": i18n("Minerals"),
+            "cityscapes": i18n("Cityscapes"),
+            "for-fun": i18n("For fun"),
+            "solid-colors": i18n("Solid colours")
+        };
+        const result = [];
+        if (liveWallpapers.length > 0) {
+            result.push({ id: "live", name: i18n("Live wallpapers"), live: true, items: liveWallpapers });
+        }
+        for (const id of Object.keys(names)) {
+            const items = wallpapers.filter(w => w.category === id);
+            if (items.length > 0) {
+                result.push({ id: id, name: names[id], live: false, items: items });
+            }
+        }
+        const other = wallpapers.filter(w => !(w.category in names));
+        if (other.length > 0) {
+            result.push({ id: "other", name: i18n("More wallpapers"), live: false, items: other });
+        }
+        return result;
+    }
+
+    function collectionOf(item: var): string {
+        if (item.scene) {
+            return i18n("Live wallpapers");
+        }
+        const found = collections.find(c => !c.live && c.items.some(w => String(w.image) === String(item.image)));
+        return found ? found.name : "";
+    }
+
+    function isApplied(item: var): bool {
+        if (item.scene) {
+            return item.id === homePlugin;
+        }
+        return homePlugin === "org.kde.image" && String(item.image) === homeImage;
+    }
+
     readonly property var suggested: {
         const list = [];
-        if (homeImage.length > 0) {
-            list.push({ name: i18n("Current wallpaper"), image: homeImage, preview: homeImage });
+        const current = liveWallpapers.find(w => w.id === homePlugin);
+        if (current) {
+            list.push(current);
+        } else if (homeImage.length > 0) {
+            const known = wallpapers.find(w => String(w.image) === homeImage);
+            list.push(known || { name: i18n("Current wallpaper"), image: homeImage, preview: homeImage });
         }
         for (const item of wallpapers) {
             if (list.length >= 6) {
@@ -129,23 +190,96 @@ AppWindow {
         return list;
     }
 
-    function chooseImage(url: url): void {
-        const lockFollows = lockImage === homeImage;
-        Files.setWallpaper(url);
-        Appearance.followWallpaper(String(url), ok => {
-            if (!ok) {
-                app.showMessage(i18n("The colour could not be changed."), "", null);
+    function go(next: string): void {
+        forward = true;
+        history = history.concat([route]);
+        route = next;
+    }
+
+    function openCollection(entry: var): void {
+        collection = entry;
+        go("collection");
+    }
+
+    function openPreview(item: var): void {
+        previewItem = item;
+        applying = false;
+        go("preview");
+    }
+
+    function liveOption(plugin: string, key: string, fallback: var): var {
+        for (const id of Config.groupList(appletsrc, "Containments")) {
+            if (!isDesktop("Containments/" + id)) {
+                continue;
             }
-        });
-        if (lockFollows) {
-            Files.setLockScreenWallpaper(url);
+            const value = Config.read(appletsrc, "Containments/" + id + "/Wallpaper/" + plugin + "/General", key, null);
+            if (value !== null && value !== undefined && value !== "") {
+                return value;
+            }
         }
-        if (Accounts.administrator) {
-            Files.syncGreeterBackground("org.kde.image", url);
+        return fallback;
+    }
+
+    function setLiveOption(plugin: string, key: string, value: var): void {
+        const literal = typeof value === "string" ? "'" + value + "'" : String(value);
+        DBus.call("session", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript",
+                  [{ type: "s", value: "for (const d of desktops()) { "
+                      + "d.currentConfigGroup = ['Wallpaper', '" + plugin + "', 'General']; d.writeConfig('" + key + "', " + literal + "); }" }],
+                  null);
+    }
+
+    function applyWallpaper(): void {
+        const item = previewItem;
+        if (!item || setting) {
+            return;
         }
-        homeImage = String(url);
-        if (lockFollows) {
-            lockImage = homeImage;
+        const lock = applyView.lockChecked;
+        const home = applyView.homeChecked;
+        const live = !!item.scene;
+        setting = true;
+        if (home) {
+            if (live) {
+                Files.setLiveWallpaper(item.id);
+            } else {
+                Files.setWallpaper(item.image);
+                Appearance.followWallpaper(String(item.image), ok => {
+                    if (!ok) {
+                        app.showMessage(i18n("The colour could not be changed."), "", null);
+                    }
+                });
+            }
+        }
+        if (lock) {
+            if (live) {
+                Files.setLockScreenPlugin(item.id);
+            } else {
+                Files.setLockScreenWallpaper(item.image);
+            }
+            if (Accounts.administrator) {
+                Files.syncGreeterBackground(live ? item.id : "org.kde.image", live ? "" : item.image);
+            }
+        }
+        settle.restart();
+    }
+
+    function finishApply(): void {
+        forward = false;
+        setting = false;
+        applying = false;
+        previewItem = null;
+        collection = null;
+        history = [];
+        route = "main";
+        readWallpaper();
+    }
+
+    Timer {
+        id: settle
+        interval: 300
+        onTriggered: {
+            if (!Appearance.busy) {
+                app.finishApply();
+            }
         }
     }
 
@@ -167,8 +301,21 @@ AppWindow {
     }
 
     function navigate(): void {
-        if (inOption) {
+        if (setting) {
+            return;
+        }
+        if (infoSheet.opened || customizeSheet.opened) {
+            infoSheet.close();
+            customizeSheet.close();
+        } else if (inOption) {
             closeOption();
+        } else if (applying) {
+            forward = false;
+            applying = false;
+        } else if (history.length > 0) {
+            forward = false;
+            route = history[history.length - 1];
+            history = history.slice(0, -1);
         } else {
             app.close();
         }
@@ -216,15 +363,114 @@ AppWindow {
         closeOption();
     }
 
-    Component.onCompleted: readWallpaper()
+    function handleArguments(args: var): void {
+        if ((args || []).some(argument => String(argument) === "--fullscreen")) {
+            app.showMaximized();
+        }
+    }
+
+    Component.onCompleted: {
+        readWallpaper();
+        handleArguments(startArguments);
+    }
 
     Connections {
         target: Appearance
         function onBusyChanged(): void {
             if (!Appearance.busy) {
-                app.readWallpaper();
+                if (app.setting && !settle.running) {
+                    app.finishApply();
+                } else {
+                    app.readWallpaper();
+                }
             }
         }
+    }
+
+    Shortcut {
+        sequences: [StandardKey.Back, "Esc"]
+        enabled: app.route !== "main" || app.inOption
+        onActivated: app.navigate()
+    }
+
+    component Layer: Item {
+        id: layer
+
+        property bool active: false
+        property real slide: 0
+        property real distance: 30
+
+        visible: opacity > 0
+        opacity: 0
+        transform: Translate { x: layer.slide }
+
+        Component.onCompleted: opacity = active ? 1 : 0
+
+        onActiveChanged: {
+            enter.stop();
+            leave.stop();
+            const direction = app.forward ? 1 : -1;
+            if (active) {
+                slide = distance * direction;
+                opacity = 0;
+                enter.start();
+            } else {
+                leave.target = -distance * direction;
+                leave.start();
+            }
+        }
+
+        ParallelAnimation {
+            id: enter
+            NumberAnimation {
+                target: layer
+                property: "slide"
+                to: 0
+                duration: M3.durationLong1
+                easing.type: Easing.Bezier
+                easing.bezierCurve: M3.easingEmphasized
+            }
+            SequentialAnimation {
+                PauseAnimation {
+                    duration: Math.round(M3.durationLong1 * 0.35)
+                }
+                NumberAnimation {
+                    target: layer
+                    property: "opacity"
+                    to: 1
+                    duration: Math.round(M3.durationLong1 * 0.65)
+                    easing.type: Easing.Bezier
+                    easing.bezierCurve: M3.easingEmphasizedDecelerate
+                }
+            }
+        }
+        ParallelAnimation {
+            id: leave
+            property real target: 0
+            NumberAnimation {
+                target: layer
+                property: "slide"
+                to: leave.target
+                duration: M3.durationLong1
+                easing.type: Easing.Bezier
+                easing.bezierCurve: M3.easingEmphasized
+            }
+            NumberAnimation {
+                target: layer
+                property: "opacity"
+                to: 0
+                duration: Math.round(M3.durationLong1 * 0.35)
+                easing.type: Easing.Bezier
+                easing.bezierCurve: M3.easingEmphasizedAccelerate
+            }
+        }
+    }
+
+    Timer {
+        interval: 1000
+        running: app.visible
+        repeat: true
+        onTriggered: app.now = new Date()
     }
 
     Item {
@@ -232,6 +478,16 @@ AppWindow {
         width: parent.width
         height: 64
         z: 2
+        opacity: app.applying ? 0 : 1
+        visible: opacity > 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Math.round(M3.durationLong1 * (app.applying ? 0.35 : 0.65))
+                easing.type: Easing.Bezier
+                easing.bezierCurve: app.applying ? M3.easingEmphasizedAccelerate : M3.easingEmphasizedDecelerate
+            }
+        }
 
         Item {
             id: nav
@@ -241,7 +497,7 @@ AppWindow {
             height: 48
             activeFocusOnTab: true
             Accessible.role: Accessible.Button
-            Accessible.name: app.inOption ? i18n("Cancel") : i18n("Navigate up")
+            Accessible.name: app.inOption && app.route === "main" ? i18n("Cancel") : i18n("Navigate up")
             Keys.onReturnPressed: app.navigate()
 
             Rectangle {
@@ -255,7 +511,7 @@ AppWindow {
                 MIcon {
                     anchors.centerIn: parent
                     size: 24
-                    source: app.inOption ? "window-close" : "go-previous"
+                    source: app.inOption && app.route === "main" ? "window-close" : "go-previous"
                     color: M3.surfaceContent
                 }
                 MStateLayer {
@@ -278,14 +534,25 @@ AppWindow {
 
         MText {
             anchors.left: nav.right
-            anchors.leftMargin: 8
-            anchors.right: applyButton.left
-            anchors.rightMargin: 16
+            anchors.leftMargin: app.compactBar ? 20 : 8
+            anchors.right: applyButton.visible ? applyButton.left : nextButton.visible ? nextButton.left : parent.right
+            anchors.rightMargin: app.compactBar ? 12 : 16
             anchors.verticalCenter: parent.verticalCenter
             role: "titleLarge"
+            font.pixelSize: app.compactBar ? 20 : M3.titleLarge.pixelSize
             color: M3.surfaceContent
             elide: Text.ElideRight
-            text: app.option === "colours" ? i18n("Colors") : app.option === "icons" ? i18n("Icons") : i18n("Wallpaper & style")
+            text: {
+                switch (app.route) {
+                case "categories":
+                    return i18n("Wallpaper");
+                case "collection":
+                    return app.collection ? app.collection.name : "";
+                case "preview":
+                    return i18n("Preview");
+                }
+                return app.option === "colours" ? i18n("Colors") : app.option === "icons" ? i18n("Icons") : i18n("Wallpaper & style");
+            }
         }
 
         MButton {
@@ -293,181 +560,441 @@ AppWindow {
             anchors.right: parent.right
             anchors.rightMargin: 16
             anchors.verticalCenter: parent.verticalCenter
-            visible: app.inOption
+            visible: app.inOption && app.route === "main"
             enabled: app.canApply && !Appearance.busy
             variant: "filled"
             text: i18n("Apply")
             onClicked: app.apply()
         }
+
+        MButton {
+            id: nextButton
+            anchors.right: parent.right
+            anchors.rightMargin: 24
+            anchors.verticalCenter: parent.verticalCenter
+            visible: app.route === "preview"
+            variant: "filled"
+            text: i18n("Next")
+            onClicked: {
+                applyView.lockChecked = true;
+                applyView.homeChecked = true;
+                app.applying = true;
+            }
+        }
     }
 
-    Flickable {
-        id: page
+    Layer {
         anchors.top: toolbar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        contentWidth: width
-        contentHeight: body.implicitHeight + 24
-        boundsBehavior: Flickable.StopAtBounds
-        clip: true
+        active: app.route === "main"
 
-        QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+        Flickable {
+            id: page
+            anchors.fill: parent
+            contentWidth: width
+            contentHeight: body.implicitHeight + 24
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
 
-        Column {
-            id: body
-            width: page.width
-
-            PreviewHeader {
-                width: parent.width
-                height: 530
-                screen: app.screen
-                focused: app.inOption
-                lockImage: app.lockImage
-                homeImage: app.homeImage
-                lockScene: app.sceneOf(app.lockPlugin)
-                homeScene: app.sceneOf(app.homePlugin)
-                dark: app.option === "colours" ? app.stagedDark : Appearance.dark
-                swatch: app.option === "colours" ? app.stagedSwatch : ({})
-                onChoose: which => app.screen = which
-            }
+            QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
 
             Column {
-                x: 16
-                width: parent.width - 32
-                visible: !app.inOption
+                id: body
+                width: page.width
 
-                WallpaperEntry {
+                PreviewHeader {
                     width: parent.width
-                    items: app.suggested
-                    onPicked: item => app.chooseImage(item.image)
-                }
-
-                Item {
-                    width: parent.width
-                    height: 4
+                    height: 530
+                    screen: app.screen
+                    focused: app.inOption
+                    lockImage: app.lockImage
+                    homeImage: app.homeImage
+                    lockScene: app.sceneOf(app.lockPlugin)
+                    homeScene: app.sceneOf(app.homePlugin)
+                    dark: app.option === "colours" ? app.stagedDark : Appearance.dark
+                    swatch: app.option === "colours" ? app.stagedSwatch : ({})
+                    onChoose: which => app.screen = which
                 }
 
                 Column {
-                    width: parent.width
-                    spacing: 2
-                    visible: app.screen === "lock"
+                    x: 16
+                    width: parent.width - 32
+                    visible: !app.inOption
 
-                    OptionEntry {
+                    WallpaperEntry {
                         width: parent.width
-                        first: true
-                        title: i18n("Clock")
+                        items: app.suggested
+                        onPicked: item => app.openPreview(item)
+                        onViewAll: app.go("categories")
+                    }
 
-                        Column {
-                            anchors.centerIn: parent
-                            spacing: -6
+                    Item {
+                        width: parent.width
+                        height: 4
+                    }
 
-                            Repeater {
-                                model: [Qt.formatTime(new Date(), "hh"), Qt.formatTime(new Date(), "mm")]
-                                delegate: MText {
-                                    required property string modelData
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    role: "titleLarge"
-                                    font.pixelSize: 18
-                                    font.weight: Font.Light
-                                    color: M3.surfaceContent
-                                    text: modelData
+                    Column {
+                        width: parent.width
+                        spacing: 2
+                        visible: app.screen === "lock"
+
+                        OptionEntry {
+                            width: parent.width
+                            first: true
+                            title: i18n("Clock")
+
+                            Column {
+                                anchors.centerIn: parent
+                                spacing: -6
+
+                                Repeater {
+                                    model: [Qt.formatTime(app.now, "hh"), Qt.formatTime(app.now, "mm")]
+                                    delegate: MText {
+                                        required property string modelData
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        role: "titleLarge"
+                                        font.pixelSize: 18
+                                        font.weight: Font.Light
+                                        color: M3.surfaceContent
+                                        text: modelData
+                                    }
                                 }
                             }
                         }
+                        OptionEntry {
+                            width: parent.width
+                            last: true
+                            large: true
+                            hasIcon: false
+                            title: i18n("More lock screen settings")
+                            description: i18n("Screen lock, password and when it locks")
+                            onClicked: Qt.openUrlExternally("kernora-settings:privacy")
+                        }
                     }
-                    OptionEntry {
+
+                    Column {
                         width: parent.width
-                        last: true
-                        large: true
-                        hasIcon: false
-                        title: i18n("More lock screen settings")
-                        description: i18n("Screen lock, password and when it locks")
-                        onClicked: Qt.openUrlExternally("kernora-settings:privacy")
-                    }
-                }
+                        spacing: 2
+                        visible: app.screen === "home"
 
-                Column {
-                    width: parent.width
-                    spacing: 2
-                    visible: app.screen === "home"
+                        OptionEntry {
+                            width: parent.width
+                            first: true
+                            title: i18n("Colors")
+                            onClicked: app.openOption("colours")
 
-                    OptionEntry {
-                        width: parent.width
-                        first: true
-                        title: i18n("Colors")
-                        onClicked: app.openOption("colours")
+                            ColourOption {
+                                anchors.centerIn: parent
+                                width: 48
+                                height: 48
+                                enabled: false
+                                colours: {
+                                    const entry = app.colours.find(c => c.id === Appearance.colour);
+                                    return entry ? (Appearance.dark ? entry.previewDark : entry.previewLight) : [M3.primary, M3.primary, M3.secondaryContainer, M3.tertiary];
+                                }
+                            }
+                        }
+                        OptionEntry {
+                            width: parent.width
+                            last: true
+                            title: i18n("Icons")
+                            description: app.iconsSummary()
+                            onClicked: app.openOption("icons")
 
-                        ColourOption {
-                            anchors.centerIn: parent
-                            width: 48
-                            height: 48
-                            enabled: false
-                            colours: {
-                                const entry = app.colours.find(c => c.id === Appearance.colour);
-                                return entry ? (Appearance.dark ? entry.previewDark : entry.previewLight) : [M3.primary, M3.primary, M3.secondaryContainer, M3.tertiary];
+                            AppGlyph {
+                                anchors.centerIn: parent
+                                size: 44
+                                themed: app.themedIcons
+                                original: app.originalIcons
                             }
                         }
                     }
-                    OptionEntry {
+                }
+
+                Item {
+                    x: 16
+                    width: parent.width - 32
+                    height: icons.implicitHeight
+                    visible: app.option === "icons"
+
+                    IconsSheet {
+                        id: icons
                         width: parent.width
-                        last: true
-                        title: i18n("Icons")
-                        description: app.iconsSummary()
-                        onClicked: app.openOption("icons")
-
-                        AppGlyph {
-                            anchors.centerIn: parent
-                            size: 44
-                            themed: app.themedIcons
-                            original: app.originalIcons
+                        themed: app.stagedThemed && !app.stagedOriginal
+                        original: app.stagedOriginal
+                        onPickThemed: on => app.stagedThemed = on
+                        onPickOriginal: on => {
+                            app.stagedOriginal = on;
+                            if (on) {
+                                app.stagedThemed = false;
+                            }
                         }
                     }
                 }
-            }
 
-            Item {
-                x: 16
-                width: parent.width - 32
-                height: icons.implicitHeight
-                visible: app.option === "icons"
+                Item {
+                    x: 16
+                    width: parent.width - 32
+                    height: coloursSheet.implicitHeight
+                    visible: app.option === "colours"
 
-                IconsSheet {
-                    id: icons
-                    width: parent.width
-                    themed: app.stagedThemed && !app.stagedOriginal
-                    original: app.stagedOriginal
-                    onPickThemed: on => app.stagedThemed = on
-                    onPickOriginal: on => {
-                        app.stagedOriginal = on;
-                        if (on) {
-                            app.stagedThemed = false;
+                    ColoursSheet {
+                        id: coloursSheet
+                        width: parent.width
+                        wallpaperColours: app.wallpaperColours
+                        colours: app.colours
+                        colour: app.stagedColour
+                        source: app.stagedSource
+                        dark: app.stagedDark
+                        onPick: (id, source) => {
+                            app.stagedColour = id;
+                            app.stagedSource = source;
                         }
+                        onDarkPicked: on => app.stagedDark = on
                     }
                 }
             }
+        }
+    }
 
+    Layer {
+        anchors.top: toolbar.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        active: app.route === "categories"
+
+        CategoriesView {
+            anchors.fill: parent
+            collections: app.collections
+            onChoosePhoto: photoDialog.open()
+            onOpenCollection: entry => app.openCollection(entry)
+        }
+    }
+
+    Layer {
+        anchors.top: toolbar.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        active: app.route === "collection"
+
+        CollectionView {
+            anchors.fill: parent
+            collection: app.collection
+            isApplied: item => app.isApplied(item)
+            onPicked: item => app.openPreview(item)
+        }
+    }
+
+    Layer {
+        anchors.top: toolbar.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        active: app.route === "preview" && !app.applying
+
+        PreviewView {
+            id: previewView
+            anchors.fill: parent
+            focus: visible
+            item: app.previewItem
+            speed: app.liveSpeed
+            animating: app.route === "preview"
+            onShowInfo: infoSheet.opened = true
+            onCustomize: {
+                app.readLiveOptions();
+                customizeSheet.opened = true;
+            }
+        }
+    }
+
+    Layer {
+        anchors.fill: parent
+        distance: 0
+        active: app.route === "preview" && app.applying
+
+        ApplyView {
+            id: applyView
+            anchors.fill: parent
+            item: app.previewItem
+            phase: previewView.phase
+            busy: app.setting
+            onApply: app.applyWallpaper()
+            onCancel: app.applying = false
+        }
+    }
+
+    property real liveSpeed: 1
+    property bool liveCycle: true
+    property bool livePause: true
+
+    function readLiveOptions(): void {
+        const plugin = previewItem && previewItem.scene ? previewItem.id : "";
+        if (plugin.length === 0) {
+            return;
+        }
+        liveSpeed = Number(liveOption(plugin, "Speed", 1));
+        liveCycle = String(liveOption(plugin, "ColourCycle", true)) !== "false";
+        livePause = String(liveOption(plugin, "PauseWhenCovered", true)) !== "false";
+    }
+
+    onPreviewItemChanged: readLiveOptions()
+
+    BottomSheet {
+        id: infoSheet
+        anchors.fill: parent
+
+        Column {
+            x: 24
+            width: parent.width - 48
+            bottomPadding: 16
+
+            MText {
+                width: parent.width
+                font.family: M3.typeface
+                font.pixelSize: 20
+                color: M3.surfaceContent
+                wrapMode: Text.Wrap
+                text: app.previewItem ? app.previewItem.name : ""
+            }
+            MText {
+                width: parent.width
+                visible: text.length > 0
+                font.family: M3.typeface
+                font.pixelSize: 14
+                color: M3.surfaceVariantContent
+                wrapMode: Text.Wrap
+                text: app.previewItem ? app.collectionOf(app.previewItem) : ""
+            }
+        }
+    }
+
+    component SwitchRow: Item {
+        id: row
+
+        property string title
+        property string subtitle
+        property bool checked: false
+
+        signal toggled(bool on)
+
+        width: parent ? parent.width : 0
+        height: Math.max(72, texts.implicitHeight + 24)
+
+        Column {
+            id: texts
+            anchors.left: parent.left
+            anchors.right: rowSwitch.left
+            anchors.rightMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+
+            MText {
+                width: parent.width
+                role: "bodyLarge"
+                color: M3.surfaceContent
+                wrapMode: Text.Wrap
+                text: row.title
+            }
+            MText {
+                width: parent.width
+                visible: text.length > 0
+                role: "bodyMedium"
+                color: M3.surfaceVariantContent
+                wrapMode: Text.Wrap
+                text: row.subtitle
+            }
+        }
+        MSwitch {
+            id: rowSwitch
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            text: row.title
+            checked: row.checked
+            onToggled: row.toggled(checked)
+        }
+        MouseArea {
+            anchors.left: parent.left
+            anchors.right: rowSwitch.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            cursorShape: Qt.PointingHandCursor
+            onClicked: rowSwitch.toggle()
+        }
+    }
+
+    BottomSheet {
+        id: customizeSheet
+        anchors.fill: parent
+
+        Column {
+            x: 24
+            width: parent.width - 48
+            bottomPadding: 16
+
+            MText {
+                width: parent.width
+                font.family: M3.typeface
+                font.pixelSize: 20
+                color: M3.surfaceContent
+                wrapMode: Text.Wrap
+                text: app.previewItem ? app.previewItem.name : ""
+            }
             Item {
-                x: 16
-                width: parent.width - 32
-                height: coloursSheet.implicitHeight
-                visible: app.option === "colours"
-
-                ColoursSheet {
-                    id: coloursSheet
-                    width: parent.width
-                    wallpaperColours: app.wallpaperColours
-                    colours: app.colours
-                    colour: app.stagedColour
-                    source: app.stagedSource
-                    dark: app.stagedDark
-                    onPick: (id, source) => {
-                        app.stagedColour = id;
-                        app.stagedSource = source;
-                    }
-                    onDarkPicked: on => app.stagedDark = on
+                width: 1
+                height: 16
+            }
+            MText {
+                width: parent.width
+                role: "bodyLarge"
+                color: M3.surfaceContent
+                text: i18n("Speed")
+            }
+            MSlider {
+                width: parent.width
+                text: i18n("Speed")
+                from: 0.25
+                to: 2
+                stepSize: 0.25
+                value: app.liveSpeed
+                formatValue: v => v === 1 ? i18n("Normal") : i18n("%1×", v.toLocaleString(Qt.locale(), "f", 2).replace(/0+$/, "").replace(/[.,]$/, ""))
+                onMoved: value => {
+                    app.liveSpeed = value;
+                    app.setLiveOption(app.previewItem.id, "Speed", value);
                 }
             }
+            SwitchRow {
+                visible: !!app.previewItem && app.previewItem.id === "org.kernora.shapes"
+                title: i18n("Changing colours")
+                subtitle: i18n("The shapes slowly move through the palette")
+                checked: app.liveCycle
+                onToggled: on => {
+                    app.liveCycle = on;
+                    app.setLiveOption(app.previewItem.id, "ColourCycle", on);
+                }
+            }
+            SwitchRow {
+                title: i18n("Pause behind windows")
+                subtitle: i18n("Saves power while a maximised window covers the desktop")
+                checked: app.livePause
+                onToggled: on => {
+                    app.livePause = on;
+                    app.setLiveOption(app.previewItem.id, "PauseWhenCovered", on);
+                }
+            }
+        }
+    }
+
+    Dialogs.FileDialog {
+        id: photoDialog
+        title: i18n("Choose a photo")
+        nameFilters: [i18n("Pictures (*.png *.jpg *.jpeg *.webp *.avif *.svg)")]
+        currentFolder: Files.standardFolder("pictures")
+        onAccepted: {
+            const path = String(selectedFile);
+            app.openPreview({ name: decodeURIComponent(path.substring(path.lastIndexOf("/") + 1)), image: path, preview: path });
         }
     }
 }

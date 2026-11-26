@@ -35,6 +35,10 @@ AppWindow {
         if (!category) {
             return;
         }
+        if (category.app && !(subpage && subpage.length > 0)) {
+            Process.startDetached(category.app, []);
+            return;
+        }
         currentCategory = id;
         const file = subpage && subpage.length > 0 ? subpage : category.page;
         stack.push(Qt.resolvedUrl("pages/" + file), properties || {});

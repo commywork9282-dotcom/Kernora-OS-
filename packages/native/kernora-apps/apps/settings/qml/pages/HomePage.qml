@@ -74,11 +74,123 @@ SettingsPage {
                   });
     }
 
-    Component.onCompleted: readDesktop()
+    readonly property string layoutTool: "/usr/libexec/kernora-panel-layout"
+    property bool layoutBusy: false
+    property bool layoutAvailable: false
+    property string layoutStyle: "statusbar"
+    property string panelShape: "square"
+    property string buttonShape: "square"
+
+    function readLayoutOutput(code: int, output: string): void {
+        const values = {};
+        for (const line of String(output).split("\n")) {
+            const at = line.indexOf("=");
+            if (at > 0) {
+                values[line.slice(0, at).trim()] = line.slice(at + 1).trim();
+            }
+        }
+        page.layoutAvailable = code === 0 && values.dock === "yes";
+        if (page.layoutAvailable) {
+            page.layoutStyle = values.style === "classic" ? "classic" : "statusbar";
+            page.panelShape = values.panel === "round" ? "round" : "square";
+            page.buttonShape = values.shape === "round" ? "round" : "square";
+        }
+    }
+
+    function readLayout(): void {
+        if (layoutBusy) {
+            return;
+        }
+        Process.run(layoutTool, ["status"], (code, output) => page.readLayoutOutput(code, output));
+    }
+
+    function changeLayout(arguments_: var): void {
+        if (layoutBusy) {
+            return;
+        }
+        layoutBusy = true;
+        Process.run(layoutTool, arguments_, (code, output) => {
+            page.layoutBusy = false;
+            page.readLayoutOutput(code, output);
+            if (code !== 0) {
+                page.notify(i18n("The panel could not be changed."));
+            }
+            page.updatePanelOpacity("");
+        });
+    }
+
+    property bool panelBusy: false
+    property bool panelAvailable: false
+    property bool panelTranslucent: false
+    property string panelWanted: ""
+
+    function updatePanelOpacity(mode: string): void {
+        if (panelBusy) {
+            return;
+        }
+        panelBusy = true;
+        const request = ({ opaque: 1, translucent: 2 })[mode];
+        const write = request === undefined ? ""
+            : "launchers.forEach(function (widget) { widget.currentConfigGroup = ['General']; "
+              + "widget.writeConfig('panelOpacityRequest', '" + request + ":" + Date.now() + "'); }); ";
+        const script = "print(JSON.stringify(panels().map(function (panel) { "
+            + "var launchers = panel.widgets('org.kernora.launcher'); " + write
+            + "return launchers.length > 0 ? panel.opacity : ''; })));";
+        DBus.call("session", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript",
+                  [{ type: "s", value: script }], (ok, result) => {
+            page.panelBusy = false;
+            let modes = [];
+            if (ok) {
+                try {
+                    modes = JSON.parse(String(result).trim()).filter(value => value !== "");
+                    ok = modes.every(value => ["opaque", "translucent", "adaptive"].includes(value));
+                } catch (error) {
+                    ok = false;
+                }
+            }
+            page.panelAvailable = ok && modes.length > 0;
+            if (request !== undefined) {
+                page.panelWanted = mode;
+                page.panelTranslucent = mode === "translucent";
+                panelCheck.restart();
+                return;
+            }
+            if (page.panelAvailable) {
+                page.panelTranslucent = modes.every(value => value !== "opaque");
+            }
+            if (page.panelWanted && (!page.panelAvailable || modes.some(value => value !== page.panelWanted))) {
+                page.notify(i18n("The panel transparency could not be changed."));
+            }
+            page.panelWanted = "";
+        });
+    }
+
+    Timer {
+        id: panelCheck
+        interval: 400
+        onTriggered: page.updatePanelOpacity("")
+    }
+
+    Component.onCompleted: {
+        readDesktop();
+        readLayout();
+        updatePanelOpacity("");
+    }
 
     onVisibleChanged: {
         if (visible) {
             readDesktop();
+            readLayout();
+            updatePanelOpacity("");
+        }
+    }
+
+    Connections {
+        target: Qt.application
+        function onStateChanged(): void {
+            if (Qt.application.state === Qt.ApplicationActive && page.visible) {
+                page.readLayout();
+            }
         }
     }
 
@@ -153,6 +265,69 @@ SettingsPage {
                 page.locked = on;
                 page.writeDesktop("locked", on);
             }
+        }
+    }
+
+    Group {
+        title: i18n("Panel")
+        note: i18n("Applies to all panels. The shape and colour follow the system style.")
+
+        ChoiceItem {
+            title: i18n("Layout")
+            enabled: page.layoutAvailable && !page.layoutBusy && !Appearance.busy
+            options: [
+                { value: "statusbar", label: i18n("Status bar at the top"), description: i18n("Time and quick settings at the top, apps open in the centre") },
+                { value: "classic", label: i18n("Everything at the bottom"), description: i18n("Time and quick settings at the bottom right, the previous apps menu") }
+            ]
+            currentValue: page.layoutStyle
+            subtitle: {
+                if (page.layoutBusy) {
+                    return i18n("Applying…");
+                }
+                const option = options.find(o => o.value === currentValue);
+                return option ? option.label : "";
+            }
+            onSelected: value => page.changeLayout(["style", value])
+        }
+
+        ChoiceItem {
+            title: i18n("Panel shape")
+            enabled: page.layoutAvailable && !page.layoutBusy && !Appearance.busy
+            options: [
+                { value: "square", label: i18n("Square"), description: i18n("Edge to edge, without rounded corners") },
+                { value: "round", label: i18n("Rounded"), description: i18n("Floating above the edge, with round ends") }
+            ]
+            currentValue: page.panelShape
+            subtitle: {
+                const option = options.find(o => o.value === currentValue);
+                return option ? option.label : "";
+            }
+            onSelected: value => page.changeLayout(["panel", value])
+        }
+
+        ChoiceItem {
+            title: i18n("Apps button")
+            visible: page.layoutStyle === "classic"
+            enabled: page.layoutAvailable && !page.layoutBusy && !Appearance.busy
+            options: [
+                { value: "square", label: i18n("Square") },
+                { value: "round", label: i18n("Round") }
+            ]
+            currentValue: page.buttonShape
+            subtitle: {
+                const option = options.find(o => o.value === currentValue);
+                return option ? option.label : "";
+            }
+            onSelected: value => page.changeLayout(["shape", value])
+        }
+
+        ListItem {
+            title: i18n("Transparent panel")
+            subtitle: page.panelBusy ? i18n("Applying…") : i18n("Let the wallpaper show through a softly tinted background")
+            checkable: true
+            checked: page.panelTranslucent
+            enabled: page.panelAvailable && !page.panelBusy && !Appearance.busy
+            onToggled: on => page.updatePanelOpacity(on ? "translucent" : "opaque")
         }
     }
 }

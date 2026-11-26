@@ -111,3 +111,96 @@ msgstr "по умолчанию"
 msgctxt "icon shape, icon theme"
 msgid "%1, %2"
 msgstr "%1, %2"
+
+msgid "Wallpaper"
+msgstr "Обои"
+
+msgid "Preview"
+msgstr "Просмотр"
+
+msgid "Next"
+msgstr "Далее"
+
+msgid "Choose a photo"
+msgstr "Выбрать фото"
+
+msgid "Collections"
+msgstr "Подборки"
+
+msgid "Live wallpapers"
+msgstr "Живые обои"
+
+msgid "Landscapes"
+msgstr "Пейзажи"
+
+msgid "Earth"
+msgstr "Земля"
+
+msgid "Art"
+msgstr "Искусство"
+
+msgid "Curated"
+msgstr "Подборка"
+
+msgid "Culture"
+msgstr "Культура"
+
+msgid "Life"
+msgstr "Жизнь"
+
+msgid "Motif"
+msgstr "Узоры"
+
+msgid "Textures"
+msgstr "Текстуры"
+
+msgid "Minerals"
+msgstr "Минералы"
+
+msgid "Cityscapes"
+msgstr "Города"
+
+msgid "For fun"
+msgstr "Весёлые"
+
+msgid "Solid colours"
+msgstr "Однотонные"
+
+msgid "More wallpapers"
+msgstr "Другие обои"
+
+msgid "Info"
+msgstr "Информация"
+
+msgid "Customize"
+msgstr "Настройка"
+
+msgid "Apply wallpaper?"
+msgstr "Применить обои?"
+
+msgid "Setting wallpaper…"
+msgstr "Установка обоев…"
+
+msgid "Speed"
+msgstr "Скорость"
+
+msgid "Normal"
+msgstr "Обычная"
+
+msgid "%1×"
+msgstr "%1×"
+
+msgid "Changing colours"
+msgstr "Смена цветов"
+
+msgid "The shapes slowly move through the palette"
+msgstr "Фигуры медленно меняют цвета палитры"
+
+msgid "Pause behind windows"
+msgstr "Пауза за окнами"
+
+msgid "Saves power while a maximised window covers the desktop"
+msgstr "Экономит энергию, пока развёрнутое окно закрывает рабочий стол"
+
+msgid "Pictures (*.png *.jpg *.jpeg *.webp *.avif *.svg)"
+msgstr "Изображения (*.png *.jpg *.jpeg *.webp *.avif *.svg)"

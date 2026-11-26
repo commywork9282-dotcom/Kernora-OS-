@@ -15,6 +15,7 @@ Item {
 
     property url image
     property url scene
+    property real phase: 0.35
     property real radius: 16
     property bool dark: M3.dark
     property var swatch: ({})
@@ -44,13 +45,17 @@ Item {
             color: M3.surfaceContainerHigh
         }
         Loader {
+            id: sceneLoader
             anchors.fill: parent
             active: preview.scene.toString().length > 0
             source: preview.scene
-            onLoaded: {
-                item.intro = 1;
-                item.phase = 0.35;
-            }
+            onLoaded: item.intro = 1
+        }
+        Binding {
+            target: sceneLoader.item
+            property: "phase"
+            value: preview.phase
+            when: sceneLoader.status === Loader.Ready
         }
         Image {
             anchors.fill: parent

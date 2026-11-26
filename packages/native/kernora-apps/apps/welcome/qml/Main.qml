@@ -634,7 +634,7 @@ AppWindow {
         } else if (step === 3) {
             showBubble(4);
         } else {
-            Process.startDetached("kernora-settings", ["appearance"]);
+            Process.startDetached("kernora-wallpaper", []);
             finishTour();
         }
     }

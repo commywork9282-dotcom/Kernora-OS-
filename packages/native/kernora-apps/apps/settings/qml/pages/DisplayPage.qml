@@ -101,10 +101,146 @@ SettingsPage {
         DBus.call("session", "org.kde.KWin", "/KWin", "org.kde.KWin", "reconfigure", [], null);
     }
 
+    function setDark(enable: bool): void {
+        if (enable !== Appearance.dark && !Appearance.busy) {
+            Appearance.setDark(enable, ok => {
+                if (!ok) {
+                    page.notify(i18n("The theme could not be changed."));
+                }
+            });
+        }
+    }
+
+    function setGeneration(value: string): void {
+        if (value !== Appearance.generation && !Appearance.busy) {
+            Appearance.setGeneration(value, ok => {
+                if (!ok) {
+                    page.notify(i18n("The style could not be changed."));
+                }
+            });
+        }
+    }
+
+    ConfigEntry {
+        id: fontEntry
+        file: "kdeglobals"
+        group: "General"
+        key: "font"
+        defaultValue: "Google Sans Flex,10.5,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+    }
+    readonly property real fontSize: {
+        const size = parseFloat(String(fontEntry.value).split(",")[1]);
+        return isNaN(size) ? 10.5 : size;
+    }
+
+    function fontString(size: real, weight: int): string {
+        const family = String(fontEntry.value).split(",")[0] || "Google Sans Flex";
+        return family + "," + size + ",-1,5," + weight + ",0,0,0,0,0,0,0,0,0,0,1";
+    }
+    function setFontSize(size: real): void {
+        const small = size - 1.5;
+        Config.write("kdeglobals", "General", "font", fontString(size, 400), true);
+        Config.write("kdeglobals", "General", "menuFont", fontString(size, 400), true);
+        Config.write("kdeglobals", "General", "toolBarFont", fontString(small, 400), true);
+        Config.write("kdeglobals", "General", "smallestReadableFont", fontString(small, 400), true);
+        Config.write("kdeglobals", "WM", "activeFont", fontString(size, 500), true);
+        DBus.emitSignal("session", "/KGlobalSettings", "org.kde.KGlobalSettings", "notifyChange",
+                        [{ type: "i", value: 1 }, { type: "i", value: 0 }]);
+        reconfigureKWin();
+    }
+
+    ConfigEntry {
+        id: animationFactor
+        file: "kdeglobals"
+        group: "KDE"
+        key: "AnimationDurationFactor"
+        defaultValue: 1
+    }
+
     function clockText(hhmm: string): string {
         const text = String(hhmm).padStart(4, "0");
         const date = new Date(2000, 0, 1, parseInt(text.slice(0, 2)), parseInt(text.slice(2, 4)));
         return date.toLocaleTimeString(Qt.locale(), Locale.ShortFormat);
+    }
+
+    Group {
+        title: i18n("Appearance")
+
+        ListItem {
+            title: i18n("Dark theme")
+            subtitle: Appearance.busy ? i18n("Applying…") : i18n("Dark backgrounds for the system and apps")
+            icon: "night-light"
+            iconStyle: "plain"
+            checkable: true
+            checked: Appearance.dark
+            enabled: !Appearance.busy
+            onToggled: on => page.setDark(on)
+        }
+        ChoiceItem {
+            title: i18n("Interface style")
+            icon: "preferences-desktop-plasma-theme"
+            iconStyle: "plain"
+            enabled: !Appearance.busy
+            options: [
+                { value: "md3", label: "Material 3", description: i18n("2021 · Material You") },
+                { value: "md2", label: "Material Design 2", description: i18n("2018 · Material Theming") },
+                { value: "md1", label: "Material Design 1", description: i18n("2014 · paper and ink") }
+            ]
+            currentValue: Appearance.generation
+            subtitle: {
+                if (Appearance.busy) {
+                    return i18n("Applying…");
+                }
+                const option = options.find(o => o.value === currentValue);
+                return option ? option.label : "";
+            }
+            onSelected: value => page.setGeneration(value)
+        }
+        ChoiceItem {
+            title: i18n("Text size")
+            icon: "preferences-desktop-font"
+            iconStyle: "plain"
+            options: [
+                { value: 9.5, label: i18n("Small") },
+                { value: 10.5, label: i18n("Default") },
+                { value: 12, label: i18n("Large") },
+                { value: 13.5, label: i18n("Larger") }
+            ]
+            currentValue: page.fontSize
+            onSelected: value => page.setFontSize(value)
+        }
+        ChoiceItem {
+            title: i18n("Animations")
+            icon: "preferences-desktop-effects"
+            iconStyle: "plain"
+            options: [
+                { value: 0, label: i18n("Off") },
+                { value: 0.5, label: i18n("Faster") },
+                { value: 1, label: i18n("Normal") },
+                { value: 2, label: i18n("Slower") }
+            ]
+            currentValue: Number(animationFactor.value)
+            onSelected: value => {
+                animationFactor.value = value;
+                page.reconfigureKWin();
+            }
+        }
+        ListItem {
+            title: i18n("Fonts")
+            subtitle: i18n("Typefaces for the interface and for code")
+            icon: "preferences-desktop-font"
+            iconStyle: "plain"
+            chevron: true
+            onClicked: page.open("FontsPage.qml", {})
+        }
+        ListItem {
+            title: i18n("Home settings")
+            subtitle: i18n("Panel, icons on the Home screen")
+            icon: "user-desktop"
+            iconStyle: "plain"
+            chevron: true
+            onClicked: page.open("HomePage.qml", {})
+        }
     }
 
     Group {

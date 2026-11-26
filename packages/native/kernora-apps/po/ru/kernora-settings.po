@@ -4255,3 +4255,24 @@ msgstr "Не удалось изменить главный экран."
 
 msgid "desktop icons notification dots badges add new apps sort size lock"
 msgstr "рабочий стол главный экран значки уведомления точки новые приложения сортировка размер закрепить"
+
+msgid "Colours, themed icons, clock"
+msgstr "Цвета, тематические значки, часы"
+
+msgid "Appearance"
+msgstr "Оформление"
+
+msgid "Panel, icons on the Home screen"
+msgstr "Панель, значки на главном экране"
+
+msgid "material design generation look md1 md2 md3"
+msgstr "материал дизайн поколение вид оформление md1 md2 md3"
+
+msgid "taskbar dock status bar layout transparent rounded apps button"
+msgstr "панель задач док строка состояния расположение прозрачная скруглённая кнопка приложений"
+
+msgid "icons shape circle original colour"
+msgstr "значки форма круг исходная цвет"
+
+msgid "background picture desktop live shapes lock screen"
+msgstr "фон картинка рабочий стол живые фигуры экран блокировки"
