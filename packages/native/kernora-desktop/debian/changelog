@@ -27,6 +27,14 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
     dragging out of the frame removes; available tiles are full-width
     stadiums in category blocks with a plus on the arc, also draggable
     into the grid; Reset asks in a centred dialog.
+  * Edit tiles gets the Android 17 Edit and Layout tabs in a floating
+    toolbar at the bottom. Layout shows the shade parts as framed blocks
+    with a drag handle (brightness, volume and tiles; sliders, tiles and
+    media in the bottom sheet); drag the handle or long-press a block to
+    change their order, the shade keeps it. The title uses the Pixel
+    size so it fits when the bar folds, a double-click no longer brings
+    back placement right after leaving it, and dragging a tile out of the
+    frame closes its gap.
   * Menus like Material 3 Expressive in Android 17: groups with 2 px gaps,
     44 px rows, state layer on hover. Qt Quick, Kvantum and GTK menus get
     the same sizes.
