@@ -6,8 +6,9 @@ kernora-apps (1.1.97) UNRELEASED; urgency=medium
     with Info and Customize for live wallpapers, and Apply wallpaper?
     with Lock screen and Home screen check boxes. Colors and Icons sheets
     stage changes until Apply.
-  * Clock sheet like Pixel: Style with the clock face width slider and a
-    tap on the preview for round or sharp digits, Color with Default and
+  * Clock sheet like Pixel: Style lists the nine clock faces, the default
+    one has the clock face width slider and a tap on the preview for round
+    or sharp digits, Color with Default and
     nine colours plus a tone slider, Size with the Large clock switch.
     Settings go to kernorarc [LockClock].
   * Settings: Wallpaper & style opens the new app. Dark theme, interface

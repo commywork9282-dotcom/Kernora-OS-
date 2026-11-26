@@ -1,10 +1,17 @@
 kernora-desktop (1.4.86) UNRELEASED; urgency=medium
 
-  * The lock and login screens show the Pixel Flex clock from AOSP 17:
-    four digits with the hours above the minutes, Google Sans Flex with
-    seven weight and width presets, round or sharp, the theme colour or
-    one of nine colours with a tone, large in the middle or small in the
-    corner. MClock and MClockStyle in org.kernora.m3 draw it everywhere.
+  * The lock and login screens get the Pixel clocks: the AOSP 17 Flex
+    clock (hours above minutes, seven weight and width presets, round or
+    sharp) and eight faces copied from Pixel screenshots: overlapping
+    numbers, analog with big numbers, handwritten, calligraphy, inflated,
+    weather (time, a vertical date, the weather icon and temperature),
+    growth and metro. Each takes the theme colour or one of nine colours
+    with a tone, large in the middle or small in the corner. MClock and
+    MClockStyle in org.kernora.m3 draw them everywhere.
+  * Clock fonts from Google Fonts under the OFL: Nanum Brush Script, DM
+    Serif Display, Modak and Abril Fatface, in /usr/share/kernora/clock-fonts.
+  * The weather widget also keeps the current temperature and condition as
+    plain values, so the weather clock can show them.
   * kernora-greeter-background stores the clock settings for the login
     screen.
   * The desktop menu opens the Wallpaper & style app.

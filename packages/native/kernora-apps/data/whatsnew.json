@@ -17,12 +17,12 @@
       {
         "icon": "clock",
         "title": {
-          "en": "Lock screen clock like on a Pixel",
+          "en": "Lock screen clocks like on a Pixel",
           "ru": "Часы на экране блокировки как на Pixel"
         },
         "text": {
-          "en": "The lock and sign-in screens show the big Pixel clock with the hours above the minutes. In Wallpaper & style, Clock, you can make it narrow or wide, round or sharp, pick a colour and its shade, or keep it small in the corner.",
-          "ru": "На экране блокировки и входа теперь большие часы как на Pixel: часы над минутами. В «Обоях и стиле», раздел «Часы», их можно сделать узкими или широкими, круглыми или с острыми углами, выбрать цвет и его оттенок или оставить маленькими в углу."
+          "en": "The lock and sign-in screens get the nine Pixel clocks: the default one with hours above minutes, overlapping numbers, analog with big numbers, handwritten, calligraphy, inflated, weather, growth and metro. In Wallpaper & style, Clock, you pick one, its colour and shade, and whether it stays large or small in the corner.",
+          "ru": "На экране блокировки и входа теперь девять часов как на Pixel: стандартные с часами над минутами, наложенные цифры, стрелочные с крупными цифрами, рукописные, каллиграфия, объёмные, погода, рост и метро. В «Обоях и стиле», раздел «Часы», можно выбрать любые, их цвет и оттенок и оставить их крупными или маленькими в углу."
         }
       },
       {
