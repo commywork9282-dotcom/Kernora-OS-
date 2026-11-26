@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Wallpaper & style
+Name[ru]=Обои и стиль
+Icon=preferences-desktop-wallpaper
+Exec=/usr/bin/kernora-wallpaper %u
+Categories=Qt;Settings;DesktopSettings;
+Keywords=wallpaper;style;colors;clock;lock screen;theme;обои;стиль;цвета;часы;тема;
+NoDisplay=true
+StartupNotify=true

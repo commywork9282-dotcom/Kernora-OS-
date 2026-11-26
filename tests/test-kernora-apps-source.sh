@@ -22,7 +22,7 @@ version=$(dpkg-parsechangelog -l"$package_root/debian/changelog" -S Version)
 [[ -x "$package_root/debian/rules" ]] || fail "debian/rules is not executable"
 grep -Fxq 'Package: kernora-apps' "$package_root/debian/control" || fail "binary stanza is missing"
 
-for app in settings files welcome editor photos player calculator screenshot store share; do
+for app in settings files welcome editor photos player calculator screenshot store share wallpaper; do
   [[ -s "$package_root/apps/$app/qml/Main.qml" ]] || fail "$app has no interface"
   desktop="$package_root/apps/$app/org.kernora.$app.desktop"
   [[ -s "$desktop" ]] || fail "$app has no desktop entry"
@@ -168,7 +168,7 @@ grep -Fq 'Procs.ApplicationDataModel {' "$package_root/apps/taskmanager/qml/Main
   || fail "Task Manager can't list, end or chart"
 grep -Fxq 'X-KDE-Shortcuts=Ctrl+Shift+Esc,Ctrl+Esc' "$package_root/apps/taskmanager/org.kernora.taskmanager.desktop" \
   && grep -Fq 'DESTINATION ${KDE_INSTALL_DATADIR}/kglobalaccel' "$package_root/CMakeLists.txt" \
-  && grep -q 'share taskmanager drivers apkinstaller appsplash androiddialog appgroup)' "$package_root/src/apps/CMakeLists.txt" \
+  && grep -q 'share taskmanager drivers apkinstaller appsplash androiddialog appgroup wallpaper)' "$package_root/src/apps/CMakeLists.txt" \
   || fail "Task Manager has no shortcut or is not built"
 for dependency in ksystemstats libksysguard-bin qml6-module-org-kde-ksysguard qml6-module-org-kde-kitemmodels qml6-module-org-kde-quickcharts; do
   grep -Eq "^ $dependency,?$" "$package_root/debian/control" || fail "Task Manager needs $dependency"
@@ -241,7 +241,7 @@ grep -Fq '{ id: "android", title: i18n("Android apps")' "$package_root/apps/sett
 grep -Fxq 'MimeType=application/vnd.android.package-archive;' "$package_root/apps/apkinstaller/org.kernora.apkinstaller.desktop" \
   && grep -Fq 'Android.inspect(url)' "$package_root/apps/apkinstaller/qml/Main.qml" \
   && grep -Fq 'Android.install(app.file, app.apk.package' "$package_root/apps/apkinstaller/qml/Main.qml" \
-  && grep -q 'taskmanager drivers apkinstaller appsplash androiddialog appgroup)' "$package_root/src/apps/CMakeLists.txt" \
+  && grep -q 'taskmanager drivers apkinstaller appsplash androiddialog appgroup wallpaper)' "$package_root/src/apps/CMakeLists.txt" \
   || fail "the APK installer is missing"
 grep -Fq 'adaptive-icon' "$package_root/src/system/apk.cpp" \
   && grep -Fq 'QSvgRenderer renderer(vectorToSvg(elements));' "$package_root/src/system/apk.cpp" \

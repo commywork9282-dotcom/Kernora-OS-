@@ -111,6 +111,17 @@ QVariantList Appearance::colours() const
                 }
                 entry.insert(mode, swatch);
             }
+            const KConfigGroup tones(&palette, QStringLiteral("md3-light"));
+            const auto tone = [&tones](const char *key) {
+                return QColor(QLatin1Char('#') + tones.readEntry(key, QStringLiteral("808080")));
+            };
+            const auto between = [](const QColor &a, const QColor &b) {
+                return QColor((a.red() + b.red()) / 2, (a.green() + b.green()) / 2, (a.blue() + b.blue()) / 2).name();
+            };
+            entry.insert(QStringLiteral("previewLight"), QStringList{tone("accent1_600").name(), tone("accent1_600").name(),
+                                                                     between(tone("accent2_100"), tone("accent2_200")), tone("accent3_300").name()});
+            entry.insert(QStringLiteral("previewDark"), QStringList{tone("accent1_200").name(), tone("accent1_200").name(),
+                                                                    between(tone("accent2_600"), tone("accent2_700")), tone("accent3_300").name()});
             found.append({group.readEntry("order", 100), entry});
         }
     }

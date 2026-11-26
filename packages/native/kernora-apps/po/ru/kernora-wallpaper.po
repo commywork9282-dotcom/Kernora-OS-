@@ -1,0 +1,113 @@
+# Russian translations for kernora-wallpaper package.
+# Copyright (C) 2026 THE kernora-wallpaper'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the kernora-wallpaper package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: kernora-wallpaper\n"
+"Report-Msgid-Bugs-To: dev@kernora.invalid\n"
+"POT-Creation-Date: 2026-11-25 12:00-0800\n"
+"PO-Revision-Date: 2026-11-25 12:00-0800\n"
+"Last-Translator: Kernora Developers\n"
+"Language-Team: none\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+
+msgctxt "@title application name"
+msgid "Wallpaper & style"
+msgstr "Обои и стиль"
+
+msgid "Wallpaper & style"
+msgstr "Обои и стиль"
+
+msgid "Lock screen"
+msgstr "Заблокированный экран"
+
+msgid "Home screen"
+msgstr "Главный экран"
+
+msgid "View all"
+msgstr "Показать все"
+
+msgid "Wallpapers"
+msgstr "Обои"
+
+msgid "Current wallpaper"
+msgstr "Текущие обои"
+
+msgid "Clock"
+msgstr "Часы"
+
+msgid "More lock screen settings"
+msgstr "Ещё настройки заблокированного экрана"
+
+msgid "Screen lock, password and when it locks"
+msgstr "Блокировка экрана, пароль и время блокировки"
+
+msgid "Colors"
+msgstr "Палитра"
+
+msgid "Icons, text, and more match colors in your wallpaper"
+msgstr "Значки, текст и многое другое будет сочетаться по цвету с обоями."
+
+msgid "Choose any color for your icons, clock, and more"
+msgstr "Выберите любой цвет для значков, часов и не только."
+
+msgid "Wallpaper colors"
+msgstr "Цвета обоев"
+
+msgid "Basic colors"
+msgstr "Основные цвета"
+
+msgid "Dark theme"
+msgstr "Тёмная тема"
+
+msgid "Apply"
+msgstr "Применить"
+
+msgid "Cancel"
+msgstr "Отмена"
+
+msgid "Navigate up"
+msgstr "Перейти вверх"
+
+msgid "The colour could not be changed."
+msgstr "Не удалось сменить цвет."
+
+msgid "The theme could not be changed."
+msgstr "Не удалось сменить тему."
+
+msgid "Icons"
+msgstr "Значки"
+
+msgid "Default"
+msgstr "По умолчанию"
+
+msgid "Themed"
+msgstr "Тематические"
+
+msgid "Circle"
+msgstr "Круг"
+
+msgid "Original"
+msgstr "Исходная"
+
+msgid "Style"
+msgstr "Стиль"
+
+msgid "Shape"
+msgstr "Форма"
+
+msgid "themed"
+msgstr "с темой"
+
+msgid "default"
+msgstr "по умолчанию"
+
+msgctxt "icon shape, icon theme"
+msgid "%1, %2"
+msgstr "%1, %2"
