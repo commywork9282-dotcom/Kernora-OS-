@@ -5,6 +5,7 @@
 
 pragma ComponentBehavior: Bound
 
+import QtCore
 import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasma5support as P5Support
@@ -121,14 +122,41 @@ ColumnLayout {
         }
     }
 
-    ColumnLayout {
+    Settings {
+        id: sectionStore
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kernora-quicksettingsrc"
+        category: "GooglebookSections"
+        property string order: ""
+    }
+
+    readonly property var sectionOrder: {
+        const known = ["brightness", "volume", "tiles"];
+        const result = [];
+        for (const part of String(sectionStore.order).split(",")) {
+            if (known.includes(part) && !result.includes(part)) {
+                result.push(part);
+            }
+        }
+        for (const part of known) {
+            if (!result.includes(part)) {
+                result.push(part);
+            }
+        }
+        return result;
+    }
+    readonly property var shownSections: sectionOrder.filter(part => part !== "brightness" || backend.brightnessAvailable)
+    readonly property bool layoutTab: sheet.editing && sheet.editTab === "layout"
+
+    GridLayout {
         Layout.fillWidth: true
-        visible: !panel.sheet.editing
-        spacing: 8
+        columns: 1
+        rowSpacing: 8
+        columnSpacing: 0
 
         RowLayout {
+            Layout.row: panel.sectionOrder.indexOf("brightness")
             Layout.fillWidth: true
-            visible: panel.backend.brightnessAvailable
+            visible: !panel.sheet.editing && panel.backend.brightnessAvailable
             spacing: 8
 
             MSlider {
@@ -158,7 +186,9 @@ ColumnLayout {
         }
 
         RowLayout {
+            Layout.row: panel.sectionOrder.indexOf("volume")
             Layout.fillWidth: true
+            visible: !panel.sheet.editing
             spacing: 8
 
             MSlider {
@@ -182,27 +212,96 @@ ColumnLayout {
                 onClicked: panel.sheet.detail = "audio"
             }
         }
+
+        TileGrid {
+            id: tileGrid
+            readonly property int place: panel.shownSections.indexOf("tiles")
+            Layout.row: panel.sectionOrder.indexOf("tiles")
+            Layout.fillWidth: true
+            Layout.topMargin: !panel.sheet.editing && place > 0 ? 4 : 0
+            Layout.bottomMargin: !panel.sheet.editing && place < panel.shownSections.length - 1 ? 4 : 0
+            visible: !panel.layoutTab
+            googlebook: true
+            category: "GooglebookTiles"
+            defaultLayout: [
+                ["internet", 2], ["bluetooth", 2], ["screenshot", 2], ["dnd", 2],
+                ["quickshare", 2], ["mic", 2], ["dark", 2], ["keyboard", 2]
+            ]
+            editing: panel.sheet.editing
+            tiles: panel.tileComponents
+            names: panel.tileNames
+            icons: panel.tileIcons
+            categories: [
+                { name: i18n("Connectivity"), icon: "network-wireless-on", tiles: ["internet", "bluetooth", "airplane", "quickshare"] },
+                { name: i18n("Utilities"), icon: "configure", tiles: ["dnd", "screenshot", "sound", "keyboard", "awake"] },
+                { name: i18n("Display"), icon: "display-brightness", tiles: ["dark", "night"] },
+                { name: i18n("Privacy"), icon: "kernora-tiles-privacy", tiles: ["mic"] }
+            ]
+        }
+
+        LayoutEditor {
+            Layout.row: 3
+            Layout.fillWidth: true
+            visible: panel.layoutTab
+            order: panel.sectionOrder
+            views: panel.backend.brightnessAvailable ? ({ brightness: brightnessPreview, volume: volumePreview }) : ({ volume: volumePreview })
+            tileHeight: tileGrid.tileHeight
+            gap: tileGrid.gap
+            onReordered: order => {
+                sectionStore.order = order.join(",");
+                sectionStore.sync();
+            }
+        }
     }
 
-    TileGrid {
-        id: tileGrid
-        Layout.fillWidth: true
-        googlebook: true
-        category: "GooglebookTiles"
-        defaultLayout: [
-            ["internet", 2], ["bluetooth", 2], ["screenshot", 2], ["dnd", 2],
-            ["quickshare", 2], ["mic", 2], ["dark", 2], ["keyboard", 2]
-        ]
-        editing: panel.sheet.editing
-        tiles: panel.tileComponents
-        names: panel.tileNames
-        icons: panel.tileIcons
-        categories: [
-            { name: i18n("Connectivity"), icon: "network-wireless-on", tiles: ["internet", "bluetooth", "airplane", "quickshare"] },
-            { name: i18n("Utilities"), icon: "configure", tiles: ["dnd", "screenshot", "sound", "keyboard", "awake"] },
-            { name: i18n("Display"), icon: "display-brightness", tiles: ["dark", "night"] },
-            { name: i18n("Privacy"), icon: "kernora-tiles-privacy", tiles: ["mic"] }
-        ]
+    Component {
+        id: brightnessPreview
+
+        RowLayout {
+            spacing: 8
+
+            MSlider {
+                Layout.fillWidth: true
+                googlebook: true
+                trackHeight: 40
+                icon: "kernora-brightness"
+                text: i18n("Brightness")
+                from: 0
+                to: 1
+                stepSize: 0.01
+                value: 0.5
+            }
+            RoundButton {
+                visible: panel.backend.nightAvailable
+                icon: "redshift-status-on"
+                text: i18n("Night Light")
+                checked: panel.backend.nightOn
+            }
+        }
+    }
+
+    Component {
+        id: volumePreview
+
+        RowLayout {
+            spacing: 8
+
+            MSlider {
+                Layout.fillWidth: true
+                googlebook: true
+                trackHeight: 40
+                icon: "audio-x-generic"
+                text: i18n("Volume")
+                from: 0
+                to: 1
+                stepSize: 0.01
+                value: 0.5
+            }
+            RoundButton {
+                icon: "preferences-desktop"
+                text: i18n("Sound devices")
+            }
+        }
     }
 
     MText {

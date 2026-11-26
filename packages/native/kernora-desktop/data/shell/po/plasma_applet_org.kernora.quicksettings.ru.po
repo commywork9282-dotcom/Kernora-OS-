@@ -386,3 +386,18 @@ msgstr "Изменить размер плитки"
 
 msgid "Add %1 to the last position"
 msgstr "Добавить плитку «%1» в конец"
+
+msgid "Edit"
+msgstr "Изменить"
+
+msgid "Layout"
+msgstr "Расположение"
+
+msgid "Drag to reorder layout"
+msgstr "Перетащите, чтобы изменить расположение"
+
+msgid "Media player"
+msgstr "Медиаплеер"
+
+msgid "Move"
+msgstr "Переместить"

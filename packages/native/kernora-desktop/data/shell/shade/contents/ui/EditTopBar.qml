@@ -14,6 +14,7 @@ Item {
 
     property Item grid: null
     property real collapsed: 0
+    property bool layoutTab: false
 
     signal back()
 
@@ -21,7 +22,7 @@ Item {
     readonly property real expandedHeight: Math.max(72, titles.implicitHeight + 16)
     readonly property real fullHeight: 8 + rowHeight + expandedHeight + 8
     readonly property real fraction: Math.max(0, Math.min(1, collapsed / expandedHeight))
-    readonly property bool canUndo: grid !== null && grid.canUndo
+    readonly property bool canUndo: grid !== null && grid.canUndo && !layoutTab
     readonly property bool canRemove: grid !== null && grid.selected.length > 0
     readonly property bool placing: grid !== null && grid.placing
 
@@ -116,11 +117,13 @@ Item {
             anchors.right: actions.left
             anchors.rightMargin: 4
             anchors.verticalCenter: parent.verticalCenter
-            role: "headlineMediumEmphasized"
+            role: "headlineSmallEmphasized"
             color: M3.surfaceContent
             text: i18n("Edit tiles")
             elide: Text.ElideRight
             maximumLineCount: 1
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: 18
             opacity: bar.topTitleAlpha(bar.fraction)
             visible: opacity > 0.01
         }
@@ -130,6 +133,12 @@ Item {
             anchors.right: parent.right
             anchors.rightMargin: 4
             anchors.verticalCenter: parent.verticalCenter
+            opacity: bar.layoutTab ? 0 : 1
+            visible: opacity > 0
+
+            Behavior on opacity {
+                NumberAnimation { duration: M3.durationMedium2; easing.type: Easing.Bezier; easing.bezierCurve: M3.easingStandard }
+            }
 
             IconAction {
                 anchors.verticalCenter: parent.verticalCenter
@@ -212,7 +221,7 @@ Item {
 
             MText {
                 width: parent.width
-                role: "headlineMediumEmphasized"
+                role: "headlineSmallEmphasized"
                 color: M3.surfaceContent
                 text: i18n("Edit tiles")
                 wrapMode: Text.Wrap
@@ -223,7 +232,8 @@ Item {
             MText {
                 id: subtitle
 
-                readonly property string wanted: bar.placing ? i18n("Tap to position tile") : i18n("Select tiles to rearrange and resize")
+                readonly property string wanted: bar.layoutTab ? i18n("Drag to reorder layout")
+                    : bar.placing ? i18n("Tap to position tile") : i18n("Select tiles to rearrange and resize")
 
                 width: parent.width
                 role: "bodyMedium"

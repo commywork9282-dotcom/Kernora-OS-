@@ -5,6 +5,7 @@
 
 pragma ComponentBehavior: Bound
 
+import QtCore
 import QtQuick
 import org.kernora.system
 import QtQuick.Layouts
@@ -38,6 +39,7 @@ Item {
     }
     readonly property real cornerRadius: surface.radius
     property bool editing: false
+    property string editTab: "tiles"
     property bool confirmReset: false
     readonly property bool googlebook: fromTop
     readonly property Item editGrid: googlebook ? (quickLoader.item ? quickLoader.item.grid : null) : tileGrid
@@ -49,8 +51,40 @@ Item {
             editing = false;
         }
     }
+    onEditTabChanged: {
+        scroller.contentY = 0;
+        if (M3.motionScale > 0) {
+            bodyFade.restart();
+        }
+    }
+
+    Settings {
+        id: sectionStore
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kernora-quicksettingsrc"
+        category: "Sections"
+        property string order: ""
+    }
+
+    readonly property var sectionOrder: sortSections(sectionStore.order, ["sliders", "tiles", "media"])
+
+    function sortSections(saved: string, known: var): var {
+        const result = [];
+        for (const part of String(saved).split(",")) {
+            if (known.includes(part) && !result.includes(part)) {
+                result.push(part);
+            }
+        }
+        for (const part of known) {
+            if (!result.includes(part)) {
+                result.push(part);
+            }
+        }
+        return result;
+    }
+
     onEditingChanged: {
         confirmReset = false;
+        editTab = "tiles";
         scroller.contentY = 0;
         if (M3.motionScale > 0) {
             bodyFade.restart();
@@ -155,8 +189,20 @@ Item {
         visible: root.editShown
         height: visible ? implicitHeight : 0
         grid: root.editGrid
+        layoutTab: root.editTab === "layout"
         collapsed: Math.max(0, scroller.contentY)
         onBack: root.editing = false
+    }
+
+    EditTabs {
+        id: editTabs
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 16
+        z: 5
+        visible: root.editShown
+        current: root.editTab
+        onPicked: tab => root.editTab = tab
     }
 
     Flickable {
@@ -354,69 +400,104 @@ Item {
                 }
             }
 
-            ColumnLayout {
+            GridLayout {
                 Layout.fillWidth: true
-                visible: !root.editing
-                spacing: 4
-                opacity: root.stage(0.3)
-                transform: Translate { y: (1 - root.stage(0.3)) * 24 }
+                Layout.bottomMargin: root.editing ? 0 : 8
+                columns: 1
+                rowSpacing: 16
+                columnSpacing: 0
 
-                MSlider {
+                ColumnLayout {
+                    id: sliderGroup
+                    readonly property int place: root.sectionOrder.indexOf("sliders")
+                    Layout.row: place
                     Layout.fillWidth: true
-                    visible: root.backend.brightnessAvailable
-                    icon: "video-display-brightness"
-                    text: i18n("Brightness")
-                    from: 0
-                    to: root.backend.brightnessMax
-                    stepSize: Math.max(1, root.backend.brightnessMax / 100)
-                    value: root.backend.brightness
-                    onMoved: value => root.backend.setBrightness(value)
+                    visible: !root.editing
+                    spacing: 4
+                    opacity: root.stage(0.3 + 0.15 * place)
+                    transform: Translate { y: (1 - root.stage(0.3 + 0.15 * sliderGroup.place)) * 24 }
+
+                    MSlider {
+                        Layout.fillWidth: true
+                        visible: root.backend.brightnessAvailable
+                        icon: "video-display-brightness"
+                        text: i18n("Brightness")
+                        from: 0
+                        to: root.backend.brightnessMax
+                        stepSize: Math.max(1, root.backend.brightnessMax / 100)
+                        value: root.backend.brightness
+                        onMoved: value => root.backend.setBrightness(value)
+                    }
+                    MSlider {
+                        Layout.fillWidth: true
+                        enabled: root.backend.soundAvailable
+                        icon: root.backend.volumeIcon
+                        text: i18n("Volume")
+                        from: 0
+                        to: root.backend.volumeMax
+                        stepSize: root.backend.volumeMax / 100
+                        value: root.backend.soundMuted ? 0 : root.backend.volume
+                        onMoved: value => root.backend.setVolume(value)
+                    }
                 }
-                MSlider {
+
+                TileGrid {
+                    id: tileGrid
+                    readonly property int place: root.sectionOrder.indexOf("tiles")
+                    Layout.row: place
                     Layout.fillWidth: true
-                    enabled: root.backend.soundAvailable
-                    icon: root.backend.volumeIcon
-                    text: i18n("Volume")
-                    from: 0
-                    to: root.backend.volumeMax
-                    stepSize: root.backend.volumeMax / 100
-                    value: root.backend.soundMuted ? 0 : root.backend.volume
-                    onMoved: value => root.backend.setVolume(value)
+                    visible: !(root.editing && root.editTab === "layout")
+                    editing: root.editing
+                    tiles: root.tileComponents
+                    names: root.tileNames
+                    icons: ({
+                        internet: "network-wireless-on", bluetooth: "bluetooth", sound: "audio-volume-high",
+                        mic: "audio-input-microphone", dnd: "dnd", night: "redshift-status-on",
+                        airplane: "airplane-mode", awake: "kernora-tile-caffeine", dark: "kernora-tile-darktheme",
+                        screenshot: "kernora-screen-capture", quickshare: "kernora-quickshare"
+                    })
+                    categories: [
+                        { name: i18n("Connectivity"), icon: "network-wireless-on", tiles: ["internet", "bluetooth", "airplane", "quickshare"] },
+                        { name: i18n("Utilities"), icon: "configure", tiles: ["dnd", "screenshot", "sound", "awake"] },
+                        { name: i18n("Display"), icon: "display-brightness", tiles: ["dark", "night"] },
+                        { name: i18n("Privacy"), icon: "kernora-tiles-privacy", tiles: ["mic"] }
+                    ]
+                    opacity: root.stage(0.3 + 0.15 * place)
+                    transform: Translate { y: (1 - root.stage(0.3 + 0.15 * tileGrid.place)) * 32 }
+                }
+
+                MediaCard {
+                    id: mediaCard
+                    readonly property int place: root.sectionOrder.indexOf("media")
+                    Layout.row: place
+                    Layout.fillWidth: true
+                    visible: root.backend.mediaActive && !root.editing
+                    backend: root.backend
+                    opacity: root.stage(0.3 + 0.15 * place)
+                    transform: Translate { y: (1 - root.stage(0.3 + 0.15 * mediaCard.place)) * 40 }
+                    onRequestClose: root.requestClose()
+                }
+
+                LayoutEditor {
+                    Layout.row: 3
+                    Layout.fillWidth: true
+                    visible: root.editShown && root.editTab === "layout"
+                    order: root.sectionOrder
+                    views: ({ sliders: slidersPreview })
+                    tileHeight: tileGrid.tileHeight
+                    gap: tileGrid.gap
+                    onReordered: order => {
+                        sectionStore.order = order.join(",");
+                        sectionStore.sync();
+                    }
                 }
             }
-
-            TileGrid {
-                id: tileGrid
-                Layout.fillWidth: true
-                Layout.bottomMargin: root.backend.mediaActive || root.editing ? 0 : 8
-                editing: root.editing
-                tiles: root.tileComponents
-                names: root.tileNames
-                icons: ({
-                    internet: "network-wireless-on", bluetooth: "bluetooth", sound: "audio-volume-high",
-                    mic: "audio-input-microphone", dnd: "dnd", night: "redshift-status-on",
-                    airplane: "airplane-mode", awake: "kernora-tile-caffeine", dark: "kernora-tile-darktheme",
-                    screenshot: "kernora-screen-capture", quickshare: "kernora-quickshare"
-                })
-                categories: [
-                    { name: i18n("Connectivity"), icon: "network-wireless-on", tiles: ["internet", "bluetooth", "airplane", "quickshare"] },
-                    { name: i18n("Utilities"), icon: "configure", tiles: ["dnd", "screenshot", "sound", "awake"] },
-                    { name: i18n("Display"), icon: "display-brightness", tiles: ["dark", "night"] },
-                    { name: i18n("Privacy"), icon: "kernora-tiles-privacy", tiles: ["mic"] }
-                ]
-                opacity: root.stage(0.45)
-                transform: Translate { y: (1 - root.stage(0.45)) * 32 }
             }
 
-            MediaCard {
+            Item {
                 Layout.fillWidth: true
-                Layout.bottomMargin: 8
-                visible: root.backend.mediaActive && !root.editing
-                backend: root.backend
-                opacity: root.stage(0.6)
-                transform: Translate { y: (1 - root.stage(0.6)) * 40 }
-                onRequestClose: root.requestClose()
-            }
+                Layout.preferredHeight: editTabs.implicitHeight
+                visible: root.editShown
             }
         }
     }
@@ -502,6 +583,34 @@ Item {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    Component {
+        id: slidersPreview
+
+        ColumnLayout {
+            spacing: 4
+
+            MSlider {
+                Layout.fillWidth: true
+                visible: root.backend.brightnessAvailable
+                icon: "video-display-brightness"
+                text: i18n("Brightness")
+                from: 0
+                to: 1
+                stepSize: 0.01
+                value: 0.5
+            }
+            MSlider {
+                Layout.fillWidth: true
+                icon: root.backend.volumeIcon
+                text: i18n("Volume")
+                from: 0
+                to: 1
+                stepSize: 0.01
+                value: 0.5
             }
         }
     }

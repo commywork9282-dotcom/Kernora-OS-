@@ -27,6 +27,7 @@ Item {
     property string dragged: ""
     property string adding: ""
     property point addPoint
+    property real placedAt: 0
     readonly property bool canUndo: history.length > 0
 
     signal resetRequested()
@@ -249,6 +250,7 @@ Item {
         move(id, target);
         save();
         placing = false;
+        placedAt = Date.now();
     }
 
     function placeBefore(id: string, before: int): void {
@@ -258,6 +260,7 @@ Item {
     function tap(id: string): void {
         if (placing && selected === id) {
             placing = false;
+            placedAt = Date.now();
         } else if (placing) {
             place(selected, indexOf(id));
         } else {
@@ -366,8 +369,8 @@ Item {
             property real stretch: -1
             property bool outside: false
 
-            width: spanWidth
-            height: grid.tileHeight
+            width: lifted && outside ? -grid.gap : spanWidth
+            height: lifted && outside ? 0 : grid.tileHeight
 
             readonly property real bounce: bounceSpring.value
             readonly property Item before: grid.neighbour(slot, -1)
@@ -461,8 +464,8 @@ Item {
                 id: content
 
                 readonly property string tileId: slot.tileId
-                width: slot.stretch >= 0 ? slot.stretch : slot.width
-                height: slot.height
+                width: slot.stretch >= 0 ? slot.stretch : slot.lifted ? slot.spanWidth : slot.width
+                height: grid.tileHeight
                 anchors.left: slot.left
                 anchors.verticalCenter: slot.verticalCenter
                 opacity: grid.adding === slot.tileId ? 0 : slot.greyed ? 0.4 : 1
@@ -566,7 +569,7 @@ Item {
                 cursorShape: slot.lifted ? Qt.ClosedHandCursor : Qt.PointingHandCursor
                 onClicked: grid.tap(slot.tileId)
                 onDoubleClicked: {
-                    if (!grid.placing) {
+                    if (!grid.placing && Date.now() - grid.placedAt > 500) {
                         grid.enterPlacement(slot.tileId);
                     }
                 }
