@@ -28,6 +28,7 @@ Item {
     readonly property bool pressed: mouse.pressed
     readonly property int stops: stepSize > 0 ? Math.round((to - from) / stepSize) + 1 : 0
     property bool stepDots: true
+    property bool wheelEnabled: true
     readonly property bool showStops: stepDots && stops > 1 && stops <= 21
 
     signal moved(real value)
@@ -395,6 +396,7 @@ Item {
     }
 
     WheelHandler {
+        enabled: root.wheelEnabled
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         property real accumulated: 0
         onWheel: event => {

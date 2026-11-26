@@ -54,14 +54,17 @@ QtObject {
         return t * t * t > 216 / 24389 ? t * t * t : (116 * t - 16) / (24389 / 27);
     }
 
-    function blend(base: color, tone: real): color {
+    function blend(base: color, tone: real, turn: real): color {
         const r = linear(base.r), g = linear(base.g), b = linear(base.b);
         const x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047;
         const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
         const z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883;
         const fx = labF(x), fy = labF(y), fz = labF(z);
-        const a = 500 * (fx - fy);
-        const bb = 200 * (fy - fz);
+        const angle = (turn || 0) * Math.PI / 180;
+        const a0 = 500 * (fx - fy);
+        const b0 = 200 * (fy - fz);
+        const a = a0 * Math.cos(angle) - b0 * Math.sin(angle);
+        const bb = a0 * Math.sin(angle) + b0 * Math.cos(angle);
         const ny = (Math.max(0, Math.min(100, tone)) + 16) / 116;
         const nx = ny + a / 500;
         const nz = ny - bb / 200;
@@ -108,7 +111,7 @@ QtObject {
         }
         const base = Qt.color(entry.colour);
         const tone = entry.toneMin + progress * (entry.toneMax - entry.toneMin) / 100;
-        const at = t => blend(base, t);
+        const at = t => blend(base, t, 0);
         const light = at(Math.min(97, tone + 18));
         const deep = at(Math.max(12, tone - 38));
         const middle = at(Math.max(20, tone - 18));
@@ -117,7 +120,7 @@ QtObject {
             main: main,
             front: light,
             back: main,
-            hand: deep,
+            hand: blend(base, Math.max(45, Math.min(85, tone)), 40),
             needle: at(Math.min(98, tone + 22)),
             second: middle,
             lanes: [light, middle, deep],

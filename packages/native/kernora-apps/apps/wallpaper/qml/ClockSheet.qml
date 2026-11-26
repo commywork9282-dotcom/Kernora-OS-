@@ -73,6 +73,15 @@ Column {
         height: content.height + 40
         radius: 28
         color: M3.surfaceBright
+        clip: true
+
+        Behavior on height {
+            NumberAnimation {
+                duration: M3.durationMedium2
+                easing.type: Easing.Bezier
+                easing.bezierCurve: M3.easingEmphasized
+            }
+        }
 
         Item {
             id: content
@@ -116,24 +125,24 @@ Column {
                                     anchors.centerIn: parent
                                     width: 56
                                     height: 56
-                                    clip: option.modelData === "weather"
 
                                     MClock {
                                         readonly property real fit: Math.min(1, 52 / Math.max(1, implicitWidth), 52 / Math.max(1, implicitHeight))
-                                        anchors.centerIn: option.modelData === "weather" ? undefined : parent
-                                        width: option.modelData === "weather" ? 56 : implicitWidth
-                                        height: option.modelData === "weather" ? 56 : implicitHeight
-                                        scale: option.modelData === "weather" ? 1 : fit
+                                        anchors.centerIn: parent
+                                        width: option.modelData === "weather" ? 104 : implicitWidth
+                                        height: option.modelData === "weather" ? 104 : implicitHeight
+                                        scale: option.modelData === "weather" ? 0.5 : fit
                                         face: option.modelData
                                         ticking: false
-                                        now: new Date(2026, 0, 1, 10, 30)
+                                        now: new Date(2026, 7, 17, 9, 30)
                                         use24: true
-                                        fontSize: option.modelData === "weather" ? 30 : 27
+                                        fontSize: option.modelData === "weather" ? 44 : 27
                                         preset: sheet.preset
                                         round: sheet.round
                                         weather: ({ degrees: "21°", icon: "weather-clear" })
                                         mono: true
                                         colour: option.selected ? M3.primaryFixedContent : M3.surfaceContent
+                                        cut: option.selected ? M3.primaryFixed : M3.surfaceContainerHigh
                                     }
                                 }
                             }
@@ -172,6 +181,7 @@ Column {
                     to: MClockStyle.presets.length - 1
                     stepSize: 1
                     trackHeight: 16
+                    wheelEnabled: false
                     value: sheet.preset
                     formatValue: v => String(Math.round(v) + 1)
                     onMoved: value => sheet.presetPicked(Math.round(value))
@@ -244,6 +254,7 @@ Column {
                     stepSize: 1
                     stepDots: false
                     trackHeight: 16
+                    wheelEnabled: false
                     enabled: sheet.colour !== "default"
                     value: sheet.tone
                     onMoved: value => sheet.tonePicked(Math.round(value))

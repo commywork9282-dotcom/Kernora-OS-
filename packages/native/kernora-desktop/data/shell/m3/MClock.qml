@@ -7,6 +7,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Effects
 
 Item {
     id: clock
@@ -23,6 +24,7 @@ Item {
     property bool darkBackground: true
     property var weather: null
     property bool mono: false
+    property color cut: "transparent"
     property color colour: tones.main
     property bool use24: Qt.locale().timeFormat(Locale.ShortFormat).indexOf("H") >= 0
 
@@ -99,7 +101,9 @@ Item {
         Item {
             id: flex
 
-            readonly property var axes: MClockStyle.presets[Math.max(0, Math.min(MClockStyle.presets.length - 1, clock.preset))]
+            readonly property var axes: clock.kind === "overlap" ? { weight: 1000, width: 100 }
+                : MClockStyle.presets[Math.max(0, Math.min(MClockStyle.presets.length - 1, clock.preset))]
+            readonly property bool rounded: clock.kind === "flex" ? clock.round : clock.kind !== "overlap"
             readonly property real cellWidth: Math.max(1, zero.advanceWidth)
             readonly property real cellHeight: clock.fontSize * 147.25 / 150
             readonly property real buffer: 8 * clock.fontSize / 150
@@ -113,7 +117,7 @@ Item {
                 text: "0"
                 font.family: M3.typeface
                 font.pixelSize: Math.max(1, Math.round(clock.fontSize))
-                font.variableAxes: { "wght": flex.axes.weight, "wdth": flex.axes.width, "ROND": clock.round ? 100 : 0, "slnt": 0, "opsz": 144 }
+                font.variableAxes: { "wght": flex.axes.weight, "wdth": flex.axes.width, "ROND": flex.rounded ? 100 : 0, "slnt": 0 }
                 font.features: { "tnum": 1 }
             }
             TextMetrics {
@@ -158,8 +162,9 @@ Item {
             readonly property real size: clock.fontSize * 1.12
             readonly property rect tight: measure.tightBoundingRect
             readonly property real digitWidth: Math.max(1, zero.advanceWidth)
-            readonly property real stepX: digitWidth * 0.8
-            readonly property real stepY: tight.height * 0.84
+            readonly property real stepX: digitWidth * 0.82
+            readonly property real stepY: tight.height * 0.86
+            readonly property real gap: Math.max(1, clock.fontSize * 0.02)
 
             implicitWidth: digitWidth + stepX
             implicitHeight: tight.height + stepY
@@ -170,7 +175,7 @@ Item {
                 text: "0"
                 font.family: M3.typeface
                 font.pixelSize: Math.max(1, Math.round(overlap.size))
-                font.variableAxes: { "wght": 1000, "wdth": 112, "ROND": 0, "opsz": 144 }
+                font.variableAxes: { "wght": 1000, "wdth": 100, "ROND": 0 }
                 font.features: { "tnum": 1 }
             }
             Measure {
@@ -183,23 +188,75 @@ Item {
                 text: "0"
             }
 
-            Repeater {
-                model: 4
+            component Digit: Text {
+                property int slot
+                property real shiftX: 0
+                property real shiftY: 0
 
-                delegate: Text {
-                    required property int index
-                    readonly property int column: index % 2
-                    readonly property int row: Math.floor(index / 2)
-                    readonly property bool front: index === 0 || index === 3
+                x: (slot % 2) * overlap.stepX + (overlap.digitWidth - implicitWidth) / 2 + shiftX
+                y: Math.floor(slot / 2) * overlap.stepY - baselineOffset - overlap.tight.y + shiftY
+                text: clock.digits.charAt(slot)
+                font: probe.font
+                renderType: Text.QtRendering
+            }
 
-                    z: front ? 1 : 0
-                    x: column * overlap.stepX + (overlap.digitWidth - implicitWidth) / 2
-                    y: row * overlap.stepY - baselineOffset - overlap.tight.y
-                    text: clock.digits.charAt(index)
-                    color: clock.tint(front ? clock.tones.front : clock.tones.back)
-                    font: probe.font
-                    renderType: Text.QtRendering
+            Item {
+                id: backs
+                width: overlap.width
+                height: overlap.height
+                visible: false
+                layer.enabled: true
+
+                Digit {
+                    slot: 1
+                    color: clock.tint(clock.tones.back)
                 }
+                Digit {
+                    slot: 2
+                    color: clock.tint(clock.tones.back)
+                }
+            }
+
+            Item {
+                id: cutout
+                width: overlap.width
+                height: overlap.height
+                visible: false
+                layer.enabled: true
+
+                Repeater {
+                    model: 18
+
+                    delegate: Digit {
+                        required property int index
+                        readonly property int ring: index % 9
+                        readonly property real angle: ring * Math.PI / 4
+
+                        slot: index < 9 ? 0 : 3
+                        shiftX: ring === 8 ? 0 : Math.cos(angle) * overlap.gap
+                        shiftY: ring === 8 ? 0 : Math.sin(angle) * overlap.gap
+                        color: "black"
+                    }
+                }
+            }
+
+            MultiEffect {
+                anchors.fill: parent
+                source: backs
+                maskEnabled: true
+                maskInverted: true
+                maskSource: cutout
+                maskThresholdMin: 0.4
+                maskSpreadAtMin: 0.2
+            }
+
+            Digit {
+                slot: 0
+                color: clock.tint(clock.tones.front)
+            }
+            Digit {
+                slot: 3
+                color: clock.tint(clock.tones.front)
             }
         }
     }
@@ -214,17 +271,25 @@ Item {
                 : clock.kind === "calligraphy" ? bodoniFont.name
                 : clock.kind === "growth" ? fatFont.name
                 : clock.kind === "inflate" ? bubbleFont.name : M3.typeface
-            readonly property real target: clock.kind === "calligraphy" ? 0.98 : clock.kind === "growth" ? 0.9 : 1.02
-            readonly property real squeeze: clock.kind === "calligraphy" ? 0.7 : clock.kind === "growth" ? 0.8 : 1
+            readonly property real target: clock.kind === "calligraphy" ? 1.28 : clock.kind === "growth" ? 1.06 : 1.12
+            readonly property real squeeze: clock.kind === "calligraphy" ? 0.86 : clock.kind === "growth" ? 0.72 : 1
             readonly property real thicken: clock.kind === "handwritten" ? Math.max(1, clock.fontSize * 0.012) : 0
-            readonly property real gap: clock.kind === "calligraphy" ? -0.08 : clock.kind === "handwritten" ? -0.04 : 0.03
+            readonly property real slant: clock.kind === "handwritten" && clock.large ? 0.2 : 0
+            readonly property real gap: clock.kind === "calligraphy" ? -0.14 : clock.kind === "handwritten" ? -0.06 : 0.0
             readonly property real ratio: Math.max(0.05, base.tightBoundingRect.height / 100)
-            readonly property real size: (clock.large ? clock.fontSize * target : clock.fontSize * 0.62) / ratio
+            readonly property real size: (clock.large ? clock.fontSize * target : clock.fontSize * (clock.kind === "handwritten" ? 0.82 : 0.62)) / ratio
             readonly property rect tight: measure.tightBoundingRect
             readonly property real rowWidth: Math.max(top.implicitWidth, bottom.implicitWidth) * squeeze
 
-            implicitWidth: clock.large ? rowWidth : single.implicitWidth * squeeze
+            implicitWidth: clock.large ? rowWidth + slant * implicitHeight : single.implicitWidth * squeeze
             implicitHeight: clock.large ? tight.height * (2 + gap) : tight.height
+
+            transform: Matrix4x4 {
+                matrix: Qt.matrix4x4(1, -lines.slant, 0, lines.slant * lines.implicitHeight / 2,
+                                     0, 1, 0, 0,
+                                     0, 0, 1, 0,
+                                     0, 0, 0, 1)
+            }
 
             Text {
                 id: probe
@@ -319,8 +384,8 @@ Item {
             readonly property real size: clock.fontSize * 0.82 / ratio
             readonly property rect tight: measure.tightBoundingRect
             readonly property real digitWidth: Math.max(1, zero.advanceWidth)
-            readonly property real stepX: digitWidth * 0.8
-            readonly property real stepY: tight.height * 0.8
+            readonly property real stepX: digitWidth * 0.9
+            readonly property real stepY: tight.height * 0.86
             readonly property real outline: Math.max(1, clock.fontSize * 0.022)
 
             implicitWidth: digitWidth + stepX
@@ -382,7 +447,7 @@ Item {
                             x: (inflate.digitWidth - implicitWidth) / 2 + Math.cos(angle) * inflate.outline
                             y: -baselineOffset - inflate.tight.y + Math.sin(angle) * inflate.outline
                             text: bubble.glyph
-                            color: clock.mono ? "transparent" : clock.tones.outlines[bubble.index]
+                            color: clock.mono ? clock.cut : clock.tones.outlines[bubble.index]
                             font: sized.font
                             renderType: Text.QtRendering
                         }
@@ -406,7 +471,8 @@ Item {
         Item {
             id: dial
 
-            readonly property real size: clock.fontSize * 2
+            readonly property real unit: clock.fontSize
+            readonly property real size: unit * 1.85
             readonly property real centre: size / 2
             readonly property real minutesNow: clock.now.getMinutes() + clock.now.getSeconds() / 60
             readonly property real hoursNow: clock.now.getHours() % 12 + minutesNow / 60
@@ -419,8 +485,8 @@ Item {
                 visible: false
                 text: "0"
                 font.family: M3.typeface
-                font.pixelSize: Math.max(1, Math.round(dial.size * 0.34))
-                font.variableAxes: { "wght": 750, "wdth": 100, "ROND": 0, "opsz": 144 }
+                font.pixelSize: Math.max(1, Math.round(dial.unit * 0.74))
+                font.variableAxes: { "wght": 800, "wdth": 100, "ROND": 0 }
             }
             Measure {
                 id: measure
@@ -429,17 +495,17 @@ Item {
 
             Repeater {
                 model: [
-                    { text: "12", x: 0.5, y: 0.2 },
-                    { text: "3", x: 0.82, y: 0.52 },
-                    { text: "6", x: 0.5, y: 0.82 },
-                    { text: "9", x: 0.18, y: 0.48 }
+                    { text: "12", x: 0, y: -0.52 },
+                    { text: "3", x: 0.57, y: 0.03 },
+                    { text: "6", x: 0, y: 0.47 },
+                    { text: "9", x: -0.58, y: 0 }
                 ]
 
                 delegate: Text {
                     required property var modelData
 
-                    x: modelData.x * dial.size - implicitWidth / 2
-                    y: modelData.y * dial.size - baselineOffset - measure.tightBoundingRect.y - measure.tightBoundingRect.height / 2
+                    x: dial.centre + modelData.x * dial.unit - implicitWidth / 2
+                    y: dial.centre + modelData.y * dial.unit - baselineOffset - measure.tightBoundingRect.y - measure.tightBoundingRect.height / 2
                     text: modelData.text
                     color: clock.colour
                     font: probe.font
@@ -466,21 +532,21 @@ Item {
             }
 
             Hand {
-                width: dial.size * 0.075
-                length: dial.size * 0.27
+                width: dial.unit * 0.13
+                length: dial.unit * 0.52
                 angle: dial.hoursNow * 30
                 color: clock.tint(clock.tones.hand)
             }
             Hand {
-                width: Math.max(1.5, dial.size * 0.014)
-                length: dial.size * 0.44
+                width: Math.max(1.5, dial.unit * 0.028)
+                length: dial.unit * 0.87
                 angle: dial.minutesNow * 6
                 color: clock.tint(clock.tones.needle)
             }
             Hand {
-                visible: !clock.mono
-                width: Math.max(1, dial.size * 0.006)
-                length: dial.size * 0.46
+                visible: !clock.mono && clock.ticking
+                width: Math.max(1, dial.unit * 0.012)
+                length: dial.unit * 0.9
                 angle: clock.now.getSeconds() * 6
                 color: clock.tones.second
             }
@@ -508,7 +574,7 @@ Item {
 
             Item {
                 id: dateBox
-                y: time.height + board.dateSize * 0.35
+                y: time.height + Math.max(board.dateSize * 0.3, Math.min(board.dateSize * 1.7, board.height - time.height - height))
                 width: date.implicitHeight
                 height: date.implicitWidth
 
@@ -537,7 +603,7 @@ Item {
             Item {
                 visible: board.hasWeather
                 x: board.width - width
-                y: board.height * 0.42 - height / 2
+                y: Math.min(board.height - height, dateBox.y + dateBox.height - height * 0.2)
                 width: degrees.implicitHeight
                 height: degrees.implicitWidth
 
@@ -562,15 +628,17 @@ Item {
         Canvas {
             id: metro
 
-            readonly property real unit: clock.large ? clock.fontSize / 8.6 : clock.fontSize / 11
+            readonly property real unit: clock.large ? clock.fontSize / 6.8 : clock.fontSize / 10
             readonly property real glyphWidth: 4.6
             readonly property real glyphHeight: 8
-            readonly property real space: 0.9
+            readonly property real space: 0.7
+            readonly property real lane: 0.62
+            readonly property real pad: 0.2
             readonly property var lanes: clock.tones.lanes
             readonly property string shown: clock.digits
 
-            implicitWidth: clock.large ? (glyphWidth * 2 + space) * unit : (glyphWidth * 4 + space * 4.5) * unit
-            implicitHeight: clock.large ? (glyphHeight * 2 + space) * unit : glyphHeight * unit
+            implicitWidth: (clock.large ? glyphWidth * 2 + space : glyphWidth * 4 + space * 4.5) * unit + pad * 2 * unit
+            implicitHeight: (clock.large ? glyphHeight * 2 + space : glyphHeight) * unit + pad * 2 * unit
 
             onShownChanged: requestPaint()
             onLanesChanged: requestPaint()
@@ -640,25 +708,25 @@ Item {
                 const ctx = getContext("2d");
                 ctx.reset();
                 ctx.lineCap = "butt";
-                ctx.lineWidth = unit * 0.5;
+                ctx.lineWidth = unit * lane;
                 const text = shown;
                 const colours = lanes.map(c => clock.tint(c));
                 for (let i = 0; i < text.length; ++i) {
-                    let ox = 0;
-                    let oy = 0;
+                    let ox = pad * unit;
+                    let oy = pad * unit;
                     if (clock.large) {
-                        ox = (i % 2) * (glyphWidth + space) * unit;
-                        oy = Math.floor(i / 2) * (glyphHeight + space) * unit;
+                        ox += (i % 2) * (glyphWidth + space) * unit;
+                        oy += Math.floor(i / 2) * (glyphHeight + space) * unit;
                     } else {
-                        ox = (i * (glyphWidth + space) + (i >= 2 ? space * 1.5 : 0)) * unit;
+                        ox += (i * (glyphWidth + space) + (i >= 2 ? space * 1.5 : 0)) * unit;
                     }
                     let counter = 0;
                     for (const stroke of glyph(text.charAt(i))) {
                         for (const segment of stroke) {
                             ctx.strokeStyle = colours[counter % 3];
-                            strokeSegment(ctx, segment, 0.25, ox, oy);
+                            strokeSegment(ctx, segment, lane / 2, ox, oy);
                             ctx.strokeStyle = colours[(counter + 1) % 3];
-                            strokeSegment(ctx, segment, -0.25, ox, oy);
+                            strokeSegment(ctx, segment, -lane / 2, ox, oy);
                             counter += 1;
                         }
                     }

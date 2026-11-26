@@ -727,16 +727,17 @@ AppWindow {
                                 now: app.now
                                 ticking: false
                                 readonly property real fit: Math.min(1, 46 / Math.max(1, implicitWidth), 46 / Math.max(1, implicitHeight))
-                                width: app.clockFace === "weather" ? 52 : implicitWidth
-                                height: app.clockFace === "weather" ? 52 : implicitHeight
-                                scale: app.clockFace === "weather" ? 1 : fit
+                                width: app.clockFace === "weather" ? 96 : implicitWidth
+                                height: app.clockFace === "weather" ? 96 : implicitHeight
+                                scale: app.clockFace === "weather" ? 0.5 : fit
                                 face: app.clockFace
-                                fontSize: app.clockFace === "weather" ? 28 : 21
+                                fontSize: app.clockFace === "weather" ? 40 : 21
                                 preset: app.clockPreset
                                 round: app.clockRound
                                 weather: app.clockWeather
                                 mono: true
                                 colour: M3.surfaceContent
+                                cut: M3.surfaceContainer
                             }
                         }
                         OptionEntry {
