@@ -18,6 +18,7 @@ Item {
     property real gap: 8
     property string dragged: ""
     property real grab: 0
+    property Item dragLayer: editor
     property bool settling: false
 
     signal reordered(var order)
@@ -88,7 +89,8 @@ Item {
         settle.stop();
         shadow.part = part;
         shadow.height = entry.height;
-        shadow.y = entry.y;
+        shadow.x = editor.mapToItem(dragLayer, 0, 0).x;
+        shadow.y = editor.mapToItem(dragLayer, 0, entry.y).y;
         grab = pointerY - entry.y;
         dragged = part;
     }
@@ -97,8 +99,8 @@ Item {
         if (dragged.length === 0) {
             return;
         }
-        shadow.y = pointerY - grab;
-        const middle = shadow.y + shadow.blockHeight / 2;
+        shadow.y = editor.mapToItem(dragLayer, 0, pointerY - grab).y;
+        const middle = pointerY - grab + shadow.blockHeight / 2;
         let from = -1;
         let to = -1;
         for (let i = 0; i < parts.count; ++i) {
@@ -128,7 +130,7 @@ Item {
             }
         }
         settling = true;
-        settle.to = restingY(index);
+        settle.to = editor.mapToItem(dragLayer, 0, restingY(index)).y;
         dragged = "";
         settle.restart();
         const shown = current();
@@ -282,6 +284,7 @@ Item {
         property string part: ""
         readonly property real blockHeight: shadowBlock.height
 
+        parent: editor.dragLayer
         z: 10
         width: editor.width
         opacity: editor.dragged.length > 0 ? 1 : 0
@@ -339,7 +342,7 @@ Item {
         Rectangle {
             height: 72
             radius: 24
-            color: M3.withAlpha(M3.surface, 0.6)
+            color: M3.primaryContainer
 
             MText {
                 anchors.left: parent.left
@@ -348,6 +351,7 @@ Item {
                 anchors.rightMargin: 16
                 anchors.verticalCenter: parent.verticalCenter
                 role: "titleMedium"
+                color: M3.primaryContainerContent
                 text: i18n("Media player")
             }
 

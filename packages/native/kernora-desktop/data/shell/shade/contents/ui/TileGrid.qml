@@ -27,6 +27,9 @@ Item {
     property string dragged: ""
     property string adding: ""
     property point addPoint
+    property point dragPoint
+    property Item dragLayer: grid
+    readonly property color liftBase: Qt.tint(googlebook ? M3.surfaceContainerHigh : M3.surfaceContainer, M3.withAlpha(M3.primary, 0.15))
     property real placedAt: 0
     readonly property bool canUndo: history.length > 0
 
@@ -211,6 +214,7 @@ Item {
         placing = false;
         dragged = id;
         addPoint = scenePoint;
+        dragPoint = scenePoint;
         adding = id;
         placeGhost();
         scrollToTopRequested();
@@ -221,8 +225,9 @@ Item {
             return;
         }
         const point = grid.mapFromItem(null, addPoint.x, addPoint.y);
-        ghost.x = point.x - ghost.width / 2;
-        ghost.y = point.y - ghost.height / 2;
+        const onLayer = grid.dragLayer.mapFromItem(null, addPoint.x, addPoint.y);
+        ghost.x = onLayer.x - ghost.width / 2;
+        ghost.y = onLayer.y - ghost.height / 2;
         const inside = point.x >= currentBox.x && point.x <= currentBox.x + currentBox.width
             && point.y >= currentBox.y && point.y <= currentBox.y + currentBox.height;
         const index = indexOf(adding);
@@ -368,6 +373,13 @@ Item {
             readonly property real spanWidth: M3.classic || span === 1 ? grid.cell : grid.cell * 2 + grid.gap
             property real stretch: -1
             property bool outside: false
+            property bool settled: false
+
+            Timer {
+                interval: 250
+                running: true
+                onTriggered: slot.settled = true
+            }
 
             width: lifted && outside ? -grid.gap : spanWidth
             height: lifted && outside ? 0 : grid.tileHeight
@@ -438,6 +450,19 @@ Item {
                 outside = point.x < 0 || point.y < 0 || point.x > currentBox.width || point.y > currentBox.height;
             }
 
+            function follow(): void {
+                const pointer = grid.dragLayer.mapFromItem(null, grid.dragPoint.x, grid.dragPoint.y);
+                content.x = pointer.x - editMouse.grab.x;
+                content.y = pointer.y - editMouse.grab.y;
+            }
+
+            Timer {
+                interval: 16
+                repeat: true
+                running: slot.lifted
+                onTriggered: slot.follow()
+            }
+
             function finishLift(): void {
                 if (!lifted) {
                     return;
@@ -500,13 +525,20 @@ Item {
 
                 states: State {
                     when: slot.lifted
-                    ParentChange { target: content; parent: grid }
+                    ParentChange { target: content; parent: grid.dragLayer }
                     AnchorChanges {
                         target: content
                         anchors.left: undefined
                         anchors.verticalCenter: undefined
                     }
                     PropertyChanges { content.z: 10; content.scale: 1.05 }
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: height / 2
+                    color: grid.liftBase
+                    visible: slot.lifted
                 }
 
                 Loader {
@@ -540,7 +572,7 @@ Item {
                     color: "transparent"
                     border.width: 2
                     border.color: M3.primary
-                    opacity: slot.chosen && !M3.classic ? 1 : 0
+                    opacity: slot.chosen && slot.settled && !M3.classic ? 1 : 0
                     visible: opacity > 0
                     Behavior on opacity { Fade {} }
                 }
@@ -580,6 +612,7 @@ Item {
                     const pointer = mapToItem(grid, mouse.x, mouse.y);
                     const corner = slot.mapToItem(grid, 0, 0);
                     grab = Qt.point(pointer.x - corner.x, pointer.y - corner.y);
+                    grid.dragPoint = mapToItem(null, mouse.x, mouse.y);
                     slot.outside = false;
                     slot.lifted = true;
                 }
@@ -587,9 +620,8 @@ Item {
                     if (!slot.lifted) {
                         return;
                     }
-                    const pointer = mapToItem(grid, mouse.x, mouse.y);
-                    content.x = pointer.x - grab.x;
-                    content.y = pointer.y - grab.y;
+                    grid.dragPoint = mapToItem(null, mouse.x, mouse.y);
+                    slot.follow();
                 }
                 onReleased: slot.finishLift()
                 onCanceled: slot.finishLift()
@@ -597,7 +629,7 @@ Item {
 
             Rectangle {
                 id: handle
-                readonly property bool shown: slot.chosen && !grid.placing && !slot.lifted && !M3.classic
+                readonly property bool shown: slot.chosen && slot.settled && !grid.placing && !slot.lifted && !M3.classic
                 x: content.width - 2 - width / 2
                 y: (slot.height - height) / 2
                 width: shown ? 8 : 0
@@ -785,7 +817,7 @@ Item {
                                             width: parent.width
                                             height: grid.offerHeight
                                             radius: height / 2
-                                            color: M3.surface
+                                            color: M3.withAlpha(M3.surface, 0.5)
 
                                             MIcon {
                                                 anchors.centerIn: parent
@@ -816,6 +848,7 @@ Item {
                                                 onPositionChanged: mouse => {
                                                     if (carrying) {
                                                         grid.addPoint = mapToItem(null, mouse.x, mouse.y);
+                                                        grid.dragPoint = grid.addPoint;
                                                     }
                                                 }
                                                 onReleased: grid.finishAdd()
@@ -917,11 +950,12 @@ Item {
 
         readonly property string tileId: grid.adding
 
+        parent: grid.dragLayer
         z: 20
         width: grid.cell
         height: grid.offerHeight
         radius: height / 2
-        color: M3.surface
+        color: Qt.tint(grid.liftBase, M3.withAlpha(M3.surface, 0.5))
         visible: grid.adding.length > 0
         scale: 1.05
 

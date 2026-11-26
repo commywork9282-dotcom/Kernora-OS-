@@ -35,6 +35,13 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
     size so it fits when the bar folds, a double-click no longer brings
     back placement right after leaving it, and dragging a tile out of the
     frame closes its gap.
+  * Edit mode checked against Pixel screenshots with Android 17: the Edit
+    tab shows the edit tiles icon, edit tiles are see-through like on a
+    Pixel with a lighter circle under the icon of tiles with details, the
+    media player preview uses the primary container colour, a dragged
+    tile is opaque and drawn above the tabs and the top bar, the list
+    scrolls by itself when a tile is held near its top or bottom edge,
+    and the selection of a new tile shows after 250 ms like in AOSP.
   * Menus like Material 3 Expressive in Android 17: groups with 2 px gaps,
     44 px rows, state layer on hover. Qt Quick, Kvantum and GTK menus get
     the same sizes.

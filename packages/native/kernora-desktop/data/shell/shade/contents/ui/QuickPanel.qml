@@ -221,6 +221,7 @@ ColumnLayout {
             Layout.topMargin: !panel.sheet.editing && place > 0 ? 4 : 0
             Layout.bottomMargin: !panel.sheet.editing && place < panel.shownSections.length - 1 ? 4 : 0
             visible: !panel.layoutTab
+            dragLayer: panel.sheet.dragLayer
             googlebook: true
             category: "GooglebookTiles"
             defaultLayout: [
@@ -245,6 +246,7 @@ ColumnLayout {
             visible: panel.layoutTab
             order: panel.sectionOrder
             views: panel.backend.brightnessAvailable ? ({ brightness: brightnessPreview, volume: volumePreview }) : ({ volume: volumePreview })
+            dragLayer: panel.sheet.dragLayer
             tileHeight: tileGrid.tileHeight
             gap: tileGrid.gap
             onReordered: order => {

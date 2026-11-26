@@ -44,6 +44,7 @@ Item {
     readonly property bool googlebook: fromTop
     readonly property Item editGrid: googlebook ? (quickLoader.item ? quickLoader.item.grid : null) : tileGrid
     readonly property bool editShown: editing && detail.length === 0
+    readonly property Item dragLayer: dragLayerItem
 
     onProgressChanged: {
         if (progress <= 0) {
@@ -99,6 +100,41 @@ Item {
         function onScrollToTopRequested(): void {
             scrollTop.restart();
         }
+        function onDragPointChanged(): void {
+            root.autoScroll();
+        }
+        function onDraggedChanged(): void {
+            root.autoScroll();
+        }
+    }
+
+    function autoScroll(): void {
+        const grid = root.editGrid;
+        if (!grid || grid.dragged.length === 0 || scrollTop.running) {
+            autoScrolling.stop();
+            return;
+        }
+        const y = scroller.mapFromItem(null, grid.dragPoint.x, grid.dragPoint.y).y;
+        const bottom = Math.max(0, scroller.contentHeight - scroller.height);
+        const target = y < 100 ? 0 : y > scroller.height - 100 ? bottom : -1;
+        if (target < 0 || Math.abs(target - scroller.contentY) < 1) {
+            autoScrolling.stop();
+            return;
+        }
+        if (autoScrolling.running && autoScrolling.to === target) {
+            return;
+        }
+        autoScrolling.stop();
+        autoScrolling.to = target;
+        autoScrolling.duration = Math.max(1, Math.round(Math.abs(target - scroller.contentY) * 2));
+        autoScrolling.start();
+    }
+
+    NumberAnimation {
+        id: autoScrolling
+        target: scroller
+        property: "contentY"
+        easing.type: Easing.Linear
     }
 
     NumberAnimation {
@@ -444,6 +480,7 @@ Item {
                 TileGrid {
                     id: tileGrid
                     readonly property int place: root.sectionOrder.indexOf("tiles")
+                    dragLayer: root.dragLayer
                     Layout.row: place
                     Layout.fillWidth: true
                     visible: !(root.editing && root.editTab === "layout")
@@ -484,6 +521,7 @@ Item {
                     visible: root.editShown && root.editTab === "layout"
                     order: root.sectionOrder
                     views: ({ sliders: slidersPreview })
+                    dragLayer: root.dragLayer
                     tileHeight: tileGrid.tileHeight
                     gap: tileGrid.gap
                     onReordered: order => {
@@ -500,6 +538,12 @@ Item {
                 visible: root.editShown
             }
         }
+    }
+
+    Item {
+        id: dragLayerItem
+        anchors.fill: parent
+        z: 25
     }
 
     Item {

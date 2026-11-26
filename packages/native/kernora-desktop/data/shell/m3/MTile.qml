@@ -154,7 +154,9 @@ Item {
     readonly property bool split: hasDetails && !compact && available
     readonly property color offColor: M3.dark ? M3.surfaceContainer : M3.surfaceContainerLowest
     readonly property bool filled: on && (compact || !split)
-    readonly property color bodyColor: editLook ? M3.surface
+    readonly property color editColor: M3.withAlpha(M3.surface, 0.5)
+    readonly property color editCircle: M3.dark ? M3.withAlpha(M3.surfaceContent, 0.16) : Qt.rgba(1, 1, 1, 0.3)
+    readonly property color bodyColor: editLook ? editColor
                                      : googlebook ? (filled ? M3.primary : offColor)
                                      : compact ? (on ? M3.primary : M3.surfaceContainerHighest)
                                                : (on ? M3.primaryContainer : M3.surfaceContainerHighest)
@@ -164,7 +166,7 @@ Item {
                                                  : (on ? M3.primaryContainerContent : M3.surfaceContent)
     readonly property color bodySupporting: googlebook ? (filled ? M3.withAlpha(M3.primaryContent, 0.8) : M3.surfaceVariantContent)
                                           : on ? bodyContent : M3.surfaceVariantContent
-    readonly property color iconBoxColor: editLook ? (hasDetails ? M3.withAlpha(M3.surfaceContent, 0.1) : M3.withAlpha(M3.surfaceContent, 0))
+    readonly property color iconBoxColor: editLook ? (hasDetails ? editCircle : M3.withAlpha(M3.surfaceContent, 0))
                                         : on ? M3.primary : googlebook ? M3.withAlpha(M3.primary, 0) : M3.withAlpha(M3.surfaceContent, 0.1)
     readonly property color iconColor: compact ? bodyContent : googlebook ? (split ? (on ? M3.primaryContent : M3.surfaceContent) : bodyContent)
                                                  : on ? M3.primaryContent : M3.surfaceContent

@@ -109,7 +109,7 @@ Rectangle {
                                 anchors.fill: parent
                                 visible: tab.modelData.id === "tiles"
                                 size: 24
-                                source: "kernora-tab-edit"
+                                source: "kernora-tiles-edit"
                                 color: M3.primary
                             }
                             LayoutGlyph {
