@@ -70,6 +70,7 @@ AppWindow {
     readonly property bool canApply: option === "colours"
         ? (stagedColour !== Appearance.colour || stagedSource !== currentSource() || stagedDark !== Appearance.dark)
         : option === "icons" ? (stagedThemed !== themedIcons || stagedOriginal !== originalIcons)
+        : option === "shortcuts" ? (stagedStart !== shortcutStart || stagedEnd !== shortcutEnd)
         : option === "clock" ? (stagedFace !== clockFace || stagedPreset !== clockPreset || stagedRound !== clockRound || stagedClockColour !== clockColour
                                 || stagedTone !== clockTone || stagedLarge !== clockLarge)
         : false
@@ -92,6 +93,30 @@ AppWindow {
     readonly property int clockTone: Math.max(0, Math.min(100, Number(toneConfig.value)))
     readonly property bool clockLarge: String(largeConfig.value) !== "false"
 
+    ConfigEntry { id: startConfig; file: "kernorarc"; group: "LockShortcuts"; key: "start"; defaultValue: "dnd" }
+    ConfigEntry { id: endConfig; file: "kernorarc"; group: "LockShortcuts"; key: "end"; defaultValue: "mute" }
+    readonly property var shortcutKinds: ["none", "dnd", "mute"]
+    readonly property string shortcutStart: shortcutKinds.indexOf(String(startConfig.value)) >= 0 ? String(startConfig.value) : "none"
+    readonly property string shortcutEnd: shortcutKinds.indexOf(String(endConfig.value)) >= 0 ? String(endConfig.value) : "none"
+    property string stagedStart: "dnd"
+    property string stagedEnd: "mute"
+    readonly property string shownStart: option === "shortcuts" ? stagedStart : shortcutStart
+    readonly property string shownEnd: option === "shortcuts" ? stagedEnd : shortcutEnd
+
+    function shortcutName(kind: string): string {
+        return kind === "dnd" ? i18n("Do Not Disturb") : kind === "mute" ? i18n("Mute") : "";
+    }
+    function shortcutIcon(kind: string): string {
+        return kind === "dnd" ? "do-not-disturb" : kind === "mute" ? "audio-volume-muted" : "";
+    }
+    function shortcutsSummary(): string {
+        const names = [shortcutName(shortcutStart), shortcutName(shortcutEnd)].filter(n => n.length > 0);
+        if (names.length === 2) {
+            return i18nc("first shortcut, second shortcut", "%1, %2", names[0], names[1]);
+        }
+        return names.length === 1 ? names[0] : i18n("None");
+    }
+
     property string stagedFace: "flex"
     property int stagedPreset: MClockStyle.defaultPreset
     property bool stagedRound: true
@@ -100,8 +125,8 @@ AppWindow {
     property bool stagedLarge: true
     readonly property bool clockStaged: option === "clock"
     readonly property var clockShown: clockStaged
-        ? { face: stagedFace, preset: stagedPreset, round: stagedRound, colour: stagedClockColour, tone: stagedTone, large: stagedLarge, weather: clockWeather }
-        : { face: clockFace, preset: clockPreset, round: clockRound, colour: clockColour, tone: clockTone, large: clockLarge, weather: clockWeather }
+        ? { face: stagedFace, preset: stagedPreset, round: stagedRound, colour: stagedClockColour, tone: stagedTone, large: stagedLarge, weather: clockWeather, start: shownStart, end: shownEnd }
+        : { face: clockFace, preset: clockPreset, round: clockRound, colour: clockColour, tone: clockTone, large: clockLarge, weather: clockWeather, start: shownStart, end: shownEnd }
 
     Settings {
         id: weatherCache
@@ -344,6 +369,9 @@ AppWindow {
         } else if (name === "icons") {
             stagedThemed = themedIcons;
             stagedOriginal = originalIcons;
+        } else if (name === "shortcuts") {
+            stagedStart = shortcutStart;
+            stagedEnd = shortcutEnd;
         } else if (name === "clock") {
             stagedFace = clockFace;
             stagedPreset = clockPreset;
@@ -382,6 +410,12 @@ AppWindow {
     }
 
     function apply(): void {
+        if (option === "shortcuts") {
+            startConfig.value = stagedStart;
+            endConfig.value = stagedEnd;
+            closeOption();
+            return;
+        }
         if (option === "clock") {
             faceConfig.value = stagedFace;
             presetConfig.value = stagedPreset;
@@ -621,7 +655,7 @@ AppWindow {
                 case "preview":
                     return i18n("Preview");
                 }
-                return app.option === "colours" ? i18n("Colors") : app.option === "icons" ? i18n("Icons") : app.option === "clock" ? i18n("Clock") : i18n("Wallpaper & style");
+                return app.option === "colours" ? i18n("Colors") : app.option === "icons" ? i18n("Icons") : app.option === "clock" ? i18n("Clock") : app.option === "shortcuts" ? i18n("Shortcuts") : i18n("Wallpaper & style");
             }
         }
 
@@ -742,12 +776,48 @@ AppWindow {
                         }
                         OptionEntry {
                             width: parent.width
+                            title: i18n("Shortcuts")
+                            description: app.shortcutsSummary()
+                            onClicked: app.openOption("shortcuts")
+
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: 4
+
+                                Repeater {
+                                    model: [app.shortcutStart, app.shortcutEnd].filter(kind => kind !== "none")
+
+                                    delegate: MIcon {
+                                        required property string modelData
+                                        size: 20
+                                        source: app.shortcutIcon(modelData)
+                                        color: M3.surfaceContent
+                                    }
+                                }
+                                MIcon {
+                                    visible: app.shortcutStart === "none" && app.shortcutEnd === "none"
+                                    size: 20
+                                    source: "kernora-link-off"
+                                    color: M3.surfaceContent
+                                }
+                            }
+                        }
+                        OptionEntry {
+                            width: parent.width
+                            large: true
+                            hasIcon: false
+                            title: i18n("Notifications on lock screen")
+                            description: i18n("Manage how notifications appear and what to show")
+                            onClicked: Process.startDetached("kernora-settings", ["notifications:LockNotificationsPage.qml"])
+                        }
+                        OptionEntry {
+                            width: parent.width
                             last: true
                             large: true
                             hasIcon: false
                             title: i18n("More lock screen settings")
                             description: i18n("Screen lock, password and when it locks")
-                            onClicked: Qt.openUrlExternally("kernora-settings:privacy")
+                            onClicked: Process.startDetached("kernora-settings", ["privacy"])
                         }
                     }
 
@@ -785,6 +855,27 @@ AppWindow {
                                 size: 44
                                 themed: app.themedIcons
                                 original: app.originalIcons
+                            }
+                        }
+                    }
+                }
+
+                Item {
+                    x: 16
+                    width: parent.width - 32
+                    height: shortcutsSheet.implicitHeight
+                    visible: app.option === "shortcuts"
+
+                    ShortcutsSheet {
+                        id: shortcutsSheet
+                        width: parent.width
+                        start: app.stagedStart
+                        end: app.stagedEnd
+                        onPicked: (slot, kind) => {
+                            if (slot === "start") {
+                                app.stagedStart = kind;
+                            } else {
+                                app.stagedEnd = kind;
                             }
                         }
                     }

@@ -24,6 +24,9 @@ SettingsPage {
         live: true
     }
 
+    ConfigEntry { id: lockShow; file: "kernorarc"; group: "LockNotifications"; key: "show"; defaultValue: "true" }
+    ConfigEntry { id: lockCompact; file: "kernorarc"; group: "LockNotifications"; key: "compact"; defaultValue: "false" }
+
     property double now: Date.now()
     Timer {
         interval: 30000
@@ -192,6 +195,20 @@ SettingsPage {
             checkable: true
             checked: settings.badgesInTaskManager
             onToggled: on => page.set("badgesInTaskManager", on)
+        }
+    }
+
+    Group {
+        title: i18n("Lock screen")
+
+        ListItem {
+            title: i18n("Notifications on lock screen")
+            subtitle: String(lockShow.value) !== "true" ? i18n("Don't show notifications")
+                : String(lockCompact.value) === "true" ? i18n("Compact view") : i18n("Full list")
+            icon: "system-lock-screen"
+            iconStyle: "plain"
+            chevron: true
+            onClicked: page.open("LockNotificationsPage.qml", {})
         }
     }
 

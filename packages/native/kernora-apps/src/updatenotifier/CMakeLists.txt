@@ -4,7 +4,7 @@
 add_library(kernora-appicons STATIC appicons.cpp appicons.h appiconsync.cpp appiconsync.h)
 target_link_libraries(kernora-appicons PUBLIC Qt6::Gui Qt6::DBus KF6::ConfigCore KF6::Service)
 
-add_executable(kernora-update-notifier main.cpp avatarsync.cpp avatarsync.h greetersync.cpp greetersync.h homeiconsync.cpp homeiconsync.h)
+add_executable(kernora-update-notifier main.cpp avatarsync.cpp avatarsync.h greetersync.cpp greetersync.h homeiconsync.cpp homeiconsync.h lockscreenservice.cpp lockscreenservice.h)
 target_link_libraries(kernora-update-notifier PRIVATE
     kernora-appicons
     Qt6::Gui Qt6::DBus Qt6::Network

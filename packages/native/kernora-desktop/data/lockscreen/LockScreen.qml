@@ -11,6 +11,7 @@ import QtQuick.Layouts
 import org.kde.plasma.private.sessions 2.0
 import org.kde.plasma.private.keyboardindicator as KeyboardIndicator
 import org.kde.plasma.workspace.components 2.0 as PW
+import org.kde.plasma.workspace.dbus as DBus
 import org.kernora.m3
 
 Item {
@@ -186,6 +187,7 @@ Item {
         readonly property real travel: Math.max(240, height * 0.4)
         property bool dragging: false
         property bool hinting: false
+        property string shortcutMessage: ""
         property real pressY: 0
         property real pressReveal: 0
         property real lastY: 0
@@ -232,7 +234,10 @@ Item {
         Timer {
             id: hintTimer
             interval: 3000
-            onTriggered: lockScreen.hinting = false
+            onTriggered: {
+                lockScreen.hinting = false;
+                lockScreen.shortcutMessage = "";
+            }
         }
 
         anchors.fill: parent
@@ -364,13 +369,82 @@ Item {
             property var nowDay
             property var nowTime
         }
+        Settings {
+            id: noteStore
+            location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kernorarc"
+            category: "LockNotifications"
+            property bool show: true
+            property bool compact: false
+            property bool seen: true
+            property bool silent: false
+            property bool sensitive: true
+        }
+        property var notes: []
+        property string notesJson: "[]"
+        readonly property var shownNotes: noteStore.show ? notes.filter(n => (noteStore.seen || !n.read) && (noteStore.silent || !n.silent)) : []
+        readonly property bool listMode: !noteStore.compact && shownNotes.length > 0
+        readonly property bool shelfMode: noteStore.compact && shownNotes.length > 0
+        property real split: listMode ? 1 : 0
+        Behavior on split {
+            NumberAnimation {
+                duration: M3.durationLong2
+                easing.type: Easing.Bezier
+                easing.bezierCurve: M3.easingEmphasizedDecelerate
+            }
+        }
+        Timer {
+            interval: 3000
+            running: shortcutService.registered && noteStore.show
+            repeat: true
+            triggeredOnStart: true
+            onTriggered: {
+                const reply = DBus.SessionBus.asyncCall({
+                    service: "org.kernora.LockScreen",
+                    path: "/LockScreen",
+                    iface: "org.kernora.LockScreen",
+                    member: "Notifications",
+                    arguments: []
+                });
+                reply.finished.connect(() => {
+                    if (reply.isError) {
+                        return;
+                    }
+                    const value = reply.value;
+                    const json = String(value !== null && typeof value === "object" ? value.value : value);
+                    if (json === lockScreen.notesJson) {
+                        return;
+                    }
+                    try {
+                        const rows = JSON.parse(json);
+                        lockScreen.notesJson = json;
+                        lockScreen.notes = Array.isArray(rows) ? rows : [];
+                    } catch (error) {
+                        lockScreen.notes = [];
+                    }
+                });
+            }
+        }
+        function noteTime(stamp: real): string {
+            const minutes = Math.floor((lockScreen.now.getTime() - stamp) / 60000);
+            if (minutes < 1) {
+                return i18nd("kernora-ui", "now");
+            }
+            if (minutes < 60) {
+                return i18nd("kernora-ui", "%1 min", minutes);
+            }
+            if (minutes < 24 * 60) {
+                return i18nd("kernora-ui", "%1 h", Math.floor(minutes / 60));
+            }
+            return new Date(stamp).toLocaleDateString(Qt.locale(), "d MMM");
+        }
+
         readonly property string clockFace: MClockStyle.validFace(clockStore.style)
         readonly property bool clockBoard: clockFace === "weather" && clockStore.large
         MClock {
             visible: lockScreen.clockBoard
             x: 28
             y: 28
-            width: parent.width - 56
+            width: parent.width * (1 - lockScreen.split / 2) - 56
             height: parent.height - 28 - 48 - 56 - 24
             opacity: 1 - lockScreen.reveal
             face: "weather"
@@ -385,7 +459,7 @@ Item {
             id: clock
             visible: !lockScreen.clockBoard
             readonly property real lockSpace: 48 + 56
-            x: clockStore.large ? (parent.width - width) / 2 : 28
+            x: clockStore.large ? (parent.width * (1 - lockScreen.split / 2) - width) / 2 : 28
             y: clockStore.large ? Math.max(24, (parent.height - lockSpace - height) / 2) * (1 - 0.6 * lockScreen.reveal) : 28
             spacing: 0
             scale: 1 - (clockStore.large ? 0.35 : 0.1) * lockScreen.reveal
@@ -412,6 +486,368 @@ Item {
                 font.pixelSize: 22
                 renderType: Text.QtRendering
             }
+            NoteShelf {
+                Layout.alignment: clockStore.large ? Qt.AlignHCenter : Qt.AlignLeft
+                Layout.leftMargin: clockStore.large ? 0 : 6
+                Layout.topMargin: 16
+                visible: lockScreen.shelfMode
+                notes: lockScreen.shownNotes
+                ink: lockScreen.wallpaperInk
+            }
+        }
+        NoteShelf {
+            x: 34
+            y: parent.height - 120
+            visible: lockScreen.shelfMode && lockScreen.clockBoard
+            opacity: 1 - lockScreen.reveal
+            notes: lockScreen.shownNotes
+            ink: lockScreen.wallpaperInk
+        }
+
+        Settings {
+            id: shortcutStore
+            location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kernorarc"
+            category: "LockShortcuts"
+            property string start: "dnd"
+            property string end: "mute"
+        }
+        DBus.DBusServiceWatcher {
+            id: shortcutService
+            busType: DBus.BusType.Session
+            watchedService: "org.kernora.LockScreen"
+        }
+
+        component NoteIcon: Item {
+            id: noteIcon
+
+            property string icon
+            property color ink
+
+            width: 20
+            height: 20
+
+            MIcon {
+                id: picture
+                anchors.fill: parent
+                size: 20
+                isMask: false
+                source: noteIcon.icon
+                visible: noteIcon.icon !== "" && valid
+            }
+            MIcon {
+                anchors.fill: parent
+                size: 20
+                source: "preferences-desktop-notification"
+                color: noteIcon.ink
+                visible: !picture.visible
+            }
+        }
+
+        component NoteShelf: Row {
+            id: shelf
+
+            property var notes: []
+            property color ink
+
+            spacing: 8
+
+            Repeater {
+                model: shelf.notes.slice(0, 6)
+
+                delegate: NoteIcon {
+                    required property var modelData
+                    anchors.verticalCenter: parent.verticalCenter
+                    icon: modelData.icon || ""
+                    ink: shelf.ink
+                }
+            }
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 6
+                height: 6
+                radius: 3
+                color: shelf.ink
+                visible: shelf.notes.length > 6
+            }
+        }
+
+        component Shortcut: Item {
+            id: shortcut
+
+            property string kind
+            property bool active: false
+            property bool held: false
+            property real shake: 0
+            property real fade: 1
+            property bool available: false
+            readonly property bool known: kind === "dnd" || kind === "mute"
+
+            signal tooShort()
+
+            function call(member: string, apply: bool): void {
+                const reply = DBus.SessionBus.asyncCall({
+                    service: "org.kernora.LockScreen",
+                    path: "/LockScreen",
+                    iface: "org.kernora.LockScreen",
+                    member: member,
+                    arguments: [new DBus.string(shortcut.kind)],
+                    signature: "(s)"
+                });
+                reply.finished.connect(() => {
+                    if (!reply.isError) {
+                        const value = reply.value;
+                        shortcut.active = (value !== null && typeof value === "object" ? value.value : value) === true;
+                    }
+                });
+            }
+
+            Component.onCompleted: if (known) call("IsActive", false)
+            onKindChanged: if (known) call("IsActive", false)
+
+            width: 48
+            height: 48
+            visible: known && available && opacity > 0
+            opacity: fade
+            Accessible.role: Accessible.Button
+            Accessible.name: kind === "dnd" ? i18nd("kernora-ui", "Do Not Disturb") : i18nd("kernora-ui", "Mute")
+            Accessible.onPressAction: call("Toggle", true)
+
+            Rectangle {
+                id: face
+                anchors.fill: parent
+                radius: width / 2
+                color: shortcut.active ? M3.primaryFixed : M3.surfaceContainerHigh
+                transform: Translate { x: shortcut.shake }
+
+                Behavior on color {
+                    ColorAnimation { duration: M3.durationShort4 }
+                }
+
+                MIcon {
+                    anchors.centerIn: parent
+                    size: 24
+                    source: shortcut.kind === "dnd" ? "do-not-disturb" : "audio-volume-muted"
+                    color: shortcut.active ? M3.primaryFixedContent : M3.surfaceContent
+                }
+            }
+
+            NumberAnimation {
+                id: grow
+                target: face
+                property: "scale"
+                to: 1.5
+                duration: 400
+                easing.type: Easing.Linear
+            }
+            NumberAnimation {
+                id: settle
+                target: face
+                property: "scale"
+                to: 1
+                duration: M3.durationShort4
+                easing.type: Easing.Bezier
+                easing.bezierCurve: M3.easingStandard
+            }
+            SequentialAnimation {
+                id: shakeAnimation
+                loops: 3
+                NumberAnimation { target: shortcut; property: "shake"; to: -4; duration: 24 }
+                NumberAnimation { target: shortcut; property: "shake"; to: 4; duration: 47 }
+                NumberAnimation { target: shortcut; property: "shake"; to: 0; duration: 24 }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                pressAndHoldInterval: 400
+                onPressed: {
+                    shortcut.held = false;
+                    settle.stop();
+                    grow.restart();
+                }
+                onPressAndHold: {
+                    shortcut.held = true;
+                    grow.stop();
+                    settle.restart();
+                    shortcut.call("Toggle", true);
+                }
+                onReleased: {
+                    if (!shortcut.held) {
+                        grow.stop();
+                        settle.restart();
+                        shakeAnimation.restart();
+                        shortcut.tooShort();
+                    }
+                }
+                onCanceled: {
+                    grow.stop();
+                    settle.restart();
+                }
+            }
+        }
+
+        function shortcutHint(): void {
+            shortcutMessage = i18nd("kernora-ui", "Touch & hold shortcut");
+            hinting = true;
+            hintTimer.restart();
+        }
+
+        Shortcut {
+            x: 16
+            y: parent.height - 32 - height
+            kind: shortcutStore.start
+            available: shortcutService.registered
+            fade: Math.max(0, 1 - 2.5 * lockScreen.reveal)
+            onTooShort: lockScreen.shortcutHint()
+        }
+        Shortcut {
+            x: parent.width - 16 - width
+            y: parent.height - 32 - height
+            kind: shortcutStore.end
+            available: shortcutService.registered
+            fade: Math.max(0, 1 - 2.5 * lockScreen.reveal)
+            onTooShort: lockScreen.shortcutHint()
+        }
+
+        Item {
+            id: noteStack
+            readonly property real floor: media.active ? Math.min(parent.height - 104, media.y - 24) : parent.height - 104
+            readonly property int cardHeight: 72
+            readonly property int fit: Math.max(1, Math.floor((height + 2) / (cardHeight + 2)))
+            readonly property int count: lockScreen.shownNotes.length > fit
+                ? Math.max(1, Math.floor((height - 48 + 2) / (cardHeight + 2))) : lockScreen.shownNotes.length
+            readonly property var cards: lockScreen.listMode ? lockScreen.shownNotes.slice(0, count) : []
+            readonly property var rest: lockScreen.listMode ? lockScreen.shownNotes.slice(count) : []
+            width: Math.min(592, parent.width / 2 - 48)
+            x: parent.width / 2 + (parent.width / 2 - width) / 2
+            y: 72
+            height: Math.max(0, floor - y)
+            opacity: lockScreen.split * Math.max(0, 1 - 2.5 * lockScreen.reveal)
+            visible: opacity > 0
+
+            Column {
+                id: noteColumn
+                width: parent.width
+                spacing: 2
+
+                Repeater {
+                    model: noteStack.cards
+
+                    delegate: Rectangle {
+                        id: note
+
+                        required property var modelData
+                        required property int index
+                        readonly property bool first: index === 0
+                        readonly property bool last: index === noteStack.cards.length - 1
+                        readonly property bool open: noteStore.sensitive
+
+                        width: noteColumn.width
+                        height: noteStack.cardHeight
+                        topLeftRadius: first ? 28 : 4
+                        topRightRadius: first ? 28 : 4
+                        bottomLeftRadius: last ? 28 : 4
+                        bottomRightRadius: last ? 28 : 4
+                        color: Qt.alpha(M3.surfaceContainer, 0.94)
+
+                        Rectangle {
+                            x: 16
+                            y: 16
+                            width: 40
+                            height: 40
+                            radius: 20
+                            color: M3.primaryContainer
+                            visible: !appIcon.visible
+
+                            MIcon {
+                                anchors.centerIn: parent
+                                size: 24
+                                source: "preferences-desktop-notification"
+                                color: M3.primaryContainerContent
+                            }
+                        }
+                        MIcon {
+                            id: appIcon
+                            x: 16
+                            y: 16
+                            size: 40
+                            isMask: false
+                            source: note.modelData.icon || ""
+                            visible: source !== "" && valid
+                        }
+
+                        RowLayout {
+                            x: 72
+                            y: 16
+                            width: parent.width - 72 - 16
+                            spacing: 0
+
+                            Text {
+                                Layout.fillWidth: implicitWidth > parent.width - stamp.implicitWidth
+                                text: note.open && note.modelData.summary ? note.modelData.summary : note.modelData.app
+                                color: M3.surfaceContent
+                                font.family: M3.typeface
+                                font.pixelSize: 14
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
+                                renderType: Text.QtRendering
+                            }
+                            Text {
+                                id: stamp
+                                text: " · " + lockScreen.noteTime(note.modelData.time)
+                                color: M3.surfaceVariantContent
+                                font.family: M3.typeface
+                                font.pixelSize: 12
+                                renderType: Text.QtRendering
+                            }
+                            Item {
+                                Layout.fillWidth: true
+                            }
+                        }
+                        Text {
+                            x: 72
+                            y: 38
+                            width: parent.width - 72 - 16
+                            text: note.open ? (note.modelData.body || note.modelData.app) : i18nd("kernora-ui", "New notification")
+                            color: M3.surfaceVariantContent
+                            font.family: M3.typeface
+                            font.pixelSize: 14
+                            elide: Text.ElideRight
+                            maximumLineCount: 1
+                            renderType: Text.QtRendering
+                        }
+                    }
+                }
+            }
+
+            Row {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: noteColumn.height
+                height: 48
+                spacing: 8
+                visible: noteStack.rest.length > 0
+
+                Repeater {
+                    model: noteStack.rest.slice(0, 8)
+
+                    delegate: NoteIcon {
+                        required property var modelData
+                        anchors.verticalCenter: parent.verticalCenter
+                        icon: modelData.icon || ""
+                        ink: lockScreen.wallpaperInk
+                    }
+                }
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 6
+                    height: 6
+                    radius: 3
+                    color: lockScreen.wallpaperInk
+                    visible: noteStack.rest.length > 8
+                }
+            }
         }
 
         KernoraMediaControls {
@@ -435,7 +871,7 @@ Item {
 
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: i18nd("kernora-ui", "Swipe up or start typing")
+                text: lockScreen.shortcutMessage.length > 0 ? lockScreen.shortcutMessage : i18nd("kernora-ui", "Swipe up or start typing")
                 color: lockScreen.wallpaperInk
                 font.family: M3.typeface
                 font.pixelSize: 15

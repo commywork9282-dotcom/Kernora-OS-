@@ -17,6 +17,7 @@ import org.kde.kcmutils as KCMUtils
 import org.kde.config as KConfig
 
 import org.kde.notificationmanager as NotificationManager
+import org.kde.plasma.workspace.dbus as DBus
 
 import org.kde.plasma.private.notifications 2.0 as Notifications
 
@@ -173,6 +174,71 @@ PlasmoidItem {
             if (count === 0) {
                 closePlasmoid();
             }
+        }
+    }
+
+    NotificationManager.Notifications {
+        id: lockModel
+        showExpired: true
+        showDismissed: true
+        showJobs: false
+        sortMode: NotificationManager.Notifications.SortByDate
+        groupMode: NotificationManager.Notifications.GroupDisabled
+        limit: 30
+        blacklistedDesktopEntries: notificationSettings.historyBlacklistedApplications
+        blacklistedNotifyRcNames: notificationSettings.historyBlacklistedServices
+        urgencies: NotificationManager.Notifications.CriticalUrgency
+                   | NotificationManager.Notifications.NormalUrgency
+                   | NotificationManager.Notifications.LowUrgency
+        onCountChanged: lockPublish.restart()
+        onDataChanged: lockPublish.restart()
+        onModelReset: lockPublish.restart()
+    }
+
+    property string lockPublished: ""
+
+    Timer {
+        id: lockPublish
+        interval: 400
+        running: true
+        onTriggered: {
+            const rows = [];
+            for (let i = 0; i < lockModel.count; ++i) {
+                const index = lockModel.index(i, 0);
+                const value = role => lockModel.data(index, role);
+                rows.push({
+                    id: value(NotificationManager.Notifications.IdRole),
+                    app: value(NotificationManager.Notifications.ApplicationNameRole) || "",
+                    icon: value(NotificationManager.Notifications.ApplicationIconNameRole) || value(NotificationManager.Notifications.IconNameRole) || "",
+                    summary: String(value(NotificationManager.Notifications.SummaryRole) || ""),
+                    body: String(value(NotificationManager.Notifications.BodyRole) || "").replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">"),
+                    time: new Date(value(NotificationManager.Notifications.CreatedRole)).getTime() || 0,
+                    silent: value(NotificationManager.Notifications.UrgencyRole) === NotificationManager.Notifications.LowUrgency,
+                    read: value(NotificationManager.Notifications.ReadRole) === true
+                });
+            }
+            const json = JSON.stringify(rows);
+            if (json === root.lockPublished) {
+                return;
+            }
+            root.lockPublished = json;
+            DBus.SessionBus.asyncCall({
+                service: "org.kernora.LockScreen",
+                path: "/LockScreen",
+                iface: "org.kernora.LockScreen",
+                member: "SetNotifications",
+                arguments: [new DBus.string(json)],
+                signature: "(s)"
+            });
+        }
+    }
+
+    DBus.DBusServiceWatcher {
+        busType: DBus.BusType.Session
+        watchedService: "org.kernora.LockScreen"
+        onRegisteredChanged: {
+            root.lockPublished = "";
+            lockPublish.restart();
         }
     }
 

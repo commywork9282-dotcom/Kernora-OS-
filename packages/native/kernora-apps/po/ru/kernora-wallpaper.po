@@ -291,3 +291,31 @@ msgstr "Рост"
 
 msgid "Metro"
 msgstr "Метро"
+
+msgid "Shortcuts"
+msgstr "Быстрые действия"
+
+msgid "Left shortcut"
+msgstr "Ярлык слева"
+
+msgid "Right shortcut"
+msgstr "Ярлык справа"
+
+msgid "None"
+msgstr "Нет"
+
+msgid "Do Not Disturb"
+msgstr "Не беспокоить"
+
+msgid "Mute"
+msgstr "Без звука"
+
+msgctxt "first shortcut, second shortcut"
+msgid "%1, %2"
+msgstr "%1, %2"
+
+msgid "Notifications on lock screen"
+msgstr "Уведомления на заблокированном экране"
+
+msgid "Manage how notifications appear and what to show"
+msgstr "Настроить внешний вид и содержание уведомлений"

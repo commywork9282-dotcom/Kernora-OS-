@@ -4276,3 +4276,39 @@ msgstr "значки форма круг исходная цвет"
 
 msgid "background picture desktop live shapes lock screen"
 msgstr "фон картинка рабочий стол живые фигуры экран блокировки"
+
+msgid "Notifications on lock screen"
+msgstr "Уведомления на заблокированном экране"
+
+msgid "Show notifications on lock screen"
+msgstr "Показывать уведомления на заблокированном экране"
+
+msgid "Compact view"
+msgstr "Компактный вид"
+
+msgid "Full list"
+msgstr "Полный список"
+
+msgid "What to show on lock screen"
+msgstr "Что показывать на заблокированном экране"
+
+msgid "Show seen notifications"
+msgstr "Показывать просмотренные уведомления"
+
+msgid "Show silent notifications"
+msgstr "Показывать беззвучные уведомления"
+
+msgid "Show sensitive content"
+msgstr "Показывать конфиденциальную информацию"
+
+msgid "Show message text and other details while the screen is locked"
+msgstr "Текст сообщений и другие подробности видны, пока экран заблокирован"
+
+msgid "Lock screen"
+msgstr "Заблокированный экран"
+
+msgid "Don't show notifications"
+msgstr "Не показывать уведомления"
+
+msgid "lock screen compact full list seen silent sensitive private hide"
+msgstr "экран блокировки компактный полный список просмотренные беззвучные конфиденциальные скрыть"

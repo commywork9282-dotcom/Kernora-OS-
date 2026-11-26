@@ -114,6 +114,31 @@ Item {
             }
         }
 
+        Repeater {
+            model: [preview.spec.start || "none", preview.spec.end || "none"]
+
+            delegate: Rectangle {
+                required property string modelData
+                required property int index
+                readonly property real s: preview.scaleFactor
+
+                visible: modelData === "dnd" || modelData === "mute"
+                x: index === 0 ? 16 * s : parent.width - (16 + 48) * s
+                y: parent.height - (32 + 48) * s
+                width: 48 * s
+                height: width
+                radius: width / 2
+                color: M3.surfaceContainerHigh
+
+                MIcon {
+                    anchors.centerIn: parent
+                    size: Math.max(8, Math.round(24 * parent.s))
+                    source: parent.modelData === "dnd" ? "do-not-disturb" : "audio-volume-muted"
+                    color: M3.surfaceContent
+                }
+            }
+        }
+
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom

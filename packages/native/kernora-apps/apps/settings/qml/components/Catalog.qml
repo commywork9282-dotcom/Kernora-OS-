@@ -64,6 +64,7 @@ QtObject {
             [i18n("System sounds"), "sound", "", i18n("sound theme kernora login chime alerts notification sounds")],
             [i18n("Do Not Disturb"), "notifications", "", i18n("quiet silence focus")],
             [i18n("Notification history"), "notifications", "", i18n("popups list")],
+            [i18n("Notifications on lock screen"), "notifications", "LockNotificationsPage.qml", i18n("lock screen compact full list seen silent sensitive private hide")],
             [i18n("Dark theme"), "display", "", i18n("light dark mode colour scheme night")],
             [i18n("Colour"), "appearance", "", i18n("accent palette material color red blue green purple")],
             [i18n("Wallpaper"), "appearance", "", i18n("background picture desktop live shapes lock screen")],

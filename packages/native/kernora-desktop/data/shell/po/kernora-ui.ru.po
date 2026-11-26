@@ -385,3 +385,21 @@ msgstr "Выбрать"
 
 msgid "Tap another app to use split screen"
 msgstr "Для разделения экрана выберите другое приложение."
+
+msgid "Touch & hold shortcut"
+msgstr "Нажмите и удерживайте ярлык"
+
+msgid "now"
+msgstr "сейчас"
+
+msgid "%1 min"
+msgstr "%1 мин."
+
+msgid "%1 h"
+msgstr "%1 ч"
+
+msgid "New notification"
+msgstr "Новое уведомление"
+
+msgid "Do Not Disturb"
+msgstr "Не беспокоить"

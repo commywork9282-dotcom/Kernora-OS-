@@ -5,6 +5,7 @@
 #include "avatarsync.h"
 #include "greetersync.h"
 #include "homeiconsync.h"
+#include "lockscreenservice.h"
 
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -378,6 +379,7 @@ int main(int argc, char **argv)
 
     KDBusService service(KDBusService::Unique);
     AppIconSync icons;
+    LockScreenService lockScreen;
     if (liveSession() || !QFileInfo::exists(QStringLiteral("/usr/libexec/packagekitd"))) {
         return app.exec();
     }

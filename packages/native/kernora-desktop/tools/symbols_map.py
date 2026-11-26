@@ -28,6 +28,7 @@ ICONS: list[tuple[str, bool, str, list[str]]] = [
     ("keep_off", False, "actions", ["window-unpin", "unpin"]),
     ("open_in_new", False, "actions", ["window-new", "tab-new"]),
     ("link", False, "actions", ["link", "insert-link", "edit-link"]),
+    ("link_off", False, "actions", ["kernora-link-off"]),
     ("mood", False, "actions", ["kernora-emoji-smileys", "preferences-desktop-emoticons"]),
     ("emoji_people", False, "actions", ["kernora-emoji-people"]),
     ("emoji_nature", False, "actions", ["kernora-emoji-nature"]),
