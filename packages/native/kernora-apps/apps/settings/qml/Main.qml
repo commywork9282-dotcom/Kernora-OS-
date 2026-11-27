@@ -255,12 +255,10 @@ AppWindow {
                                 Repeater {
                                     model: group.modelData
                                     delegate: NavigationItem {
-                                        id: categoryItem
                                         required property int index
                                         required property string modelData
                                         readonly property var entry: catalog.category(modelData)
                                         card: true
-                                        leading: entry && entry.appIcon ? appIconLeading : null
                                         firstInGroup: index === 0
                                         lastInGroup: index === group.modelData.length - 1
                                         title: entry ? entry.title : ""
@@ -269,19 +267,6 @@ AppWindow {
                                         accent: entry ? entry.accent : -1
                                         current: app.currentCategory === modelData && !app.narrow
                                         onClicked: app.openCategory(modelData, "", {})
-
-                                        Component {
-                                            id: appIconLeading
-                                            Item {
-                                                implicitWidth: 40
-                                                implicitHeight: 40
-                                                AppIcon {
-                                                    anchors.centerIn: parent
-                                                    size: 44
-                                                    name: categoryItem.entry.appIcon
-                                                }
-                                            }
-                                        }
                                     }
                                 }
                             }
