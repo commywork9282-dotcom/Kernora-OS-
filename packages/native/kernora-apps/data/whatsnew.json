@@ -26,6 +26,28 @@
         }
       },
       {
+        "icon": "system-lock-screen",
+        "title": {
+          "en": "Shortcuts and notifications on the lock screen",
+          "ru": "Ярлыки и уведомления на экране блокировки"
+        },
+        "text": {
+          "en": "Like on a Pixel, the lock screen has two shortcuts in the bottom corners: touch and hold one to turn on Do Not Disturb or mute the sound. You pick them in Wallpaper & style, Shortcuts. New notifications now show on the lock screen too, as a full list next to the clock or as small icons under it. In Settings, Notifications, Notifications on lock screen you choose the view and whether to show seen and silent notifications and their text.",
+          "ru": "Как на Pixel, внизу экрана блокировки теперь два ярлыка: нажмите и удерживайте, чтобы включить «Не беспокоить» или выключить звук. Выбрать их можно в «Обоях и стиле», раздел «Быстрые действия». Новые уведомления тоже видны на экране блокировки: полным списком рядом с часами или значками под ними. В Настройках, «Уведомления» → «Уведомления на заблокированном экране», можно выбрать вид и показывать ли просмотренные и беззвучные уведомления и их текст."
+        }
+      },
+      {
+        "icon": "preferences-desktop-display-color",
+        "title": {
+          "en": "Color contrast",
+          "ru": "Цветовая контрастность"
+        },
+        "text": {
+          "en": "Like on a Pixel, you can make the colours more contrasting so text, buttons and icons stand out more. It's in Settings, Accessibility, Color contrast, and in Wallpaper & style. Medium and High work in the panel, quick settings, the lock screen and Kernora apps; other programs keep their own colours.",
+          "ru": "Как на Pixel, цвета теперь можно сделать контрастнее, чтобы текст, кнопки и значки были заметнее. Это в Настройках, «Специальные возможности» → «Цветовая контрастность», и в «Обоях и стиле». Средняя и высокая контрастность работают на панели, в быстрых настройках, на экране блокировки и в приложениях Kernora, остальные программы остаются со своими цветами."
+        }
+      },
+      {
         "icon": "preferences-system",
         "title": {
           "en": "Theme, text and panel settings moved",

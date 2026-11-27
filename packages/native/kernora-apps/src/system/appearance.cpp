@@ -193,6 +193,26 @@ void Appearance::setStyle(const QString &colour, bool dark, const QJSValue &call
     applyTheme(colour, wantedGeneration(), dark, callback);
 }
 
+QString Appearance::contrast() const
+{
+    auto config = KSharedConfig::openConfig(QStringLiteral("kernorarc"));
+    config->reparseConfiguration();
+    const QString value = KConfigGroup(config, QStringLiteral("Style")).readEntry("contrast", QStringLiteral("standard"));
+    return value == QLatin1String("medium") || value == QLatin1String("high") ? value : QStringLiteral("standard");
+}
+
+void Appearance::setContrast(const QString &requested, const QJSValue &callback)
+{
+    const QString level = requested == QLatin1String("medium") || requested == QLatin1String("high") ? requested : QStringLiteral("standard");
+    if (level != contrast()) {
+        auto config = KSharedConfig::openConfig(QStringLiteral("kernorarc"));
+        KConfigGroup(config, QStringLiteral("Style")).writeEntry("contrast", level);
+        config->sync();
+        Q_EMIT contrastChanged();
+    }
+    applyTheme(wantedColour(), wantedGeneration(), wantedDark(), callback);
+}
+
 QString Appearance::colourSource() const
 {
     auto config = KSharedConfig::openConfig(QStringLiteral("kernorarc"));
@@ -343,10 +363,20 @@ void Appearance::applyTheme(const QString &requestedColour, const QString &reque
     const bool colourChanges = colour != this->colour();
     const QString previousGeneration = this->generation();
     const bool generationChanges = generation != previousGeneration;
-    const bool themesChange = generationChanges || colourChanges;
     const QString slug = colour == QLatin1String("kernora") ? QString() : QLatin1Char('-') + colour;
     const QString lower = slug + (generation == QLatin1String("md3") ? QString() : QLatin1Char('-') + generation);
     const QString upper = colourSuffix(colour) + (generation == QLatin1String("md3") ? QString() : generation.toUpper());
+    const QString level = contrast();
+    const QString contrastSuffix = generation != QLatin1String("md3") || level == QLatin1String("standard") ? QString()
+        : level == QLatin1String("high")                                                                ? QStringLiteral("HighContrast")
+                                                                                                         : QStringLiteral("MediumContrast");
+    const QString contrastSlug = contrastSuffix.isEmpty() ? QString() : QLatin1Char('-') + contrastSuffix.toLower();
+    const QString currentScheme =
+        KConfigGroup(KSharedConfig::openConfig(QStringLiteral("kdeglobals")), QStringLiteral("General")).readEntry("ColorScheme", QString());
+    const QString currentSuffix = currentScheme.contains(QLatin1String("HighContrast")) ? QStringLiteral("HighContrast")
+        : currentScheme.contains(QLatin1String("MediumContrast"))                      ? QStringLiteral("MediumContrast")
+                                                                                       : QString();
+    const bool themesChange = generationChanges || colourChanges || currentSuffix != contrastSuffix;
 
     auto kernora = KSharedConfig::openConfig(QStringLiteral("kernorarc"));
     KConfigGroup style(kernora, QStringLiteral("Style"));
@@ -420,8 +450,8 @@ void Appearance::applyTheme(const QString &requestedColour, const QString &reque
 
     auto state = std::make_shared<Switch>();
     state->steps = {
-        {QStringLiteral("plasma-apply-desktoptheme"), QStringLiteral("kernora") + lower + (enable ? QString() : QStringLiteral("-light"))},
-        {QStringLiteral("plasma-apply-colorscheme"), QStringLiteral("Kernora") + upper + (enable ? QStringLiteral("Dark") : QStringLiteral("Light"))},
+        {QStringLiteral("plasma-apply-desktoptheme"), QStringLiteral("kernora") + lower + contrastSlug + (enable ? QString() : QStringLiteral("-light"))},
+        {QStringLiteral("plasma-apply-colorscheme"), QStringLiteral("Kernora") + upper + contrastSuffix + (enable ? QStringLiteral("Dark") : QStringLiteral("Light"))},
     };
     if (colourChanges) {
         state->steps.append({QStringLiteral(KERNORA_LIBEXECDIR "/plasma-changeicons"),

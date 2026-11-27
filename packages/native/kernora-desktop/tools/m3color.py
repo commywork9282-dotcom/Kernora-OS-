@@ -451,9 +451,213 @@ ANDROID_SHADES = ((10, 99), (50, 95), (100, 90), (200, 80), (300, 70), (400, 60)
                   (600, 40), (700, 30), (800, 20), (900, 10))
 
 
+CONTRAST_LEVELS = {"standard": 0.0, "medium": 0.5, "high": 1.0}
+
+
+def _round_half_up(value: float) -> int:
+    return math.floor(value + 0.5)
+
+
+def _curve(low: float, normal: float, medium: float, high: float, level: float) -> float:
+    if level <= -1.0:
+        return low
+    if level < 0.0:
+        return _lerp(low, normal, level + 1.0)
+    if level < 0.5:
+        return _lerp(normal, medium, level / 0.5)
+    if level < 1.0:
+        return _lerp(medium, high, (level - 0.5) / 0.5)
+    return high
+
+
+def _ratio_of_ys(first: float, second: float) -> float:
+    lighter, darker = max(first, second), min(first, second)
+    return (lighter + 5.0) / (darker + 5.0)
+
+
+def ratio_of_tones(first: float, second: float) -> float:
+    return _ratio_of_ys(y_from_lstar(max(0.0, min(100.0, first))), y_from_lstar(max(0.0, min(100.0, second))))
+
+
+def _lighter(tone: float, ratio: float) -> float:
+    if tone < 0.0 or tone > 100.0:
+        return -1.0
+    dark_y = y_from_lstar(tone)
+    light_y = ratio * (dark_y + 5.0) - 5.0
+    real = _ratio_of_ys(light_y, dark_y)
+    if real < ratio and abs(real - ratio) > 0.04:
+        return -1.0
+    value = lstar_from_y(light_y) + 0.4
+    return value if 0.0 <= value <= 100.0 else -1.0
+
+
+def _darker(tone: float, ratio: float) -> float:
+    if tone < 0.0 or tone > 100.0:
+        return -1.0
+    light_y = y_from_lstar(tone)
+    dark_y = (light_y + 5.0) / ratio - 5.0
+    real = _ratio_of_ys(light_y, dark_y)
+    if real < ratio and abs(real - ratio) > 0.04:
+        return -1.0
+    value = lstar_from_y(dark_y) - 0.4 if dark_y > 0.0 else -1.0
+    return value if 0.0 <= value <= 100.0 else -1.0
+
+
+def _prefers_light_foreground(tone: float) -> bool:
+    return _round_half_up(tone) < 60
+
+
+def foreground_tone(background: float, ratio: float) -> float:
+    lighter = _lighter(background, ratio)
+    darker = _darker(background, ratio)
+    lighter = 100.0 if lighter < 0.0 else lighter
+    darker = 0.0 if darker < 0.0 else darker
+    lighter_ratio = ratio_of_tones(lighter, background)
+    darker_ratio = ratio_of_tones(darker, background)
+    if _prefers_light_foreground(background):
+        negligible = abs(lighter_ratio - darker_ratio) < 0.1 and lighter_ratio < ratio and darker_ratio < ratio
+        return lighter if lighter_ratio >= ratio or lighter_ratio >= darker_ratio or negligible else darker
+    return darker if darker_ratio >= ratio or darker_ratio >= lighter_ratio else lighter
+
+
+_SURFACE_CURVES = {
+    "surfaceDim": (None, (87, 87, 80, 75)),
+    "surfaceBright": ((24, 24, 29, 34), None),
+    "surfaceContainerLowest": ((4, 4, 2, 0), None),
+    "surfaceContainerLow": ((10, 10, 11, 12), (96, 96, 96, 95)),
+    "surfaceContainer": ((12, 12, 16, 20), (94, 94, 92, 90)),
+    "surfaceContainerHigh": ((17, 17, 21, 25), (92, 92, 88, 85)),
+    "surfaceContainerHighest": ((22, 22, 26, 30), (90, 90, 84, 80)),
+}
+
+_ACCENT = (3, 4.5, 7, 7)
+_ON_ACCENT = (4.5, 7, 11, 21)
+_CONTAINER = (1, 1, 3, 4.5)
+_ON_CONTAINER = (3, 4.5, 7, 11)
+
+
+def _contrast_specs() -> dict[str, dict]:
+    specs: dict[str, dict] = {
+        "background": {"background": True},
+        "onBackground": {"on": "background", "curve": (3, 3, 4.5, 7)},
+        "surface": {"background": True},
+        "surfaceVariant": {"background": True},
+        "inverseSurface": {"background": True},
+        "onSurface": {"on": "highest", "curve": (4.5, 7, 11, 21)},
+        "onSurfaceVariant": {"on": "highest", "curve": (3, 4.5, 7, 11)},
+        "inverseOnSurface": {"on": "inverseSurface", "curve": (4.5, 7, 11, 21)},
+        "outline": {"on": "highest", "curve": (1.5, 3, 4.5, 7)},
+        "outlineVariant": {"on": "highest", "curve": (1, 1, 3, 4.5)},
+        "inversePrimary": {"on": "inverseSurface", "curve": _ACCENT},
+        "positive": {"on": "highest", "curve": _ACCENT},
+        "neutralYellow": {"on": "highest", "curve": _ACCENT},
+        "primaryFixed": {"background": True, "on": "highest", "curve": _CONTAINER,
+                         "pair": ("primaryFixed", "primaryFixedDim", 10.0, "lighter", True)},
+        "primaryFixedDim": {"background": True, "on": "highest", "curve": _CONTAINER,
+                            "pair": ("primaryFixed", "primaryFixedDim", 10.0, "lighter", True)},
+        "onPrimaryFixed": {"on": "primaryFixedDim", "second": "primaryFixed", "curve": _ON_ACCENT},
+    }
+    for family in ("primary", "secondary", "tertiary", "error"):
+        container = family + "Container"
+        pair = (container, family, 10.0, "nearer", False)
+        specs[family] = {"background": True, "on": "highest", "curve": _ACCENT, "pair": pair}
+        specs["on" + family.capitalize()] = {"on": family, "curve": _ON_ACCENT}
+        specs[container] = {"background": True, "on": "highest", "curve": _CONTAINER, "pair": pair}
+        specs["on" + container[0].upper() + container[1:]] = {"on": container, "curve": _ON_CONTAINER}
+    return specs
+
+
+def contrast_tones(base: dict[str, float], dark: bool, level: float) -> dict[str, float]:
+    specs = _contrast_specs()
+    solved: dict[str, float] = {}
+
+    def initial(name: str) -> float:
+        surface = _SURFACE_CURVES.get(name)
+        if surface is not None:
+            curve = surface[0] if dark else surface[1]
+            if curve is not None:
+                return _curve(*curve, level)
+        return base[name]
+
+    def background_of(name: str) -> str:
+        return ("surfaceBright" if dark else "surfaceDim") if name == "highest" else name
+
+    def tone(name: str) -> float:
+        if name in solved:
+            return solved[name]
+        if name == "negative":
+            return tone("error")
+        spec = specs.get(name)
+        if spec is None or "on" not in spec:
+            solved[name] = initial(name)
+            return solved[name]
+        bg = tone(background_of(spec["on"]))
+        pair = spec.get("pair")
+        if pair is not None:
+            role_a, role_b, delta, polarity, together = pair
+            a_nearer = polarity == "nearer" or (polarity == "lighter" and not dark) or (polarity == "darker" and dark)
+            nearer, farther = (role_a, role_b) if a_nearer else (role_b, role_a)
+            direction = 1.0 if dark else -1.0
+            n_tone, f_tone = initial(nearer), initial(farther)
+            n_ratio = _curve(*specs[nearer]["curve"], level)
+            f_ratio = _curve(*specs[farther]["curve"], level)
+            if ratio_of_tones(bg, n_tone) < n_ratio:
+                n_tone = foreground_tone(bg, n_ratio)
+            if ratio_of_tones(bg, f_tone) < f_ratio:
+                f_tone = foreground_tone(bg, f_ratio)
+            if (f_tone - n_tone) * direction < delta:
+                f_tone = max(0.0, min(100.0, n_tone + delta * direction))
+                if (f_tone - n_tone) * direction < delta:
+                    n_tone = max(0.0, min(100.0, f_tone - delta * direction))
+            if 50 <= n_tone < 60:
+                if direction > 0:
+                    n_tone = 60.0
+                    f_tone = max(f_tone, n_tone + delta * direction)
+                else:
+                    n_tone = 49.0
+                    f_tone = min(f_tone, n_tone + delta * direction)
+            elif 50 <= f_tone < 60:
+                if together:
+                    if direction > 0:
+                        n_tone = 60.0
+                        f_tone = max(f_tone, n_tone + delta * direction)
+                    else:
+                        n_tone = 49.0
+                        f_tone = min(f_tone, n_tone + delta * direction)
+                else:
+                    f_tone = 60.0 if direction > 0 else 49.0
+            solved[nearer] = n_tone
+            solved[farther] = f_tone
+            return solved[name]
+        ratio = _curve(*spec["curve"], level)
+        answer = initial(name)
+        if ratio_of_tones(bg, answer) < ratio:
+            answer = foreground_tone(bg, ratio)
+        if spec.get("background") and 50 <= answer < 60:
+            answer = 49.0 if ratio_of_tones(49, bg) >= ratio else 60.0
+        second = spec.get("second")
+        if second is not None:
+            other = tone(second)
+            upper, lower = max(bg, other), min(bg, other)
+            if not (ratio_of_tones(upper, answer) >= ratio and ratio_of_tones(lower, answer) >= ratio):
+                light = _lighter(upper, ratio)
+                dark_option = _darker(lower, ratio)
+                if _prefers_light_foreground(bg) or _prefers_light_foreground(other):
+                    answer = 100.0 if light < 0 else light
+                else:
+                    options = [value for value in (light, dark_option) if value != -1.0]
+                    answer = options[0] if len(options) == 1 else (0.0 if dark_option < 0 else dark_option)
+        solved[name] = answer
+        return answer
+
+    return {name: tone(name) for name in base}
+
+
+
 class Scheme:
 
-    def __init__(self, seed: str, dark: bool, contrast_boost: float = 0.0, chroma: float | None = None) -> None:
+    def __init__(self, seed: str, dark: bool, contrast_boost: float = 0.0, chroma: float | None = None,
+                 contrast: float = 0.0) -> None:
         self.seed = seed
         self.dark = dark
         source = Hct.from_hex(seed)
@@ -471,6 +675,7 @@ class Scheme:
         self.neutral_variant = TonalPalette(source.hue, 8.0 if chroma is None else min(8.0, chroma / 2))
         self.error = TonalPalette(25.0, 84.0)
         self._boost = contrast_boost
+        self.contrast = contrast
 
     def _t(self, palette: TonalPalette, dark_tone: float, light_tone: float) -> str:
         tone = dark_tone if self.dark else light_tone
@@ -487,49 +692,59 @@ class Scheme:
     def roles(self) -> dict[str, str]:
         return {**self._roles(), **self.shades()}
 
-    def _roles(self) -> dict[str, str]:
+    def _sources(self) -> dict[str, tuple[TonalPalette, float, float] | None]:
         p, s, t = self.primary, self.secondary, self.tertiary
         n, nv, e = self.neutral, self.neutral_variant, self.error
         return {
-            "primary": self._t(p, 80, 40),
-            "onPrimary": self._t(p, 20, 100),
-            "primaryContainer": self._t(p, 30, 90),
-            "onPrimaryContainer": self._t(p, 90, 10),
-            "inversePrimary": self._t(p, 40, 80),
-            "primaryFixed": p.hex(90),
-            "onPrimaryFixed": p.hex(10),
-            "secondary": self._t(s, 80, 40),
-            "onSecondary": self._t(s, 20, 100),
-            "secondaryContainer": self._t(s, 30, 90),
-            "onSecondaryContainer": self._t(s, 90, 10),
-            "tertiary": self._t(t, 80, 40),
-            "onTertiary": self._t(t, 20, 100),
-            "tertiaryContainer": self._t(t, 30, 90),
-            "onTertiaryContainer": self._t(t, 90, 10),
-            "error": self._t(e, 80, 40),
-            "onError": self._t(e, 20, 100),
-            "errorContainer": self._t(e, 30, 90),
-            "onErrorContainer": self._t(e, 90, 10),
-            "background": self._t(n, 6, 98),
-            "onBackground": self._t(n, 90, 10),
-            "surface": self._t(n, 6, 98),
-            "onSurface": self._t(n, 90, 10),
-            "surfaceDim": self._t(n, 6, 87),
-            "surfaceBright": self._t(n, 24, 98),
-            "surfaceContainerLowest": self._t(n, 4, 100),
-            "surfaceContainerLow": self._t(n, 10, 96),
-            "surfaceContainer": self._t(n, 12, 94),
-            "surfaceContainerHigh": self._t(n, 17, 92),
-            "surfaceContainerHighest": self._t(n, 22, 90),
-            "surfaceVariant": self._t(nv, 30, 90),
-            "onSurfaceVariant": self._t(nv, 80, 30),
-            "outline": self._t(nv, 60, 50),
-            "outlineVariant": self._t(nv, 30, 80),
-            "inverseSurface": self._t(n, 90, 20),
-            "inverseOnSurface": self._t(n, 20, 95),
-            "scrim": "#000000",
-            "shadow": "#000000",
-            "positive": TonalPalette(145.0, 50.0).hex(80 if self.dark else 40),
-            "negative": self._t(e, 80, 40),
-            "neutralYellow": TonalPalette(75.0, 60.0).hex(80 if self.dark else 40),
+            "primary": (p, 80, 40),
+            "onPrimary": (p, 20, 100),
+            "primaryContainer": (p, 30, 90),
+            "onPrimaryContainer": (p, 90, 10),
+            "inversePrimary": (p, 40, 80),
+            "primaryFixed": (p, 90, 90),
+            "onPrimaryFixed": (p, 10, 10),
+            "secondary": (s, 80, 40),
+            "onSecondary": (s, 20, 100),
+            "secondaryContainer": (s, 30, 90),
+            "onSecondaryContainer": (s, 90, 10),
+            "tertiary": (t, 80, 40),
+            "onTertiary": (t, 20, 100),
+            "tertiaryContainer": (t, 30, 90),
+            "onTertiaryContainer": (t, 90, 10),
+            "error": (e, 80, 40),
+            "onError": (e, 20, 100),
+            "errorContainer": (e, 30, 90),
+            "onErrorContainer": (e, 90, 10),
+            "background": (n, 6, 98),
+            "onBackground": (n, 90, 10),
+            "surface": (n, 6, 98),
+            "onSurface": (n, 90, 10),
+            "surfaceDim": (n, 6, 87),
+            "surfaceBright": (n, 24, 98),
+            "surfaceContainerLowest": (n, 4, 100),
+            "surfaceContainerLow": (n, 10, 96),
+            "surfaceContainer": (n, 12, 94),
+            "surfaceContainerHigh": (n, 17, 92),
+            "surfaceContainerHighest": (n, 22, 90),
+            "surfaceVariant": (nv, 30, 90),
+            "onSurfaceVariant": (nv, 80, 30),
+            "outline": (nv, 60, 50),
+            "outlineVariant": (nv, 30, 80),
+            "inverseSurface": (n, 90, 20),
+            "inverseOnSurface": (n, 20, 95),
+            "scrim": None,
+            "shadow": None,
+            "positive": (TonalPalette(145.0, 50.0), 80, 40),
+            "negative": (e, 80, 40),
+            "neutralYellow": (TonalPalette(75.0, 60.0), 80, 40),
         }
+
+    def _roles(self) -> dict[str, str]:
+        sources = self._sources()
+        if not self.contrast:
+            return {name: "#000000" if source is None else self._t(*source) for name, source in sources.items()}
+        tonal = {name: source for name, source in sources.items() if source is not None}
+        base = {name: (dark if self.dark else light) for name, (_, dark, light) in tonal.items()}
+        base["primaryFixedDim"] = 80.0
+        tones = contrast_tones(base, self.dark, self.contrast)
+        return {name: "#000000" if source is None else source[0].hex(tones[name]) for name, source in sources.items()}

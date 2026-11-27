@@ -43,6 +43,13 @@ Comment: Material Symbols Rounded, weight 400, optical size 24, from
  The Kernora icon theme and the icon sheets of the Kernora Plasma theme are
  generated from these drawings.
 
+Files: tools/m3color.py
+Copyright: 2021-2025 Google LLC
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: HCT, tonal palettes and the contrast curves are ported from
+ material-color-utilities.
+
 Files: data/symbols/kernora_*.svg
 Copyright: 2026 Kernora Developers
 License: GPL-2+

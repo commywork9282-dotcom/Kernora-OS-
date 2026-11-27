@@ -50,6 +50,16 @@ if GENERATION not in GENERATIONS:
     raise SystemExit(f"KERNORA_GENERATION must be one of {GENERATIONS}, not {GENERATION!r}")
 
 GENERATION_SUFFIX = {"md1": "MD1", "md2": "MD2", "md3": ""}
+
+CONTRASTS = tuple(m3color.CONTRAST_LEVELS)
+DEFAULT_CONTRAST = "standard"
+CONTRAST = os.environ.get("KERNORA_CONTRAST", DEFAULT_CONTRAST)
+if CONTRAST not in CONTRASTS:
+    raise SystemExit(f"KERNORA_CONTRAST must be one of {CONTRASTS}, not {CONTRAST!r}")
+CONTRAST_SUFFIX = {"standard": "", "medium": "MediumContrast", "high": "HighContrast"}
+CONTRAST_SLUG = {"standard": "", "medium": "-mediumcontrast", "high": "-highcontrast"}
+CONTRAST_LABEL = {"standard": "", "medium": " Medium contrast", "high": " High contrast"}
+CONTRAST_LABEL_RU = {"standard": "", "medium": ", средняя контрастность", "high": ", высокая контрастность"}
 GENERATION_TITLE = {"md1": "Material Design 1", "md2": "Material Design 2", "md3": "Material 3"}
 GENERATION_LABEL = {"md1": " MD1", "md2": " MD2", "md3": ""}
 
@@ -207,12 +217,14 @@ def _classic_scheme(generation: str, dark: bool) -> dict[str, str]:
 
 def scheme_id(dark: bool, generation: str | None = None) -> str:
     generation = generation or GENERATION
-    return f"{SCHEME_NAME}{COLOUR_SUFFIX}{GENERATION_SUFFIX[generation]}{'Dark' if dark else 'Light'}"
+    contrast = CONTRAST_SUFFIX[CONTRAST] if generation == "md3" else ""
+    return f"{SCHEME_NAME}{COLOUR_SUFFIX}{GENERATION_SUFFIX[generation]}{contrast}{'Dark' if dark else 'Light'}"
 
 
-def palette(generation: str, dark: bool) -> dict[str, str]:
+def palette(generation: str, dark: bool, contrast: str | None = None) -> dict[str, str]:
     if generation == "md3":
-        return m3color.Scheme(SEED, dark=dark, chroma=SEED_CHROMA).roles()
+        level = m3color.CONTRAST_LEVELS[contrast or CONTRAST]
+        return m3color.Scheme(SEED, dark=dark, chroma=SEED_CHROMA, contrast=level).roles()
     return _classic_scheme(generation, dark)
 
 

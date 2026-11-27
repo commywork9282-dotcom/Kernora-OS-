@@ -27,6 +27,20 @@ kernora-apps (1.1.97) UNRELEASED; urgency=medium
     share, or circle a picture to copy, share or edit it. Copied text and
     pictures stay on the clipboard after the window closes.
   * Depends on tesseract-ocr and tesseract-ocr-rus for Select.
+  * Lock screen shortcuts like on a Pixel: Wallpaper & style has Shortcuts
+    with a Left shortcut and Right shortcut sheet (None, Do Not Disturb,
+    Mute), and the lock preview shows them. kernora-update-notifier
+    serves org.kernora.LockScreen so the locked screen can switch Do Not
+    Disturb and mute, and keeps the notifications the lock screen shows.
+  * Settings, Notifications, Notifications on lock screen like on a Pixel:
+    show or hide, Compact view or Full list, seen, silent and sensitive
+    content. Wallpaper & style links to it, More lock screen settings
+    opens Security & privacy again.
+  * Color contrast like on a Pixel in Settings, Accessibility, with the
+    AOSP preview and Default, Medium and High, and in Wallpaper & style
+    on the Home screen tab. The colour scheme follows the contrast.
+  * What's new tells about the lock screen shortcuts, notifications and
+    color contrast.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 

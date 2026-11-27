@@ -72,7 +72,7 @@ SettingsPage {
             accent: 5
             options: [
                 { value: 9.5, label: i18n("Small") },
-                { value: 10.5, label: i18n("Default") },
+                { value: 10.5, label: i18nc("contrast level", "Default") },
                 { value: 12, label: i18n("Large") },
                 { value: 13.5, label: i18n("Larger") },
                 { value: 15, label: i18n("Largest") }
@@ -85,7 +85,7 @@ SettingsPage {
             icon: "preferences-desktop-cursors"
             accent: 5
             options: [
-                { value: 24, label: i18n("Default") },
+                { value: 24, label: i18nc("contrast level", "Default") },
                 { value: 32, label: i18n("Large") },
                 { value: 48, label: i18n("Larger") },
                 { value: 64, label: i18n("Largest") }
@@ -117,6 +117,14 @@ SettingsPage {
                 }
                 page.reconfigureKWin();
             }
+        }
+        ListItem {
+            title: i18n("Color contrast")
+            subtitle: Appearance.contrast === "high" ? i18nc("contrast level", "High") : Appearance.contrast === "medium" ? i18nc("contrast level", "Medium") : i18nc("contrast level", "Default")
+            icon: "contrast"
+            accent: 5
+            chevron: true
+            onClicked: page.open("ColorContrastPage.qml", {})
         }
     }
 

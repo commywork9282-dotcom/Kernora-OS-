@@ -750,8 +750,8 @@ def main(argv: list[str]) -> int:
 
 def write_variants(output: pathlib.Path, base: pathlib.Path | None) -> int:
     label = design.GENERATION_LABEL[design.GENERATION]
-    name = f"Kernora{design.COLOUR_LABEL}{label}"
-    name_ru = f"Kernora{design.COLOUR_LABEL_RU}{label}"
+    name = f"Kernora{design.COLOUR_LABEL}{label}{design.CONTRAST_LABEL[design.CONTRAST]}"
+    name_ru = f"Kernora{design.COLOUR_LABEL_RU}{label}{design.CONTRAST_LABEL_RU[design.CONTRAST]}"
     (output / "metadata.json").write_text(metadata(output.name, name, name_ru), encoding="utf-8")
     (output / "plasmarc").write_text(PLASMARC, encoding="utf-8")
     (output / "colors").write_text(

@@ -21,6 +21,7 @@ class Appearance : public QObject
     Q_PROPERTY(QString generation READ generation NOTIFY generationChanged)
     Q_PROPERTY(QString colour READ colour NOTIFY colourChanged)
     Q_PROPERTY(QString colourSource READ colourSource NOTIFY colourChanged)
+    Q_PROPERTY(QString contrast READ contrast NOTIFY contrastChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
 
 public:
@@ -30,6 +31,7 @@ public:
     QString generation() const;
     QString colour() const;
     QString colourSource() const;
+    QString contrast() const;
     bool busy() const { return m_busy; }
 
     Q_INVOKABLE void setDark(bool dark, const QJSValue &callback = QJSValue());
@@ -37,6 +39,7 @@ public:
     Q_INVOKABLE void apply(const QString &generation, bool dark, const QJSValue &callback = QJSValue());
     Q_INVOKABLE void setColour(const QString &colour, const QJSValue &callback = QJSValue());
     Q_INVOKABLE void setStyle(const QString &colour, bool dark, const QJSValue &callback = QJSValue());
+    Q_INVOKABLE void setContrast(const QString &contrast, const QJSValue &callback = QJSValue());
     Q_INVOKABLE QVariantList colours() const;
     Q_INVOKABLE QStringList wallpaperColours(const QString &wallpaper) const;
     Q_INVOKABLE void setWallpaperColour(const QString &colour, const QJSValue &callback = QJSValue());
@@ -47,6 +50,7 @@ Q_SIGNALS:
     void darkChanged();
     void generationChanged();
     void colourChanged();
+    void contrastChanged();
     void busyChanged();
 
 private:

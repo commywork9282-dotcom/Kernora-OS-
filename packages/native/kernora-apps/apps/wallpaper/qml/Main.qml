@@ -845,6 +845,18 @@ AppWindow {
                         }
                         OptionEntry {
                             width: parent.width
+                            title: i18n("Color contrast")
+                            description: Appearance.contrast === "high" ? i18nc("contrast", "High")
+                                : Appearance.contrast === "medium" ? i18nc("contrast", "Medium") : i18nc("contrast", "Default")
+                            onClicked: Process.startDetached("kernora-settings", ["accessibility:ColorContrastPage.qml"])
+
+                            ContrastIcon {
+                                anchors.centerIn: parent
+                                size: 28
+                            }
+                        }
+                        OptionEntry {
+                            width: parent.width
                             last: true
                             title: i18n("Icons")
                             description: app.iconsSummary()

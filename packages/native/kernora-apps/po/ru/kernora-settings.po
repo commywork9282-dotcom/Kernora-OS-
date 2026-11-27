@@ -4312,3 +4312,48 @@ msgstr "Не показывать уведомления"
 
 msgid "lock screen compact full list seen silent sensitive private hide"
 msgstr "экран блокировки компактный полный список просмотренные беззвучные конфиденциальные скрыть"
+
+msgid "Color contrast"
+msgstr "Цветовая контрастность"
+
+msgid "Higher contrast makes text, buttons, and icons stand out more. Choose the contrast that looks best to you."
+msgstr "Настройте контрастность. Чем она выше, тем заметнее текст, кнопки и значки."
+
+msgid "Some apps may not support all color and text contrast settings"
+msgstr "Некоторые приложения могут поддерживать не все настройки контрастности цвета и текста."
+
+msgid "Preview"
+msgstr "Предпросмотр"
+
+msgid "Helen, Adam"
+msgstr "Елена, Адам"
+
+msgid "2 days ago"
+msgstr "2 дня назад"
+
+msgid "Follow up?"
+msgstr "Есть вопросы?"
+
+msgid "Business trip report"
+msgstr "Отчет о командировке"
+
+msgid "For further assistance, please reach out to myself or Helen. This report will be"
+msgstr "Если у вас остались вопросы, напишите мне или Елене. Этот отчет будет"
+
+msgid "Client Expenses"
+msgstr "Расходы клиента"
+
+msgid "contrast text buttons icons low vision"
+msgstr "контрастность текст кнопки значки слабое зрение"
+
+msgctxt "contrast level"
+msgid "Default"
+msgstr "Стандартная"
+
+msgctxt "contrast level"
+msgid "Medium"
+msgstr "Средняя"
+
+msgctxt "contrast level"
+msgid "High"
+msgstr "Высокая"

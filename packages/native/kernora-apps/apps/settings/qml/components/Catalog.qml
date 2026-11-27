@@ -95,6 +95,7 @@ QtObject {
             [i18n("Keyboard shortcuts"), "input", "ShortcutsPage.qml", i18n("hotkeys key bindings global shortcut meta")],
             [i18n("Touchpad and mouse options"), "input", "PointerOptionsPage.qml", i18n("two finger scrolling edge tap and drag drag lock right click acceleration middle click")],
             [i18n("Zoom"), "accessibility", "", i18n("magnifier enlarge screen")],
+            [i18n("Color contrast"), "accessibility", "ColorContrastPage.qml", i18n("contrast text buttons icons low vision")],
             [i18n("Reduce motion"), "accessibility", "", i18n("animations off")],
             [i18n("Sticky keys"), "accessibility", "", i18n("modifier keys shift")],
             [i18n("Cursor size"), "accessibility", "", i18n("pointer large mouse")],

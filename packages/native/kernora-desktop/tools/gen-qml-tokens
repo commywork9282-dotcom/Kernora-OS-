@@ -30,6 +30,7 @@ QtObject {{
     // "md1", "md2" or "md3": the Material generation Kernora wears.
     property string generation: "{default}"
     property string colour: "{colour}"
+    property string contrast: "standard"
     readonly property var colourIds: {colour_ids}
     readonly property int generationIndex: generation === "md1" ? 0 : generation === "md2" ? 1 : 2
     // Material 1 and 2: square-ish shapes, shadows, uppercase buttons,
@@ -65,14 +66,20 @@ QtObject {{
         tokens.generation = (value === "md1" || value === "md2" || value === "md3") ? value : "{default}";
         const colour = tokens.colourOverride.length > 0 ? tokens.colourOverride : String(tokens.styleStore.value("colour", "{colour}"));
         const chosen = tokens.colourIds.indexOf(colour) >= 0 ? colour : "{colour}";
-        if (chosen !== tokens.colour || (chosen !== "{colour}" && !tokens.colourPalettes)) {{
+        const level = String(tokens.styleStore.value("contrast", "standard"));
+        const contrast = (level === "medium" || level === "high") ? level : "standard";
+        if (chosen !== tokens.colour || contrast !== tokens.contrast
+                || ((chosen !== "{colour}" || contrast !== "standard") && !tokens.colourPalettes)) {{
             tokens.colour = chosen;
+            tokens.contrast = contrast;
             tokens.loadColour();
         }}
     }}
 
     // Any change of colour scheme may come with a change of generation.
-    readonly property color schemeProbe: Kirigami.Theme.backgroundColor
+    property SystemPalette systemPalette: SystemPalette {{}}
+    readonly property string schemeProbe: String(Kirigami.Theme.backgroundColor) + String(Kirigami.Theme.textColor)
+        + String(Kirigami.Theme.disabledTextColor) + String(tokens.systemPalette.windowText) + String(tokens.systemPalette.text)
     onSchemeProbeChanged: reloadGeneration()
     Component.onCompleted: reloadGeneration()
 """
@@ -135,7 +142,7 @@ def colour_lines() -> list[str]:
     lines.append("        Settings {}")
     lines.append("    }")
     lines.append("    function loadColour() {")
-    lines.append(f'        if (tokens.colour === "{design.DEFAULT_COLOUR}") {{')
+    lines.append(f'        if (tokens.colour === "{design.DEFAULT_COLOUR}" && tokens.contrast === "standard") {{')
     lines.append("            tokens.colourPalettes = null;")
     lines.append("            return;")
     lines.append("        }")
@@ -151,7 +158,8 @@ def colour_lines() -> list[str]:
     lines.append('            for (const mode of ["dark", "light"]) {')
     lines.append("                const roles = {};")
     lines.append("                for (const role of tokens.roleNames) {")
-    lines.append('                    const value = String(reader.value(generation + "-" + mode + "/" + role, ""));')
+    lines.append('                    const group = generation === "md3" && tokens.contrast !== "standard" ? "md3-" + tokens.contrast : generation;')
+    lines.append('                    const value = String(reader.value(group + "-" + mode + "/" + role, ""));')
     lines.append('                    roles[role] = value.length > 0 ? "#" + value : tokens.palettes[generation][mode][role];')
     lines.append("                }")
     lines.append("                result[generation][mode] = roles;")
@@ -392,7 +400,16 @@ def palette_file() -> str:
         for mode in ("dark", "light"):
             lines.append("")
             lines.append(f"[{generation}-{mode}]")
-            roles = design.palette(generation, mode == "dark")
+            roles = design.palette(generation, mode == "dark", design.DEFAULT_CONTRAST)
+            for role in sorted(roles):
+                lines.append(f"{qml_name(role)}={roles[role].lstrip('#')}")
+    for contrast in design.CONTRASTS:
+        if contrast == design.DEFAULT_CONTRAST:
+            continue
+        for mode in ("dark", "light"):
+            lines.append("")
+            lines.append(f"[md3-{contrast}-{mode}]")
+            roles = design.palette("md3", mode == "dark", contrast)
             for role in sorted(roles):
                 lines.append(f"{qml_name(role)}={roles[role].lstrip('#')}")
     return "\n".join(lines) + "\n"

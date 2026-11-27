@@ -319,3 +319,18 @@ msgstr "Уведомления на заблокированном экране"
 
 msgid "Manage how notifications appear and what to show"
 msgstr "Настроить внешний вид и содержание уведомлений"
+
+msgid "Color contrast"
+msgstr "Контраст цветов"
+
+msgctxt "contrast"
+msgid "Default"
+msgstr "По умолчанию"
+
+msgctxt "contrast"
+msgid "Medium"
+msgstr "Средний"
+
+msgctxt "contrast"
+msgid "High"
+msgstr "Высокий"

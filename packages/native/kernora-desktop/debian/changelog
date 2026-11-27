@@ -81,6 +81,15 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
     select a tile to get an outline and a resize pill, tap it again and
     tap a spot to place it, drag to move, tiles look neutral while
     editing; available tiles sit in one card by category with a + badge.
+  * The lock screen has the Pixel shortcuts in the bottom corners: touch
+    and hold to switch, a short tap shakes and says to hold.
+  * Notifications on the lock screen: a full list next to the clock with
+    the Android 16 card layout, or app icons under the clock, with
+    hidden text when sensitive content is off.
+  * The notifications applet hands its list to the lock screen.
+  * Material contrast levels from material-color-utilities: palettes,
+    colour schemes and Plasma theme colours for Medium and High contrast.
+    Every M3 page reads the level and follows a change at once.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 
