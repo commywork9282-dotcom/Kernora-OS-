@@ -56,12 +56,11 @@ License: GPL-2+
 Comment: Kernora's own symbols in the Material Symbols Rounded style, drawn by
  tools/draw-symbols.
 
-Files: data/symbols/kernora_wallpaper_fill1_24px.svg
-Copyright: Google LLC
-           2026 Kernora Developers
+Files: data/icons/org.kernora.wallpaper.svg.in
+Copyright: 2019 The Android Open Source Project
 License: Apache-2.0
-Comment: The mountains are drawn by tools/draw-symbols; the cloud is the
- Material Symbols Rounded "cloud".
+Comment: The Wallpaper & style app icon of AOSP ThemePicker (ic_home and
+ icon_foreground), drawn on the Kernora accent colour.
 
 Files: data/clock-fonts/NanumBrushScript-Regular.ttf
 Copyright: 2010 NHN Corporation

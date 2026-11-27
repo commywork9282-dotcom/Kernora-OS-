@@ -109,76 +109,6 @@ def disc(radius: float) -> pathops.Path:
     return path
 
 
-CLOUD = (
-    (260, 800),
-    ((169, 800), (104.5, 737)), ((40, 674), (40, 583)), ((40, 505), (87, 444)), ((134, 383), (210, 366)),
-    ((235, 274), (310, 217)), ((385, 160), (480, 160)), ((597, 160), (678.5, 241.5)), ((760, 323), (760, 440)),
-    ((829, 448), (874.5, 499.5)), ((920, 551), (920, 620)), ((920, 695), (867.5, 747.5)), ((815, 800), (740, 800)),
-)
-BASE = 745.0
-PEAK = (390.0, 225.0)
-HILL = (700.0, 490.0)
-CORNER = 44.0
-CLOUD_SCALE = 0.36
-CLOUD_LEFT = 480.0
-CLOUD_TOP = 190.0
-GAP = 40.0
-GROW = 1.12
-
-
-def rounded_triangle(a: tuple[float, float], b: tuple[float, float], c: tuple[float, float]) -> pathops.Path:
-    la, lb, lc = math.dist(b, c), math.dist(a, c), math.dist(a, b)
-    perimeter = la + lb + lc
-    ix = (la * a[0] + lb * b[0] + lc * c[0]) / perimeter
-    iy = (la * a[1] + lb * b[1] + lc * c[1]) / perimeter
-    s = perimeter / 2
-    inradius = math.sqrt(s * (s - la) * (s - lb) * (s - lc)) / s
-    k = (inradius - CORNER) / inradius
-    inner = [(ix + (x - ix) * k, iy + (y - iy) * k) for x, y in (a, b, c)]
-    core = pathops.Path()
-    core.moveTo(*inner[0])
-    core.lineTo(*inner[1])
-    core.lineTo(*inner[2])
-    core.close()
-    edge = pathops.Path()
-    core.draw(edge.getPen())
-    edge.stroke(CORNER * 2, pathops.LineCap.ROUND_CAP, pathops.LineJoin.ROUND_JOIN, 4)
-    edge.convertConicsToQuads(0.25)
-    return pathops.op(core, edge, pathops.PathOp.UNION)
-
-
-def cloud() -> pathops.Path:
-    width = 880 * CLOUD_SCALE
-    height = 640 * CLOUD_SCALE
-    cx, cy = CLOUD_LEFT + width / 2, CLOUD_TOP + height / 2
-    move = lambda x, y: (cx + (x - 480) * CLOUD_SCALE, cy + (y - 480) * CLOUD_SCALE)
-    path = pathops.Path()
-    path.moveTo(*move(*CLOUD[0]))
-    for control, end in CLOUD[1:]:
-        path.quadTo(*move(*control), *move(*end))
-    path.lineTo(*move(*CLOUD[0]))
-    path.close()
-    return path
-
-
-def wallpaper() -> pathops.Path:
-    big = rounded_triangle((100, BASE), PEAK, (2 * PEAK[0] - 100, BASE))
-    little = rounded_triangle((2 * HILL[0] - 860, BASE), HILL, (860, BASE))
-    hills = pathops.op(big, little, pathops.PathOp.UNION)
-    halo = pathops.Path()
-    hills.draw(halo.getPen())
-    halo.stroke(GAP * 2, pathops.LineCap.ROUND_CAP, pathops.LineJoin.ROUND_JOIN, 4)
-    halo.convertConicsToQuads(0.25)
-    sky = pathops.op(cloud(), halo, pathops.PathOp.DIFFERENCE)
-    sky = pathops.op(sky, hills, pathops.PathOp.DIFFERENCE)
-    shape = pathops.op(hills, sky, pathops.PathOp.UNION)
-    left, top, right, bottom = shape.bounds
-    mx, my = (left + right) / 2, (top + bottom) / 2
-    out = pathops.Path()
-    shape.draw(TransformPen(out.getPen(), lambda x, y: (CENTER + GROW * (x - mx), CENTER + GROW * (y - my))))
-    return out
-
-
 def number(value: float) -> str:
     text = f"{value:.1f}".rstrip("0").rstrip(".")
     return "0" if text == "-0" else text
@@ -220,7 +150,6 @@ def main(argv: list[str]) -> int:
         "kernora_quick_share_fill1_24px.svg",
         pathops.op(disc(BADGE), glyph(INSET), pathops.PathOp.DIFFERENCE),
     )
-    write("kernora_wallpaper_fill1_24px.svg", wallpaper())
     return 0
 
 

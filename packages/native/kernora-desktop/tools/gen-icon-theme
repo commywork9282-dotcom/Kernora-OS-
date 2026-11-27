@@ -197,6 +197,15 @@ def main(argv: list[str]) -> int:
             link.symlink_to(f"{primary}.svg")
             linked += 1
 
+    if "org.kernora.wallpaper" in claimed:
+        raise SystemExit("duplicate icon name 'org.kernora.wallpaper'")
+    claimed["org.kernora.wallpaper"] = "apps"
+    palette = pathlib.Path(__file__).resolve().parent.parent / "data" / "icons" / "org.kernora.wallpaper.svg.in"
+    (apps / "org.kernora.wallpaper.svg").write_text(
+        palette.read_text(encoding="utf-8").replace("@ACCENT@", design.LIGHT["primary"]), encoding="utf-8"
+    )
+    written += 1
+
     directories = sorted(
         path.name for path in (output / "scalable").iterdir() if path.is_dir()
     )

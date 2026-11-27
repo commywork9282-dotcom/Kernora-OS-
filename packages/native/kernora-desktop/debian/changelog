@@ -96,8 +96,8 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
   * The date sits under the large clock and next to the small one like on
     Android 17: short weekday and month, weather icon and temperature.
   * The lock and login screens hide the clock while you type the password.
-  * Wallpaper & style gets a round app icon like the other Kernora apps:
-    mountains and a cloud.
+  * Wallpaper & style gets its Pixel app icon from AOSP: a white palette
+    with blue dots on the accent colour.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 
