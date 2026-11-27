@@ -56,6 +56,13 @@ License: GPL-2+
 Comment: Kernora's own symbols in the Material Symbols Rounded style, drawn by
  tools/draw-symbols.
 
+Files: data/symbols/kernora_wallpaper_fill1_24px.svg
+Copyright: Google LLC
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The mountains are drawn by tools/draw-symbols; the cloud is the
+ Material Symbols Rounded "cloud".
+
 Files: data/clock-fonts/NanumBrushScript-Regular.ttf
 Copyright: 2010 NHN Corporation
 License: OFL-1.1

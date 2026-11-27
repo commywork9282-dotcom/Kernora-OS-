@@ -440,55 +440,68 @@ Item {
 
         readonly property string clockFace: MClockStyle.validFace(clockStore.style)
         readonly property bool clockBoard: clockFace === "weather" && clockStore.large
+        readonly property var skyNow: MClockStyle.weather(weatherStore.nowTemperature, weatherStore.nowCode, weatherStore.nowDay, weatherStore.nowTime)
+        readonly property real clockFade: Math.max(0, 1 - 2 * reveal)
         MClock {
-            visible: lockScreen.clockBoard
+            visible: lockScreen.clockBoard && opacity > 0
             x: 28
             y: 28
             width: parent.width * (1 - lockScreen.split / 2) - 56
             height: parent.height - 28 - 48 - 56 - 24
-            opacity: 1 - lockScreen.reveal
+            opacity: lockScreen.clockFade
             face: "weather"
             now: lockScreen.now
             ticking: false
             colourId: clockStore.colour
             tone: clockStore.tone
-            weather: MClockStyle.weather(weatherStore.nowTemperature, weatherStore.nowCode, weatherStore.nowDay, weatherStore.nowTime)
+            weather: lockScreen.skyNow
             darkBackground: true
         }
         ColumnLayout {
             id: clock
-            visible: !lockScreen.clockBoard
+            visible: !lockScreen.clockBoard && opacity > 0
             readonly property real lockSpace: 48 + 56
             x: clockStore.large ? (parent.width * (1 - lockScreen.split / 2) - width) / 2 : 28
-            y: clockStore.large ? Math.max(24, (parent.height - lockSpace - height) / 2) * (1 - 0.6 * lockScreen.reveal) : 28
+            y: clockStore.large ? Math.max(24, (parent.height - lockSpace - height) / 2) : 28
             spacing: 0
-            scale: 1 - (clockStore.large ? 0.35 : 0.1) * lockScreen.reveal
-            transformOrigin: clockStore.large ? Item.Top : Item.TopLeft
-            MClock {
+            opacity: lockScreen.clockFade
+            scale: 1 - 0.08 * lockScreen.reveal
+            transformOrigin: clockStore.large ? Item.Center : Item.TopLeft
+            RowLayout {
                 Layout.alignment: clockStore.large ? Qt.AlignHCenter : Qt.AlignLeft
-                now: lockScreen.now
-                ticking: false
-                large: clockStore.large
-                face: lockScreen.clockFace
-                weather: MClockStyle.weather(weatherStore.nowTemperature, weatherStore.nowCode, weatherStore.nowDay, weatherStore.nowTime)
-                preset: clockStore.preset
-                round: clockStore.round
-                colourId: clockStore.colour
-                tone: clockStore.tone
-                darkBackground: true
+                spacing: 12
+                MClock {
+                    Layout.alignment: Qt.AlignVCenter
+                    now: lockScreen.now
+                    ticking: false
+                    large: clockStore.large
+                    face: lockScreen.clockFace
+                    weather: lockScreen.skyNow
+                    preset: clockStore.preset
+                    round: clockStore.round
+                    colourId: clockStore.colour
+                    tone: clockStore.tone
+                    darkBackground: true
+                }
+                MClockDate {
+                    Layout.alignment: Qt.AlignVCenter
+                    visible: !clockStore.large
+                    stacked: true
+                    now: lockScreen.now
+                    weather: lockScreen.skyNow
+                    ink: lockScreen.wallpaperInk
+                }
             }
-            Text {
-                Layout.alignment: clockStore.large ? Qt.AlignHCenter : Qt.AlignLeft
-                Layout.leftMargin: clockStore.large ? 0 : 6
-                text: lockScreen.now.toLocaleDateString(Qt.locale(), "dddd, d MMMM")
-                color: lockScreen.wallpaperInk
-                font.family: M3.typeface
-                font.pixelSize: 22
-                renderType: Text.QtRendering
+            MClockDate {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 27
+                visible: clockStore.large
+                now: lockScreen.now
+                weather: lockScreen.skyNow
+                ink: lockScreen.wallpaperInk
             }
             NoteShelf {
                 Layout.alignment: clockStore.large ? Qt.AlignHCenter : Qt.AlignLeft
-                Layout.leftMargin: clockStore.large ? 0 : 6
                 Layout.topMargin: 16
                 visible: lockScreen.shelfMode
                 notes: lockScreen.shownNotes
@@ -499,7 +512,7 @@ Item {
             x: 34
             y: parent.height - 120
             visible: lockScreen.shelfMode && lockScreen.clockBoard
-            opacity: 1 - lockScreen.reveal
+            opacity: lockScreen.clockFade
             notes: lockScreen.shownNotes
             ink: lockScreen.wallpaperInk
         }

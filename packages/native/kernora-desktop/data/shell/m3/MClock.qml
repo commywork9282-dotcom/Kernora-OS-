@@ -8,6 +8,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Shapes
 
 Item {
     id: clock
@@ -625,111 +626,279 @@ Item {
     Component {
         id: metroFace
 
-        Canvas {
+        Item {
             id: metro
 
-            readonly property real unit: clock.large ? clock.fontSize / 6.8 : clock.fontSize / 10
-            readonly property real glyphWidth: 4.6
-            readonly property real glyphHeight: 8
-            readonly property real space: 0.7
-            readonly property real lane: 0.62
-            readonly property real pad: 0.2
-            readonly property var lanes: clock.tones.lanes
-            readonly property string shown: clock.digits
+            readonly property real glyph: clock.large ? clock.fontSize * 1.176 : clock.fontSize * 0.93
+            readonly property real cell: 0.5714
+            readonly property real stroke: 0.15
+            readonly property real columnGap: 0.045
+            readonly property real rowGap: 0.05
+            readonly property real letterGap: 0.11
+            readonly property string shown: clock.large ? clock.digits
+                : (clock.hours.charAt(0) === "0" ? clock.hours.slice(1) : clock.hours) + clock.minutes
+            readonly property var colours: clock.tones.lanes.map(c => clock.tint(c))
 
-            implicitWidth: (clock.large ? glyphWidth * 2 + space : glyphWidth * 4 + space * 4.5) * unit + pad * 2 * unit
-            implicitHeight: (clock.large ? glyphHeight * 2 + space : glyphHeight) * unit + pad * 2 * unit
-
-            onShownChanged: requestPaint()
-            onLanesChanged: requestPaint()
-            onUnitChanged: requestPaint()
-            onWidthChanged: requestPaint()
-            onHeightChanged: requestPaint()
-
-            Connections {
-                target: clock
-                function onMonoChanged(): void {
-                    metro.requestPaint();
-                }
-                function onColourChanged(): void {
-                    metro.requestPaint();
-                }
+            function widthOf(digit: string): real {
+                return digit === "1" ? 2 * (cell / 2) - stroke : cell;
             }
 
-            function glyph(digit: string): var {
-                const L = (x1, y1, x2, y2) => ({ line: true, x1: x1, y1: y1, x2: x2, y2: y2 });
-                const A = (cx, cy, r, start, sweep) => ({ line: false, cx: cx, cy: cy, r: r, start: start, sweep: sweep });
-                switch (digit) {
-                case "0":
-                    return [[L(0.5, 2.3, 0.5, 5.7), A(2.3, 5.7, 1.8, 180, -180), L(4.1, 5.7, 4.1, 2.3), A(2.3, 2.3, 1.8, 0, -180)]];
-                case "1":
-                    return [[L(1.2, 1.8, 2.9, 0.5), L(2.9, 0.5, 2.9, 7.5)]];
-                case "2":
-                    return [[A(2.3, 2.3, 1.8, 180, 225), L(3.57, 3.57, 0.5, 7.5), L(0.5, 7.5, 4.1, 7.5)]];
-                case "3":
-                    return [[A(2.3, 2.25, 1.75, 200, 250), A(2.3, 5.75, 1.75, 270, 250)]];
-                case "4":
-                    return [[L(3.4, 7.5, 3.4, 0.5), L(3.4, 0.5, 0.5, 5.4), L(0.5, 5.4, 4.1, 5.4)]];
-                case "5":
-                    return [[L(4.1, 0.5, 0.5, 0.5), L(0.5, 0.5, 0.5, 3.85), L(0.5, 3.85, 2.3, 3.85), A(2.3, 5.67, 1.82, 270, 210)]];
-                case "6":
-                    return [[A(2.3, 2.3, 1.8, 315, -135), L(0.5, 2.3, 0.5, 5.7), A(2.3, 5.7, 1.8, 180, -360)]];
-                case "7":
-                    return [[L(0.5, 0.5, 4.1, 0.5), L(4.1, 0.5, 1.6, 7.5)]];
-                case "8":
-                    return [[A(2.3, 2.25, 1.75, 90, 360)], [A(2.3, 5.75, 1.75, 270, 360)]];
-                case "9":
-                    return [[A(2.3, 2.3, 1.8, 0, 360), L(4.1, 2.3, 4.1, 5.7), A(2.3, 5.7, 1.8, 0, 135)]];
+            readonly property real lineWidth: {
+                let total = 0;
+                for (let i = 0; i < shown.length; ++i) {
+                    total += widthOf(shown.charAt(i)) + (i > 0 ? letterGap : 0);
                 }
-                return [];
+                return total;
             }
 
-            function strokeSegment(ctx: var, segment: var, offset: real, ox: real, oy: real): void {
-                const u = unit;
-                ctx.beginPath();
-                if (segment.line) {
-                    const dx = segment.x2 - segment.x1;
-                    const dy = segment.y2 - segment.y1;
-                    const length = Math.max(0.0001, Math.sqrt(dx * dx + dy * dy));
-                    const nx = dy / length * offset;
-                    const ny = -dx / length * offset;
-                    ctx.moveTo(ox + (segment.x1 + nx) * u, oy + (segment.y1 + ny) * u);
-                    ctx.lineTo(ox + (segment.x2 + nx) * u, oy + (segment.y2 + ny) * u);
-                } else {
-                    const r = segment.r + offset * (segment.sweep > 0 ? 1 : -1);
-                    const a0 = segment.start * Math.PI / 180;
-                    const a1 = (segment.start + segment.sweep) * Math.PI / 180;
-                    ctx.arc(ox + segment.cx * u, oy + segment.cy * u, r * u, a0, a1, segment.sweep < 0);
-                }
-                ctx.stroke();
-            }
+            implicitWidth: (clock.large ? 2 * cell + columnGap : lineWidth) * glyph
+            implicitHeight: (clock.large ? 2 + rowGap : 1) * glyph
 
-            onPaint: {
-                const ctx = getContext("2d");
-                ctx.reset();
-                ctx.lineCap = "butt";
-                ctx.lineWidth = unit * lane;
-                const text = shown;
-                const colours = lanes.map(c => clock.tint(c));
-                for (let i = 0; i < text.length; ++i) {
-                    let ox = pad * unit;
-                    let oy = pad * unit;
-                    if (clock.large) {
-                        ox += (i % 2) * (glyphWidth + space) * unit;
-                        oy += Math.floor(i / 2) * (glyphHeight + space) * unit;
-                    } else {
-                        ox += (i * (glyphWidth + space) + (i >= 2 ? space * 1.5 : 0)) * unit;
+            readonly property var paths: {
+                const out = [["", "", ""], ["", "", ""]];
+                const g = glyph;
+                const W = cell;
+                const S = stroke;
+                const R = W / 2;
+                const cx = W / 2;
+                const e = 0.6 / Math.max(1, g);
+                const L = 0;
+                const M = 1;
+                const D = 2;
+                let ox = 0;
+                let oy = 0;
+                let layer = 0;
+                const f = v => v.toFixed(2);
+                const pt = (x, y) => f(ox + x * g) + " " + f(oy + y * g);
+                const poly = (points, tone) => {
+                    let area = 0;
+                    for (let i = 0; i < points.length; ++i) {
+                        const a = points[i];
+                        const b = points[(i + 1) % points.length];
+                        area += a[0] * b[1] - b[0] * a[1];
                     }
-                    let counter = 0;
-                    for (const stroke of glyph(text.charAt(i))) {
-                        for (const segment of stroke) {
-                            ctx.strokeStyle = colours[counter % 3];
-                            strokeSegment(ctx, segment, lane / 2, ox, oy);
-                            ctx.strokeStyle = colours[(counter + 1) % 3];
-                            strokeSegment(ctx, segment, -lane / 2, ox, oy);
-                            counter += 1;
+                    const list = area < 0 ? points.slice().reverse() : points;
+                    out[layer][tone] += "M " + list.map(p => pt(p[0], p[1])).join(" L ") + " Z ";
+                };
+                const V = (x, y0, y1, left, right) => {
+                    poly([[x, y0 - e], [x + S / 2 + e / 2, y0 - e], [x + S / 2 + e / 2, y1 + e], [x, y1 + e]], left);
+                    poly([[x + S / 2 - e / 2, y0 - e], [x + S, y0 - e], [x + S, y1 + e], [x + S / 2 - e / 2, y1 + e]], right);
+                };
+                const H = (y, x0, x1, top, bottom) => {
+                    poly([[x0 - e, y], [x1 + e, y], [x1 + e, y + S / 2 + e / 2], [x0 - e, y + S / 2 + e / 2]], top);
+                    poly([[x0 - e, y + S / 2 - e / 2], [x1 + e, y + S / 2 - e / 2], [x1 + e, y + S], [x0 - e, y + S]], bottom);
+                };
+                const sector = (cx0, cy0, inner, outer, a0, a1, tone) => {
+                    const t0 = a0 * Math.PI / 180;
+                    const t1 = a1 * Math.PI / 180;
+                    const at = (r, t) => pt(cx0 + r * Math.cos(t), cy0 + r * Math.sin(t));
+                    const big = a1 - a0 > 180 ? 1 : 0;
+                    out[layer][tone] += "M " + at(outer, t0) + " A " + f(outer * g) + " " + f(outer * g) + " 0 " + big + " 1 " + at(outer, t1)
+                        + " L " + at(inner, t1) + " A " + f(inner * g) + " " + f(inner * g) + " 0 " + big + " 0 " + at(inner, t0) + " Z ";
+                };
+                const A = (cx0, cy0, a0, a1, outerTone, innerTone) => {
+                    const pad = e / (R - S / 2) * 180 / Math.PI;
+                    sector(cx0, cy0, R - S / 2 - e / 2, R, a0 - pad, a1 + pad, outerTone);
+                    sector(cx0, cy0, R - S, R - S / 2 + e / 2, a0 - pad, a1 + pad, innerTone);
+                };
+                const lanePoly = (x0, y0, dx, dy, nx, ny, o0, o1, startY, endY, perpendicularStart, tone) => {
+                    const corner = (o, toY, base) => {
+                        const px = x0 + nx * o;
+                        const py = y0 + ny * o;
+                        if (!base) {
+                            const t = (toY - py) / dy;
+                            return [px + dx * t, py + dy * t];
                         }
+                        return [px, py];
+                    };
+                    const a = perpendicularStart ? corner(o0, 0, true) : corner(o0, startY, false);
+                    const b = perpendicularStart ? corner(o1, 0, true) : corner(o1, startY, false);
+                    const c = corner(o1, endY, false);
+                    const d = corner(o0, endY, false);
+                    poly([[a[0] - dx * e, a[1] - dy * e], [b[0] - dx * e, b[1] - dy * e], [c[0] + dx * e, c[1] + dy * e], [d[0] + dx * e, d[1] + dy * e]], tone);
+                };
+                const Diagonal = (x0, y0, angle, startY, endY, perpendicularStart, outerTone, innerTone) => {
+                    const t = angle * Math.PI / 180;
+                    const dx = -Math.sin(t);
+                    const dy = Math.cos(t);
+                    const nx = Math.cos(t);
+                    const ny = Math.sin(t);
+                    lanePoly(x0, y0, dx, dy, nx, ny, -e / 2, S / 2, startY, endY, perpendicularStart, outerTone);
+                    lanePoly(x0, y0, dx, dy, nx, ny, -S / 2, e / 2, startY, endY, perpendicularStart, innerTone);
+                };
+
+                const draw = digit => {
+                    layer = 0;
+                    switch (digit) {
+                    case "0":
+                        V(0, R, 1 - R, D, L);
+                        V(W - S, R, 1 - R, D, L);
+                        A(cx, R, 180, 270, M, L);
+                        A(cx, R, 270, 360, M, L);
+                        A(cx, 1 - R, 0, 90, L, D);
+                        A(cx, 1 - R, 90, 180, L, D);
+                        break;
+                    case "1":
+                        V(R - S, 0, (1 - S) / 2, L, D);
+                        V(R - S, (1 - S) / 2, 1 - S, D, L);
+                        H(1 - S, 0, R - S / 2, L, M);
+                        H(1 - S, R - S / 2, 2 * R - S, M, L);
+                        layer = 1;
+                        A(0, 0, 0, 45, D, L);
+                        A(0, 0, 45, 90, L, D);
+                        break;
+                    case "2": {
+                        const bend = 39;
+                        const rc = R - S / 2;
+                        const t = bend * Math.PI / 180;
+                        A(cx, R, 180, 270, M, L);
+                        A(cx, R, 270, 360, L, D);
+                        A(cx, R, 0, bend, D, L);
+                        Diagonal(cx + rc * Math.cos(t), R + rc * Math.sin(t), bend, 0, 1 - S, true, M, L);
+                        H(1 - S, 0, cx, L, M);
+                        H(1 - S, cx, W, M, L);
+                        break;
                     }
+                    case "3":
+                        A(cx, R, 180, 270, M, L);
+                        A(cx, R, 270, 360, D, L);
+                        A(cx, R, 0, 90, L, M);
+                        layer = 1;
+                        A(cx, 1 - R, 270, 360, L, D);
+                        A(cx, 1 - R, 0, 90, M, L);
+                        A(cx, 1 - R, 90, 180, L, M);
+                        break;
+                    case "4": {
+                        const bar = 0.62;
+                        const slant = 23.7;
+                        const half = S / (2 * Math.cos(slant * Math.PI / 180));
+                        Diagonal(cx + S - half, 0, slant, 0, bar, false, D, L);
+                        H(bar, 0, cx, L, M);
+                        H(bar, cx + S, W, M, L);
+                        V(cx, bar, 1, D, L);
+                        layer = 1;
+                        V(cx, 0, bar, L, D);
+                        break;
+                    }
+                    case "5":
+                        H(0, 0, cx, L, L);
+                        H(0, cx, W, M, M);
+                        V(0, S, 0.256, D, D);
+                        V(0, 0.256, 0.361, L, L);
+                        H(0.567 - R, S, cx, M, D);
+                        A(cx, 0.567, 270, 360, D, L);
+                        V(W - S, 0.567, 1 - R, M, L);
+                        A(cx, 1 - R, 0, 90, L, M);
+                        A(cx, 1 - R, 90, 180, L, M);
+                        break;
+                    case "6":
+                        A(cx, R, 180, 270, M, L);
+                        A(cx, R, 270, 360, M, L);
+                        V(0, R, 1 - R, L, M);
+                        layer = 1;
+                        A(cx, 1 - R, 180, 270, M, L);
+                        A(cx, 1 - R, 270, 360, M, L);
+                        A(cx, 1 - R, 0, 90, L, D);
+                        A(cx, 1 - R, 90, 180, L, D);
+                        break;
+                    case "7": {
+                        const slant = 19;
+                        const half = S / (2 * Math.cos(slant * Math.PI / 180));
+                        const middle = (S + 1) / 2;
+                        H(0, 0, cx, L, M);
+                        H(0, cx, W, M, L);
+                        Diagonal(W - half, S, slant, S, middle, false, D, L);
+                        Diagonal(W - half, S, slant, middle, 1, false, L, M);
+                        break;
+                    }
+                    case "8":
+                        A(cx, R, 180, 270, M, L);
+                        A(cx, R, 270, 360, L, D);
+                        A(cx, R, 0, 90, D, L);
+                        A(cx, R, 90, 180, L, M);
+                        layer = 1;
+                        A(cx, 1 - R, 180, 270, L, M);
+                        A(cx, 1 - R, 270, 360, M, L);
+                        A(cx, 1 - R, 0, 90, L, D);
+                        A(cx, 1 - R, 90, 180, D, L);
+                        break;
+                    case "9":
+                        V(W - S, R, 1 - R, M, L);
+                        A(cx, 1 - R, 0, 90, M, L);
+                        A(cx, 1 - R, 90, 180, M, L);
+                        layer = 1;
+                        A(cx, R, 0, 90, M, L);
+                        A(cx, R, 90, 180, M, L);
+                        A(cx, R, 180, 270, L, D);
+                        A(cx, R, 270, 360, L, D);
+                        break;
+                    }
+                };
+
+                let x = 0;
+                for (let i = 0; i < shown.length; ++i) {
+                    const digit = shown.charAt(i);
+                    const width = widthOf(digit);
+                    if (clock.large) {
+                        ox = ((i % 2) * (W + columnGap) + (W - width) / 2) * g;
+                        oy = Math.floor(i / 2) * (1 + rowGap) * g;
+                    } else {
+                        ox = x * g;
+                        oy = 0;
+                        x += width + letterGap;
+                    }
+                    draw(digit);
+                }
+                return out;
+            }
+
+            Shape {
+                anchors.fill: parent
+                layer.enabled: true
+                layer.samples: 8
+                layer.smooth: true
+
+                ShapePath {
+                    fillColor: metro.colours[0]
+                    strokeColor: "transparent"
+                    strokeWidth: -1
+                    fillRule: ShapePath.WindingFill
+                    PathSvg { path: metro.paths[0][0] }
+                }
+                ShapePath {
+                    fillColor: metro.colours[1]
+                    strokeColor: "transparent"
+                    strokeWidth: -1
+                    fillRule: ShapePath.WindingFill
+                    PathSvg { path: metro.paths[0][1] }
+                }
+                ShapePath {
+                    fillColor: metro.colours[2]
+                    strokeColor: "transparent"
+                    strokeWidth: -1
+                    fillRule: ShapePath.WindingFill
+                    PathSvg { path: metro.paths[0][2] }
+                }
+                ShapePath {
+                    fillColor: metro.colours[0]
+                    strokeColor: "transparent"
+                    strokeWidth: -1
+                    fillRule: ShapePath.WindingFill
+                    PathSvg { path: metro.paths[1][0] }
+                }
+                ShapePath {
+                    fillColor: metro.colours[1]
+                    strokeColor: "transparent"
+                    strokeWidth: -1
+                    fillRule: ShapePath.WindingFill
+                    PathSvg { path: metro.paths[1][1] }
+                }
+                ShapePath {
+                    fillColor: metro.colours[2]
+                    strokeColor: "transparent"
+                    strokeWidth: -1
+                    fillRule: ShapePath.WindingFill
+                    PathSvg { path: metro.paths[1][2] }
                 }
             }
         }

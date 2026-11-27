@@ -90,27 +90,46 @@ Item {
             x: large ? (parent.width - width) / 2 : 28 * s
             y: large ? Math.max(24 * s, (parent.height - (48 + 56) * s - height) / 2) : 28 * s
 
-            MClock {
+            Row {
                 x: clockColumn.large ? (clockColumn.width - width) / 2 : 0
-                now: preview.now
-                ticking: false
-                large: clockColumn.large
-                face: preview.spec.face || "flex"
-                weather: preview.spec.weather || null
-                fontSize: (clockColumn.large ? 150 : 86) * clockColumn.s
-                preset: preview.spec.preset
-                round: preview.spec.round
-                colourId: preview.spec.colour
-                tone: preview.spec.tone
-                darkBackground: true
+                spacing: 12 * clockColumn.s
+
+                MClock {
+                    anchors.verticalCenter: parent.verticalCenter
+                    now: preview.now
+                    ticking: false
+                    large: clockColumn.large
+                    face: preview.spec.face || "flex"
+                    weather: preview.spec.weather || null
+                    fontSize: (clockColumn.large ? 150 : 86) * clockColumn.s
+                    preset: preview.spec.preset
+                    round: preview.spec.round
+                    colourId: preview.spec.colour
+                    tone: preview.spec.tone
+                    darkBackground: true
+                }
+                MClockDate {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !clockColumn.large
+                    stacked: true
+                    factor: clockColumn.s
+                    now: preview.now
+                    weather: preview.spec.weather || null
+                    ink: preview.ink
+                }
             }
-            Text {
-                x: clockColumn.large ? (clockColumn.width - width) / 2 : 6 * clockColumn.s
-                text: preview.now.toLocaleDateString(Qt.locale(), "dddd, d MMMM")
-                color: preview.ink
-                font.family: M3.typeface
-                font.pixelSize: Math.max(1, Math.round(22 * preview.scaleFactor))
-                renderType: Text.QtRendering
+            Item {
+                width: 1
+                height: 27 * clockColumn.s
+                visible: clockColumn.large
+            }
+            MClockDate {
+                x: (clockColumn.width - width) / 2
+                visible: clockColumn.large
+                factor: clockColumn.s
+                now: preview.now
+                weather: preview.spec.weather || null
+                ink: preview.ink
             }
         }
 

@@ -90,6 +90,14 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
   * Material contrast levels from material-color-utilities: palettes,
     colour schemes and Plasma theme colours for Medium and High contrast.
     Every M3 page reads the level and follows a change at once.
+  * The Metro clock is drawn again like on a Pixel: two tight lanes per
+    stroke, concentric arcs, square cuts with three tones and no seams;
+    the small clock drops the hour's leading zero.
+  * The date sits under the large clock and next to the small one like on
+    Android 17: short weekday and month, weather icon and temperature.
+  * The lock and login screens hide the clock while you type the password.
+  * Wallpaper & style gets a round app icon like the other Kernora apps:
+    mountains and a cloud.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 

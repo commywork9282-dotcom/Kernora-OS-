@@ -269,13 +269,15 @@ Rectangle {
     }
     readonly property bool clockBoard: clockSpec.face === "weather" && clockSpec.large
 
+    readonly property real clockFade: Math.max(0, 1 - 2 * reveal) * (1 - exit)
+
     MClock {
-        visible: root.clockBoard
+        visible: root.clockBoard && opacity > 0
         x: 28
         y: 28
         width: parent.width - 56
         height: parent.height - 28 - 48 - 56 - 24
-        opacity: (1 - root.reveal) * (1 - root.exit)
+        opacity: root.clockFade
         face: "weather"
         now: root.now
         ticking: false
@@ -285,35 +287,43 @@ Rectangle {
     }
 
     ColumnLayout {
-        visible: !root.clockBoard
+        visible: !root.clockBoard && opacity > 0
         readonly property real lockSpace: 48 + 56
         x: root.clockSpec.large ? (parent.width - width) / 2 : 28
-        y: root.clockSpec.large ? Math.max(24, (parent.height - lockSpace - height) / 2) * (1 - 0.6 * root.reveal) : 28
+        y: root.clockSpec.large ? Math.max(24, (parent.height - lockSpace - height) / 2) : 28
         spacing: 0
-        scale: 1 - (root.clockSpec.large ? 0.35 : 0.1) * root.reveal
-        transformOrigin: root.clockSpec.large ? Item.Top : Item.TopLeft
-        opacity: 1 - root.exit
-        transform: Translate { y: -64 * root.exit }
-        MClock {
+        scale: 1 - 0.08 * root.reveal
+        transformOrigin: root.clockSpec.large ? Item.Center : Item.TopLeft
+        opacity: root.clockFade
+        RowLayout {
             Layout.alignment: root.clockSpec.large ? Qt.AlignHCenter : Qt.AlignLeft
-            now: root.now
-            ticking: false
-            large: root.clockSpec.large
-            face: root.clockSpec.face
-            preset: root.clockSpec.preset
-            round: root.clockSpec.round
-            colourId: root.clockSpec.colour
-            tone: root.clockSpec.tone
-            darkBackground: true
+            spacing: 12
+            MClock {
+                Layout.alignment: Qt.AlignVCenter
+                now: root.now
+                ticking: false
+                large: root.clockSpec.large
+                face: root.clockSpec.face
+                preset: root.clockSpec.preset
+                round: root.clockSpec.round
+                colourId: root.clockSpec.colour
+                tone: root.clockSpec.tone
+                darkBackground: true
+            }
+            MClockDate {
+                Layout.alignment: Qt.AlignVCenter
+                visible: !root.clockSpec.large
+                stacked: true
+                now: root.now
+                ink: M3.darkScheme.surfaceContent
+            }
         }
-        Text {
-            Layout.alignment: root.clockSpec.large ? Qt.AlignHCenter : Qt.AlignLeft
-            Layout.leftMargin: root.clockSpec.large ? 0 : 6
-            text: root.now.toLocaleDateString(Qt.locale(), "dddd, d MMMM")
-            color: M3.darkScheme.surfaceContent
-            font.family: "Google Sans Flex"
-            font.pixelSize: 22
-            renderType: Text.QtRendering
+        MClockDate {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.topMargin: 27
+            visible: root.clockSpec.large
+            now: root.now
+            ink: M3.darkScheme.surfaceContent
         }
     }
 

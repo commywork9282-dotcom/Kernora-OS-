@@ -495,6 +495,7 @@ APP_ICONS: list[tuple[str, bool, list[str]]] = [
     ("kernora_quick_share", False, ["org.kernora.quickshare", "org.kernora.share"]),
     ("android", False, ["org.kernora.android", "waydroid"]),
     ("apk_install", True, ["org.kernora.apkinstaller"]),
+    ("kernora_wallpaper", True, ["org.kernora.wallpaper"]),
 ]
 
 
@@ -525,10 +526,12 @@ def contexts() -> list[str]:
     return sorted(seen)
 
 
-OWN = {"kernora_quick_share", "kernora_tiles_edit"}
+OWN = {"kernora_quick_share", "kernora_tiles_edit", "kernora_wallpaper"}
 
 
 def credit(symbol: str) -> str:
+    if symbol == "kernora_wallpaper":
+        return 'Kernora symbol "kernora_wallpaper" with the Material Symbols Rounded "cloud", Apache-2.0'
     if symbol in OWN:
         return f'Kernora symbol "{symbol}", GPL-2.0-or-later'
     return f'Material Symbols Rounded "{symbol}", Apache-2.0'
