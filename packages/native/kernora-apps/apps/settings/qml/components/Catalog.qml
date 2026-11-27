@@ -16,7 +16,7 @@ QtObject {
         { id: "display", title: i18n("Display & brightness"), subtitle: i18n("Brightness, Night Light, resolution, scale"), icon: "preferences-desktop-display", accent: 1, page: "DisplayPage.qml" },
         { id: "sound", title: i18n("Sound"), subtitle: i18n("Volume, output, microphone"), icon: "preferences-desktop-sound", accent: 1, page: "SoundPage.qml" },
         { id: "notifications", title: i18n("Notifications"), subtitle: i18n("Do Not Disturb, pop-ups, history"), icon: "preferences-desktop-notification", accent: 4, page: "NotificationsPage.qml" },
-        { id: "appearance", title: i18n("Wallpaper & style"), subtitle: i18n("Colours, themed icons, clock"), icon: "preferences-desktop-wallpaper", accent: 5, page: "", app: "kernora-wallpaper" },
+        { id: "appearance", title: i18n("Wallpaper & style"), subtitle: i18n("Colours, themed icons, clock"), icon: "preferences-desktop-wallpaper", appIcon: "org.kernora.wallpaper", accent: 5, page: "", app: "kernora-wallpaper" },
         { id: "apps", title: i18n("Apps"), subtitle: i18n("Default apps, startup apps"), icon: "view-app-grid", accent: 2, page: "AppsPage.qml" },
         { id: "android", title: i18n("Android apps"), subtitle: i18n("APK files, Google Play"), icon: "kernora-android", accent: 2, page: "AndroidPage.qml" },
         { id: "power", title: i18n("Battery & power"), subtitle: i18n("Power mode, screen timeout, sleep"), icon: "preferences-system-power-management", accent: 3, page: "PowerPage.qml" },
@@ -120,11 +120,11 @@ QtObject {
         ];
         const entries = [];
         for (const c of categories) {
-            entries.push({ title: c.title, section: "", category: c.id, page: "", icon: c.icon, accent: c.accent, keywords: c.subtitle });
+            entries.push({ title: c.title, section: "", category: c.id, page: "", icon: c.icon, appIcon: c.appIcon || "", accent: c.accent, keywords: c.subtitle });
         }
         for (const row of rows) {
             const c = category(row[1]);
-            entries.push({ title: row[0], section: c.title, category: row[1], page: row[2], icon: c.icon, accent: c.accent, keywords: row[3] });
+            entries.push({ title: row[0], section: c.title, category: row[1], page: row[2], icon: c.icon, appIcon: c.appIcon || "", accent: c.accent, keywords: row[3] });
         }
         return entries;
     }

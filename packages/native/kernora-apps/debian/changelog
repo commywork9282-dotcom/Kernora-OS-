@@ -42,7 +42,8 @@ kernora-apps (1.1.97) UNRELEASED; urgency=medium
   * What's new tells about the lock screen shortcuts, notifications and
     color contrast.
   * The Color contrast preview keeps the phone size of the Android page.
-  * Wallpaper & style uses its own app icon.
+  * Wallpaper & style uses its own app icon, also in the Settings list
+    and search, in the theme colour.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 

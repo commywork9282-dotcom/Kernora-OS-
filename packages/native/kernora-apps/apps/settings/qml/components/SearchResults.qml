@@ -67,9 +67,11 @@ FocusScope {
         QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
 
         delegate: NavigationItem {
+            id: result
             required property var modelData
             required property int index
             width: ListView.view.width
+            leading: modelData.appIcon ? appIconLeading : null
             title: modelData.title
             subtitle: modelData.section.length > 0 ? modelData.section : i18n("Section")
             icon: modelData.icon
@@ -77,6 +79,19 @@ FocusScope {
             current: ListView.isCurrentItem && list.activeFocus
             onClicked: root.activated(modelData)
             Keys.onReturnPressed: root.activated(modelData)
+
+            Component {
+                id: appIconLeading
+                Item {
+                    implicitWidth: 36
+                    implicitHeight: 36
+                    AppIcon {
+                        anchors.centerIn: parent
+                        size: 40
+                        name: result.modelData.appIcon
+                    }
+                }
+            }
         }
         Keys.onReturnPressed: {
             if (currentIndex >= 0) {
