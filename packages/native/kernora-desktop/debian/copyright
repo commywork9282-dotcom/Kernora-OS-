@@ -59,8 +59,8 @@ Comment: Kernora's own symbols in the Material Symbols Rounded style, drawn by
 Files: data/icons/org.kernora.wallpaper.svg.in
 Copyright: 2019 The Android Open Source Project
 License: Apache-2.0
-Comment: The Wallpaper & style app icon of AOSP ThemePicker (ic_home and
- icon_foreground), drawn on the Kernora accent colour.
+Comment: The palette of the Wallpaper & style app icon of AOSP ThemePicker
+ (icon_foreground), drawn in the Kernora theme colours.
 
 Files: data/clock-fonts/NanumBrushScript-Regular.ttf
 Copyright: 2010 NHN Corporation
