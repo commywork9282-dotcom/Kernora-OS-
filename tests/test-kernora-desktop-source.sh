@@ -1628,6 +1628,15 @@ grep -Fxq 'data/folderview/HomeOptions.qml usr/share/plasma/plasmoids/org.kde.de
   && grep -Fq '"kernora-settings --fullscreen "' "$data_root/folderview/HomeOptions.qml" \
   && grep -Fq 'property bool edgeBack: false' "$data_root/ui/Page.qml" \
   || fail "the Android home menu is missing"
+grep -Fxq 'data/folderview/SpringLoaded.qml usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui' "$package_root/debian/kernora-desktop.install" \
+  && grep -Fq 'return (1 - 0.35 / (0.35 + value)) / (1 - 0.35 / 1.35);' "$data_root/folderview/SpringLoaded.qml" \
+  && grep -Fq 'readonly property real springShift: shrunkTop - height * (1 - springScale) / 2' "$data_root/folderview/SpringLoaded.qml" \
+  && grep -Fq 'opacity: 0.2 * Math.max(0, spring.linear)' "$data_root/folderview/SpringLoaded.qml" \
+  && grep -Fq 'const duration = spring.motionMs(285);' "$data_root/folderview/SpringLoaded.qml" \
+  && grep -Fq 'value: main.homeScale * spring.pageScale' "$data_root/folderview/FolderView.qml" \
+  && grep -Fq 'main.springBegin(pressedItem, mouse.x, mouse.y);' "$data_root/folderview/FolderView.qml" \
+  && grep -Fq 'dir.drop(target, springDrop, row, root.isContainment && !Plasmoid.immutable);' "$data_root/folderview/FolderView.qml" \
+  || fail "dragging a desktop icon does not open the Pixel drag screen"
 grep -Fxq 'generated/picker/* usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/picker' "$package_root/debian/kernora-desktop.install" \
   && grep -Fxq 'data/folderview/HomeGrid.js usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui' "$package_root/debian/kernora-desktop.install" \
   && grep -Fq 'cp data/folderview/picker/*.qml data/explorer/WidgetPreview.qml' "$package_root/debian/rules" \

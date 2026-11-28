@@ -94,6 +94,15 @@ Comment: The long-press shortcut popup, its placement, arrow, animations and
  the press, hold and pre-drag behaviour are ported from Launcher3
  (ArrowPopup, PopupContainer, CheckLongPressHelper and DragView).
 
+Files: data/folderview/SpringLoaded.qml
+Copyright: 2021-2026 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The drag screen for desktop icons (the shrunk page, its frame, the
+ scrim, the drop outline and the Remove button with its drop animation) is
+ ported from Launcher3 (SpringLoadedState, DropTargetBar, ButtonDropTarget,
+ DeleteDropTarget, CellLayout and DragLayer).
+
 Files: data/clock-fonts/NanumBrushScript-Regular.ttf
 Copyright: 2010 NHN Corporation
 License: OFL-1.1

@@ -84,6 +84,7 @@ FocusScope {
         if (!main.dragging && main.iconDragging) {
             main.iconDragging = false;
             dir.clearSelection();
+            spring.finish();
         }
     }
     onHoldsIconsChanged: {
@@ -137,8 +138,106 @@ FocusScope {
     Binding {
         target: main.homeView ? root.appletsLayout : null
         property: "scale"
-        value: main.homeScale
+        value: main.homeScale * spring.pageScale
         when: target !== null
+    }
+
+    Translate {
+        id: springShift
+        y: spring.pageShift
+    }
+
+    property Item springItem: null
+    property int springRow: -1
+    property bool springHidden: false
+
+    Binding {
+        target: main.springItem
+        property: "opacity"
+        value: 0
+        when: main.springItem !== null && (spring.holding || main.springHidden)
+    }
+
+    Timer {
+        id: springReveal
+        interval: 5000
+        onTriggered: main.springHidden = false
+    }
+
+    Connections {
+        target: dir
+        function onRowsRemoved() {
+            main.springHidden = false;
+        }
+    }
+
+    function springBegin(item: Item, x: real, y: real): void {
+        if (!main.homeView || !item || !item.iconArea || !root.appletsLayout) {
+            return;
+        }
+        const url = String(item.itemUrl);
+        const entry = main.heldEntry && main.heldEntry.url === url ? main.heldEntry : null;
+        const info = entry ? entry.info : null;
+        const app = info ? Boolean(info.app || info.group) : url.endsWith(".desktop");
+        const icon = item.iconArea;
+        const mapped = icon.mapToItem(spring, 0, 0, icon.width, icon.height);
+        const iconRect = Qt.rect(mapped.x + (mapped.width - icon.width) / 2, mapped.y + (mapped.height - icon.height) / 2,
+                                 icon.width, icon.height);
+        root.appletsLayout.transform = [springShift];
+        main.springItem = item;
+        main.springHidden = false;
+        main.springRow = positioner.map(item.index);
+        spring.begin(url,
+                     app ? i18ndc("kernora-ui", "drop target that takes a widget off the home screen", "Remove") : i18nd("kernora-ui", "Move to trash"),
+                     app ? "window-close" : "user-trash",
+                     app ? i18nd("kernora-ui", "Item removed.") : i18nd("kernora-ui", "Item moved to trash."),
+                     icon.source, iconRect, listener.mapToItem(spring, x, y));
+    }
+
+    function springCell(x: real, y: real): var {
+        if (!spring.armed || main.springRow < 0 || !root.appletsLayout
+                || gridView.effectiveLayoutDirection === Qt.RightToLeft) {
+            return null;
+        }
+        const dropPos = main.mapToItem(gridView.contentItem, x, y);
+        const over = main.dropItemAt(dropPos);
+        if (over !== -1 && over !== main.springRow) {
+            return null;
+        }
+        const offset = dir.dragCursorOffset(main.springRow);
+        if (offset.x === -1) {
+            return null;
+        }
+        const rows = gridView.flow === GridView.FlowLeftToRight;
+        const perStripe = Math.floor(rows ? gridView.width / gridView.cellWidth : gridView.height / gridView.cellHeight);
+        const itemX = dropPos.x + offset.x + (listener.dragX % gridView.cellWidth) + (gridView.cellWidth / 2);
+        const itemY = dropPos.y + offset.y + (listener.dragY % gridView.cellHeight) + gridView.verticalDropHitscanOffset;
+        const col = Math.floor(itemX / gridView.cellWidth);
+        const row = Math.floor(itemY / gridView.cellHeight);
+        if (col < 0 || row < 0 || (rows ? col : row) >= perStripe
+                || (col + 1) * gridView.cellWidth > gridView.width + 0.5
+                || (row + 1) * gridView.cellHeight > gridView.height + 0.5) {
+            return null;
+        }
+        const origin = gridView.contentItem.mapToItem(root.appletsLayout, col * gridView.cellWidth, row * gridView.cellHeight);
+        const corner = gridView.contentItem.mapToItem(root.appletsLayout, (col + 1) * gridView.cellWidth, (row + 1) * gridView.cellHeight);
+        return Qt.rect(origin.x, origin.y, corner.x - origin.x, corner.y - origin.y);
+    }
+
+    function followSpring(event): void {
+        if (!spring.armed || !root.fullRepresentationItem) {
+            return;
+        }
+        const point = root.fullRepresentationItem.mapToItem(main, event.x, event.y);
+        spring.mark(main.springCell(point.x, point.y));
+    }
+
+    function removeSprung(url: string, message: string): void {
+        main.springHidden = true;
+        springReveal.restart();
+        if (!main.trashHomeItem(url, message)) {
+            main.springHidden = false;
+        }
     }
 
     readonly property rect homeRect: root.availableScreenRect ? root.availableScreenRect : Qt.rect(0, 0, 0, 0)
@@ -190,14 +289,18 @@ FocusScope {
         ignoreUnknownSignals: true
         function onDragEnter(event): void {
             main.followPicker(event.x, event.y);
+            main.followSpring(event);
         }
         function onDragMove(event): void {
             main.followPicker(event.x, event.y);
+            main.followSpring(event);
         }
         function onDragLeave(event): void {
             pickerDrop.cancel();
+            spring.mark(null);
         }
         function onDrop(event): void {
+            spring.mark(null);
             if (main.pickerDragging && pickerDrop.active) {
                 main.dropCell = pickerDrop.finish();
             }
@@ -680,15 +783,33 @@ FocusScope {
             }
             if (main.keepsLaunchers && row === -1 && main.onlyLaunchers(event.mimeData)) {
                 launcherDrop.mimeData = event.mimeData;
-                launcherDrop.x = event.x;
-                launcherDrop.y = event.y;
+                launcherDrop.x = spring.armed ? pos.x : event.x;
+                launcherDrop.y = spring.armed ? pos.y : event.y;
                 launcherDrop.buttons = event.buttons;
                 dir.drop(target, launcherDrop, -1, false);
                 launcherTidy.restart();
                 return;
             }
+            if (spring.armed && row === -1) {
+                springDrop.mimeData = event.mimeData;
+                springDrop.x = pos.x;
+                springDrop.y = pos.y;
+                dir.drop(target, springDrop, row, root.isContainment && !Plasmoid.immutable);
+                return;
+            }
             dir.drop(target, event, row, root.isContainment && !Plasmoid.immutable);
         }
+    }
+
+    QtObject {
+        id: springDrop
+        property QtObject mimeData: null
+        property int x: 0
+        property int y: 0
+        property int buttons: Qt.LeftButton
+        property int modifiers: Qt.NoModifier
+        property int proposedAction: Qt.MoveAction
+        property int possibleActions: Qt.CopyAction | Qt.MoveAction | Qt.LinkAction
     }
 
     QtObject {
@@ -786,17 +907,18 @@ FocusScope {
         return delegate;
     }
 
-    function trashHomeItem(url: string, message: string): void {
+    function trashHomeItem(url: string, message: string): bool {
         if (!main.selectHomeItem(url)) {
-            return;
+            return false;
         }
         dir.updateActions();
         const action = dir.action("trash");
         if (!action || !action.enabled) {
-            return;
+            return false;
         }
         action.trigger();
         homeSnackbar.show(message, i18nd("kernora-ui", "Undo"), () => dir.undo());
+        return true;
     }
 
     function openHomeItem(url: string): void {
@@ -1042,6 +1164,22 @@ FocusScope {
             if (!windowActive) {
                 iconMenu.close();
             }
+        }
+
+        SpringLoaded {
+            id: spring
+
+            readonly property bool lightWallpaper: BarTint.darkInk(Screen.name, "left")
+
+            anchors.fill: parent
+            page: main.homeView ? root.appletsLayout : null
+            stage: main.homeView ? root : null
+            accent: lightWallpaper ? M3.accent1_900 : M3.accent1_100
+            hoverFill: lightWallpaper ? M3.accent1_700 : M3.accent1_100
+            hoverInk: lightWallpaper ? M3.accent1_100 : M3.accent1_900
+            surface: M3.accent1_100
+            scrimColor: M3.neutral1_900
+            onRemoved: (url, message) => main.removeSprung(url, message)
         }
 
         MShortcutPopup {
@@ -1486,6 +1624,7 @@ FocusScope {
                     dragX = mouse.x;
                     dragY = mouse.y;
                     gridView.verticalDropHitscanOffset = pressedItem.iconArea.y + (pressedItem.iconArea.height / 2);
+                    main.springBegin(pressedItem, mouse.x, mouse.y);
                     dir.dragSelected(mouse.x, mouse.y);
                     dragX = -1;
                     dragY = -1;

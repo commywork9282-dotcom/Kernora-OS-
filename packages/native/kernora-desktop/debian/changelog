@@ -130,6 +130,11 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
     the desktop get Open, Copy, Rename and Move to trash, with Undo in a
     snackbar. MShortcutPopup in org.kernora.m3 draws the popup and
     /usr/libexec/kernora-home-entry reads the app actions.
+  * Dragging a held desktop icon opens the Pixel drag screen, ported from
+    Launcher3: the page shrinks into a rounded frame, the screen dims, the
+    free cell under the icon gets an outline and Remove (Move to trash for
+    files) waits at the top. Dropping on it flies the icon into the button
+    and takes it off the desktop, with Undo in the snackbar.
   * No app icon next to the pointer while an app starts, like Android:
     /etc/xdg/klaunchrc turns the busy cursor off, the open animation
     already shows the launch.
