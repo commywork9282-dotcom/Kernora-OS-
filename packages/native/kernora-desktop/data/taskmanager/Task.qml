@@ -18,6 +18,7 @@ import org.kde.plasma.components as PlasmaComponents3
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.private.taskmanager as TaskManagerApplet
 import org.kde.plasma.plasmoid
+import org.kde.plasma.workspace.dbus as DBus
 
 import "code/layoutmetrics.js" as LayoutMetrics
 import "code/tools.js" as TaskTools
@@ -209,12 +210,63 @@ PlasmaCore.ToolTipArea {
         if (model.IsWindow) {
             taskInitComponent.createObject(task);
             updateAudioStreams({delay: false});
+            iconPublisher.restart();
         }
+    }
+
+    Connections {
+        target: task
+        enabled: model.IsWindow
+        function onXChanged(): void { iconPublisher.restart(); }
+        function onYChanged(): void { iconPublisher.restart(); }
+        function onWidthChanged(): void { iconPublisher.restart(); }
+        function onHeightChanged(): void { iconPublisher.restart(); }
+    }
+
+    Connections {
+        target: iconGeometryTimer
+        function onTriggered(): void { task.publishIcon(); }
+    }
+
+    Connections {
+        target: taskList
+        function onAnimatingChanged(): void {
+            if (!taskList.animating) {
+                task.publishIcon();
+            }
+        }
+    }
+
+    Timer {
+        id: iconPublisher
+        interval: 350
+        onTriggered: task.publishIcon()
+    }
+
+    function publishIcon(): void {
+        if (!task.inPopup && model.IsWindow && TaskTools.taskManagerInstanceCount < 2) {
+            tasksModel.requestPublishDelegateGeometry(task.modelIndex(), backend.globalRect(paintedIcon), paintedIcon);
+        }
+    }
+
+    function prepareLaunch(): void {
+        if (!model.IsLauncher) {
+            return;
+        }
+        const rect = backend.globalRect(paintedIcon);
+        DBus.SessionBus.asyncCall({
+            service: "org.kde.KWin",
+            path: "/org/kernora/Launch",
+            iface: "org.kernora.Launch",
+            member: "Prepare",
+            arguments: [new DBus.string(model.AppId), new DBus.int32(rect.x), new DBus.int32(rect.y), new DBus.int32(rect.width), new DBus.int32(rect.height)],
+            signature: "(siiii)"
+        });
     }
 
     onChildCountChanged: {
         if (TaskTools.taskManagerInstanceCount < 2 && childCount > previousChildCount) {
-            tasksModel.requestPublishDelegateGeometry(modelIndex(), backend.globalRect(task), task);
+            iconPublisher.restart();
         }
 
         previousChildCount = childCount;
@@ -400,6 +452,7 @@ PlasmaCore.ToolTipArea {
             if (task.active) {
                 hideToolTip();
             }
+            task.prepareLaunch();
             TaskTools.activateTask(modelIndex(), model, point.modifiers, task, Plasmoid, tasksRoot, effectWatcher.registered);
         }
     }
@@ -545,6 +598,13 @@ PlasmaCore.ToolTipArea {
             enabled: true
 
             source: model.decoration
+
+            Item {
+                id: paintedIcon
+                anchors.centerIn: parent
+                width: icon.paintedWidth
+                height: icon.paintedHeight
+            }
         }
 
         states: [
@@ -662,6 +722,7 @@ PlasmaCore.ToolTipArea {
             component.createObject(task);
             component.destroy();
             updateAudioStreams({delay: false});
+            iconPublisher.restart();
         }
 
         if (!inPopup && !model.IsWindow) {

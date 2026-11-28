@@ -1,0 +1,14 @@
+{
+    "KPlugin": {
+        "Category": "Window Open/Close Animation",
+        "Description": "Apps open from the icon you clicked and fly back into it when they close, like on a Pixel",
+        "Description[ru]": "Приложения открываются из нажатой иконки и возвращаются в неё при закрытии, как на Pixel",
+        "EnabledByDefault": true,
+        "License": "GPL",
+        "Name": "Pixel app launch",
+        "Name[ru]": "Запуск приложений как на Pixel"
+    },
+    "org.kde.kwin.effect": {
+        "exclusiveGroup": "toplevel-open-close-animation"
+    }
+}
