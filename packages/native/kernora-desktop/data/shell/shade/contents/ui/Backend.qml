@@ -54,10 +54,9 @@ Item {
 
     readonly property bool hasBattery: battery ? battery.hasBattery : false
     readonly property int batteryPercent: battery ? battery.batteryPercent : 0
-    readonly property bool charging: battery ? battery.charging : false
     readonly property bool pluggedIn: battery ? battery.plugged : false
+    readonly property bool batteryDefend: battery ? battery.defend : false
     readonly property bool powerSaver: power ? power.saver : false
-    readonly property string batteryIcon: battery ? battery.batteryIcon : "battery-missing"
 
     readonly property bool canLock: session ? session.canLock : false
     readonly property bool canSuspend: session ? session.canSuspend : false

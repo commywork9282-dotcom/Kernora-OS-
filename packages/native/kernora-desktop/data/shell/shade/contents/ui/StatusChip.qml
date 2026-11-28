@@ -4,6 +4,7 @@
 */
 
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick.Window
 import org.kde.kirigami as Kirigami
@@ -28,7 +29,6 @@ Item {
     readonly property bool vertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
     readonly property bool bar: Plasmoid.location === PlasmaCore.Types.TopEdge && !vertical
     readonly property bool clear: bar && !(Plasmoid.containmentDisplayHints & PlasmaCore.Types.ContainmentPrefersOpaqueBackground)
-    readonly property bool darkInk: clear && BarTint.darkInk(Screen.name, "right")
     readonly property bool showMedia: bar && backend.mediaActive && backend.mediaTrack.length > 0
     readonly property bool micInUse: bar && recording.count > 0
     readonly property bool cameraInUse: bar && cameras.runningCount > 0
@@ -101,7 +101,6 @@ Item {
         readonly property color ink: root.bar
             ? (root.active ? M3.primaryContent : root.clear ? BarTint.ink(Screen.name, "right") : M3.surfaceContent)
             : root.active ? M3.secondaryContainerContent : M3.surfaceContent
-        readonly property color knockout: root.bar && !root.active && root.clear ? (root.darkInk ? BarTint.light : "#1b1b1f") : root.active ? M3.primary : M3.surface
 
         RowLayout {
             id: content
@@ -119,11 +118,14 @@ Item {
                 source: root.backend.volumeIcon
                 color: pill.ink
             }
-            MIcon {
-                size: 20
+            UnifiedBattery {
                 visible: root.backend.hasBattery
-                source: root.backend.batteryIcon
-                color: pill.ink
+                level: root.backend.batteryPercent
+                charging: root.backend.pluggedIn
+                powerSave: root.backend.powerSaver
+                defend: root.backend.batteryDefend
+                darkTheme: pill.ink.hslLightness > 0.5
+                iconScale: 4 / 3
             }
             MText {
                 Layout.leftMargin: 4
@@ -156,14 +158,87 @@ Item {
                 source: root.barNetworkIcon
                 color: pill.ink
             }
-            BatteryPill {
+            UnifiedBattery {
                 Layout.leftMargin: 2
                 visible: root.backend.hasBattery
-                percent: root.backend.batteryPercent
-                charging: root.backend.charging
-                saver: root.backend.powerSaver
-                ink: pill.ink
-                knockout: pill.knockout
+                level: root.backend.batteryPercent
+                charging: root.backend.pluggedIn
+                powerSave: root.backend.powerSaver
+                defend: root.backend.batteryDefend
+                darkTheme: pill.ink.hslLightness > 0.5
+                iconScale: 1.2
+            }
+
+            transform: Translate {
+                id: iconsShift
+            }
+        }
+
+        Item {
+            id: plugChip
+
+            property int level: 0
+            property real chipWidth: minWidth
+            property real contentAlpha: 0
+            readonly property real dp: 1.2
+            readonly property int minWidth: Math.round(10 * dp)
+            readonly property int fullWidth: Math.min(Math.round(76 * dp),
+                Math.max(Math.round(56 * dp), plugBattery.implicitWidth + 2 * Math.round(10 * dp)))
+
+            function ms(value: real): int {
+                return Math.max(1, Math.round(value * M3.motionScale));
+            }
+
+            visible: root.bar && opacity > 0
+            opacity: 0
+            x: barContent.x + barContent.width - width
+            y: 0
+            width: chipWidth
+            height: pill.height
+
+            Rectangle {
+                anchors.fill: parent
+                radius: height / 2
+                color: "#162100"
+            }
+
+            Item {
+                id: plugContent
+                width: plugChip.width
+                height: plugChip.height
+                visible: false
+                layer.enabled: plugChip.visible
+
+                UnifiedBattery {
+                    id: plugBattery
+                    x: Math.round((plugChip.fullWidth - implicitWidth) / 2)
+                    y: Math.round((parent.height - implicitHeight) / 2)
+                    level: plugChip.level
+                    charging: true
+                    darkTheme: true
+                    iconScale: plugChip.dp
+                }
+            }
+
+            Rectangle {
+                id: plugMask
+                width: plugChip.width
+                height: plugChip.height
+                radius: height / 2
+                antialiasing: true
+                visible: false
+                layer.enabled: plugChip.visible
+                layer.smooth: true
+            }
+
+            MultiEffect {
+                anchors.fill: parent
+                source: plugChip.visible ? plugContent : null
+                maskEnabled: true
+                maskSource: plugChip.visible ? plugMask : null
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1.0
+                opacity: plugChip.contentAlpha
             }
         }
 
@@ -185,12 +260,15 @@ Item {
                 source: root.backend.volumeIcon
                 color: pill.ink
             }
-            MIcon {
+            UnifiedBattery {
                 Layout.alignment: Qt.AlignHCenter
-                size: 20
                 visible: root.backend.hasBattery
-                source: root.backend.batteryIcon
-                color: pill.ink
+                level: root.backend.batteryPercent
+                charging: root.backend.pluggedIn
+                powerSave: root.backend.powerSaver
+                defend: root.backend.batteryDefend
+                darkTheme: pill.ink.hslLightness > 0.5
+                iconScale: 1.2
             }
             ColumnLayout {
                 Layout.alignment: Qt.AlignHCenter
@@ -275,6 +353,124 @@ Item {
                 color: nowPlaying.ink
                 elide: Text.ElideRight
                 text: root.backend.mediaTrack
+            }
+        }
+    }
+
+    property bool plugEventsReady: false
+
+    function resetPlugEvent(): void {
+        plugEvent.stop();
+        plugChip.opacity = 0;
+        plugChip.contentAlpha = 0;
+        plugChip.chipWidth = plugChip.minWidth;
+        iconsShift.x = 0;
+        barContent.opacity = 1;
+    }
+
+    onActiveChanged: {
+        if (active) {
+            resetPlugEvent();
+        }
+    }
+
+    Timer {
+        interval: 5000
+        running: true
+        onTriggered: root.plugEventsReady = true
+    }
+
+    Connections {
+        target: root.backend
+        function onPluggedInChanged(): void {
+            if (root.backend.pluggedIn) {
+                plugDebounce.restart();
+            } else {
+                plugDebounce.stop();
+            }
+        }
+    }
+
+    Timer {
+        id: plugDebounce
+        interval: 100
+        onTriggered: {
+            if (!root.bar || !root.plugEventsReady || root.active || plugEvent.running
+                    || !root.backend.hasBattery || !root.backend.pluggedIn) {
+                return;
+            }
+            plugChip.level = root.backend.batteryPercent;
+            plugEvent.start();
+        }
+    }
+
+    SequentialAnimation {
+        id: plugEvent
+
+        ParallelAnimation {
+            SequentialAnimation {
+                PauseAnimation { duration: plugChip.ms(117) }
+                NumberAnimation { target: plugChip; property: "opacity"; from: 0; to: 1; duration: plugChip.ms(83) }
+            }
+            SequentialAnimation {
+                PauseAnimation { duration: plugChip.ms(167) }
+                NumberAnimation { target: plugChip; property: "contentAlpha"; from: 0; to: 1; duration: plugChip.ms(167) }
+            }
+            SequentialAnimation {
+                PauseAnimation { duration: plugChip.ms(117) }
+                NumberAnimation {
+                    target: plugChip
+                    property: "chipWidth"
+                    from: plugChip.minWidth
+                    to: plugChip.fullWidth
+                    duration: plugChip.ms(383)
+                    easing.type: Easing.Bezier
+                    easing.bezierCurve: [0, 0, 0, 1, 1, 1]
+                }
+            }
+            NumberAnimation {
+                target: iconsShift
+                property: "x"
+                from: 0
+                to: -Math.round(15 * plugChip.dp)
+                duration: plugChip.ms(383)
+                easing.type: Easing.Bezier
+                easing.bezierCurve: [0.33, 0, 0, 1, 1, 1]
+            }
+            NumberAnimation { target: barContent; property: "opacity"; from: 1; to: 0; duration: plugChip.ms(133) }
+        }
+        PauseAnimation { duration: 3000 }
+        ScriptAction { script: iconsShift.x = Math.round(7 * plugChip.dp) }
+        ParallelAnimation {
+            NumberAnimation { target: plugChip; property: "contentAlpha"; from: 1; to: 0; duration: plugChip.ms(83) }
+            SequentialAnimation {
+                PauseAnimation { duration: plugChip.ms(100) }
+                NumberAnimation { target: plugChip; property: "opacity"; from: 1; to: 0; duration: plugChip.ms(100) }
+            }
+            NumberAnimation {
+                target: plugChip
+                property: "chipWidth"
+                from: plugChip.fullWidth
+                to: plugChip.minWidth
+                duration: plugChip.ms(383)
+                easing.type: Easing.Bezier
+                easing.bezierCurve: [0.33, 0, 0, 1, 1, 1]
+            }
+            SequentialAnimation {
+                PauseAnimation { duration: plugChip.ms(117) }
+                NumberAnimation {
+                    target: iconsShift
+                    property: "x"
+                    from: Math.round(7 * plugChip.dp)
+                    to: 0
+                    duration: plugChip.ms(383)
+                    easing.type: Easing.Bezier
+                    easing.bezierCurve: [0, 0, 0, 1, 1, 1]
+                }
+            }
+            SequentialAnimation {
+                PauseAnimation { duration: plugChip.ms(183) }
+                NumberAnimation { target: barContent; property: "opacity"; from: 0; to: 1; duration: plugChip.ms(83) }
             }
         }
     }

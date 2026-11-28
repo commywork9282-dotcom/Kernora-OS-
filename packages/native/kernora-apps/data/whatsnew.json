@@ -158,6 +158,17 @@
         }
       },
       {
+        "icon": "battery-charging",
+        "title": {
+          "en": "Battery icon like on a Pixel",
+          "ru": "Значок батареи как на Pixel"
+        },
+        "text": {
+          "en": "On a laptop, the battery at the top right is the one from Android 17: the level sits inside it, a bolt shows while the charger is in, a plus in power saver, and it turns red when the charge runs low. When you plug in the charger, a green chip with the charge level slides out in its place for a few seconds, like on a Pixel.",
+          "ru": "На ноутбуке батарея справа вверху теперь как в Android 17: заряд написан прямо в ней, с зарядкой рядом появляется молния, в режиме энергосбережения плюс, а когда заряда мало, она краснеет. Когда подключаете зарядку, на её месте на несколько секунд выезжает зелёный чип с уровнем заряда, как на Pixel."
+        }
+      },
+      {
         "icon": "view-more",
         "title": {
           "en": "More small Android touches",

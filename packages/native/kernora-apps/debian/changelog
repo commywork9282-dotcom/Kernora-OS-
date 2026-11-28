@@ -44,6 +44,7 @@ kernora-apps (1.1.97) UNRELEASED; urgency=medium
   * The Color contrast preview keeps the phone size of the Android page.
   * Wallpaper & style uses its own app icon.
   * What's new tells about the Pixel app open and close animation.
+  * What's new tells about the Android 17 battery icon and the plug-in chip.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 

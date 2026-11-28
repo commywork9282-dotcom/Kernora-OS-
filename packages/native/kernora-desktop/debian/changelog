@@ -104,6 +104,12 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
     apps and search results) and desktop icons tell the effect where the
     clicked icon is through org.kernora.ui LaunchHint, and the dock
     publishes the painted icon rect for each window.
+  * The status bar battery is the AOSP 17 unified battery: the level as
+    glyphs inside the body, a bolt, plus, shield or question mark cut out
+    at the end, the Android colours for charging, power saver and low
+    charge, also in quick settings and the bottom and side panels.
+  * Plugging in the charger slides the Android battery chip out over the
+    status icons for three seconds, with the AOSP timings.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 

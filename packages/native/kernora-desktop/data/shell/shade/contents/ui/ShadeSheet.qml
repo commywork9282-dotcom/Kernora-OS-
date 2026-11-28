@@ -323,11 +323,15 @@ Item {
                         id: batteryRow
                         anchors.centerIn: parent
                         spacing: 4
-                        MIcon {
+                        UnifiedBattery {
                             anchors.verticalCenter: parent.verticalCenter
-                            size: 18
-                            source: root.backend.batteryIcon
-                            color: root.backend.charging ? M3.primary : M3.surfaceVariantContent
+                            level: root.backend.batteryPercent
+                            charging: root.backend.pluggedIn
+                            powerSave: root.backend.powerSaver
+                            defend: root.backend.batteryDefend
+                            showPercent: false
+                            darkTheme: M3.surfaceContent.hslLightness > 0.5
+                            iconScale: 1.2
                         }
                         MText {
                             anchors.verticalCenter: parent.verticalCenter

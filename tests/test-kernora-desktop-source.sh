@@ -1601,7 +1601,7 @@ rm -rf "$theme_out"
 grep -Fq '"kernora-bar-notifications"' "$package_root/tools/symbols_map.py" \
   && grep -Fq '"kernora-bar-ethernet"' "$package_root/tools/symbols_map.py" \
   && grep -Fq '"kernora-bar-wifi-4"' "$package_root/tools/symbols_map.py" \
-  && grep -Fq 'BatteryPill {' "$package_root/data/shell/shade/contents/ui/StatusChip.qml" \
+  && grep -Fq 'UnifiedBattery {' "$package_root/data/shell/shade/contents/ui/StatusChip.qml" \
   && grep -Fq 'return "kernora-bar-wifi-off";' "$package_root/data/shell/shade/contents/ui/StatusChip.qml" \
   && grep -Fq 'source: root.backend.mediaIconName || "audio-x-generic"' "$package_root/data/shell/shade/contents/ui/StatusChip.qml" \
   && grep -Fq '"kernora-bar-notifications"' "$data_root/notifications/kernora/CompactRepresentation.qml" \
@@ -2609,9 +2609,19 @@ grep -Fq 'LayerShell.Window.scope: "on-screen-display"' "$package_root/data/shel
   && grep -Fq 'Qt.WindowTransparentForInput' "$package_root/data/shell/shade/contents/ui/Glowbar.qml" \
   && grep -Fq 'glowbarComponent.createObject(null' "$package_root/data/shell/shade/contents/ui/main.qml" \
   && grep -Fq 'activeProfile === "power-saver"' "$package_root/data/shell/shade/contents/ui/sources/PowerSource.qml" \
-  && grep -Fq 'saver: root.backend.powerSaver' "$package_root/data/shell/shade/contents/ui/StatusChip.qml" \
-  && grep -Fq 'readonly property bool low: !charging && percent <= 20' "$package_root/data/shell/shade/contents/ui/BatteryPill.qml" \
+  && grep -Fq 'powerSave: root.backend.powerSaver' "$package_root/data/shell/shade/contents/ui/StatusChip.qml" \
+  && grep -Fq ': !unknown && level <= Glyphs.criticalLevel ? "error"' "$package_root/data/shell/shade/contents/ui/UnifiedBattery.qml" \
   || fail "the battery has no Glowbar on plug-in or no saver and low states"
+grep -Fq 'SPDX-FileCopyrightText: 2025 The Android Open Source Project' "$package_root/data/shell/shade/contents/ui/BatteryGlyphs.js" \
+  && grep -Fq 'var criticalLevel = 20;' "$package_root/data/shell/shade/contents/ui/BatteryGlyphs.js" \
+  && grep -Fq 'ctx.globalCompositeOperation = "destination-out";' "$package_root/data/shell/shade/contents/ui/UnifiedBattery.qml" \
+  && grep -Fq 'Math.round(attributionWidth * 0.8)' "$package_root/data/shell/shade/contents/ui/UnifiedBattery.qml" \
+  && grep -Fq 'color: "#162100"' "$package_root/data/shell/shade/contents/ui/StatusChip.qml" \
+  && grep -Fq 'easing.bezierCurve: [0.33, 0, 0, 1, 1, 1]' "$package_root/data/shell/shade/contents/ui/StatusChip.qml" \
+  && grep -Fq 'PauseAnimation { duration: 3000 }' "$package_root/data/shell/shade/contents/ui/StatusChip.qml" \
+  && grep -Fq 'Files: data/shell/shade/contents/ui/BatteryGlyphs.js data/shell/shade/contents/ui/UnifiedBattery.qml' "$package_root/debian/copyright" \
+  && [[ ! -e "$package_root/data/shell/shade/contents/ui/BatteryPill.qml" ]] \
+  || fail "the status bar battery is not the Android 17 unified battery with the plug-in chip"
 
 grep -Fq 'folder = context == "places" and fill and primary.startswith("folder")' "$package_root/tools/gen-icon-theme" \
   && grep -Fq '("folder", True, "places", ["folder", "inode-directory"]),' "$package_root/tools/symbols_map.py" \

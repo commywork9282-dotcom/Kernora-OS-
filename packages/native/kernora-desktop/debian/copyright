@@ -62,6 +62,14 @@ License: Apache-2.0
 Comment: The palette of the Wallpaper & style app icon of AOSP ThemePicker
  (icon_foreground), drawn in the Kernora theme colours.
 
+Files: data/shell/shade/contents/ui/BatteryGlyphs.js data/shell/shade/contents/ui/UnifiedBattery.qml
+Copyright: 2025 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The battery shapes, digit glyphs, colours and layout are ported from
+ the AOSP SystemUI unified battery (BatteryFrame, BatteryGlyph, BatteryColors
+ and UnifiedBattery).
+
 Files: data/clock-fonts/NanumBrushScript-Regular.ttf
 Copyright: 2010 NHN Corporation
 License: OFL-1.1
