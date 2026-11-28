@@ -1,6 +1,7 @@
 /*
+    SPDX-FileCopyrightText: 2016 The Android Open Source Project
     SPDX-FileCopyrightText: 2026 Kernora Developers
-    SPDX-License-Identifier: GPL-2.0-or-later
+    SPDX-License-Identifier: Apache-2.0
 */
 
 import QtQuick
@@ -14,15 +15,54 @@ Item {
     property var iconSource
     property url url
     property bool current: false
+    property bool labelShown: true
     readonly property Item iconItem: icon
+    readonly property bool held: mouse.held
+    readonly property bool draggable: url.toString().startsWith("file:")
+    readonly property real liftScale: (icon.width + 6) / icon.width
 
     signal clicked()
-    signal menuRequested(real x, real y)
+    signal menuRequested(real x, real y, bool held)
     signal dragStarted()
     signal dragFinished(bool dropped)
 
     Accessible.role: Accessible.Button
     Accessible.name: name
+
+    function ms(value: real): int {
+        return Math.max(1, Math.round(value * M3.motionScale));
+    }
+
+    function animateIcon(to: real, duration: int, curve: int): void {
+        iconScale.stop();
+        iconScale.to = to;
+        iconScale.duration = ms(duration);
+        iconScale.easing.type = curve;
+        iconScale.start();
+    }
+
+    function resetPointer(): void {
+        hold.stop();
+        mouse.held = false;
+        mouse.dragging = false;
+        icon.shift = Qt.point(0, 0);
+    }
+
+    function startDrag(px: real, py: real): void {
+        mouse.dragging = true;
+        const size = Math.round(icon.width * liftScale);
+        const k = size / icon.width;
+        const spot = Qt.point(Math.round((px - icon.x) * k), Math.round((py - icon.y) * k));
+        icon.grabToImage(result => {
+            if (!mouse.dragging) {
+                return;
+            }
+            root.Drag.imageSource = result.url;
+            root.Drag.hotSpot = spot;
+            root.dragStarted();
+            root.Drag.active = true;
+        }, Qt.size(size, size));
+    }
 
     Drag.dragType: Drag.Automatic
     Drag.supportedActions: Qt.CopyAction | Qt.LinkAction
@@ -30,24 +70,22 @@ Item {
     Drag.mimeData: ({ "text/uri-list": root.url.toString() })
     Drag.onDragFinished: dropAction => {
         root.Drag.active = false;
+        iconScale.stop();
+        icon.scale = 1;
+        root.resetPointer();
         root.dragFinished(dropAction !== Qt.IgnoreAction);
     }
 
-    DragHandler {
-        id: dragger
-        target: null
-        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-        enabled: root.url.toString().startsWith("file:")
-        onActiveChanged: {
-            if (active) {
-                icon.grabToImage(result => {
-                    root.Drag.imageSource = result.url;
-                    if (dragger.active) {
-                        root.dragStarted();
-                        root.Drag.active = true;
-                    }
-                });
+    Timer {
+        id: hold
+        interval: 300
+        onTriggered: {
+            if (!mouse.pressed || mouse.dragging) {
+                return;
             }
+            mouse.held = true;
+            root.animateIcon(root.liftScale, 150, Easing.InOutSine);
+            root.menuRequested(mouse.origin.x + mouse.anchors.margins, mouse.origin.y + mouse.anchors.margins, true);
         }
     }
 
@@ -61,29 +99,32 @@ Item {
         MStateLayer {
             radius: highlight.radius
             color: M3.surfaceContent
-            hovered: mouse.containsMouse
-            pressed: mouse.pressed
+            hovered: mouse.containsMouse && !mouse.held
+            pressed: mouse.pressed && !mouse.held
             pressPoint: Qt.point(mouse.mouseX - highlight.x, mouse.mouseY - highlight.y)
         }
     }
 
     Kirigami.Icon {
         id: icon
+
+        property point shift: Qt.point(0, 0)
+
         anchors.horizontalCenter: parent.horizontalCenter
-        y: 10
+        anchors.horizontalCenterOffset: shift.x
+        y: 10 + shift.y
+        z: 1
         width: 44
         height: 44
         source: root.iconSource
         animated: false
         roundToIconSize: false
-        scale: mouse.pressed ? 0.92 : 1
+        opacity: mouse.dragging && root.Drag.active ? 0 : 1
 
-        Behavior on scale {
-            NumberAnimation {
-                duration: M3.durationShort3
-                easing.type: Easing.Bezier
-                easing.bezierCurve: M3.easingStandard
-            }
+        NumberAnimation {
+            id: iconScale
+            target: icon
+            property: "scale"
         }
     }
 
@@ -102,8 +143,7 @@ Item {
             ? Math.max(1, ...root.name.split(/\s+/).map(word => metrics.advanceWidth(word))) : 1
         readonly property int fitSize: Math.floor(baseSize * width / widestWord)
 
-        anchors.top: icon.bottom
-        anchors.topMargin: 6
+        y: 10 + icon.height + 6
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.leftMargin: 2
@@ -120,21 +160,93 @@ Item {
         elide: Text.ElideRight
         lineHeight: 1.1
         renderType: Text.QtRendering
+
+        NumberAnimation {
+            id: labelFade
+            target: label
+            property: "opacity"
+            to: 1
+            duration: root.ms(233)
+        }
+    }
+
+    onLabelShownChanged: {
+        labelFade.stop();
+        if (labelShown) {
+            labelFade.start();
+        } else {
+            label.opacity = 0;
+        }
     }
 
     MouseArea {
         id: mouse
+
+        property bool held: false
+        property bool dragging: false
+        property point origin: Qt.point(0, 0)
+
         anchors.fill: parent
         anchors.margins: 4
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
+        preventStealing: held
+
+        onPressed: event => {
+            if (event.button !== Qt.LeftButton) {
+                return;
+            }
+            root.resetPointer();
+            origin = Qt.point(event.x, event.y);
+            hold.restart();
+            root.animateIcon(1.1, 200, Easing.InQuad);
+        }
+        onPositionChanged: event => {
+            if (!pressed || !(pressedButtons & Qt.LeftButton)) {
+                return;
+            }
+            const dx = event.x - origin.x;
+            const dy = event.y - origin.y;
+            if (!held) {
+                const slop = 8;
+                if (event.x < -slop || event.y < -slop || event.x > width + slop || event.y > height + slop) {
+                    hold.stop();
+                }
+                return;
+            }
+            if (dragging) {
+                return;
+            }
+            icon.shift = Qt.point(dx, dy);
+            if (root.draggable && Math.hypot(dx, dy) > 16) {
+                root.startDrag(event.x + anchors.margins, event.y + anchors.margins);
+            }
+        }
+        onReleased: event => {
+            if (event.button !== Qt.LeftButton) {
+                return;
+            }
+            hold.stop();
+            if (!dragging) {
+                icon.shift = Qt.point(0, 0);
+                root.animateIcon(1, 200, Easing.OutQuad);
+            }
+        }
+        onCanceled: {
+            const wasDragging = dragging;
+            hold.stop();
+            held = false;
+            if (!wasDragging) {
+                root.resetPointer();
+                root.animateIcon(1, 200, Easing.OutQuad);
+            }
+        }
         onClicked: event => {
             if (event.button === Qt.RightButton) {
-                root.menuRequested(event.x + anchors.margins, event.y + anchors.margins);
-            } else {
+                root.menuRequested(event.x + anchors.margins, event.y + anchors.margins, false);
+            } else if (!held && !dragging) {
                 root.clicked();
             }
         }
-        onPressAndHold: event => root.menuRequested(event.x + anchors.margins, event.y + anchors.margins)
     }
 }

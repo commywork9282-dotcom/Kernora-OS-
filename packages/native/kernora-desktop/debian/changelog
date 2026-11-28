@@ -110,6 +110,11 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
     charge, also in quick settings and the bottom and side panels.
   * Plugging in the charger slides the Android battery chip out over the
     status icons for three seconds, with the AOSP timings.
+  * The status bar Wi-Fi icon is the AOSP 17 one: three parts with the
+    unlit ones dimmed and a cut-out exclamation mark without internet.
+    The bar used to show full signal for every level between 20 and 80.
+  * The status bar notification bell is the AOSP 17 desktop bell: with
+    unread notifications a notch is cut out of it for a gold dot.
   * The icon theme draws every file type that still fell back to a
     coloured Breeze icon (237 of them: subtitles, certificates, keys,
     databases, mail, game ROMs, translations, old office formats and
@@ -117,6 +122,17 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
     network-connect, mail-sent, contrast, system-shutdown-update and
     input-mouse-click names Material symbols. kernora-shapes is the
     Pixel Shape symbol.
+  * Touch and hold an app in the apps menu or on the desktop and the
+    Pixel shortcut popup opens, copied from Launcher3: the arrow, the
+    open and close animations, pin to the taskbar, App info, Remove and
+    the app's own actions. The icon grows while held and only moves once
+    you hold it; a quick drag no longer picks it up. Files and folders on
+    the desktop get Open, Copy, Rename and Move to trash, with Undo in a
+    snackbar. MShortcutPopup in org.kernora.m3 draws the popup and
+    /usr/libexec/kernora-home-entry reads the app actions.
+  * No app icon next to the pointer while an app starts, like Android:
+    /etc/xdg/klaunchrc turns the busy cursor off, the open animation
+    already shows the launch.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 

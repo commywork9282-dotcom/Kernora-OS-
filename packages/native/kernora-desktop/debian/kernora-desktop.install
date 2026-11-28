@@ -84,6 +84,7 @@ data/folderview/HomeOptions.qml usr/share/plasma/plasmoids/org.kde.desktopcontai
 data/folderview/HomeGrid.js usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui
 generated/picker/* usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/picker
 data/folderview/kernora-desktop-launchers usr/libexec
+data/folderview/kernora-home-entry usr/libexec
 data/editmode/ConfigOverlay.qml usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui
 data/editmode/HomeDrop.qml usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui
 data/editmode/GridReorder.js usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui

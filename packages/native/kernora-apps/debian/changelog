@@ -48,6 +48,8 @@ kernora-apps (1.1.97) UNRELEASED; urgency=medium
   * Wallpaper & style: the Shape tab of the Icons sheet has the Pixel
     shapes icon.
   * What's new tells about the Android style file icons.
+  * What's new tells about touch and hold on apps and desktop icons.
+  * What's new tells about the Android 17 Wi-Fi icon and notification bell.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 

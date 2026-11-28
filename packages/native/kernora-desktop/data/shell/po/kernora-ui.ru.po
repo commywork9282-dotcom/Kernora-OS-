@@ -403,3 +403,30 @@ msgstr "Новое уведомление"
 
 msgid "Do Not Disturb"
 msgstr "Не беспокоить"
+
+msgid "Add to taskbar"
+msgstr "Добавить на панель задач"
+
+msgid "Remove from taskbar"
+msgstr "Удалить с панели задач"
+
+msgid "Open"
+msgstr "Открыть"
+
+msgid "Copy"
+msgstr "Копировать"
+
+msgid "Rename"
+msgstr "Переименовать"
+
+msgid "Move to trash"
+msgstr "Отправить в корзину"
+
+msgid "Item removed."
+msgstr "Объект убран."
+
+msgid "Item moved to trash."
+msgstr "Объект перемещен в корзину."
+
+msgid "Undo"
+msgstr "Отменить"

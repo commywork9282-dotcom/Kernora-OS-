@@ -23,3 +23,4 @@ MAnimatedSymbol MAnimatedSymbol.qml
 MClock MClock.qml
 MClockDate MClockDate.qml
 singleton MClockStyle MClockStyle.qml
+MShortcutPopup MShortcutPopup.qml

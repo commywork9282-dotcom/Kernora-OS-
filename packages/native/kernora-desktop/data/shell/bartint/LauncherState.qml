@@ -10,6 +10,7 @@ import QtQuick
 QtObject {
     property string screen: ""
     property real scrim: 0
+    property var launcher: null
 
     signal openRequested(string screen)
     signal closeRequested()

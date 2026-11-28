@@ -44,7 +44,7 @@ FocusScope {
 
     function prepare(byKey: bool): void {
         settle.restart();
-        menu.close();
+        menu.closeNow();
         input.clear();
         grid.currentIndex = -1;
         grid.positionViewAtBeginning();
@@ -112,13 +112,13 @@ FocusScope {
     }
 
     function showMenu(tile: Item, model: var, index: int, storageId: string, url: string, actions: var): void {
-        const own = [];
+        const deep = [];
         let desktopAction = null;
         for (const action of actions || []) {
             if (action.actionId === "_kicker_jumpListAction") {
-                const named = action.icon && String(action.icon).length > 0;
-                own.push({ icon: named ? action.icon : "window-new", colorful: named, text: action.text,
-                           action: () => sheet.launchAction(model, index, action) });
+                const named = !!action.icon && String(action.icon).length > 0;
+                deep.push({ deep: true, themed: named, icon: named ? action.icon : tile.iconSource, text: action.text,
+                            action: () => sheet.launchAction(model, index, action) });
             } else if (action.actionId === "addToDesktop") {
                 desktopAction = action;
             }
@@ -129,36 +129,28 @@ FocusScope {
         if (tasks && launcherUrl.length > 0) {
             const pinned = tasks.hasLauncher(launcherUrl) || (url.length > 0 && tasks.hasLauncher(url));
             system.push(pinned
-                ? { icon: "window-unpin", text: i18n("Remove from taskbar"), action: () => {
+                ? { icon: "window-unpin", text: i18n("Remove from taskbar"), collapsible: true, action: () => {
                         tasks.removeLauncher(launcherUrl);
                         if (url.length > 0) {
                             tasks.removeLauncher(url);
                         }
                     } }
-                : { icon: "window-pin", text: i18n("Add to taskbar"), action: () => tasks.addLauncher(launcherUrl) });
-        }
-        if (desktopAction) {
-            system.push({ icon: "go-home", text: i18n("Add to Home screen"),
-                          action: () => model.trigger(index, desktopAction.actionId, desktopAction.actionArgument) });
+                : { icon: "window-pin", text: i18n("Add to taskbar"), collapsible: true,
+                    action: () => tasks.addLauncher(launcherUrl) });
         }
         if (storageId.length > 0 && sheet.launcher) {
-            system.push({ icon: "dialog-information", text: i18n("App info"), action: () => {
+            system.push({ icon: "dialog-information", text: i18n("App info"), collapsible: true, action: () => {
                 sheet.launcher.showAppInfo(storageId);
                 sheet.requestClose();
             } });
         }
-        const groups = [];
-        if (own.length > 0) {
-            groups.push(own);
+        if (desktopAction) {
+            system.push({ icon: "list-add", text: i18n("Add to Home screen"),
+                          action: () => model.trigger(index, desktopAction.actionId, desktopAction.actionArgument) });
         }
-        if (system.length > 0) {
-            groups.push(system);
-        }
-        if (groups.length === 0) {
-            return;
-        }
-        menu.groups = groups;
-        menu.openFor(tile, 10, 44);
+        const icon = tile.iconItem.mapToItem(menu, 0, 0, tile.iconItem.width, tile.iconItem.height);
+        const cell = tile.mapToItem(menu, 4, 0, tile.width - 8, tile.height);
+        menu.openShortcuts(tile, Qt.rect(cell.x, icon.y, cell.width, icon.height), system, deep);
     }
 
     function launchAction(model: var, index: int, action: var): void {
@@ -351,8 +343,9 @@ FocusScope {
                 url: model.url ?? ""
                 current: GridView.isCurrentItem && grid.activeFocus
                 onClicked: sheet.launch(grid.model, index)
-                onMenuRequested: (x, y) => sheet.showMenu(tile, grid.model, index, model.favoriteId ?? "",
-                                                         String(model.url ?? ""), model.actionList ?? [])
+                labelShown: !(menu.shown && menu.target === tile && !menu.above)
+                onMenuRequested: (x, y, held) => sheet.showMenu(tile, grid.model, index, model.favoriteId ?? "",
+                                                                String(model.url ?? ""), model.actionList ?? [])
                 onDragStarted: {
                     menu.close();
                     sheet.dragging = true;
@@ -428,7 +421,22 @@ FocusScope {
             columns: sheet.columns
             cellWidth: sheet.cellWidth
             cellHeight: sheet.cellHeight
+            menu: menu
             onLaunched: sheet.requestClose()
+            onMenuRequested: (tile, model, index) => {
+                const id = String(tile.model.favoriteId ?? "");
+                sheet.showMenu(tile, model, index, id.startsWith("applications:") ? id.slice(13) : id,
+                               String(tile.model.url ?? ""), tile.model.actionList ?? []);
+            }
+            onTileDragStarted: {
+                menu.close();
+                sheet.dragging = true;
+                sheet.dragStarted();
+            }
+            onTileDragFinished: {
+                sheet.dragging = false;
+                sheet.dragFinished();
+            }
             onSearchWeb: text => {
                 if (sheet.launcher) {
                     sheet.launcher.searchWeb(text);
@@ -454,9 +462,11 @@ FocusScope {
         }
     }
 
-    DrawerMenu {
+    MShortcutPopup {
         id: menu
         parent: sheet.parent
+        anchors.fill: parent
+        z: 100
         onClosed: {
             if (!input.activeFocus && !grid.activeFocus) {
                 (sheet.searching ? input : grid).forceActiveFocus();

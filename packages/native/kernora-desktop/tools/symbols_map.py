@@ -39,6 +39,8 @@ ICONS: list[tuple[str, bool, str, list[str]]] = [
     ("emoji_symbols", False, "actions", ["kernora-emoji-symbols"]),
     ("emoji_flags", False, "actions", ["kernora-emoji-flags"]),
     ("content_copy", False, "actions", ["edit-copy"]),
+    ("file_copy", False, "actions", ["kernora-file-copy"]),
+    ("drive_file_rename", False, "actions", ["kernora-rename"]),
     ("content_cut", False, "actions", ["edit-cut"]),
     ("content_paste", False, "actions", ["edit-paste", "klipper"]),
     ("undo", False, "actions", ["edit-undo"]),

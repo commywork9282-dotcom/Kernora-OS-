@@ -677,6 +677,8 @@ grep -q 'update-alternatives --install /usr/share/icons/default/index.theme x-cu
   || fail "Kernora's cursors do not become the default cursor theme"
 grep -qx 'Bouncing=false' "$temporary_root/desktop/etc/xdg/klaunchrc" \
   || fail "the bouncing launch icon is still on"
+grep -qx 'BusyCursor=false' "$temporary_root/desktop/etc/xdg/klaunchrc" \
+  || fail "the launch icon still follows the cursor"
 grep -Fq 'import "kernora/global"' "$temporary_root/desktop/$notifications/main.qml" \
   || fail "the notification applet does not load the Kernora popups"
 if grep -Eq '^import "global"' "$temporary_root/desktop/$notifications/main.qml"; then

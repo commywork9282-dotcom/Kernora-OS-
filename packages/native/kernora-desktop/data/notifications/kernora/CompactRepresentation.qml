@@ -125,8 +125,27 @@ MouseArea {
         }
     }
 
+    NotificationBell {
+        id: barBell
+        visible: compactRoot.bar && !compactRoot.inhibited
+        x: Math.round(container.x + (container.width - width) / 2)
+        y: Math.round(container.y + (container.height - height) / 2)
+        iconHeight: compactRoot.jobsCount > 0 ? 12 : 16
+        unread: compactRoot.unreadCount > 0
+        tintDot: root.expanded
+        color: compactRoot.ink
+        Behavior on iconHeight {
+            NumberAnimation {
+                duration: M3.durationMedium2
+                easing.type: Easing.Bezier
+                easing.bezierCurve: M3.easingEmphasizedDecelerate
+            }
+        }
+    }
+
     MIcon {
         id: bell
+        visible: !barBell.visible
         anchors.centerIn: container
         size: compactRoot.jobsCount > 0 ? (compactRoot.bar ? 14 : 18) : (compactRoot.bar ? 18 : 24)
         color: compactRoot.ink
@@ -148,7 +167,7 @@ MouseArea {
             height: 8
             radius: 4
             color: M3.error
-            visible: compactRoot.unreadCount > 0 && !compactRoot.inhibited && compactRoot.jobsCount === 0
+            visible: !compactRoot.bar && compactRoot.unreadCount > 0 && !compactRoot.inhibited && compactRoot.jobsCount === 0
             scale: visible ? 1 : 0
             Behavior on scale {
                 NumberAnimation {

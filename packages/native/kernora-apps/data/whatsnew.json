@@ -153,8 +153,8 @@
           "ru": "Приложения открываются как на Pixel"
         },
         "text": {
-          "en": "An app you open from the dock, the apps menu or the desktop grows out of its icon, with the same timing and springs as on a Pixel with Android 17. When you close or minimise it, it flies back into its icon in the dock.",
-          "ru": "Приложение из дока, меню приложений или с рабочего стола вырастает из своего значка, с теми же скоростями и пружинами, что на Pixel с Android 17. Когда вы его закрываете или сворачиваете, оно улетает обратно в свой значок в доке."
+          "en": "An app you open from the dock, the apps menu or the desktop grows out of its icon, with the same timing and springs as on a Pixel with Android 17. When you close or minimise it, it flies back into its icon in the dock. The app icon no longer hangs next to the pointer while an app starts.",
+          "ru": "Приложение из дока, меню приложений или с рабочего стола вырастает из своего значка, с теми же скоростями и пружинами, что на Pixel с Android 17. Когда вы его закрываете или сворачиваете, оно улетает обратно в свой значок в доке. Значок приложения больше не висит рядом с указателем, пока оно запускается."
         }
       },
       {
@@ -169,6 +169,17 @@
         }
       },
       {
+        "icon": "network-wireless",
+        "title": {
+          "en": "Wi-Fi and notifications like on a Pixel",
+          "ru": "Wi‑Fi и уведомления как на Pixel"
+        },
+        "text": {
+          "en": "The Wi-Fi icon at the top right is the one from Android 17 and now really shows how strong the signal is: before, it stayed full almost all the time. When the network has no internet, an exclamation mark appears next to it. The bell gets a small gold dot when there are notifications you haven't seen.",
+          "ru": "Значок Wi‑Fi справа вверху теперь как в Android 17 и честно показывает силу сигнала: раньше он почти всегда был полным. Если у сети нет интернета, рядом появляется восклицательный знак. А на колокольчике загорается маленькая золотая точка, когда есть непросмотренные уведомления."
+        }
+      },
+      {
         "icon": "view-group",
         "title": {
           "en": "File icons like on Android",
@@ -177,6 +188,17 @@
         "text": {
           "en": "Every kind of file now has an icon in the same Android style: subtitles, certificates and keys, databases, saved emails, game ROMs, translations, old office documents and many more, instead of the old coloured KDE ones. The small badges on files, like a warning or a check mark, match too.",
           "ru": "У файлов любых типов теперь значки в одном стиле с Android: субтитры, сертификаты и ключи, базы данных, сохранённые письма, игровые ROM, переводы, старые офисные документы и многое другое, а не старые цветные значки KDE. Маленькие метки на файлах, например предупреждение или галочка, тоже в этом стиле."
+        }
+      },
+      {
+        "icon": "input-touchscreen",
+        "title": {
+          "en": "Touch and hold apps like on a Pixel",
+          "ru": "Удержание значков как на Pixel"
+        },
+        "text": {
+          "en": "Touch and hold an app in the apps menu or on the desktop and the same menu as on a Pixel opens: pin to the taskbar, App info, Remove and the app's own shortcuts. To move an icon, hold it first and then drag. Files and folders on the desktop get Open, Copy, Rename and Move to trash, and you can undo a removal right away.",
+          "ru": "Нажмите и удерживайте приложение в меню приложений или на рабочем столе, и откроется такое же меню, как на Pixel: закрепить на панели задач, «О приложении», «Удалить» и быстрые действия самого приложения. Чтобы передвинуть значок, сначала задержите на нём палец или кнопку мыши, а потом тяните. У файлов и папок на рабочем столе есть «Открыть», «Копировать», «Переименовать» и «Отправить в корзину», а удаление можно сразу отменить."
         }
       },
       {

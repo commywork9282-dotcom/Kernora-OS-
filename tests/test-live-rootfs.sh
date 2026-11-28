@@ -135,6 +135,7 @@ done
   || fail "the default cursor theme is not Kernora's"
 grep -qx 'cursorTheme=kernora_cursors' /etc/xdg/kcminputrc || fail "Plasma does not use the Kernora cursors"
 grep -qx 'Bouncing=false' /etc/xdg/klaunchrc || fail "the bouncing launch icon is still on"
+grep -qx 'BusyCursor=false' /etc/xdg/klaunchrc || fail "the launch icon still follows the cursor"
 # Picture wallpapers come only from kernora-wallpapers.
 for wallpaper in rhythm starfall pastel ribbon; do
   [[ -s /usr/share/plasma/wallpapers/org.kernora.$wallpaper/contents/ui/Scene.qml ]] \

@@ -74,6 +74,24 @@ FocusScope {
 
     readonly property bool homeView: root.isContainment && main.isRootView
     property bool homeHeld: false
+    readonly property bool holdsIcons: main.homeView && !Plasmoid.containment.corona.editMode
+    property Item liftedItem: null
+    property bool iconHeld: false
+    property bool iconSwallowClick: false
+    property bool iconDragging: false
+
+    onDraggingChanged: {
+        if (!main.dragging && main.iconDragging) {
+            main.iconDragging = false;
+            dir.clearSelection();
+        }
+    }
+    onHoldsIconsChanged: {
+        if (!main.holdsIcons) {
+            main.settleIcon(false);
+            iconMenu.closeNow();
+        }
+    }
     property real homeScale: homeOptions.item && homeOptions.item.away ? 0.97 : 1
 
     Behavior on homeScale {
@@ -704,6 +722,347 @@ FocusScope {
         }
     }
 
+    property var heldEntry: null
+    property Item labelItem: null
+    property Item frameItem: null
+    property real iconLabelAlpha: 1
+
+    function motionMs(value: real): int {
+        return Math.max(1, Math.round(value * M3.motionScale));
+    }
+
+    P5Support.DataSource {
+        id: entryHelper
+        engine: "executable"
+        property var pending: ({})
+        onNewData: (sourceName, data) => {
+            const url = entryHelper.pending[sourceName];
+            delete entryHelper.pending[sourceName];
+            disconnectSource(sourceName);
+            if (url === undefined) {
+                return;
+            }
+            let info = null;
+            try {
+                info = JSON.parse(String(data.stdout || ""));
+            } catch (error) {
+                info = null;
+            }
+            main.heldEntry = { url: url, info: info && typeof info === "object" ? info : null };
+            if (main.iconHeld && main.liftedItem && String(main.liftedItem.itemUrl) === url && !iconMenu.shown) {
+                main.openIconMenu(main.liftedItem);
+            }
+        }
+    }
+
+    function requestEntry(url: string): void {
+        main.heldEntry = null;
+        if (!url.endsWith(".desktop")) {
+            main.heldEntry = { url: url, info: null };
+            return;
+        }
+        const command = "/usr/libexec/kernora-home-entry info " + main.quoted(url);
+        entryHelper.pending[command] = url;
+        entryHelper.connectSource(command);
+    }
+
+    function findHomeItem(url: string): Item {
+        for (let i = 0; i < gridView.count; ++i) {
+            const delegate = gridView.itemAtIndex(i);
+            if (delegate && !delegate.blank && String(delegate.itemUrl) === url) {
+                return delegate;
+            }
+        }
+        return null;
+    }
+
+    function selectHomeItem(url: string): Item {
+        const delegate = main.findHomeItem(url);
+        if (delegate) {
+            dir.clearSelection();
+            dir.setSelected(positioner.map(delegate.index));
+            gridView.currentIndex = delegate.index;
+        }
+        return delegate;
+    }
+
+    function trashHomeItem(url: string, message: string): void {
+        if (!main.selectHomeItem(url)) {
+            return;
+        }
+        dir.updateActions();
+        const action = dir.action("trash");
+        if (!action || !action.enabled) {
+            return;
+        }
+        action.trigger();
+        homeSnackbar.show(message, i18nd("kernora-ui", "Undo"), () => dir.undo());
+    }
+
+    function openHomeItem(url: string): void {
+        const delegate = main.selectHomeItem(url);
+        if (delegate) {
+            launchHint.prepare("", url, delegate.iconArea);
+            dir.run(positioner.map(delegate.index));
+        }
+    }
+
+    function runEntryAction(url: string, action: string): void {
+        const delegate = main.findHomeItem(url);
+        if (delegate) {
+            launchHint.prepare("", url, delegate.iconArea);
+        }
+        launcherHelper.connectSource("/usr/libexec/kernora-home-entry run " + main.quoted(url) + " " + main.quoted(action));
+    }
+
+    function holdIcon(item: Item): void {
+        if (!item || item.blank || !item.iconArea || !main.holdsIcons) {
+            return;
+        }
+        main.iconHeld = true;
+        if (item.toolTip) {
+            item.toolTip.hideToolTip();
+        }
+        dir.clearSelection();
+        dir.setSelected(positioner.map(item.index));
+        gridView.currentIndex = item.index;
+        main.frameItem = item;
+        main.liftIcon(item);
+        main.openIconMenu(item);
+    }
+
+    function liftIcon(item: Item): void {
+        settleAnimation.stop();
+        if (main.liftedItem && main.liftedItem !== item) {
+            main.dropLift();
+        }
+        main.liftedItem = item;
+        item.z = 1;
+        const icon = item.iconArea;
+        liftShift.x = 0;
+        liftShift.y = 0;
+        icon.transform = [liftShift];
+        liftScale.target = icon;
+        liftScale.from = icon.scale;
+        liftScale.to = icon.height > 0 ? (icon.height + 6) / icon.height : 1;
+        liftScale.duration = main.motionMs(150);
+        liftScale.restart();
+    }
+
+    function dropLift(): void {
+        liftScale.stop();
+        settleAnimation.stop();
+        const item = main.liftedItem;
+        if (item) {
+            item.z = 0;
+            if (item.iconArea) {
+                item.iconArea.scale = 1;
+                item.iconArea.transform = [];
+            }
+        }
+        liftShift.x = 0;
+        liftShift.y = 0;
+        main.liftedItem = null;
+    }
+
+    function releaseFrame(): void {
+        if (main.frameItem) {
+            main.frameItem = null;
+            dir.clearSelection();
+        }
+    }
+
+    function settleIcon(animated: bool): void {
+        main.iconHeld = false;
+        if (!iconMenu.shown) {
+            main.releaseFrame();
+        }
+        const item = main.liftedItem;
+        if (!animated || !item || !item.iconArea) {
+            main.dropLift();
+            return;
+        }
+        liftScale.stop();
+        const distance = Math.hypot(liftShift.x, liftShift.y);
+        let duration = 500;
+        if (distance < 800) {
+            duration *= 1 - Math.pow(1 - distance / 800, 3);
+        }
+        duration = main.motionMs(Math.max(duration, 100));
+        settleScale.target = item.iconArea;
+        settleScale.duration = duration;
+        settleX.duration = duration;
+        settleY.duration = duration;
+        settleAnimation.restart();
+    }
+
+    function openIconMenu(item: Item): void {
+        if (!item || !item.iconArea || !main.holdsIcons) {
+            return;
+        }
+        const url = String(item.itemUrl);
+        const entry = main.heldEntry && main.heldEntry.url === url ? main.heldEntry : null;
+        if (!entry) {
+            return;
+        }
+        const info = entry.info;
+        if (info && info.group) {
+            return;
+        }
+        const system = [];
+        const deep = [];
+        if (info && info.app) {
+            const launcher = LauncherState.launcher;
+            const tasks = launcher ? launcher.taskManager() : null;
+            const id = String(info.id || "");
+            if (tasks && id.length > 0) {
+                const launcherUrl = "applications:" + id;
+                system.push(tasks.hasLauncher(launcherUrl)
+                    ? { icon: "window-unpin", text: i18nd("kernora-ui", "Remove from taskbar"), collapsible: true,
+                        action: () => tasks.removeLauncher(launcherUrl) }
+                    : { icon: "window-pin", text: i18nd("kernora-ui", "Add to taskbar"), collapsible: true,
+                        action: () => tasks.addLauncher(launcherUrl) });
+            }
+            if (launcher && id.length > 0) {
+                system.push({ icon: "dialog-information", text: i18nd("kernora-ui", "App info"), collapsible: true,
+                              action: () => launcher.showAppInfo(id) });
+            }
+            system.push({ icon: "window-close", text: i18nd("kernora-ui", "Remove"),
+                          action: () => main.trashHomeItem(url, i18nd("kernora-ui", "Item removed.")) });
+            for (const action of info.actions || []) {
+                const named = String(action.icon || "").length > 0;
+                deep.push({ deep: true, themed: named, icon: named ? action.icon : item.iconArea.source,
+                            text: String(action.name || action.id), action: () => main.runEntryAction(url, action.id) });
+            }
+        } else {
+            system.push({ icon: "window-new", text: i18nd("kernora-ui", "Open"), action: () => main.openHomeItem(url) });
+            system.push({ icon: "kernora-file-copy", text: i18nd("kernora-ui", "Copy"), action: () => {
+                if (main.selectHomeItem(url)) {
+                    dir.copy();
+                }
+            } });
+            system.push({ icon: "kernora-rename", text: i18nd("kernora-ui", "Rename"), action: () => {
+                if (main.selectHomeItem(url)) {
+                    main.rename();
+                }
+            } });
+            system.push({ icon: "user-trash", text: i18nd("kernora-ui", "Move to trash"),
+                          action: () => main.trashHomeItem(url, i18nd("kernora-ui", "Item moved to trash.")) });
+        }
+        if (iconMenu.shown) {
+            iconMenu.closeNow();
+        }
+        const icon = item.iconArea;
+        const iconRect = icon.parent.mapToItem(iconMenu, icon.x, icon.y, icon.width, icon.height);
+        const cell = item.mapToItem(iconMenu, 0, 0, item.width, item.height);
+        if (!iconMenu.openShortcuts(item, Qt.rect(cell.x, iconRect.y, cell.width, iconRect.height), system, deep)) {
+            return;
+        }
+        labelReturn.stop();
+        if (iconMenu.above) {
+            main.labelItem = null;
+            main.iconLabelAlpha = 1;
+        } else {
+            main.iconLabelAlpha = 0;
+            main.labelItem = item;
+        }
+    }
+
+    Translate {
+        id: liftShift
+    }
+
+    NumberAnimation {
+        id: liftScale
+        property: "scale"
+        easing.type: Easing.InOutSine
+    }
+
+    ParallelAnimation {
+        id: settleAnimation
+        NumberAnimation {
+            id: settleScale
+            property: "scale"
+            to: 1
+            easing.type: Easing.OutCubic
+        }
+        NumberAnimation {
+            id: settleX
+            target: liftShift
+            property: "x"
+            to: 0
+            easing.type: Easing.OutCubic
+        }
+        NumberAnimation {
+            id: settleY
+            target: liftShift
+            property: "y"
+            to: 0
+            easing.type: Easing.OutCubic
+        }
+        onFinished: main.dropLift()
+    }
+
+    NumberAnimation {
+        id: labelReturn
+        target: main
+        property: "iconLabelAlpha"
+        to: 1
+        duration: main.motionMs(233)
+        onFinished: main.labelItem = null
+    }
+
+    Binding {
+        target: main.labelItem ? main.labelItem.label : null
+        property: "opacity"
+        value: main.iconLabelAlpha
+        when: main.labelItem !== null
+    }
+
+    Binding {
+        target: main.frameItem && main.frameItem.frame ? main.frameItem.frame.item : null
+        property: "opacity"
+        value: 0
+        when: main.frameItem !== null
+    }
+
+    Item {
+        parent: root
+        visible: main.homeView
+        enabled: main.homeView
+        x: main.homeRect.x
+        y: main.homeRect.y
+        width: main.homeRect.width
+        height: main.homeRect.height
+        z: 1000
+
+        readonly property bool windowActive: Window.active
+
+        onWindowActiveChanged: {
+            if (!windowActive) {
+                iconMenu.close();
+            }
+        }
+
+        MShortcutPopup {
+            id: iconMenu
+            anchors.fill: parent
+            onClosed: {
+                main.releaseFrame();
+                if (main.labelItem) {
+                    labelReturn.restart();
+                }
+                if (main.homeView) {
+                    scrollArea.forceActiveFocus();
+                }
+            }
+        }
+
+        UI.Snackbar {
+            id: homeSnackbar
+        }
+    }
+
     function generateDragImage() {
         for (var i = 0; i < gridView.count; i++) {
             var item = gridView.itemAtIndex(i);
@@ -811,6 +1170,14 @@ FocusScope {
             onTriggered: main.showHomeOptions(listener.holdX, listener.holdY)
         }
 
+        property bool iconPress: false
+
+        Timer {
+            id: iconHold
+            interval: 300
+            onTriggered: main.holdIcon(listener.pressedItem)
+        }
+
         onWheelMoved: wheel => {
             if (!(wheel.modifiers & Qt.ControlModifier) || root.useListViewMode) {
                 return;
@@ -848,7 +1215,13 @@ FocusScope {
 
         onPressed: mouse => {
             homeHold.stop();
+            iconHold.stop();
+            iconPress = false;
             main.homeHeld = false;
+            main.iconSwallowClick = false;
+            if (main.iconHeld) {
+                main.settleIcon(false);
+            }
 
             if (!scrollArea.viewport.contains(Qt.point(mouse.x, mouse.y))) {
                 return;
@@ -951,6 +1324,11 @@ FocusScope {
 
                         dir.openContextMenu(hoveredItem, mouse.modifiers);
                         mouse.accepted = true;
+                    } else if ((mouse.buttons & Qt.LeftButton) && main.holdsIcons
+                               && !gridView.ctrlPressed && !gridView.shiftPressed) {
+                        iconPress = true;
+                        main.requestEntry(String(pressedItem.itemUrl));
+                        iconHold.restart();
                     }
                 }
             }
@@ -962,7 +1340,14 @@ FocusScope {
 
         onReleased: mouse => {
             homeHold.stop();
+            iconHold.stop();
             if (main.homeHeld) {
+                pressCanceled();
+                return;
+            }
+            if (main.iconHeld) {
+                main.iconSwallowClick = true;
+                main.settleIcon(true);
                 pressCanceled();
                 return;
             }
@@ -979,6 +1364,9 @@ FocusScope {
         }
 
         onPressAndHold: mouse => {
+            if (main.holdsIcons) {
+                return;
+            }
             if (mouse.source === Qt.MouseEventSynthesizedByQt) {
                 if (pressedItem) {
                     if (pressedItem.toolTip && pressedItem.toolTip.active) {
@@ -994,6 +1382,11 @@ FocusScope {
 
         onClicked: mouse => {
             clearPressState();
+
+            if (main.iconSwallowClick) {
+                main.iconSwallowClick = false;
+                return;
+            }
 
             if (main.homeHeld) {
                 main.homeHeld = false;
@@ -1075,6 +1468,39 @@ FocusScope {
                 homeHold.stop();
             }
             if (main.homeHeld) {
+                return;
+            }
+            if (main.iconHeld) {
+                if (pressX === -1) {
+                    return;
+                }
+                liftShift.x = mouse.x - pressX;
+                liftShift.y = mouse.y - pressY;
+                if (Math.hypot(liftShift.x, liftShift.y) > 16 && pressedItem !== null
+                        && dir.isSelected(positioner.map(pressedItem.index))) {
+                    main.frameItem = null;
+                    main.iconDragging = true;
+                    iconMenu.closeNow();
+                    main.settleIcon(false);
+                    pressedItem.toolTip.hideToolTip();
+                    dragX = mouse.x;
+                    dragY = mouse.y;
+                    gridView.verticalDropHitscanOffset = pressedItem.iconArea.y + (pressedItem.iconArea.height / 2);
+                    dir.dragSelected(mouse.x, mouse.y);
+                    dragX = -1;
+                    dragY = -1;
+                    clearPressState();
+                }
+                return;
+            }
+            if (iconPress) {
+                if (iconHold.running) {
+                    const held = pressedItem ? mapToItem(pressedItem, mouse.x, mouse.y) : null;
+                    if (!held || held.x < -8 || held.y < -8 || held.x > pressedItem.width + 8 || held.y > pressedItem.height + 8) {
+                        iconHold.stop();
+                        main.iconSwallowClick = true;
+                    }
+                }
                 return;
             }
             gridView.ctrlPressed = (mouse.modifiers & Qt.ControlModifier);
@@ -1221,6 +1647,10 @@ FocusScope {
 
         function pressCanceled() {
             homeHold.stop();
+            iconHold.stop();
+            if (main.iconHeld) {
+                main.settleIcon(true);
+            }
             if (main.rubberBand) {
                 main.rubberBand.close();
                 main.rubberBand = null;
@@ -1235,6 +1665,8 @@ FocusScope {
         }
 
         function clearPressState() {
+            iconHold.stop();
+            iconPress = false;
             pressedItem = null;
             pressX = -1;
             pressY = -1;

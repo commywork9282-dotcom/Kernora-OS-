@@ -70,6 +70,30 @@ Comment: The battery shapes, digit glyphs, colours and layout are ported from
  the AOSP SystemUI unified battery (BatteryFrame, BatteryGlyph, BatteryColors
  and UnifiedBattery).
 
+Files: data/shell/shade/contents/ui/WifiSignal.qml
+Copyright: 2025 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The Wi-Fi signal shapes, dimmed parts, no-internet cut-out and
+ sizes are ported from AOSP SettingsLib (ic_wifi_0..3 and their error
+ variants) and SystemUI (WifiIcons and ModernStatusBarWifiView).
+
+Files: data/notifications/kernora/NotificationBell.qml
+Copyright: 2026 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The notification bell, its unread notch and dot and their sizes
+ are ported from the AOSP SystemUI desktop status bar (NotificationsChip,
+ ic_notification_bell and ic_notification_bell_unread_base and _dot).
+
+Files: data/shell/m3/MShortcutPopup.qml data/shell/launcher/contents/ui/DrawerTile.qml
+Copyright: 2016 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The long-press shortcut popup, its placement, arrow, animations and
+ the press, hold and pre-drag behaviour are ported from Launcher3
+ (ArrowPopup, PopupContainer, CheckLongPressHelper and DragView).
+
 Files: data/clock-fonts/NanumBrushScript-Regular.ttf
 Copyright: 2010 NHN Corporation
 License: OFL-1.1

@@ -1,0 +1,162 @@
+#!/usr/bin/python3
+# SPDX-FileCopyrightText: 2026 Kernora Developers
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+import json
+import os
+import shlex
+import subprocess
+import sys
+from urllib.parse import unquote, urlparse
+
+FIELD_CODES = {"%f", "%F", "%u", "%U", "%d", "%D", "%n", "%N", "%v", "%m"}
+
+
+def desktop_dir():
+    try:
+        path = subprocess.run(["xdg-user-dir", "DESKTOP"], capture_output=True, text=True, check=False).stdout.strip()
+    except OSError:
+        path = ""
+    home = os.path.expanduser("~")
+    return path if path and path != home else os.path.join(home, "Desktop")
+
+
+def local_path(value):
+    if value.startswith("file:"):
+        return unquote(urlparse(value).path)
+    if value.startswith("desktop:"):
+        return os.path.join(desktop_dir(), unquote(urlparse(value).path).lstrip("/"))
+    return value
+
+
+def unescape(value):
+    out = []
+    index = 0
+    while index < len(value):
+        char = value[index]
+        if char == "\\" and index + 1 < len(value):
+            following = value[index + 1]
+            out.append({"s": " ", "n": "\n", "t": "\t", "r": "\r", "\\": "\\"}.get(following, "\\" + following))
+            index += 2
+            continue
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
+def parse(path):
+    groups = {}
+    current = None
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("[") and line.endswith("]"):
+                current = groups.setdefault(line[1:-1], {})
+            elif current is not None and "=" in line:
+                key, value = line.split("=", 1)
+                current.setdefault(key.strip(), value.strip())
+    return groups
+
+
+def locales():
+    names = []
+    for variable in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
+        for value in os.environ.get(variable, "").split(":"):
+            value = value.split(".")[0].split("@")[0]
+            if value and value not in ("C", "POSIX") and value not in names:
+                names.append(value)
+                if "_" in value:
+                    names.append(value.split("_")[0])
+    return names
+
+
+def localized(group, key):
+    for name in locales():
+        value = group.get(f"{key}[{name}]")
+        if value:
+            return unescape(value)
+    return unescape(group.get(key, ""))
+
+
+def installed(name):
+    data_home = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    data_dirs = (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
+    return any(os.path.isfile(os.path.join(base, "applications", name)) for base in [data_home, *data_dirs] if base)
+
+
+def info(path):
+    groups = parse(path)
+    entry = groups.get("Desktop Entry", {})
+    name = os.path.basename(path)
+    result = {
+        "app": entry.get("Type", "Application") == "Application" and "Exec" in entry,
+        "group": "X-Kernora-AppGroup" in entry,
+        "id": name if name.endswith(".desktop") and installed(name) else "",
+        "actions": [],
+    }
+    for action in [item for item in entry.get("Actions", "").split(";") if item]:
+        group = groups.get(f"Desktop Action {action}")
+        if not group or not group.get("Exec"):
+            continue
+        result["actions"].append({"id": action, "name": localized(group, "Name"), "icon": group.get("Icon", "")})
+    return result
+
+
+def command(path, group, entry):
+    args = []
+    for token in shlex.split(unescape(group["Exec"])):
+        if token in FIELD_CODES:
+            continue
+        if token == "%i":
+            icon = group.get("Icon") or entry.get("Icon")
+            if icon:
+                args.extend(["--icon", icon])
+            continue
+        if token == "%c":
+            args.append(localized(entry, "Name"))
+            continue
+        if token == "%k":
+            args.append(path)
+            continue
+        args.append(token.replace("%%", "%"))
+    return args
+
+
+def run(path, action):
+    groups = parse(path)
+    entry = groups.get("Desktop Entry", {})
+    group = groups.get(f"Desktop Action {action}")
+    if not group or not group.get("Exec"):
+        return 1
+    args = command(path, group, entry)
+    if not args:
+        return 1
+    workdir = entry.get("Path") or os.path.expanduser("~")
+    if not os.path.isdir(workdir):
+        workdir = os.path.expanduser("~")
+    subprocess.Popen(args, cwd=workdir, start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return 0
+
+
+def main(argv):
+    if len(argv) >= 2 and argv[0] == "info":
+        path = local_path(argv[1])
+        try:
+            print(json.dumps(info(path), ensure_ascii=False))
+        except OSError:
+            print(json.dumps({"app": False, "group": False, "id": "", "actions": []}))
+        return 0
+    if len(argv) >= 3 and argv[0] == "run":
+        try:
+            return run(local_path(argv[1]), argv[2])
+        except (OSError, ValueError):
+            return 1
+    print("usage: kernora-home-entry info URL | run URL ACTION", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

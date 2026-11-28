@@ -3,4 +3,4 @@ Bouncing=false
 Blinking=false
 
 [FeedbackStyle]
-BusyCursor=true
+BusyCursor=false

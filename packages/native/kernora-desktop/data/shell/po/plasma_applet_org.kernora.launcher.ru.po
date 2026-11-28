@@ -66,7 +66,7 @@ msgid "Add to taskbar"
 msgstr "Добавить на панель задач"
 
 msgid "Remove from taskbar"
-msgstr "Убрать с панели задач"
+msgstr "Удалить с панели задач"
 
 msgid "Add to Home screen"
 msgstr "Добавить на главный экран"

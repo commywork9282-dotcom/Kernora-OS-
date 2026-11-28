@@ -20,9 +20,14 @@ Flickable {
     property int cellHeight: 108
     property int currentIndex: 0
 
+    property Item menu: null
+
     signal launched()
     signal searchWeb(string text)
     signal searchStore(string text)
+    signal menuRequested(Item tile, var model, int index)
+    signal tileDragStarted()
+    signal tileDragFinished()
 
     readonly property bool active: query.length > 0
     readonly property var apps: appsRunner.count > 0 ? appsRunner.modelForRow(0) : null
@@ -156,9 +161,14 @@ Flickable {
                     height: root.cellHeight
                     name: model.display ?? ""
                     iconSource: model.decoration ?? ""
+                    url: model.url ?? ""
                     current: root.currentIndex === index
+                    labelShown: !(root.menu && root.menu.shown && root.menu.target === appTile && !root.menu.above)
                     onCurrentChanged: if (current) root.reveal(appTile)
                     onClicked: root.trigger(root.apps, index)
+                    onMenuRequested: (x, y, held) => root.menuRequested(appTile, root.apps, index)
+                    onDragStarted: root.tileDragStarted()
+                    onDragFinished: dropped => root.tileDragFinished()
                 }
             }
         }

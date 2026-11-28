@@ -185,6 +185,18 @@ PlasmoidItem {
         }
     }
 
+    Component.onCompleted: {
+        if (!LauncherState.launcher) {
+            LauncherState.launcher = root;
+        }
+    }
+
+    Component.onDestruction: {
+        if (LauncherState.launcher === root) {
+            LauncherState.launcher = null;
+        }
+    }
+
     Connections {
         target: LauncherState
         enabled: root.googlebook

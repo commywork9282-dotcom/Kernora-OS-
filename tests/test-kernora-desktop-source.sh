@@ -1605,6 +1605,10 @@ grep -Fq '"kernora-bar-notifications"' "$package_root/tools/symbols_map.py" \
   && grep -Fq 'return "kernora-bar-wifi-off";' "$package_root/data/shell/shade/contents/ui/StatusChip.qml" \
   && grep -Fq 'source: root.backend.mediaIconName || "audio-x-generic"' "$package_root/data/shell/shade/contents/ui/StatusChip.qml" \
   && grep -Fq '"kernora-bar-notifications"' "$data_root/notifications/kernora/CompactRepresentation.qml" \
+  && grep -Fq 'NotificationBell {' "$data_root/notifications/kernora/CompactRepresentation.qml" \
+  && grep -Fq 'ic_notification_bell_unread_base' "$package_root/debian/copyright" \
+  && grep -Fq 'WifiSignal {' "$package_root/data/shell/shade/contents/ui/StatusChip.qml" \
+  && grep -Fq 'readonly property int drawn: [0, 1, 2, 2, 3]' "$package_root/data/shell/shade/contents/ui/WifiSignal.qml" \
   && grep -Fq 'fromTop: root.fromTop' "$package_root/data/shell/shade/contents/ui/ShadeWindow.qml" \
   && grep -Fq 'Qt.locale().amText, Qt.locale().pmText' "$package_root/data/shell/datetime/contents/ui/main.qml" \
   && grep -Fq 'msgid "Time and Date"' "$package_root/data/shell/po/plasma_applet_org.kernora.datetime.ru.po" \
