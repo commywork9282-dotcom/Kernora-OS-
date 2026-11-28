@@ -1,0 +1,27 @@
+Source: kwin-effect-kernora-launch
+Section: kde
+Priority: optional
+Maintainer: Kernora Developers <developers@kernora.invalid>
+Standards-Version: 4.7.4
+Build-Depends: debhelper-compat (= 13),
+ cmake,
+ extra-cmake-modules,
+ kwin-dev (>= 4:6.3.6),
+ libepoxy-dev,
+ libkf6config-dev,
+ libkf6coreaddons-dev,
+ pkgconf,
+ qt6-base-dev
+Rules-Requires-Root: no
+
+Package: kwin-effect-kernora-launch
+Architecture: any
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+ kwin-common (>= 4:6.3.6)
+Description: KWin effect that opens apps from their icon like a Pixel
+ Kernora's app launch animation for KWin. An app opens out of the icon
+ that was clicked in the dock, the apps menu or on the desktop, and flies
+ back into its dock icon when it closes or is minimised, with the timings
+ and springs of the Pixel launcher in Android 17.

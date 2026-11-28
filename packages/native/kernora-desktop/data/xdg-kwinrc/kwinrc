@@ -35,4 +35,7 @@ Exclusions=org.kernora.appgroup,org.kernora.appsplash,org.kernora.androiddialog,
 BlurBackground=true
 
 [Plugins]
+kernoralaunchEnabled=true
 overviewEnabled=false
+scaleEnabled=false
+squashEnabled=false

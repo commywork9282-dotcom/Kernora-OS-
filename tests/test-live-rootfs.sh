@@ -177,6 +177,8 @@ fc-match -s -f '%{family[0]}\n' 'Google Sans Flex:lang=ru' | head -2 | grep -Fxq
   || fail "Cyrillic in Google Sans Flex does not fall back to Google Sans"
 [[ "$(dpkg-query -W -f='${Version}' kwin-effect-rounded-corners)" == "0.11.0+kernora1" ]] \
   || fail "kwin-effect-rounded-corners 0.11.0+kernora1 is not installed"
+[[ "$(dpkg-query -W -f='${Version}' kwin-effect-kernora-launch)" == "1.0.0" ]] \
+  || fail "kwin-effect-kernora-launch 1.0.0 is not installed"
 for package in flatpak appstream; do
   [[ "$(dpkg-query -W -f='${Status}' "$package")" == 'install ok installed' ]] || fail "Store dependency missing: $package"
 done

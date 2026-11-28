@@ -50,6 +50,7 @@ struct Motion
     qreal startRadius = 0;
     int tracking = 1;
     bool floating = true;
+    bool elevated = false;
     Spring x;
     Spring y;
     Spring grow;
@@ -133,6 +134,8 @@ private:
     bool animates(KWin::EffectWindow *w) const;
     bool running(const QString &app) const;
     bool docked(KWin::EffectWindow *w) const;
+    bool underPopup(KWin::EffectWindow *w) const;
+    void release(KWin::EffectWindow *w, const Motion &motion);
     std::list<PendingLaunch>::iterator findPending(KWin::EffectWindow *w);
     void expirePending();
     QRectF guessFrame(const QString &app, const QRectF &icon) const;

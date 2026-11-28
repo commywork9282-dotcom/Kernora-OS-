@@ -147,6 +147,17 @@
         }
       },
       {
+        "icon": "preferences-desktop-effects",
+        "title": {
+          "en": "Apps open like on a Pixel",
+          "ru": "Приложения открываются как на Pixel"
+        },
+        "text": {
+          "en": "An app you open from the dock, the apps menu or the desktop grows out of its icon, with the same timing and springs as on a Pixel with Android 17. When you close or minimise it, it flies back into its icon in the dock.",
+          "ru": "Приложение из дока, меню приложений или с рабочего стола вырастает из своего значка, с теми же скоростями и пружинами, что на Pixel с Android 17. Когда вы его закрываете или сворачиваете, оно улетает обратно в свой значок в доке."
+        }
+      },
+      {
         "icon": "view-more",
         "title": {
           "en": "More small Android touches",

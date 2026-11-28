@@ -101,6 +101,10 @@ grep -Fxq 'Package: kwin-effect-rounded-corners' "$packages" \
   || fail "kwin-effect-rounded-corners is not indexed"
 grep -Fxq 'Package: kwin-effect-rounded-corners' "$sources" \
   || fail "kwin-effect-rounded-corners source is not indexed"
+grep -Fxq 'Package: kwin-effect-kernora-launch' "$packages" \
+  || fail "kwin-effect-kernora-launch is not indexed"
+grep -Fxq 'Package: kwin-effect-kernora-launch' "$sources" \
+  || fail "kwin-effect-kernora-launch source is not indexed"
 grep -Fxq "Origin: $DIST_NAME" "$release" || fail "wrong archive origin"
 grep -Fxq "Codename: $DIST_CODENAME" "$release" || fail "wrong archive codename"
 

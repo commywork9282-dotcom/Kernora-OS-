@@ -20,6 +20,7 @@ import org.kde.plasma.plasma5support as P5Support
 import QtQuick.Window
 import org.kernora.bartint
 import org.kernora.m3
+import org.kernora.ui as UI
 import "code/FolderTools.js" as FolderTools
 import "HomeGrid.js" as HomeGrid
 import "picker" as Picker
@@ -31,6 +32,10 @@ FocusScope {
 
     property QtObject model: dir
     property Item rubberBand: null
+
+    UI.LaunchHint {
+        id: launchHint
+    }
 
     property alias view: gridView
     property alias isRootView: gridView.isRootView
@@ -1046,8 +1051,12 @@ FocusScope {
 
                 if (Qt.styleHints.singleClickActivation || doubleClickInProgress || mouse.source === Qt.MouseEventSynthesizedByQt) {
                     doubleClickInProgress = false
-                    var func = root.useListViewMode && mouse.button === Qt.LeftButton && hoveredItem.isDir ? doCd : dir.run;
+                    var enter = root.useListViewMode && mouse.button === Qt.LeftButton && hoveredItem.isDir;
+                    var func = enter ? doCd : dir.run;
 
+                    if (!enter) {
+                        launchHint.prepare("", hoveredItem.itemUrl, hoveredItem.iconArea);
+                    }
                     func(positioner.map(gridView.currentIndex));
                     previouslySelectedItemIndex = gridView.currentIndex;
                     hoveredItem = null;
@@ -1623,6 +1632,9 @@ FocusScope {
                         if (root.useListViewMode && currentItem.isDir) {
                             doCd(positioner.map(currentIndex));
                         } else {
+                            if (currentItem) {
+                                launchHint.prepare("", currentItem.itemUrl, currentItem.iconArea);
+                            }
                             dir.runSelected();
                         }
                     }

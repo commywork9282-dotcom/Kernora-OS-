@@ -21,6 +21,10 @@ Column {
 
     readonly property bool hasPinned: pinned.count > 0
 
+    function tileAt(index: int): Item {
+        return pinned.itemAt(index);
+    }
+
     spacing: 8
     bottomPadding: 4
 

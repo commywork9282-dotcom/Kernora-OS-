@@ -13,6 +13,7 @@ HeroSwitch 1.0 HeroSwitch.qml
 IconButton 1.0 IconButton.qml
 IconCircle 1.0 IconCircle.qml
 InputField 1.0 InputField.qml
+LaunchHint 1.0 LaunchHint.qml
 LinearProgress 1.0 LinearProgress.qml
 ListItem 1.0 ListItem.qml
 NavigationItem 1.0 NavigationItem.qml

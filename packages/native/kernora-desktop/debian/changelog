@@ -98,6 +98,12 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
   * The lock and login screens hide the clock while you type the password.
   * Wallpaper & style gets the Pixel palette app icon from AOSP, drawn in
     the theme colours like the other Kernora app icons.
+  * Apps open and close like on a Pixel: depends on the new
+    kwin-effect-kernora-launch, /etc/xdg/kwinrc turns it on and turns off
+    the Scale and Squash effects. The dock, the apps menu (grid, pinned
+    apps and search results) and desktop icons tell the effect where the
+    clicked icon is through org.kernora.ui LaunchHint, and the dock
+    publishes the painted icon rect for each window.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 

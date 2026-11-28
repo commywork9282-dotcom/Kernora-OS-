@@ -139,8 +139,9 @@ into it.
 
 - `packages/native/`: Kernora's own packages (`kernora-base`,
   `kernora-archive`, `kernora-desktop`, `kernora-apps`,
-  `kernora-quickshare`, `kernora-wallpapers`), plus `fonts-google-sans` and
-  `kwin-effect-rounded-corners`
+  `kernora-quickshare`, `kernora-wallpapers`), plus `fonts-google-sans`,
+  `kwin-effect-rounded-corners` and `kwin-effect-kernora-launch` (the Pixel
+  app open and close animation)
 - `packages/derived/`: patched Debian packages (`base-files`, Calamares and
   `polkit-kde-agent-1`)
 - `configs/`: upstream pins, the live image and the system identity

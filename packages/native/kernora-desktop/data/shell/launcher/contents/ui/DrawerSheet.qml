@@ -7,6 +7,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import org.kde.kirigami as Kirigami
+import org.kernora.ui as UI
 import "m3"
 
 FocusScope {
@@ -33,6 +34,10 @@ FocusScope {
         interval: 450
     }
 
+    UI.LaunchHint {
+        id: hint
+    }
+
     signal requestClose()
     signal dragStarted()
     signal dragFinished()
@@ -56,6 +61,10 @@ FocusScope {
     }
 
     function launch(model: var, index: int): void {
+        const tile = model === grid.model && index >= 0 ? grid.itemAtIndex(index) : null;
+        if (tile) {
+            hint.prepare(tile.model.favoriteId, tile.model.url, tile.iconItem);
+        }
         if (model && index >= 0 && model.trigger(index, "", null)) {
             sheet.requestClose();
         }

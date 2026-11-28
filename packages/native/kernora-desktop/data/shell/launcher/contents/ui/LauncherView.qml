@@ -55,11 +55,20 @@ FocusScope {
 
     function launchAt(model: var, index: int): void {
         if (model && index >= 0) {
+            const tile = model === grid.model ? grid.itemAtIndex(index)
+                : (model === root.pinnedModel && grid.headerItem ? grid.headerItem.tileAt(index) : null);
+            if (tile) {
+                hint.prepare(tile.favoriteId, tile.url, tile.iconItem);
+            }
             root.launch(model, index);
         }
     }
 
     Keys.onEscapePressed: requestClose()
+
+    UI.LaunchHint {
+        id: hint
+    }
 
     MMenu {
         id: tileMenu

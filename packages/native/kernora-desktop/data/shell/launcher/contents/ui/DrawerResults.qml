@@ -7,6 +7,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import org.kde.plasma.private.kicker as Kicker
+import org.kernora.ui as UI
 import "m3"
 
 Flickable {
@@ -56,6 +57,10 @@ Flickable {
     }
 
     function trigger(model: var, row: int): void {
+        const tile = model === apps && row >= 0 ? appTiles.itemAt(row) : null;
+        if (tile) {
+            hint.prepare(tile.model.favoriteId, tile.model.url, tile.iconItem);
+        }
         if (model && row >= 0 && model.trigger(row, "", null)) {
             root.launched();
         }
@@ -84,6 +89,10 @@ Flickable {
         } else if (point.y + item.height > contentY + height) {
             contentY = Math.min(contentHeight - height, point.y + item.height - height + 8);
         }
+    }
+
+    UI.LaunchHint {
+        id: hint
     }
 
     Kicker.RunnerModel {
@@ -135,6 +144,7 @@ Flickable {
             bottomPadding: 10
 
             Repeater {
+                id: appTiles
                 model: root.apps
 
                 delegate: DrawerTile {

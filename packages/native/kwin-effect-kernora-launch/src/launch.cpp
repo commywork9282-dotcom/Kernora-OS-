@@ -245,6 +245,11 @@ LaunchEffect::~LaunchEffect()
 {
     QDBusConnection::sessionBus().unregisterObject(QStringLiteral("/org/kernora/Launch"));
     KWin::effects->makeOpenGLContextCurrent();
+    for (const auto &[w, motion] : m_motions) {
+        if (motion.elevated) {
+            KWin::effects->setElevatedWindow(w, false);
+        }
+    }
     m_motions.clear();
     m_pending.clear();
     m_blank.reset();
@@ -414,7 +419,8 @@ void LaunchEffect::Prepare(const QString &app, int x, int y, int width, int heig
     launch.time = std::chrono::steady_clock::now();
 
     m_speed = KWin::effects->animationTimeFactor();
-    if (m_shader && m_speed > 0 && !KWin::effects->activeFullScreenEffect() && !running(key)) {
+    const QImage art = m_shader && m_speed > 0 && !KWin::effects->activeFullScreenEffect() && !running(key) ? appArt(app) : QImage();
+    if (!art.isNull()) {
         launch.hasGhost = true;
         Motion &ghost = launch.ghost;
         ghost.kind = Motion::Kind::Launch;
@@ -423,7 +429,7 @@ void LaunchEffect::Prepare(const QString &app, int x, int y, int width, int heig
         ghost.frame = guessFrame(key, launch.icon);
         ghost.fill = splashColor();
         ghost.fill.setAlphaF(1);
-        ghost.art = appArt(app);
+        ghost.art = art;
         ghost.windowAlpha = 0;
     }
     m_pending.push_back(std::move(launch));
@@ -588,9 +594,32 @@ void LaunchEffect::upload(Motion &motion)
     motion.art = QImage();
 }
 
+bool LaunchEffect::underPopup(KWin::EffectWindow *w) const
+{
+    const auto windows = KWin::effects->stackingOrder();
+    for (auto it = windows.crbegin(); it != windows.crend() && *it != w; ++it) {
+        KWin::EffectWindow *other = *it;
+        if (other->isAppletPopup() && !other->isDeleted() && other->isVisible() && other->isOnCurrentDesktop()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void LaunchEffect::release(KWin::EffectWindow *w, const Motion &motion)
+{
+    if (motion.elevated) {
+        KWin::effects->setElevatedWindow(w, false);
+    }
+    unredirect(w);
+}
+
 Motion &LaunchEffect::begin(KWin::EffectWindow *w, Motion::Kind kind)
 {
     Motion &motion = m_motions[w];
+    if (motion.elevated) {
+        KWin::effects->setElevatedWindow(w, false);
+    }
     motion = Motion();
     motion.kind = kind;
     motion.frame = w->frameGeometry();
@@ -645,6 +674,10 @@ void LaunchEffect::windowAdded(KWin::EffectWindow *w)
 
     KWin::effects->makeOpenGLContextCurrent();
     Motion &motion = begin(w, Motion::Kind::Launch);
+    if (underPopup(w)) {
+        KWin::effects->setElevatedWindow(w, true);
+        motion.elevated = true;
+    }
     motion.icon = pending->icon;
     motion.exitAt = kLaunchDuration;
     loadArt(w, motion, true);
@@ -680,10 +713,10 @@ void LaunchEffect::windowClosed(KWin::EffectWindow *w)
     }
     m_speed = KWin::effects->animationTimeFactor();
     if (!m_shader || m_speed <= 0 || KWin::effects->activeFullScreenEffect() || !animates(w) || !w->isVisible() || w->skipsCloseAnimation()) {
-        if (m_motions.contains(w)) {
+        if (const auto it = m_motions.find(w); it != m_motions.end()) {
             KWin::effects->makeOpenGLContextCurrent();
-            unredirect(w);
-            m_motions.erase(w);
+            release(w, it->second);
+            m_motions.erase(it);
         }
         return;
     }
@@ -715,9 +748,9 @@ void LaunchEffect::minimizedChanged(KWin::EffectWindow *w)
     const bool usable = m_shader && m_speed > 0 && !KWin::effects->activeFullScreenEffect() && animates(w) && icon.isValid() && !icon.isEmpty();
     KWin::effects->makeOpenGLContextCurrent();
     if (!usable) {
-        if (m_motions.contains(w)) {
-            unredirect(w);
-            m_motions.erase(w);
+        if (const auto it = m_motions.find(w); it != m_motions.end()) {
+            release(w, it->second);
+            m_motions.erase(it);
         }
         return;
     }
@@ -743,10 +776,10 @@ void LaunchEffect::windowDataChanged(KWin::EffectWindow *w, int role)
     if (w->data(role).value<void *>() == this) {
         return;
     }
-    if (m_motions.contains(w)) {
+    if (const auto it = m_motions.find(w); it != m_motions.end()) {
         KWin::effects->makeOpenGLContextCurrent();
-        unredirect(w);
-        m_motions.erase(w);
+        release(w, it->second);
+        m_motions.erase(it);
     }
 }
 
@@ -788,7 +821,7 @@ void LaunchEffect::prePaintScreen(KWin::ScreenPrePaintData &data, std::chrono::m
             if (w->isDeleted() || w->isMinimized() || !w->isOnCurrentDesktop() || w->isDock()) {
                 continue;
             }
-            if (w->isNormalWindow() || w->isDialog() || w->isDesktop()) {
+            if (w->isNormalWindow() || w->isDialog() || w->isDesktop() || w->isAppletPopup()) {
                 m_anchor = w;
                 break;
             }
@@ -802,7 +835,7 @@ void LaunchEffect::postPaintScreen()
     bool finished = false;
     for (auto it = m_motions.begin(); it != m_motions.end();) {
         if (it->second.done) {
-            unredirect(it->first);
+            release(it->first, it->second);
             it = m_motions.erase(it);
             finished = true;
         } else {

@@ -14,6 +14,7 @@ Item {
     property var iconSource
     property url url
     property bool current: false
+    readonly property Item iconItem: icon
 
     signal clicked()
     signal menuRequested(real x, real y)

@@ -43,6 +43,7 @@ kernora-apps (1.1.97) UNRELEASED; urgency=medium
     color contrast.
   * The Color contrast preview keeps the phone size of the Android page.
   * Wallpaper & style uses its own app icon.
+  * What's new tells about the Pixel app open and close animation.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 

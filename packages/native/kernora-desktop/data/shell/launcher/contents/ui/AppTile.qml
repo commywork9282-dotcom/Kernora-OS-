@@ -17,6 +17,7 @@ Item {
     property bool current: false
     property real reveal: 1
     property real enterDelay: 0
+    readonly property Item iconItem: icon
 
     signal clicked()
     signal menuRequested(real x, real y)
