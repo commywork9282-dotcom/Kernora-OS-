@@ -1971,7 +1971,9 @@ grep -Fxq 'Inherits=Kernora,breeze-dark,breeze,hicolor' "$icons/Kernora-blue/ind
   || fail "a colour's icons do not fall back to Kernora's"
 [[ "$(find "$icons/Kernora-blue/scalable" -name '*.svg' -type f | wc -l)" -eq 23 ]] \
   || fail "a colour's icon theme should hold only the twenty-three app icons"
-for icon in actions/kernora-quickshare status/kernora-tile-quickshare-on apps/org.kernora.quickshare; do
+for icon in actions/kernora-quickshare status/kernora-tile-quickshare-on apps/org.kernora.quickshare \
+  mimetypes/application-octet-stream mimetypes/text-rust mimetypes/message-rfc822 emblems/emblem-warning \
+  emblems/emblem-ok actions/kernora-shapes actions/measure actions/system-shutdown-update categories/contrast; do
   [[ -e "$icons/Kernora/scalable/$icon.svg" ]] || fail "the icon theme has no $icon"
 done
 find "$icons/Kernora-blue" -name 'preferences-system*' | grep -q . \

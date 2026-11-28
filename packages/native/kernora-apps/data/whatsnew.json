@@ -169,6 +169,17 @@
         }
       },
       {
+        "icon": "view-group",
+        "title": {
+          "en": "File icons like on Android",
+          "ru": "Значки файлов как в Android"
+        },
+        "text": {
+          "en": "Every kind of file now has an icon in the same Android style: subtitles, certificates and keys, databases, saved emails, game ROMs, translations, old office documents and many more, instead of the old coloured KDE ones. The small badges on files, like a warning or a check mark, match too.",
+          "ru": "У файлов любых типов теперь значки в одном стиле с Android: субтитры, сертификаты и ключи, базы данных, сохранённые письма, игровые ROM, переводы, старые офисные документы и многое другое, а не старые цветные значки KDE. Маленькие метки на файлах, например предупреждение или галочка, тоже в этом стиле."
+        }
+      },
+      {
         "icon": "view-more",
         "title": {
           "en": "More small Android touches",

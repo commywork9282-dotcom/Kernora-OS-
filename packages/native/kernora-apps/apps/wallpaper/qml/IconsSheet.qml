@@ -99,7 +99,7 @@ Column {
             current: sheet.tab
             model: [
                 { id: "style", text: i18n("Style"), icon: "kernora-tiles-edit" },
-                { id: "shape", text: i18n("Shape"), icon: "draw-polygon" }
+                { id: "shape", text: i18n("Shape"), icon: "kernora-shapes" }
             ]
             onPicked: id => sheet.tab = id
         }

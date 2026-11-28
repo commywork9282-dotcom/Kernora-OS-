@@ -110,6 +110,13 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
     charge, also in quick settings and the bottom and side panels.
   * Plugging in the charger slides the Android battery chip out over the
     status icons for three seconds, with the AOSP timings.
+  * The icon theme draws every file type that still fell back to a
+    coloured Breeze icon (237 of them: subtitles, certificates, keys,
+    databases, mail, game ROMs, translations, old office formats and
+    more) as a Material tile, and gives the emblems and the measure,
+    network-connect, mail-sent, contrast, system-shutdown-update and
+    input-mouse-click names Material symbols. kernora-shapes is the
+    Pixel Shape symbol.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 
