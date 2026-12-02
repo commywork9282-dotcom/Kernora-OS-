@@ -244,7 +244,8 @@ FocusScope {
         main.springHidden = true;
         springReveal.stop();
         main.uninstalling = { url: url, removal: removal };
-        uninstallDialog.open(String(removal.name || ""), spring.iconSource);
+        uninstallDialog.open(String(removal.name || ""), spring.iconSource,
+                             Array.isArray(removal.also) ? removal.also.map(String) : []);
     }
 
     function uninstallAnswered(accepted: bool): void {

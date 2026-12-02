@@ -442,6 +442,9 @@ msgstr "Удалить"
 msgid "Uninstall this app?"
 msgstr "Удалить приложение?"
 
+msgid "This also uninstalls %1."
+msgstr "Это также удалит %1."
+
 msgid "Uninstall"
 msgstr "Удалить"
 

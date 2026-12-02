@@ -216,12 +216,32 @@ def removable(name, entry):
     if not package or package.startswith(SYSTEM_PREFIXES) or needed(package):
         return None
     launchers = [name]
+    also = []
     for line in query(["-L", package]).splitlines():
         if line.startswith("/usr/share/applications/") and line.endswith(".desktop"):
             launcher = os.path.basename(line)
-            if launcher not in launchers:
-                launchers.append(launcher)
-    return {"kind": "deb", "target": package, "name": label, "launchers": launchers}
+            if launcher in launchers:
+                continue
+            launchers.append(launcher)
+            title = shown_name(line)
+            if title and title != label and title not in also:
+                also.append(title)
+    return {"kind": "deb", "target": package, "name": label, "launchers": launchers, "also": also}
+
+
+def shown_name(path):
+    try:
+        entry = parse(path).get("Desktop Entry", {})
+    except OSError:
+        return ""
+    if entry.get("Type", "Application") != "Application" or "Exec" not in entry:
+        return ""
+    if entry.get("NoDisplay") == "true" or entry.get("Hidden") == "true":
+        return ""
+    only = [item for item in entry.get("OnlyShowIn", "").split(";") if item]
+    if (only and "KDE" not in only) or "KDE" in entry.get("NotShowIn", "").split(";"):
+        return ""
+    return localized(entry, "Name")
 
 
 def info(path):

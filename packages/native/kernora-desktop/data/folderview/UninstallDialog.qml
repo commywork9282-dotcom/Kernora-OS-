@@ -14,6 +14,7 @@ FocusScope {
     property Item stage: null
     property string appName: ""
     property var appIcon: ""
+    property var alsoRemoved: []
     property bool shown: false
     property bool decided: false
 
@@ -29,10 +30,11 @@ FocusScope {
         return Math.max(1, Math.round(value * M3.motionScale));
     }
 
-    function open(name: string, icon: var): void {
+    function open(name: string, icon: var, also: var): void {
         exit.stop();
         dialog.appName = name;
         dialog.appIcon = icon;
+        dialog.alsoRemoved = Array.isArray(also) ? also : [];
         dialog.decided = false;
         dialog.shown = true;
         card.opacity = 0;
@@ -117,7 +119,7 @@ FocusScope {
             Item {
                 x: card.pad
                 width: card.width - 2 * card.pad
-                height: 16 + snippet.height + 24
+                height: 16 + snippet.height + (message.visible ? 16 + message.implicitHeight : 0) + 24
 
                 Item {
                     id: snippet
@@ -146,6 +148,19 @@ FocusScope {
                         maximumLineCount: 2
                         elide: Text.ElideRight
                     }
+                }
+
+                MText {
+                    id: message
+                    y: snippet.y + snippet.height + 16
+                    width: parent.width
+                    visible: dialog.alsoRemoved.length > 0
+                    role: "bodyMedium"
+                    color: M3.surfaceVariantContent
+                    text: visible ? i18nd("kernora-ui", "This also uninstalls %1.", dialog.alsoRemoved.join(", ")) : ""
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 4
+                    elide: Text.ElideRight
                 }
             }
 

@@ -1648,6 +1648,9 @@ grep -Fxq 'data/folderview/UninstallDialog.qml usr/share/plasma/plasmoids/org.kd
   && grep -Fq 'main.grabIconOnly(item);' "$data_root/folderview/FolderView.qml" \
   && grep -Fq '"uninstall": removable(name, entry) if app and name.endswith(".desktop") else None,' "$data_root/folderview/kernora-home-entry" \
   && grep -Fq 'if not package or package.startswith(SYSTEM_PREFIXES) or needed(package):' "$data_root/folderview/kernora-home-entry" \
+  && grep -Fq '"launchers": launchers, "also": also}' "$data_root/folderview/kernora-home-entry" \
+  && grep -Fq 'i18nd("kernora-ui", "This also uninstalls %1.", dialog.alsoRemoved.join(", "))' "$data_root/folderview/UninstallDialog.qml" \
+  && grep -Fq 'msgid "This also uninstalls %1."' "$data_root/shell/po/kernora-ui.ru.po" \
   || fail "dragging an app to Uninstall does not ask like Android and remove it"
 grep -Fxq 'generated/picker/* usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/picker' "$package_root/debian/kernora-desktop.install" \
   && grep -Fxq 'data/folderview/HomeGrid.js usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui' "$package_root/debian/kernora-desktop.install" \

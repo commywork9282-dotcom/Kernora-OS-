@@ -136,11 +136,16 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
     files) waits at the top. Dropping on it flies the icon into the button
     and takes it off the desktop, with Undo in the snackbar.
   * Apps on the desktop also get Uninstall next to Remove, like Launcher3:
-    dropping an app on it asks "Uninstall app?" in the PackageInstaller
+    dropping an app on it asks "Uninstall this app?" in the PackageInstaller
     dialog (Material 3 layout and fade), then removes the Debian package,
     Flatpak or Android app through kernora-uninstall and shows an Android
     toast when it is gone. System and Kernora packages never get the button.
     kernora-home-entry tells which apps can go and prunes their launchers.
+    When the package carries other apps too, the dialog names them under
+    the app, where Android puts its custom message.
+  * The long-press menu item that takes an app off the desktop reads
+    "Убрать" in Russian, like on a Pixel, so it is not mixed up with
+    "Удалить" that uninstalls.
   * The dragged icon no longer carries its label, like Android.
   * No app icon next to the pointer while an app starts, like Android:
     /etc/xdg/klaunchrc turns the busy cursor off, the open animation
