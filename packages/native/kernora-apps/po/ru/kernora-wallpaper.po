@@ -87,11 +87,23 @@ msgstr "Значки"
 msgid "Default"
 msgstr "По умолчанию"
 
-msgid "Themed"
-msgstr "Тематические"
+msgid "Minimal"
+msgstr "Минимализм"
 
 msgid "Circle"
 msgstr "Круг"
+
+msgid "Square"
+msgstr "Квадрат"
+
+msgid "Four-sided cookie"
+msgstr "Печенье (четыре стороны)"
+
+msgid "Seven-sided cookie"
+msgstr "Печенье (семь сторон)"
+
+msgid "Arch"
+msgstr "Арка"
 
 msgid "Original"
 msgstr "Исходная"
@@ -102,8 +114,8 @@ msgstr "Стиль"
 msgid "Shape"
 msgstr "Форма"
 
-msgid "themed"
-msgstr "с темой"
+msgid "minimal"
+msgstr "минимализм"
 
 msgid "default"
 msgstr "по умолчанию"

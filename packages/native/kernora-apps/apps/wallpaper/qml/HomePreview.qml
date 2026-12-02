@@ -19,6 +19,8 @@ Item {
     property real radius: 16
     property bool dark: M3.dark
     property var swatch: ({})
+    property string iconStyle: ""
+    property string iconShape: "circle"
     property date now: new Date()
     readonly property real scaleFactor: width / Math.max(1, Screen.width)
     readonly property color bar: dark ? Qt.tint("#1d1e1b", M3.withAlpha(swatch.primary || M3.primary, 0.06))
@@ -139,11 +141,29 @@ Item {
 
                 Repeater {
                     model: ["librewolf", "org.kernora.files", "org.kernora.store", "org.kernora.settings"]
-                    delegate: AppIcon {
+                    delegate: Item {
+                        id: dockIcon
+
                         required property string modelData
+
                         anchors.verticalCenter: parent.verticalCenter
-                        size: preview.px(34)
-                        name: modelData
+                        width: preview.px(34)
+                        height: preview.px(34)
+
+                        AppIcon {
+                            anchors.fill: parent
+                            visible: preview.iconStyle.length === 0
+                            size: dockIcon.width
+                            name: dockIcon.modelData
+                        }
+                        StyledIcon {
+                            anchors.fill: parent
+                            visible: preview.iconStyle.length > 0
+                            size: dockIcon.width
+                            names: visible ? [dockIcon.modelData] : []
+                            iconStyle: preview.iconStyle
+                            shape: preview.iconShape
+                        }
                     }
                 }
             }

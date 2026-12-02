@@ -13,3 +13,5 @@ foreach(app settings files welcome editor photos player calculator screenshot st
     target_compile_definitions(kernora-${app} PRIVATE TRANSLATION_DOMAIN="kernora-${app}")
     install(TARGETS kernora-${app} ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 endforeach()
+
+target_link_libraries(kernora-wallpaper PRIVATE kernora-appicons)

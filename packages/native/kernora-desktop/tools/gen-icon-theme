@@ -218,6 +218,8 @@ def main(argv: list[str]) -> int:
         "Comment=Kernora OS icons, drawn from Material Symbols Rounded",
         "Inherits=" + ("Kernora," if coloured else "") + "breeze-dark,breeze,hicolor",
         "Hidden=true" if coloured else "",
+        f"X-Kernora-ThemedLight={design.LIGHT['accent1_100']},{design.LIGHT['accent1_700']}",
+        f"X-Kernora-ThemedDark={design.LIGHT['accent2_800']},{design.LIGHT['accent1_200']}",
         "Directories=" + ",".join(f"scalable/{name}" for name in directories),
         "",
         "Example=start-here-kde",

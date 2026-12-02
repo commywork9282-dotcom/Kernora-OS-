@@ -146,8 +146,10 @@ grep -Fq 'title: i18n("Early access")' "$package_root/apps/settings/qml/pages/Sy
 grep -Fq "project(kernora-apps VERSION $version LANGUAGES CXX)" "$package_root/CMakeLists.txt" \
   || fail "the CMake project version is not $version"
 grep -Fq 'AppIconSync icons;' "$package_root/src/updatenotifier/main.cpp" \
-  && grep -Fq '"/Kernora/scalable/apps"' "$package_root/src/updatenotifier/appiconsync.cpp" \
+  && grep -Fq 'QStringLiteral("/scalable/apps/")' "$package_root/src/updatenotifier/appiconsync.cpp" \
   && grep -Fq 'readEntry("themedApps", false)' "$package_root/src/updatenotifier/appiconsync.cpp" \
+  && grep -Fq 'readEntry("shape", QStringLiteral("circle"))' "$package_root/src/updatenotifier/appiconsync.cpp" \
+  && grep -Fq 'VisibleFactor = 0.92' "$package_root/src/updatenotifier/appicons.cpp" \
   && grep -Fq 'connect(KSycoca::self(), &KSycoca::databaseChanged' "$package_root/src/updatenotifier/appiconsync.cpp" \
   && grep -Fq 'service->noDisplay()' "$package_root/src/updatenotifier/appiconsync.cpp" \
   && grep -Fq 'info.absolutePath().contains(QLatin1String("/apps"))' "$package_root/src/updatenotifier/appiconsync.cpp" \
@@ -434,6 +436,18 @@ grep -Fq 'readEntry("originalShapes", false)' "$package_root/src/updatenotifier/
   && grep -Fq 'key: "originalShapes"' "$package_root/apps/wallpaper/qml/Main.qml" \
   && grep -Fq 'defaultValue: "false"' <<<"$(grep -A4 'id: originalConfig' "$package_root/apps/wallpaper/qml/Main.qml")" \
   || fail "the original icon shapes switch is missing or on by default"
+for shape in circle square four_sided_cookie seven_sided_cookie arch; do
+  grep -Fq "\"$shape\"" "$package_root/src/updatenotifier/appicons.cpp" \
+    && grep -Fq "$shape: \"M" "$package_root/apps/wallpaper/qml/IconShape.qml" \
+    || fail "the $shape icon shape is missing"
+done
+grep -Fq 'key: "style"' "$package_root/apps/wallpaper/qml/Main.qml" \
+  && grep -Fq 'key: "shape"' "$package_root/apps/wallpaper/qml/Main.qml" \
+  && grep -Fq 'addImageProvider(QStringLiteral("appicon")' "$package_root/src/apps/wallpaper.cpp" \
+  && grep -Fq '"image://appicon/"' "$package_root/apps/wallpaper/qml/StyledIcon.qml" \
+  && grep -Fq 'target_link_libraries(kernora-wallpaper PRIVATE kernora-appicons)' "$package_root/src/apps/CMakeLists.txt" \
+  && grep -Fq 'msgid "Seven-sided cookie"' "$package_root/po/ru/kernora-wallpaper.po" \
+  || fail "the Pixel icon style and shape picker is missing"
 unit="$package_root/data/systemd/kernora-setup-style.service"
 grep -Fxq 'ExecStart=/usr/libexec/kernora-setup-apply --early' "$unit" \
   && grep -Fxq 'Before=plasma-plasmashell.service' "$unit" \

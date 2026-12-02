@@ -63,13 +63,17 @@ AppWindow {
         const entry = colours.find(c => c.id === stagedColour);
         return entry ? (stagedDark ? entry.dark : entry.light) : ({});
     }
-    property bool stagedThemed: false
+    property string stagedStyle: "default"
+    property string stagedShape: "circle"
     property bool stagedOriginal: false
-    readonly property bool themedIcons: String(themedConfig.value) === "true" && !originalIcons
+    readonly property var iconShapes: ["circle", "square", "four_sided_cookie", "seven_sided_cookie", "arch"]
+    readonly property string iconStyle: String(styleConfig.value) === "minimal" || (String(styleConfig.value).length === 0 && String(themedConfig.value) === "true")
+                                        ? "minimal" : "default"
+    readonly property string iconShape: iconShapes.indexOf(String(shapeConfig.value)) >= 0 ? String(shapeConfig.value) : "circle"
     readonly property bool originalIcons: String(originalConfig.value) === "true"
     readonly property bool canApply: option === "colours"
         ? (stagedColour !== Appearance.colour || stagedSource !== currentSource() || stagedDark !== Appearance.dark)
-        : option === "icons" ? (stagedThemed !== themedIcons || stagedOriginal !== originalIcons)
+        : option === "icons" ? (stagedOriginal !== originalIcons || (!stagedOriginal && (stagedStyle !== iconStyle || stagedShape !== iconShape)))
         : option === "shortcuts" ? (stagedStart !== shortcutStart || stagedEnd !== shortcutEnd)
         : option === "clock" ? (stagedFace !== clockFace || stagedPreset !== clockPreset || stagedRound !== clockRound || stagedClockColour !== clockColour
                                 || stagedTone !== clockTone || stagedLarge !== clockLarge)
@@ -164,10 +168,35 @@ AppWindow {
         defaultValue: "false"
     }
 
+    ConfigEntry {
+        id: styleConfig
+        file: "kernorarc"
+        group: "Icons"
+        key: "style"
+        defaultValue: ""
+    }
+
+    ConfigEntry {
+        id: shapeConfig
+        file: "kernorarc"
+        group: "Icons"
+        key: "shape"
+        defaultValue: "circle"
+    }
+
     function iconsSummary(): string {
-        const shape = originalIcons ? i18n("Original") : i18n("Circle");
-        const theme = themedIcons ? i18n("themed") : i18n("default");
-        return i18nc("icon shape, icon theme", "%1, %2", shape, theme);
+        if (originalIcons) {
+            return i18nc("icon shape, icon theme", "%1, %2", i18n("Original"), i18n("default"));
+        }
+        const names = {
+            circle: i18n("Circle"),
+            square: i18n("Square"),
+            four_sided_cookie: i18n("Four-sided cookie"),
+            seven_sided_cookie: i18n("Seven-sided cookie"),
+            arch: i18n("Arch")
+        };
+        const theme = iconStyle === "minimal" ? i18n("minimal") : i18n("default");
+        return i18nc("icon shape, icon theme", "%1, %2", names[iconShape], theme);
     }
 
     function currentSource(): string {
@@ -367,7 +396,8 @@ AppWindow {
             stagedSource = currentSource();
             stagedDark = Appearance.dark;
         } else if (name === "icons") {
-            stagedThemed = themedIcons;
+            stagedStyle = originalIcons ? "default" : iconStyle;
+            stagedShape = iconShape;
             stagedOriginal = originalIcons;
         } else if (name === "shortcuts") {
             stagedStart = shortcutStart;
@@ -428,7 +458,9 @@ AppWindow {
         }
         if (option === "icons") {
             originalConfig.value = stagedOriginal ? "true" : "false";
-            themedConfig.value = stagedThemed && !stagedOriginal ? "true" : "false";
+            styleConfig.value = stagedOriginal ? "default" : stagedStyle;
+            shapeConfig.value = stagedShape;
+            themedConfig.value = !stagedOriginal && stagedStyle === "minimal" ? "true" : "false";
             closeOption();
             return;
         }
@@ -719,6 +751,8 @@ AppWindow {
                     homeScene: app.sceneOf(app.homePlugin)
                     dark: app.option === "colours" ? app.stagedDark : Appearance.dark
                     swatch: app.option === "colours" ? app.stagedSwatch : ({})
+                    iconStyle: app.option !== "icons" ? (app.originalIcons ? "original" : app.iconStyle) : app.stagedOriginal ? "original" : app.stagedStyle
+                    iconShape: app.option !== "icons" ? app.iconShape : app.stagedShape
                     clock: app.clockShown
                     onChoose: which => app.screen = which
                     onLockClicked: {
@@ -862,11 +896,12 @@ AppWindow {
                             description: app.iconsSummary()
                             onClicked: app.openOption("icons")
 
-                            AppGlyph {
+                            StyledIcon {
                                 anchors.centerIn: parent
                                 size: 44
-                                themed: app.themedIcons
-                                original: app.originalIcons
+                                names: ["librewolf", "org.kernora.files"]
+                                iconStyle: app.originalIcons ? "original" : app.iconStyle
+                                shape: app.iconShape
                             }
                         }
                     }
@@ -932,14 +967,20 @@ AppWindow {
                     IconsSheet {
                         id: icons
                         width: parent.width
-                        themed: app.stagedThemed && !app.stagedOriginal
+                        iconStyle: app.stagedStyle
+                        shape: app.stagedShape
                         original: app.stagedOriginal
-                        onPickThemed: on => app.stagedThemed = on
-                        onPickOriginal: on => {
-                            app.stagedOriginal = on;
-                            if (on) {
-                                app.stagedThemed = false;
-                            }
+                        onPickStyle: style => {
+                            app.stagedStyle = style;
+                            app.stagedOriginal = false;
+                        }
+                        onPickShape: shape => {
+                            app.stagedShape = shape;
+                            app.stagedOriginal = false;
+                        }
+                        onPickOriginal: {
+                            app.stagedOriginal = true;
+                            app.stagedStyle = "default";
                         }
                     }
                 }

@@ -26,7 +26,7 @@
 namespace
 {
 constexpr int SettleDelay = 1500;
-constexpr int Version = 1;
+constexpr int Version = 3;
 
 QString userIcons()
 {
@@ -135,7 +135,7 @@ QHash<QString, QString> findSources(const QSet<QString> &names)
     return sources;
 }
 
-AppIcons::Palette palette(const QString &theme)
+AppIcons::Palette fallback(const QString &theme)
 {
     static const QRegularExpression container(QStringLiteral("<circle[^>]*\\bfill=\"(#[0-9A-Fa-f]{6})\""));
     static const QRegularExpression ink(QStringLiteral("<g fill=\"(#[0-9A-Fa-f]{6})\""));
@@ -154,6 +154,78 @@ AppIcons::Palette palette(const QString &theme)
         }
     }
     return {QColor(0xff, 0xdb, 0xcc), QColor(0x37, 0x0e, 0x00)};
+}
+
+AppIcons::Palette themedColours(const QString &theme, bool dark)
+{
+    const QString key = dark ? QStringLiteral("X-Kernora-ThemedDark") : QStringLiteral("X-Kernora-ThemedLight");
+    for (const QString &name : {theme, QStringLiteral("Kernora")}) {
+        for (const QString &base : systemIconBases()) {
+            const QString path = base + QLatin1Char('/') + name + QStringLiteral("/index.theme");
+            if (!QFileInfo::exists(path)) {
+                continue;
+            }
+            KConfig index(path, KConfig::SimpleConfig);
+            const QStringList pair = index.group(QStringLiteral("Icon Theme")).readEntry(key, QStringList());
+            if (pair.size() == 2 && QColor::isValidColorName(pair.at(0)) && QColor::isValidColorName(pair.at(1))) {
+                return {QColor(pair.at(0)), QColor(pair.at(1))};
+            }
+        }
+    }
+    const AppIcons::Palette tonal = fallback(theme);
+    return dark ? AppIcons::Palette{tonal.foreground, tonal.background} : tonal;
+}
+
+QHash<QString, QString> ownIcons(const QString &theme)
+{
+    QHash<QString, QString> found;
+    QStringList themes{theme};
+    if (theme != QLatin1String("Kernora")) {
+        themes << QStringLiteral("Kernora");
+    }
+    for (const QString &name : std::as_const(themes)) {
+        for (const QString &base : systemIconBases()) {
+            QDirIterator it(base + QLatin1Char('/') + name + QStringLiteral("/scalable/apps"), {QStringLiteral("*.svg")}, QDir::Files);
+            while (it.hasNext()) {
+                const QFileInfo info(it.next());
+                if (!found.contains(info.completeBaseName())) {
+                    found.insert(info.completeBaseName(), info.absoluteFilePath());
+                }
+            }
+        }
+    }
+    return found;
+}
+
+AppIcons::Layers layersFor(const QString &path, bool ownIcon)
+{
+    if (ownIcon) {
+        QFile source(path);
+        if (source.open(QIODevice::ReadOnly)) {
+            const AppIcons::Layers layers = AppIcons::own(source.readAll());
+            if (!layers.isNull()) {
+                return layers;
+            }
+        }
+    }
+    const QImage icon = AppIcons::load(path);
+    return icon.isNull() ? AppIcons::Layers{} : AppIcons::wrap(icon);
+}
+
+QSet<QString> serviceIcons()
+{
+    static const QRegularExpression suffix(QStringLiteral("\\.(png|svgz?|xpm)$"));
+    QSet<QString> names;
+    const KService::List services = KService::allServices();
+    for (const KService::Ptr &service : services) {
+        QString icon = service->icon();
+        if (!service->isApplication() || icon.isEmpty() || icon.startsWith(QLatin1Char('/'))) {
+            continue;
+        }
+        icon.remove(suffix);
+        names.insert(icon);
+    }
+    return names;
 }
 
 QSet<QString> applicationIcons()
@@ -211,52 +283,77 @@ bool AppIconSync::syncNow()
     if (!theme.startsWith(QLatin1String("Kernora"))) {
         return false;
     }
+    const bool dark = !globals.group(QStringLiteral("General")).readEntry("ColorScheme", QStringLiteral("KernoraDark")).endsWith(QLatin1String("Light"));
     KConfig kernora(QStringLiteral("kernorarc"), KConfig::SimpleConfig);
-    const bool original = kernora.group(QStringLiteral("Icons")).readEntry("originalShapes", false);
-    const bool themed = !original && kernora.group(QStringLiteral("Icons")).readEntry("themedApps", false);
-    const AppIcons::Palette colours = palette(theme);
-    const QHash<QString, QString> sources = findSources(applicationIcons());
+    const KConfigGroup settings = kernora.group(QStringLiteral("Icons"));
+    const bool original = settings.readEntry("originalShapes", false);
+    const QString style = settings.readEntry("style", settings.readEntry("themedApps", false) ? QStringLiteral("minimal") : QStringLiteral("default"));
+    const bool themed = !original && style == QLatin1String("minimal");
+    const AppIcons::Shape shape = AppIcons::shapeFromKey(settings.readEntry("shape", QStringLiteral("circle")));
+    const AppIcons::Palette colours = themedColours(theme, dark);
+    const QString mode = QStringLiteral("%1|%2|%3|%4")
+                             .arg(themed ? QStringLiteral("themed") : QStringLiteral("standard"), AppIcons::shapeKey(shape),
+                                  themed ? colours.background.name() : QString(), themed ? colours.foreground.name() : QString());
 
-    const QString target = userIcons() + QStringLiteral("/Kernora/scalable/apps");
     const QString state = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/kernora");
-    QDir().mkpath(target);
     QDir().mkpath(state);
     KConfig manifestFile(state + QStringLiteral("/app-icons"), KConfig::SimpleConfig);
     KConfigGroup manifest = manifestFile.group(QStringLiteral("Icons"));
 
+    QHash<QString, QPair<QString, bool>> wanted;
+    if (!original) {
+        const QHash<QString, QString> sources = findSources(applicationIcons());
+        for (auto it = sources.cbegin(); it != sources.cend(); ++it) {
+            wanted.insert(it.key(), {it.value(), false});
+        }
+        const QHash<QString, QString> own = ownIcons(theme);
+        const QSet<QString> used = serviceIcons();
+        for (auto it = own.cbegin(); it != own.cend(); ++it) {
+            if (used.contains(it.key())) {
+                wanted.insert(theme + QLatin1Char('/') + it.key(), {it.value(), true});
+            }
+        }
+    }
+
+    const auto fileFor = [](const QString &entry) -> QString {
+        const int slash = entry.indexOf(QLatin1Char('/'));
+        const QString dir = slash < 0 ? QStringLiteral("Kernora") : entry.left(slash);
+        return userIcons() + QLatin1Char('/') + dir + QStringLiteral("/scalable/apps/") + entry.mid(slash + 1) + QStringLiteral(".svg");
+    };
+
     bool changed = false;
     QSet<QString> kept;
-    for (auto it = sources.cbegin(); !original && it != sources.cend(); ++it) {
-        const QString &name = it.key();
-        const QString &path = it.value();
-        const QString file = target + QLatin1Char('/') + name + QStringLiteral(".svg");
-        const QString signature = QStringLiteral("%1|%2|%3|%4|%5|%6")
-                                      .arg(QString::number(Version), path, QString::number(QFileInfo(path).lastModified().toMSecsSinceEpoch()),
-                                           themed ? QStringLiteral("themed") : QStringLiteral("standard"), colours.container.name(), colours.ink.name());
-        if (manifest.readEntry(name, QString()) == signature && QFileInfo::exists(file)) {
-            kept.insert(name);
+    for (auto it = wanted.cbegin(); it != wanted.cend(); ++it) {
+        const QString &entry = it.key();
+        const QString &path = it->first;
+        const QString file = fileFor(entry);
+        const QString signature = QStringLiteral("%1|%2|%3|%4")
+                                      .arg(QString::number(Version), path, QString::number(QFileInfo(path).lastModified().toMSecsSinceEpoch()), mode);
+        if (manifest.readEntry(entry, QString()) == signature && QFileInfo::exists(file)) {
+            kept.insert(entry);
             continue;
         }
-        const QImage icon = AppIcons::load(path);
-        if (icon.isNull()) {
+        const AppIcons::Layers layers = layersFor(path, it->second);
+        if (layers.isNull()) {
             continue;
         }
+        QDir().mkpath(QFileInfo(file).absolutePath());
         QSaveFile out(file);
         if (!out.open(QIODevice::WriteOnly)) {
             continue;
         }
-        out.write(AppIcons::svg(themed ? AppIcons::themed(icon, colours) : AppIcons::standard(icon)));
+        out.write(AppIcons::svg(themed ? AppIcons::themed(layers, shape, colours) : AppIcons::standard(layers, shape)));
         if (out.commit()) {
-            manifest.writeEntry(name, signature);
-            kept.insert(name);
+            manifest.writeEntry(entry, signature);
+            kept.insert(entry);
             changed = true;
         }
     }
     const QStringList listed = manifest.keyList();
-    for (const QString &name : listed) {
-        if (!kept.contains(name)) {
-            QFile::remove(target + QLatin1Char('/') + name + QStringLiteral(".svg"));
-            manifest.deleteEntry(name);
+    for (const QString &entry : listed) {
+        if (!kept.contains(entry)) {
+            QFile::remove(fileFor(entry));
+            manifest.deleteEntry(entry);
             changed = true;
         }
     }
@@ -267,4 +364,29 @@ bool AppIconSync::syncNow()
         QDBusConnection::sessionBus().send(message);
     }
     return changed;
+}
+
+QImage AppIconSync::preview(const QString &name, const QString &style, const QString &shapeKey, bool dark)
+{
+    QString theme = KConfig(QStringLiteral("kdeglobals")).group(QStringLiteral("Icons")).readEntry("Theme", QString());
+    if (!theme.startsWith(QLatin1String("Kernora"))) {
+        theme = QStringLiteral("Kernora");
+    }
+    QString path = ownIcons(theme).value(name);
+    const bool ownIcon = !path.isEmpty();
+    if (!ownIcon) {
+        path = findSources({name}).value(name);
+    }
+    if (path.isEmpty()) {
+        return {};
+    }
+    if (style == QLatin1String("original")) {
+        return AppIcons::load(path);
+    }
+    const AppIcons::Shape shape = AppIcons::shapeFromKey(shapeKey);
+    const AppIcons::Layers layers = layersFor(path, ownIcon);
+    if (layers.isNull()) {
+        return {};
+    }
+    return style == QLatin1String("minimal") ? AppIcons::themed(layers, shape, themedColours(theme, dark)) : AppIcons::standard(layers, shape);
 }

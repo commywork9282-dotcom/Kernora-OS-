@@ -13,6 +13,7 @@ QQC2.AbstractButton {
 
     property bool selected: false
     property string label
+    property bool singleLine: false
     property real size: 80
     property real progress: selected ? 1 : 0
     default property alias content: holder.data
@@ -52,14 +53,16 @@ QQC2.AbstractButton {
         }
         MText {
             id: caption
+            x: (tile.size - width) / 2
             y: tile.size + 8
-            width: tile.size
+            width: tile.singleLine ? Math.min(Math.max(tile.size, implicitWidth), tile.size + 8) : tile.size
             visible: tile.label.length > 0
             horizontalAlignment: Text.AlignHCenter
             role: "bodySmall"
             font.pixelSize: 12
+            font.letterSpacing: tile.singleLine ? 0 : M3.bodySmall.letterSpacing
             color: M3.surfaceContent
-            wrapMode: Text.Wrap
+            wrapMode: tile.singleLine ? Text.NoWrap : Text.Wrap
             text: tile.label
         }
     }

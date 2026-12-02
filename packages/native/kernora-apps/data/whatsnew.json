@@ -202,6 +202,17 @@
         }
       },
       {
+        "icon": "kernora-shapes",
+        "title": {
+          "en": "App icons like on a Pixel",
+          "ru": "Значки приложений как на Pixel"
+        },
+        "text": {
+          "en": "App icons are now drawn the way a Pixel draws them: the same size, the same soft shadow, and apps without a matching icon sit on a white shape. In Wallpaper & style, Icons, pick the shape: circle, square, two kinds of cookie or arch. Minimal paints every app in one tone that follows your colours, like themed icons on Android.",
+          "ru": "Значки приложений теперь рисуются как на Pixel: тот же размер, та же мягкая тень, а приложения без подходящего значка лежат на белой форме. В «Обоях и стиле», раздел «Значки», можно выбрать форму: круг, квадрат, два вида печенья или арку. «Минимализм» красит все приложения в один тон под ваши цвета, как тематические значки в Android."
+        }
+      },
+      {
         "icon": "view-more",
         "title": {
           "en": "More small Android touches",

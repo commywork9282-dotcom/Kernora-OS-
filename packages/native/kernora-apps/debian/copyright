@@ -15,6 +15,16 @@ Comment: Wu and WSMeans quantizers and the Score ranking ported from
  Apache-2.0 is compatible with GPL-3, so the libraries and programs built
  with these files are distributed under GPL-3.0-or-later.
 
+Files: src/updatenotifier/appicons.cpp src/updatenotifier/appicons.h
+       apps/wallpaper/qml/IconShape.qml
+Copyright: 2022-2025 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: Icon shapes, adaptive icon layers, the icon shadow and the themed
+ monochrome icon ported from AOSP Launcher3 iconloaderlib and the
+ ThemePicker icon shape paths. Apache-2.0 is compatible with GPL-3, so the
+ programs built with these files are distributed under GPL-3.0-or-later.
+
 License: GPL-2.0-or-later
  This program is free software; you can redistribute it and/or modify it
  under the terms of the GNU General Public License as published by the Free

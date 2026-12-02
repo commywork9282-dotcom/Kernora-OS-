@@ -21,6 +21,8 @@ Item {
     property url homeScene
     property bool dark: M3.dark
     property var swatch: ({})
+    property string iconStyle: ""
+    property string iconShape: "circle"
     property var clock: null
 
     signal choose(string screen)
@@ -156,6 +158,8 @@ Item {
             scene: header.homeScene
             dark: header.dark
             swatch: header.swatch
+            iconStyle: header.iconStyle
+            iconShape: header.iconShape
         }
     }
 }

@@ -5,6 +5,7 @@
 
 #include <QDateTime>
 #include <QFileSystemWatcher>
+#include <QImage>
 #include <QObject>
 #include <QTimer>
 
@@ -14,6 +15,7 @@ public:
     AppIconSync();
 
     static bool syncNow();
+    static QImage preview(const QString &name, const QString &style, const QString &shape, bool dark);
 
 private:
     void schedule();
