@@ -146,6 +146,10 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
   * The long-press menu item that takes an app off the desktop reads
     "Убрать" in Russian, like on a Pixel, so it is not mixed up with
     "Удалить" that uninstalls.
+  * No thin lines around the password prompt: the rounded-corners effect
+    drew its window outline around the whole transparent polkit window,
+    away from the card. The prompt is now in the effect's exclusions, like
+    the other Kernora windows that draw their own card.
   * The dragged icon no longer carries its label, like Android.
   * No app icon next to the pointer while an app starts, like Android:
     /etc/xdg/klaunchrc turns the busy cursor off, the open animation

@@ -29,7 +29,7 @@ SecondOutlineThickness=0
 InactiveSecondOutlineThickness=0
 OuterOutlineThickness=0
 InactiveOuterOutlineThickness=0
-Exclusions=org.kernora.appgroup,org.kernora.appsplash,org.kernora.androiddialog,org.kernora.apkinstaller,org.kernora.screenshot
+Exclusions=org.kernora.appgroup,org.kernora.appsplash,org.kernora.androiddialog,org.kernora.apkinstaller,org.kernora.screenshot,org.kde.polkit-kde-authentication-agent-1
 
 [Effect-overview]
 BlurBackground=true
