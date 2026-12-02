@@ -41,6 +41,7 @@ add_subdirectory(src/updatenotifier)
 add_subdirectory(src/settingsrunner)
 add_subdirectory(src/terminal)
 add_subdirectory(src/setupapply)
+add_subdirectory(src/uninstall)
 
 set(KERNORA_APPS settings files welcome editor photos player calculator screenshot store share taskmanager drivers apkinstaller appsplash androiddialog appgroup wallpaper)
 foreach(app ${KERNORA_APPS})

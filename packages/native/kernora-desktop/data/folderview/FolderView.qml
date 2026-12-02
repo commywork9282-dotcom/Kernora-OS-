@@ -150,6 +150,8 @@ FocusScope {
     property Item springItem: null
     property int springRow: -1
     property bool springHidden: false
+    property var springRemoval: null
+    property var uninstalling: null
 
     Binding {
         target: main.springItem
@@ -179,6 +181,7 @@ FocusScope {
         const entry = main.heldEntry && main.heldEntry.url === url ? main.heldEntry : null;
         const info = entry ? entry.info : null;
         const app = info ? Boolean(info.app || info.group) : url.endsWith(".desktop");
+        const removal = info && info.app && info.uninstall ? info.uninstall : null;
         const icon = item.iconArea;
         const mapped = icon.mapToItem(spring, 0, 0, icon.width, icon.height);
         const iconRect = Qt.rect(mapped.x + (mapped.width - icon.width) / 2, mapped.y + (mapped.height - icon.height) / 2,
@@ -187,11 +190,12 @@ FocusScope {
         main.springItem = item;
         main.springHidden = false;
         main.springRow = positioner.map(item.index);
+        main.springRemoval = removal;
         spring.begin(url,
                      app ? i18ndc("kernora-ui", "drop target that takes a widget off the home screen", "Remove") : i18nd("kernora-ui", "Move to trash"),
                      app ? "window-close" : "user-trash",
                      app ? i18nd("kernora-ui", "Item removed.") : i18nd("kernora-ui", "Item moved to trash."),
-                     icon.source, iconRect, listener.mapToItem(spring, x, y));
+                     icon.source, iconRect, listener.mapToItem(spring, x, y), removal !== null);
     }
 
     function springCell(x: real, y: real): var {
@@ -204,7 +208,7 @@ FocusScope {
         if (over !== -1 && over !== main.springRow) {
             return null;
         }
-        const offset = dir.dragCursorOffset(main.springRow);
+        const offset = main.dragOffset(main.springRow);
         if (offset.x === -1) {
             return null;
         }
@@ -230,6 +234,53 @@ FocusScope {
         }
         const point = root.fullRepresentationItem.mapToItem(main, event.x, event.y);
         spring.mark(main.springCell(point.x, point.y));
+    }
+
+    function askUninstall(url: string): void {
+        const removal = main.springRemoval;
+        if (!removal || main.uninstalling) {
+            return;
+        }
+        main.springHidden = true;
+        springReveal.stop();
+        main.uninstalling = { url: url, removal: removal };
+        uninstallDialog.open(String(removal.name || ""), spring.iconSource);
+    }
+
+    function uninstallAnswered(accepted: bool): void {
+        const job = main.uninstalling;
+        if (!job) {
+            return;
+        }
+        if (main.homeView) {
+            scrollArea.forceActiveFocus();
+        }
+        if (!accepted) {
+            main.uninstalling = null;
+            main.springHidden = false;
+            return;
+        }
+        const removal = job.removal;
+        const command = "/usr/libexec/kernora-uninstall " + [removal.kind, removal.target, removal.name || ""].map(main.quoted).join(" ");
+        uninstallHelper.connectSource(command);
+    }
+
+    function uninstallFinished(code: int): void {
+        const job = main.uninstalling;
+        main.uninstalling = null;
+        if (!job) {
+            return;
+        }
+        if (code !== 0) {
+            main.springHidden = false;
+            return;
+        }
+        appToast.show(i18nd("kernora-ui", "Uninstalled %1", String(job.removal.name || "")));
+        const launchers = Array.isArray(job.removal.launchers) ? job.removal.launchers : [];
+        if (launchers.length > 0) {
+            launcherHelper.connectSource("/usr/libexec/kernora-home-entry prune " + launchers.map(main.quoted).join(" "));
+        }
+        springReveal.restart();
     }
 
     function removeSprung(url: string, message: string): void {
@@ -829,6 +880,16 @@ FocusScope {
         onNewData: sourceName => disconnectSource(sourceName)
     }
 
+    P5Support.DataSource {
+        id: uninstallHelper
+        engine: "executable"
+        onNewData: (sourceName, data) => {
+            disconnectSource(sourceName);
+            const code = data["exit code"];
+            main.uninstallFinished(code === undefined ? 1 : Number(code));
+        }
+    }
+
     Timer {
         id: launcherTidy
         interval: 1000
@@ -870,6 +931,11 @@ FocusScope {
                 info = null;
             }
             main.heldEntry = { url: url, info: info && typeof info === "object" ? info : null };
+            if (spring.armed && spring.url === url && main.heldEntry.info) {
+                const held = main.heldEntry.info;
+                main.springRemoval = held.app && held.uninstall ? held.uninstall : null;
+                spring.uninstallable = main.springRemoval !== null;
+            }
             if (main.iconHeld && main.liftedItem && String(main.liftedItem.itemUrl) === url && !iconMenu.shown) {
                 main.openIconMenu(main.liftedItem);
             }
@@ -1049,7 +1115,7 @@ FocusScope {
                 system.push({ icon: "dialog-information", text: i18nd("kernora-ui", "App info"), collapsible: true,
                               action: () => launcher.showAppInfo(id) });
             }
-            system.push({ icon: "window-close", text: i18nd("kernora-ui", "Remove"),
+            system.push({ icon: "window-close", text: i18ndc("kernora-ui", "menu item that takes an app off the home screen", "Remove"),
                           action: () => main.trashHomeItem(url, i18nd("kernora-ui", "Item removed.")) });
             for (const action of info.actions || []) {
                 const named = String(action.icon || "").length > 0;
@@ -1179,7 +1245,16 @@ FocusScope {
             hoverInk: lightWallpaper ? M3.accent1_100 : M3.accent1_900
             surface: M3.accent1_100
             scrimColor: M3.neutral1_900
+            uninstallLabel: i18ndc("kernora-ui", "drop target that uninstalls an app", "Uninstall")
             onRemoved: (url, message) => main.removeSprung(url, message)
+            onUninstall: url => main.askUninstall(url)
+        }
+
+        UninstallDialog {
+            id: uninstallDialog
+            stage: main.homeView ? root : null
+            onConfirmed: main.uninstallAnswered(true)
+            onCancelled: main.uninstallAnswered(false)
         }
 
         MShortcutPopup {
@@ -1199,12 +1274,46 @@ FocusScope {
         UI.Snackbar {
             id: homeSnackbar
         }
+
+        AppToast {
+            id: appToast
+        }
+    }
+
+    property var dragInsets: ({})
+
+    function dragOffset(row: int): point {
+        const offset = dir.dragCursorOffset(row);
+        const inset = main.dragInsets[row];
+        if (offset.x === -1 || !inset) {
+            return offset;
+        }
+        return Qt.point(offset.x - inset.x, offset.y - inset.y);
+    }
+
+    function grabIconOnly(item: Item): void {
+        const icon = item.iconArea;
+        const row = positioner.map(item.index);
+        const spot = icon.parent.mapToItem(item, icon.x, icon.y);
+        const x = Math.floor(item.x + spot.x);
+        const y = Math.floor(item.y + spot.y);
+        const insets = main.dragInsets;
+        insets[row] = Qt.point(x - Math.floor(item.x), y - Math.floor(item.y));
+        icon.grabToImage(result => dir.addItemDragImage(row, x, y, icon.width, icon.height, result.image));
     }
 
     function generateDragImage() {
+        main.dragInsets = {};
         for (var i = 0; i < gridView.count; i++) {
             var item = gridView.itemAtIndex(i);
-            item.updateDragImage();
+            if (!item) {
+                continue;
+            }
+            if (main.homeView && item.selected && !item.blank && item.iconArea && String(item.itemUrl).endsWith(".desktop")) {
+                main.grabIconOnly(item);
+            } else {
+                item.updateDragImage();
+            }
         }
     }
 
@@ -2495,7 +2604,7 @@ FocusScope {
                         continue;
                     }
 
-                    var offset = dir.dragCursorOffset(positioner.map(from));
+                    var offset = main.dragOffset(positioner.map(from));
 
                     if (offset.x === -1) {
                         continue;

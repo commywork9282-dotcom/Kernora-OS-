@@ -1,5 +1,10 @@
 kernora-apps (1.1.97) UNRELEASED; urgency=medium
 
+  * /usr/libexec/kernora-uninstall removes one app for the desktop
+    Uninstall button: a Debian package through PackageKit (with the
+    administrator prompt), a Flatpak or an Android app through Waydroid.
+    System packages are refused, a failure sends the Android "Couldn't
+    uninstall" notification.
   * Wallpaper & style is its own app, copied from the AOSP 17 desktop
     picker: lock screen and Home screen previews, the wallpaper carousel,
     View all with collections, Choose a photo, a collection grid, Preview

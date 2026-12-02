@@ -1637,6 +1637,18 @@ grep -Fxq 'data/folderview/SpringLoaded.qml usr/share/plasma/plasmoids/org.kde.d
   && grep -Fq 'main.springBegin(pressedItem, mouse.x, mouse.y);' "$data_root/folderview/FolderView.qml" \
   && grep -Fq 'dir.drop(target, springDrop, row, root.isContainment && !Plasmoid.immutable);' "$data_root/folderview/FolderView.qml" \
   || fail "dragging a desktop icon does not open the Pixel drag screen"
+grep -Fxq 'data/folderview/UninstallDialog.qml usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui' "$package_root/debian/kernora-desktop.install" \
+  && grep -Fxq 'data/folderview/AppToast.qml usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui' "$package_root/debian/kernora-desktop.install" \
+  && grep -Fq 'readonly property real buttonGap: wide ? 32 : 28' "$data_root/folderview/SpringLoaded.qml" \
+  && grep -Fq 'spring.uninstall(url);' "$data_root/folderview/SpringLoaded.qml" \
+  && grep -Fq 'text: i18nd("kernora-ui", "Uninstall this app?")' "$data_root/folderview/UninstallDialog.qml" \
+  && grep -Fq 'easing.bezierCurve: [0.1, 0.7, 0.1, 1, 1, 1]' "$data_root/folderview/UninstallDialog.qml" \
+  && grep -Fq 'interval: 3500' "$data_root/folderview/AppToast.qml" \
+  && grep -Fq 'const command = "/usr/libexec/kernora-uninstall " + [removal.kind, removal.target, removal.name || ""].map(main.quoted).join(" ");' "$data_root/folderview/FolderView.qml" \
+  && grep -Fq 'main.grabIconOnly(item);' "$data_root/folderview/FolderView.qml" \
+  && grep -Fq '"uninstall": removable(name, entry) if app and name.endswith(".desktop") else None,' "$data_root/folderview/kernora-home-entry" \
+  && grep -Fq 'if not package or package.startswith(SYSTEM_PREFIXES) or needed(package):' "$data_root/folderview/kernora-home-entry" \
+  || fail "dragging an app to Uninstall does not ask like Android and remove it"
 grep -Fxq 'generated/picker/* usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/picker' "$package_root/debian/kernora-desktop.install" \
   && grep -Fxq 'data/folderview/HomeGrid.js usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui' "$package_root/debian/kernora-desktop.install" \
   && grep -Fq 'cp data/folderview/picker/*.qml data/explorer/WidgetPreview.qml' "$package_root/debian/rules" \

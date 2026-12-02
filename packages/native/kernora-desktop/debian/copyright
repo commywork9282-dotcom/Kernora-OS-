@@ -99,9 +99,26 @@ Copyright: 2021-2026 The Android Open Source Project
            2026 Kernora Developers
 License: Apache-2.0
 Comment: The drag screen for desktop icons (the shrunk page, its frame, the
- scrim, the drop outline and the Remove button with its drop animation) is
- ported from Launcher3 (SpringLoadedState, DropTargetBar, ButtonDropTarget,
- DeleteDropTarget, CellLayout and DragLayer).
+ scrim, the drop outline and the Remove and Uninstall buttons with their drop
+ animation) is ported from Launcher3 (SpringLoadedState, DropTargetBar,
+ ButtonDropTarget, DeleteDropTarget, SecondaryDropTarget, CellLayout and
+ DragLayer).
+
+Files: data/folderview/UninstallDialog.qml
+Copyright: 2023-2025 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The uninstall confirmation dialog is ported from the PackageInstaller
+ (UninstallationFragment, uninstall_fragment_layout and app_snippet_layout
+ with the Material theme) and the Material Components alert dialog layout
+ and fade motion.
+
+Files: data/folderview/AppToast.qml
+Copyright: 2020-2025 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The text toast shown after an app is uninstalled is ported from
+ SystemUI (text_toast layout and ToastDefaultAnimation).
 
 Files: data/clock-fonts/NanumBrushScript-Regular.ttf
 Copyright: 2010 NHN Corporation

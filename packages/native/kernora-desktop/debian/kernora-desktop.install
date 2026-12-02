@@ -82,6 +82,8 @@ data/folderview/IconPlacement.js usr/share/plasma/plasmoids/org.kde.desktopconta
 data/folderview/StatusBarProbe.qml usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui
 data/folderview/HomeOptions.qml usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui
 data/folderview/SpringLoaded.qml usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui
+data/folderview/UninstallDialog.qml usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui
+data/folderview/AppToast.qml usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui
 data/folderview/HomeGrid.js usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui
 generated/picker/* usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/picker
 data/folderview/kernora-desktop-launchers usr/libexec

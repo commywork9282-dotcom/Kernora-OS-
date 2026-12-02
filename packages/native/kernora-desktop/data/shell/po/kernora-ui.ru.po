@@ -162,6 +162,10 @@ msgctxt "drop target that takes a widget off the home screen"
 msgid "Remove"
 msgstr "Убрать"
 
+msgctxt "menu item that takes an app off the home screen"
+msgid "Remove"
+msgstr "Убрать"
+
 msgid "Change widget settings"
 msgstr "Изменить настройки виджета"
 
@@ -430,3 +434,16 @@ msgstr "Объект перемещен в корзину."
 
 msgid "Undo"
 msgstr "Отменить"
+
+msgctxt "drop target that uninstalls an app"
+msgid "Uninstall"
+msgstr "Удалить"
+
+msgid "Uninstall this app?"
+msgstr "Удалить приложение?"
+
+msgid "Uninstall"
+msgstr "Удалить"
+
+msgid "Uninstalled %1"
+msgstr "Приложение \"%1\" удалено."

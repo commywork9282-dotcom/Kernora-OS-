@@ -578,3 +578,8 @@ msgstr "Не удалось обновить %1: %2"
 #: packages/native/kernora-apps/src/store/store.cpp:1113
 msgid "%1 could not be installed: %2"
 msgstr "Не удалось установить %1: %2"
+
+#: packages/native/kernora-apps/src/uninstall/main.cpp:196
+msgctxt "@info notification title, %1 is an app name"
+msgid "Uninstall of %1 unsuccessful."
+msgstr "Не удалось удалить приложение \"%1\"."

@@ -24,6 +24,9 @@ Item {
     property bool armed: false
     property bool barShown: false
     property bool flying: false
+    property bool uninstallable: false
+    property string uninstallLabel: ""
+    property Item flyTarget: null
     readonly property bool holding: armed || flying
 
     property string url: ""
@@ -35,6 +38,7 @@ Item {
     property size iconSize: Qt.size(0, 0)
 
     signal removed(string url, string message)
+    signal uninstall(string url)
 
     readonly property real side: Math.min(Screen.width, Screen.height)
     readonly property bool landscape: Screen.width >= Screen.height
@@ -48,6 +52,7 @@ Item {
     readonly property real padX: wide ? 24 : 16
     readonly property real padY: tablet && !wide ? 16 : 8
     readonly property real dragPadding: 14
+    readonly property real buttonGap: wide ? 32 : 28
     readonly property real nextPageVisible: 48
 
     readonly property real shrunkTop: barTop + barSize + barBottom
@@ -105,11 +110,13 @@ Item {
     onEngagedChanged: spring.moveTo(spring.engaged ? 1 : 0)
 
     function begin(url: string, label: string, symbol: string, message: string,
-                   source: var, iconRect: rect, cursor: point): void {
+                   source: var, iconRect: rect, cursor: point, uninstallable: bool): void {
         exitDelay.stop();
         fly.stop();
         flyer.visible = false;
         spring.flying = false;
+        spring.flyTarget = null;
+        spring.uninstallable = uninstallable;
         spring.url = url;
         spring.label = label;
         spring.symbol = symbol;
@@ -133,9 +140,9 @@ Item {
         exitDelay.restart();
     }
 
-    function launch(point: point): void {
+    function launch(button: Item, point: point): void {
         const view = spring.iconSize;
-        const icon = symbolItem.mapToItem(spring, 0, 0, symbolItem.width, symbolItem.height);
+        const icon = button.symbol.mapToItem(spring, 0, 0, button.symbol.width, button.symbol.height);
         flyer.width = view.width;
         flyer.height = view.height;
         flyer.x = point.x + spring.grab.x;
@@ -151,6 +158,7 @@ Item {
         flyY.duration = duration;
         flyScale.duration = duration;
         flyAlpha.duration = duration;
+        spring.flyTarget = button;
         spring.flying = true;
         fly.restart();
     }
@@ -272,68 +280,95 @@ Item {
             }
         }
 
-        Rectangle {
-            id: button
+        Row {
+            id: targets
 
-            readonly property bool hot: target.containsDrag || spring.flying
-            readonly property color ink: hot ? spring.hoverInk : spring.accent
-
-            width: Math.min(bar.width, content.width + 2 * spring.padX)
-            height: bar.height
             x: Math.round((bar.width - width) / 2)
-            radius: Math.min(80, height / 2)
-            color: hot ? spring.hoverFill : "transparent"
-            border.width: hot ? 0 : 2
-            border.color: spring.accent
-            antialiasing: true
+            height: bar.height
+            spacing: spring.buttonGap
 
-            Row {
-                id: content
+            DropButton {
+                id: removeTarget
+                host: spring
+                text: spring.label
+                icon: spring.symbol
+                room: spring.uninstallable ? (bar.width - spring.buttonGap) / 2 : bar.width
+            }
 
-                anchors.centerIn: parent
-                spacing: 8
+            DropButton {
+                id: uninstallTarget
+                host: spring
+                visible: spring.uninstallable
+                text: spring.uninstallLabel
+                icon: "user-trash"
+                room: (bar.width - spring.buttonGap) / 2
+            }
+        }
+    }
 
-                Kirigami.Icon {
-                    id: symbolItem
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 20
-                    height: 20
-                    source: spring.symbol
-                    isMask: true
-                    roundToIconSize: false
-                    color: button.ink
-                }
+    component DropButton: Rectangle {
+        id: dropButton
 
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Math.min(implicitWidth, Math.max(0, bar.width - 2 * spring.padX - symbolItem.width - content.spacing))
-                    text: spring.label
-                    color: button.ink
-                    font.family: M3.titleMedium.family
-                    font.weight: M3.titleMedium.weight
-                    font.pixelSize: spring.textSize
-                    maximumLineCount: 1
-                    elide: Text.ElideRight
-                    renderType: Text.NativeRendering
-                }
+        required property Item host
+        required property string text
+        required property string icon
+        property real room: 0
+        readonly property alias symbol: symbolItem
+        readonly property bool hot: area.containsDrag || (dropButton.host.flying && dropButton.host.flyTarget === dropButton)
+        readonly property color ink: hot ? dropButton.host.hoverInk : dropButton.host.accent
+
+        width: Math.min(room, content.width + 2 * dropButton.host.padX)
+        height: parent ? parent.height : 0
+        radius: Math.min(80, height / 2)
+        color: hot ? dropButton.host.hoverFill : "transparent"
+        border.width: hot ? 0 : 2
+        border.color: dropButton.host.accent
+        antialiasing: true
+
+        Row {
+            id: content
+
+            anchors.centerIn: parent
+            spacing: 8
+
+            Kirigami.Icon {
+                id: symbolItem
+                anchors.verticalCenter: parent.verticalCenter
+                width: 20
+                height: 20
+                source: dropButton.icon
+                isMask: true
+                roundToIconSize: false
+                color: dropButton.ink
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, Math.max(0, dropButton.room - 2 * dropButton.host.padX - symbolItem.width - content.spacing))
+                text: dropButton.text
+                color: dropButton.ink
+                font.family: M3.titleMedium.family
+                font.weight: M3.titleMedium.weight
+                font.pixelSize: dropButton.host.textSize
+                maximumLineCount: 1
+                elide: Text.ElideRight
+                renderType: Text.NativeRendering
             }
         }
 
         DropArea {
-            id: target
+            id: area
 
-            x: button.x
-            y: button.y
-            width: button.width
-            height: button.height + spring.dragPadding
-            enabled: spring.armed
+            width: dropButton.width
+            height: dropButton.height + dropButton.host.dragPadding
+            enabled: dropButton.host.armed && dropButton.visible
 
             onEntered: drag => {
-                drag.accepted = spring.armed;
+                drag.accepted = dropButton.host.armed;
             }
             onDropped: drop => {
                 drop.accept(Qt.CopyAction);
-                spring.launch(target.mapToItem(spring, drop.x, drop.y));
+                dropButton.host.launch(dropButton, area.mapToItem(dropButton.host, drop.x, drop.y));
             }
         }
     }
@@ -380,8 +415,14 @@ Item {
             flyer.visible = false;
             const url = spring.url;
             const message = spring.message;
+            const uninstalling = spring.flyTarget === uninstallTarget;
             spring.flying = false;
-            spring.removed(url, message);
+            spring.flyTarget = null;
+            if (uninstalling) {
+                spring.uninstall(url);
+            } else {
+                spring.removed(url, message);
+            }
             spring.barShown = false;
             spring.engaged = false;
         }

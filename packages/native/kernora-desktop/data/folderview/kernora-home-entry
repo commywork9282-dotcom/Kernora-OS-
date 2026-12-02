@@ -4,12 +4,20 @@
 
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
 from urllib.parse import unquote, urlparse
 
 FIELD_CODES = {"%f", "%F", "%u", "%U", "%d", "%D", "%n", "%N", "%v", "%m"}
+UNINSTALL = "/usr/libexec/kernora-uninstall"
+ANDROID_SYSTEM = "/var/lib/kernora/android/system-packages"
+DPKG_STATUS = "/var/lib/dpkg/status"
+SYSTEM_PREFIXES = ("kernora", "plasma", "kwin", "kde-", "libkf6", "systemsettings", "sddm", "calamares", "waydroid",
+                   "xdg-desktop-portal", "polkit")
+ANDROID_PACKAGE = re.compile(r"[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+")
+FLATPAK_APP = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+")
 
 
 def desktop_dir():
@@ -80,21 +88,153 @@ def localized(group, key):
     return unescape(group.get(key, ""))
 
 
-def installed(name):
+def application(name):
     data_home = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
     data_dirs = (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
-    return any(os.path.isfile(os.path.join(base, "applications", name)) for base in [data_home, *data_dirs] if base)
+    for base in [data_home, *data_dirs]:
+        path = os.path.join(base, "applications", name) if base else ""
+        if path and os.path.isfile(path):
+            return path
+    return ""
+
+
+def installed(name):
+    return bool(application(name))
+
+
+def query(args):
+    try:
+        return subprocess.run(["dpkg-query", *args], capture_output=True, text=True, timeout=10, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def owner(path):
+    for line in query(["-S", path]).splitlines():
+        if line.startswith("diversion ") or not line.endswith(": " + path):
+            continue
+        packages = [item.strip() for item in line[: -len(": " + path)].split(",") if item.strip()]
+        if len(packages) == 1:
+            return packages[0].split(":")[0]
+    return ""
+
+
+def relations(value):
+    clauses = []
+    for clause in value.split(","):
+        names = [part.strip().split(" ")[0].split("(")[0].split(":")[0] for part in clause.split("|")]
+        names = [name for name in names if name]
+        if names:
+            clauses.append(names)
+    return clauses
+
+
+def dpkg_entries():
+    entries = []
+    current = {}
+    key = ""
+    try:
+        with open(DPKG_STATUS, encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if line in ("\n", "\r\n"):
+                    if current:
+                        entries.append(current)
+                    current = {}
+                    key = ""
+                elif line[:1] in (" ", "\t"):
+                    if key:
+                        current[key] += " " + line.strip()
+                elif ":" in line:
+                    key, value = line.split(":", 1)
+                    current[key] = value.strip()
+    except OSError:
+        return None
+    if current:
+        entries.append(current)
+    return [entry for entry in entries
+            if entry.get("Package") and entry.get("Status", "").split(" ")[-1] not in ("not-installed", "config-files")]
+
+
+def needed(package):
+    entries = dpkg_entries()
+    if entries is None:
+        return True
+    names = set()
+    providers = {}
+    for entry in entries:
+        names.add(entry["Package"])
+        for clause in relations(entry.get("Provides", "")):
+            for name in clause:
+                providers.setdefault(name, set()).add(entry["Package"])
+        if entry["Package"] == package and (entry.get("Essential") == "yes" or entry.get("Protected") == "yes"):
+            return True
+
+    def lost(name):
+        return name == package or package in providers.get(name, ())
+
+    def kept(name):
+        return (name in names and name != package) or bool(providers.get(name, set()) - {package})
+
+    for entry in entries:
+        if entry["Package"] == package:
+            continue
+        for field in ("Pre-Depends", "Depends"):
+            for clause in relations(entry.get(field, "")):
+                if any(lost(name) for name in clause) and not any(kept(name) for name in clause):
+                    return True
+    return False
+
+
+def android_system():
+    try:
+        with open(ANDROID_SYSTEM, encoding="utf-8") as handle:
+            return {line.strip() for line in handle if line.strip()}
+    except OSError:
+        return set()
+
+
+def removable(name, entry):
+    if not os.access(UNINSTALL, os.X_OK) or "X-Kernora-AppGroup" in entry or entry.get("NoDisplay") == "true":
+        return None
+    source = application(name)
+    if not source:
+        return None
+    label = localized(entry, "Name") or name[: -len(".desktop")]
+    if name.startswith("waydroid.") and name.endswith(".desktop"):
+        package = name[len("waydroid."): -len(".desktop")]
+        if not ANDROID_PACKAGE.fullmatch(package) or package in android_system():
+            return None
+        return {"kind": "android", "target": package, "name": label, "launchers": [name]}
+    real = os.path.realpath(source)
+    app = entry.get("X-Flatpak", "")
+    if app or "/flatpak/exports/share/applications/" in real:
+        app = app or name[: -len(".desktop")]
+        if not FLATPAK_APP.fullmatch(app):
+            return None
+        return {"kind": "flatpak", "target": app, "name": label, "launchers": [name]}
+    package = owner(source) or (owner(real) if real != source else "")
+    if not package or package.startswith(SYSTEM_PREFIXES) or needed(package):
+        return None
+    launchers = [name]
+    for line in query(["-L", package]).splitlines():
+        if line.startswith("/usr/share/applications/") and line.endswith(".desktop"):
+            launcher = os.path.basename(line)
+            if launcher not in launchers:
+                launchers.append(launcher)
+    return {"kind": "deb", "target": package, "name": label, "launchers": launchers}
 
 
 def info(path):
     groups = parse(path)
     entry = groups.get("Desktop Entry", {})
     name = os.path.basename(path)
+    app = entry.get("Type", "Application") == "Application" and "Exec" in entry
     result = {
-        "app": entry.get("Type", "Application") == "Application" and "Exec" in entry,
+        "app": app,
         "group": "X-Kernora-AppGroup" in entry,
         "id": name if name.endswith(".desktop") and installed(name) else "",
         "actions": [],
+        "uninstall": removable(name, entry) if app and name.endswith(".desktop") else None,
     }
     for action in [item for item in entry.get("Actions", "").split(";") if item]:
         group = groups.get(f"Desktop Action {action}")
@@ -141,20 +281,36 @@ def run(path, action):
     return 0
 
 
+def prune(names):
+    folder = desktop_dir()
+    for name in names:
+        if "/" in name or name.startswith(".") or not name.endswith(".desktop") or installed(name):
+            continue
+        path = os.path.join(folder, name)
+        if os.path.islink(path) or os.path.isfile(path):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+    return 0
+
+
 def main(argv):
     if len(argv) >= 2 and argv[0] == "info":
         path = local_path(argv[1])
         try:
             print(json.dumps(info(path), ensure_ascii=False))
         except OSError:
-            print(json.dumps({"app": False, "group": False, "id": "", "actions": []}))
+            print(json.dumps({"app": False, "group": False, "id": "", "actions": [], "uninstall": None}))
         return 0
+    if len(argv) >= 2 and argv[0] == "prune":
+        return prune(argv[1:])
     if len(argv) >= 3 and argv[0] == "run":
         try:
             return run(local_path(argv[1]), argv[2])
         except (OSError, ValueError):
             return 1
-    print("usage: kernora-home-entry info URL | run URL ACTION", file=sys.stderr)
+    print("usage: kernora-home-entry info URL | run URL ACTION | prune NAME...", file=sys.stderr)
     return 2
 
 
