@@ -1,12 +1,13 @@
 kernora-desktop (1.4.89) UNRELEASED; urgency=medium
 
   * Fix the Home screen ignoring every click, and widgets refusing to
-    move, after a widget was removed from KDE edit mode (right-click
-    Remove, Alt+D R) while its frame was open: Plasma deletes the widget
-    container without its edit frame, so the frame's tap-outside layer,
-    its Remove target and its drop outline stayed on the shared layout
-    with a dead QML context and swallowed all presses until a restart.
-    The frame now takes them off the layout when it is destroyed.
+    move, after a widget was removed (dropped on Remove, or right-click
+    Remove and Alt+D R in KDE edit mode while its frame was open): Plasma
+    deletes the widget container without its edit frame, so the frame's
+    tap-outside layer, its Remove target and its drop outline stayed on
+    the shared layout with a dead QML context, sometimes still visible,
+    and swallowed all presses until a restart. The frame now takes them
+    off the layout when it is destroyed.
   * Opening an app group on the Home screen no longer shows the launch
     splash of its first app: the group opens its own popup, so the icon
     is not handed to the launch effect, which kept the splash for six
