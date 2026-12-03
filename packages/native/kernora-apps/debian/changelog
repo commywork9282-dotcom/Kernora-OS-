@@ -83,6 +83,9 @@ kernora-apps (1.1.97) UNRELEASED; urgency=medium
   * kernora-update-notifier remembers the last four Home screen
     wallpapers in ~/.local/state/kernora/wallpapers for the Home screen
     menu.
+  * Shortcut captions wrap like in the Pixel picker, at most two lines
+    with an ellipsis, and "Не беспокоить" no longer breaks inside a
+    word.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 

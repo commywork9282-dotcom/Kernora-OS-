@@ -162,6 +162,8 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
     of the last four wallpapers that apply on tap while the menu stays
     open, then Widgets, Apps list and Home settings with the Launcher3
     icons. The picked tile grows with a check badge like on a Pixel.
+  * The app hold menu says "Закрепить на панели" and "Открепить от
+    панели" in Russian, so the labels fit like on a Pixel.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 

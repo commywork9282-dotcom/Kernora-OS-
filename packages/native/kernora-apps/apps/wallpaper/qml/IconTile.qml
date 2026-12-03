@@ -76,7 +76,7 @@ QQC2.AbstractButton {
             id: caption
             x: (tile.size - width) / 2
             y: tile.size + 8
-            width: tile.singleLine ? Math.min(Math.max(tile.size, implicitWidth), tile.size + 8) : tile.size
+            width: tile.singleLine ? Math.min(Math.max(tile.size, implicitWidth), tile.size + 8) : tile.size + 8
             visible: tile.label.length > 0
             horizontalAlignment: Text.AlignHCenter
             role: "bodySmall"
@@ -84,6 +84,8 @@ QQC2.AbstractButton {
             font.letterSpacing: tile.singleLine ? 0 : M3.bodySmall.letterSpacing
             color: M3.surfaceContent
             wrapMode: tile.singleLine ? Text.NoWrap : Text.Wrap
+            maximumLineCount: 2
+            elide: tile.singleLine ? Text.ElideNone : Text.ElideRight
             text: tile.label
         }
     }

@@ -63,10 +63,10 @@ msgid "Files"
 msgstr "Файлы"
 
 msgid "Add to taskbar"
-msgstr "Добавить на панель задач"
+msgstr "Закрепить на панели"
 
 msgid "Remove from taskbar"
-msgstr "Удалить с панели задач"
+msgstr "Открепить от панели"
 
 msgid "Add to Home screen"
 msgstr "Добавить на главный экран"
