@@ -15,5 +15,9 @@ a80ce97e866915e93d2d6f1dea57137da20abc43f9f57480ff5cd9639977549a  _cache/upstrea
 8824a7db373164f87f3583b2506c357a17081a2a3570a9a76c48cc4d405a0525  _cache/upstream-sources/polkit-kde-agent-1_6.3.6-1.dsc
 d48dcca9df143da737a970c53641a3542e2d26528c6410ebbbcfef87e49d2678  _cache/upstream-sources/polkit-kde-agent-1_6.3.6.orig.tar.xz
 9f6d759ade6f8f99fad96a45059275ed6f3ea8351e90d35dadfbab8beb27333d  _cache/upstream-sources/polkit-kde-agent-1_6.3.6.orig.tar.xz.asc
+95589e447d37d0ba77c73ae56ef12980c7ca921e12a542d05434006e83929809  _cache/upstream-sources/qtermwidget_2.1.0-1.debian.tar.xz
+f67a579f84188054b489633c9a3cbff06543519669f0c608384836c8c3481345  _cache/upstream-sources/qtermwidget_2.1.0-1.dsc
+26ecb2c3a38de10db3b5ae24970957a33520f7742e3ae1ff93d345ded2be8e4b  _cache/upstream-sources/qtermwidget_2.1.0.orig.tar.xz
+ec619a6fc805d987753ca71936a4819f2fcbfe61c903185e61622fa03c3d4007  _cache/upstream-sources/qtermwidget_2.1.0.orig.tar.xz.asc
 57ec869037b4b141f9ae1a6d57aa63cd7831664d20c3d09785a1d93dcf27033a  _cache/upstream-sources/tasksel_3.81.dsc
 48e092091ebdc00c1686f17633b624e43fd55bd31ff241f5a17d98dce6e24f66  _cache/upstream-sources/tasksel_3.81.tar.xz

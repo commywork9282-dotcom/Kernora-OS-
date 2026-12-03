@@ -302,6 +302,8 @@ grep -Fxq 'APT::Periodic::Unattended-Upgrade "1";' <<<"$apt_config" \
 command -v pkexec >/dev/null || fail "pkexec is missing; the installer cannot start"
 [[ "$(dpkg-query -W -f='${Version}' polkit-kde-agent-1)" == *kernora* ]] \
   || fail "the authentication agent is not Kernora's Material 3 build"
+[[ "$(dpkg-query -W -f='${Version}' libqtermwidget6-2)" == *kernora* ]] \
+  || fail "Kernora Terminal prints 5u with fish 4: the terminal library is Debian's"
 # The boot splash: Plymouth defaults to the Kernora theme, and the live
 # initramfs carries it.
 [[ "$(dpkg-divert --listpackage /usr/share/plymouth/plymouthd.defaults)" == kernora-desktop ]] \

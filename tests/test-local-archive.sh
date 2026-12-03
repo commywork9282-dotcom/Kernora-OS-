@@ -79,6 +79,12 @@ grep -Fxq "Version: $polkit_version" "$packages" \
   || fail "the Kernora authentication agent is not indexed"
 grep -Fxq 'Package: polkit-kde-agent-1' "$sources" \
   || fail "polkit-kde-agent-1 source is not indexed"
+qtermwidget_version=$(dpkg-parsechangelog \
+  -l"$project_root/packages/derived/qtermwidget/changelog" -S Version)
+grep -Fxq "Version: $qtermwidget_version" "$packages" \
+  || fail "the Kernora terminal library is not indexed"
+grep -Fxq 'Package: qtermwidget' "$sources" \
+  || fail "qtermwidget source is not indexed"
 grep -Fxq 'Package: kernora-desktop' "$packages" \
   || fail "kernora-desktop is not indexed"
 grep -Fxq 'Package: kernora-calamares' "$packages" \

@@ -5,3 +5,4 @@ debootstrap
 tasksel
 calamares
 polkit-kde-agent-1
+qtermwidget

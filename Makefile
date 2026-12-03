@@ -12,6 +12,7 @@ SHELL := /bin/bash
 	kwin-effect-kernora-launch-source kwin-effect-kernora-launch-binary \
 	calamares-source calamares-binary \
 	polkit-kde-agent-1-source polkit-kde-agent-1-binary \
+	qtermwidget-source qtermwidget-binary \
 	development-archive-key archive-key local-archive publish publish-demo \
 	minimal-rootfs iso-tools librewolf live-rootfs iso iso-smoke
 
@@ -129,11 +130,17 @@ polkit-kde-agent-1-source: verify
 polkit-kde-agent-1-binary: verify build-rootfs
 	./scripts/build-derived-binary polkit-kde-agent-1
 
+qtermwidget-source: verify
+	./scripts/build-derived-source qtermwidget
+
+qtermwidget-binary: verify build-rootfs
+	./scripts/build-derived-binary qtermwidget
+
 development-archive-key:
 	./scripts/create-development-archive-key
 
 local-archive: base-files-binary kernora-base-binary kernora-archive-binary kernora-desktop-binary \
-		kernora-apps-binary kernora-quickshare-binary kernora-wallpapers-binary fonts-google-sans-binary kwin-effect-rounded-corners-binary kwin-effect-kernora-launch-binary calamares-binary polkit-kde-agent-1-binary \
+		kernora-apps-binary kernora-quickshare-binary kernora-wallpapers-binary fonts-google-sans-binary kwin-effect-rounded-corners-binary kwin-effect-kernora-launch-binary calamares-binary polkit-kde-agent-1-binary qtermwidget-binary \
 		development-archive-key
 	./scripts/build-local-archive
 

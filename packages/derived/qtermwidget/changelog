@@ -1,0 +1,8 @@
+qtermwidget (2.1.0-1kernora1) UNRELEASED; urgency=medium
+
+  * Kernora OS: escape sequences with the '=' and '<' private markers are
+    read and ignored instead of being printed, so fish 4 no longer leaves
+    "5u" and "0u" in Kernora Terminal (backport of upstream commit 78d3f189,
+    debian/patches/upstream-consume-csi-private-markers.patch).
+
+ -- Kernora Developers <developers@kernora.invalid>  Thu, 03 Dec 2026 19:00:00 -0800

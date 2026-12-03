@@ -34,7 +34,7 @@ The corresponding immutable upstream source is fetched from Debian snapshot
 kept outside Git. `manifests/derived-packages.txt` records the mapping between
 the Debian and Kernora versions.
 
-Two more packages are Debian's own sources rebuilt with Kernora patches, which
+Three more packages are Debian's own sources rebuilt with Kernora patches, which
 `packages/derived/<name>` holds as a quilt series and a changelog entry:
 
 * `calamares` (`3.3.14-1kernora1`): the installer's partition page in
@@ -44,6 +44,9 @@ Two more packages are Debian's own sources rebuilt with Kernora patches, which
   Material 3 dialog. `scripts/build-derived-source` and
   `scripts/build-derived-binary` build it; they take any derived package by
   name and read its versions from `manifests/derived-packages.txt`.
+* `qtermwidget` (`2.1.0-1kernora1`): the terminal library behind Kernora
+  Terminal, with upstream's fix for escape sequences with the `=` and `<`
+  markers (fish 4 otherwise prints `5u` and `0u`). Built the same way.
 
 Each is built offline in a build root with its Build-Depends
 (`scripts/create-qt-build-rootfs`), indexed in the local archive, and pinned

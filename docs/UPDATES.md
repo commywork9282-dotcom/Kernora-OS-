@@ -108,9 +108,9 @@ to three when none was seen yet) and then records the newest.
 ## Kernora's packages win over Debian's
 
 `/etc/apt/preferences.d/kernora-archive.pref` gives the Kernora archive priority
-900. Debian therefore never replaces Kernora's builds of `base-files`, Calamares
-or `polkit-kde-agent-1`, even when it releases a newer version of the same
-package. Such a version has to be rebuilt into the Kernora archive to reach
+900. Debian therefore never replaces Kernora's builds of `base-files`, Calamares,
+`polkit-kde-agent-1` or `qtermwidget`, even when it releases a newer version of
+the same package. Such a version has to be rebuilt into the Kernora archive to reach
 users.
 
 ## Publishing an update

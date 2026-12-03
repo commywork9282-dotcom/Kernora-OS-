@@ -142,8 +142,8 @@ into it.
   `kernora-quickshare`, `kernora-wallpapers`), plus `fonts-google-sans`,
   `kwin-effect-rounded-corners` and `kwin-effect-kernora-launch` (the Pixel
   app open and close animation)
-- `packages/derived/`: patched Debian packages (`base-files`, Calamares and
-  `polkit-kde-agent-1`)
+- `packages/derived/`: patched Debian packages (`base-files`, Calamares,
+  `polkit-kde-agent-1` and `qtermwidget`)
 - `configs/`: upstream pins, the live image and the system identity
 - `scripts/`: build steps. `tests/`: checks for every package and the image
 - `docs/`: how it all works. Start with

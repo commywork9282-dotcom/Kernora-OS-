@@ -32,6 +32,15 @@ case "$name" in
     grep -q '/libexec/polkit-kde-authentication-agent-1$' <<<"$contents" \
       || fail "the authentication agent is missing from the package"
     ;;
+  qtermwidget)
+    deb=$(printf '%s\n' "$binary_dir/libqtermwidget6-2_${file_version}"_*.deb | head -n1)
+    contents=$(dpkg-deb -c "$deb")
+    grep -q '/libqtermwidget6\.so\.2\.' <<<"$contents" \
+      || fail "the terminal library is missing from the package"
+    series=$(tar -xJOf "$source_dir/${name}_${file_version}.debian.tar.xz" debian/patches/series)
+    grep -Fxq 'upstream-consume-csi-private-markers.patch' <<<"$series" \
+      || fail "Kernora Terminal would print 5u with fish 4: the CSI patch is not applied"
+    ;;
 esac
 
 printf '%s binary test: OK\n' "$name"
