@@ -1,3 +1,20 @@
+kernora-apps (1.1.99) UNRELEASED; urgency=medium
+
+  * Wallpaper & style, Colours: the selected colour shows the Pixel
+    pencil badge; tapping it opens the colour style sheet copied from
+    Android 17 with Neutral, Soft, Bright and Bold swatches. A tap
+    previews the style on the Home screen, the check mark keeps it, the
+    cross or Back drops it. The whole sheet and its switch take the
+    colours being previewed, fading like on a Pixel.
+  * Appearance, the update notifier and the login screen sync accept
+    colour style names.
+  * Wallpaper & style, Colours: the check mark and cross buttons draw
+    the Pixel vector icons in the button colours (they ignored them), and
+    the Dark theme switch no longer stays off after the sheet is closed
+    without applying.
+
+ -- Kernora Developers <developers@kernora.invalid>  Thu, 03 Dec 2026 16:30:00 -0800
+
 kernora-apps (1.1.98) UNRELEASED; urgency=medium
 
   * /usr/libexec/kernora-uninstall removes one app for the desktop

@@ -168,7 +168,7 @@ GreeterSync::Wallpaper GreeterSync::desktopWallpaper() const
                       .arg(std::clamp(clock.readEntry("tone", 75), 0, 100))
                       .arg(clock.readEntry("large", true) ? 1 : 0)
                       .arg(clockFace);
-    static const QRegularExpression custom(QStringLiteral("^custom-[0-9]{1,3}$"));
+    static const QRegularExpression custom(QStringLiteral("^(custom-[0-9]{1,3}(-(spritz|vibrant|expressive))?|[a-z]+(-[a-z]+)*-(spritz|vibrant|expressive))$"));
     if (custom.match(found.colour).hasMatch()) {
         const QString palette = QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("kernora/palettes/%1.conf").arg(found.colour));
         found.colour = palette.isEmpty() ? QStringLiteral("kernora")

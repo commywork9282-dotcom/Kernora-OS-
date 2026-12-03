@@ -1,3 +1,23 @@
+kernora-desktop (1.4.88) UNRELEASED; urgency=medium
+
+  * Colours are computed like on a Pixel: tools/m3dynamic.py ports the
+    Android 17 dynamic colour engine (tonal spot, neutral, vibrant and
+    expressive schemes with the 2025 colour spec), so every role matches
+    what Android picks for the same seed. Grey becomes the Pixel
+    monochrome theme (black and white accents), the other presets get
+    softer Pixel tones.
+  * Colour styles like the Pixel Colors picker: kernora-<colour>-spritz,
+    -vibrant and -expressive (and custom-N-<style>) are generated in the
+    home folder by gen-custom-colour and pruned when unused. Palettes
+    carry [Styles] tables and hues.json carries the roles of every style
+    for the picker swatches.
+  * MSwitch takes an optional scheme so a sheet can tint it with the
+    colour being previewed.
+  * Live wallpapers keep their artwork for a colour style.
+  * The installer sidebar follows the new default colours.
+
+ -- Kernora Developers <developers@kernora.invalid>  Thu, 03 Dec 2026 16:30:00 -0800
+
 kernora-desktop (1.4.87) UNRELEASED; urgency=medium
 
   * The lock and login screens get the Pixel clocks: the AOSP 17 Flex

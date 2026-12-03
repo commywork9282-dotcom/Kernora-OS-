@@ -20,7 +20,14 @@ Item {
     property string colour
     property string source
     property bool dark: false
-    property bool freeform: false
+    property var entry: null
+    property string style: "tonal-spot"
+    property string tempStyle: ""
+    readonly property string shownStyle: tempStyle.length > 0 ? tempStyle : style
+    readonly property var styleNames: ["spritz", "tonal-spot", "vibrant", "expressive"]
+    property string screen: "landing"
+    property string previous: "landing"
+    readonly property bool freeform: screen === "freeform"
     property real hue: 180
     property bool hueMoved: false
     readonly property int liveHue: Math.round(hue) % 360
@@ -28,6 +35,124 @@ Item {
     signal pick(string id, string source)
     signal darkPicked(bool on)
     signal customPicked(int hue)
+    signal stylePicked(string style)
+
+    function hasVariants(option: var): bool {
+        return !!(option && option.styles && option.styles.vibrant);
+    }
+
+    function rolesOf(option: var, style: string): var {
+        if (!option || !option.styles) {
+            return null;
+        }
+        const modes = option.styles[style] || option.styles["tonal-spot"];
+        return modes ? modes[dark ? "dark" : "light"] || null : null;
+    }
+
+    readonly property var scheme: M3.classic ? null : rolesOf(entry, shownStyle)
+
+    function tone(name: string, fallback: color): var {
+        return scheme && scheme[name] ? scheme[name] : fallback;
+    }
+
+    QtObject {
+        id: tint
+
+        readonly property var target: ({
+            surfaceBright: sheet.tone("surfaceBright", M3.surfaceBright),
+            surfaceDim: sheet.tone("surfaceDim", M3.surfaceDim),
+            onSurface: sheet.tone("onSurface", M3.surfaceContent),
+            onSurfaceVariant: sheet.tone("onSurfaceVariant", M3.surfaceVariantContent),
+            primary: sheet.tone("primary", M3.primary),
+            onPrimary: sheet.tone("onPrimary", M3.primaryContent),
+            secondaryContainer: sheet.tone("secondaryContainer", M3.secondaryContainer),
+            onSecondaryContainer: sheet.tone("onSecondaryContainer", M3.secondaryContainerContent),
+            onPrimaryFixedVariant: sheet.tone("onPrimaryFixedVariant", M3.dark ? M3.primaryContainer : M3.primary),
+            primaryContainer: sheet.tone("primaryContainer", M3.primaryContainer),
+            onPrimaryContainer: sheet.tone("onPrimaryContainer", M3.primaryContainerContent),
+            surfaceContainerHighest: sheet.tone("surfaceContainerHighest", M3.surfaceContainerHighest),
+            outline: sheet.tone("outline", M3.outline)
+        })
+        property var from: null
+        property var to: null
+        property real progress: 1
+        readonly property var shown: {
+            if (!to) {
+                return target;
+            }
+            const result = {};
+            for (const name in to) {
+                result[name] = progress >= 1 ? to[name] : mix(from[name] ?? to[name], to[name], progress);
+            }
+            return result;
+        }
+
+        readonly property color surfaceBright: shown.surfaceBright
+        readonly property color surfaceDim: shown.surfaceDim
+        readonly property color surfaceContent: shown.onSurface
+        readonly property color surfaceVariantContent: shown.onSurfaceVariant
+        readonly property color primary: shown.primary
+        readonly property color primaryContent: shown.onPrimary
+        readonly property color secondaryContainer: shown.secondaryContainer
+        readonly property color secondaryContainerContent: shown.onSecondaryContainer
+        readonly property color primaryFixedVariantContent: shown.onPrimaryFixedVariant
+
+        function linear(value: real): real {
+            return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+        }
+
+        function encode(value: real): real {
+            const out = value <= 0.0031308 ? value * 12.92 : 1.055 * Math.pow(value, 1 / 2.4) - 0.055;
+            return Math.max(0, Math.min(1, out));
+        }
+
+        function oklab(value: var): var {
+            const c = Qt.tint(value, "transparent");
+            const r = linear(c.r);
+            const g = linear(c.g);
+            const b = linear(c.b);
+            const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+            const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+            const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+            return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                    1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                    0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+                    c.a];
+        }
+
+        function mix(start: var, end: var, t: real): var {
+            const a = oklab(start);
+            const b = oklab(end);
+            const at = i => a[i] + (b[i] - a[i]) * t;
+            const l = Math.pow(at(0) + 0.3963377774 * at(1) + 0.2158037573 * at(2), 3);
+            const m = Math.pow(at(0) - 0.1055613458 * at(1) - 0.0638541728 * at(2), 3);
+            const s = Math.pow(at(0) - 0.0894841775 * at(1) - 1.2914855480 * at(2), 3);
+            return Qt.rgba(encode(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+                           encode(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+                           encode(-0.0041960863 * l - 0.5003581225 * m + 1.5129983863 * s),
+                           at(3));
+        }
+
+        onTargetChanged: {
+            if (!to) {
+                return;
+            }
+            from = shown;
+            progress = 0;
+            to = target;
+            tintMotion.restart();
+        }
+        Component.onCompleted: to = target
+    }
+
+    NumberAnimation {
+        id: tintMotion
+        target: tint
+        property: "progress"
+        from: 0
+        to: 1
+        duration: 500
+    }
 
     readonly property var groups: {
         const result = [];
@@ -156,37 +281,75 @@ Item {
     property real switchTime: 1
     property real fromHeight: 0
     readonly property real ease: switchTime >= 1 ? 1 : 1 - (1 + 6.64 * switchTime) * Math.exp(-6.64 * switchTime)
-    readonly property real targetHeight: freeform ? freeformScreen.implicitHeight : landing.implicitHeight
+    readonly property real targetHeight: screen === "freeform" ? freeformScreen.implicitHeight
+                                       : screen === "variant" ? variantScreen.implicitHeight : landing.implicitHeight
 
     implicitHeight: switchTime >= 1 ? targetHeight : fromHeight + (targetHeight - fromHeight) * ease
     clip: switchTime < 1
 
-    function show(open: bool): void {
+    function shown(name: string): real {
+        return screen === name ? ease : previous === name ? 1 - ease : 0;
+    }
+
+    function go(next: string): void {
+        if (next === screen) {
+            return;
+        }
         fromHeight = implicitHeight;
-        freeform = open;
+        previous = screen;
+        screen = next;
         switchMotion.restart();
     }
 
     function openFreeform(): void {
         hue = customHue >= 0 ? customHue : 180;
         hueMoved = false;
-        show(true);
+        go("freeform");
     }
 
     function cancelFreeform(): void {
-        show(false);
+        go("landing");
     }
 
     function confirmFreeform(): void {
         if (hueMoved || customHue < 0) {
             customPicked(liveHue);
         }
-        show(false);
+        go("landing");
+    }
+
+    function openVariants(): void {
+        tempStyle = "";
+        go("variant");
+    }
+
+    function cancelVariant(): void {
+        tempStyle = "";
+        go("landing");
+    }
+
+    function confirmVariant(): void {
+        const picked = tempStyle;
+        tempStyle = "";
+        if (picked.length > 0) {
+            stylePicked(picked);
+        }
+        go("landing");
+    }
+
+    function back(): void {
+        if (screen === "variant") {
+            cancelVariant();
+        } else if (screen === "freeform") {
+            cancelFreeform();
+        }
     }
 
     function reset(): void {
         switchMotion.stop();
-        freeform = false;
+        screen = "landing";
+        previous = "landing";
+        tempStyle = "";
         switchTime = 1;
         Qt.callLater(focusSelected);
     }
@@ -205,14 +368,14 @@ Item {
         width: sheet.width
         implicitHeight: 194
         height: implicitHeight
-        opacity: sheet.freeform ? 1 - sheet.ease : sheet.ease
+        opacity: sheet.shown("landing")
         visible: opacity > 0
-        enabled: !sheet.freeform
+        enabled: sheet.screen === "landing"
 
         Rectangle {
             anchors.fill: parent
             radius: 28
-            color: M3.surfaceBright
+            color: tint.surfaceBright
         }
 
         Item {
@@ -230,7 +393,7 @@ Item {
                 role: "titleMedium"
                 font.pixelSize: 16
                 font.weight: 500
-                color: M3.surfaceContent
+                color: tint.surfaceContent
                 elide: Text.ElideRight
                 opacity: 0
                 text: sheet.oldTitle
@@ -244,7 +407,7 @@ Item {
                 role: "titleMedium"
                 font.pixelSize: 16
                 font.weight: 500
-                color: M3.surfaceContent
+                color: tint.surfaceContent
                 elide: Text.ElideRight
                 text: sheet.shownTitle
             }
@@ -256,7 +419,7 @@ Item {
                 width: 32
                 height: 32
                 radius: 16
-                color: M3.surfaceDim
+                color: tint.surfaceDim
                 activeFocusOnTab: true
                 Accessible.role: Accessible.Button
                 Accessible.name: i18n("Select a color")
@@ -271,7 +434,7 @@ Item {
                     preferredRendererType: Shape.CurveRenderer
 
                     ShapePath {
-                        fillColor: M3.surfaceContent
+                        fillColor: tint.surfaceContent
                         strokeColor: "transparent"
                         scale: Qt.size(20 / 960, 20 / 960)
                         PathSvg {
@@ -281,7 +444,7 @@ Item {
                 }
                 MStateLayer {
                     radius: 16
-                    color: M3.surfaceContent
+                    color: tint.surfaceContent
                     hovered: paletteMouse.containsMouse
                     pressed: paletteMouse.pressed
                     focused: paletteButton.activeFocus
@@ -298,9 +461,9 @@ Item {
 
         Flickable {
             id: list
-            y: 56
+            y: 48
             width: parent.width
-            height: 54
+            height: 62
             contentWidth: sheet.rowWidth + 40
             contentHeight: height
             flickableDirection: Flickable.HorizontalFlick
@@ -310,6 +473,7 @@ Item {
 
             Item {
                 x: 20
+                y: 8
                 width: sheet.rowWidth
                 height: 54
 
@@ -321,6 +485,7 @@ Item {
                         required property var modelData
                         required property int index
                         x: modelData.x
+                        z: !modelData.divider && sheet.colour === modelData.entry.id && sheet.source === modelData.source ? 1 : 0
                         width: modelData.width
                         height: 54
 
@@ -331,7 +496,7 @@ Item {
                             width: 2
                             height: 28
                             radius: 1
-                            color: M3.surfaceVariantContent
+                            color: tint.surfaceVariantContent
                         }
 
                         Loader {
@@ -342,10 +507,16 @@ Item {
                                 name: cell.modelData.kind === "freeform" ? i18n("Your color") : String(entry.name || "")
                                 colours: sheet.dark ? entry.previewDark || [] : entry.previewLight || []
                                 selected: sheet.colour === entry.id && sheet.source === cell.modelData.source
+                                editable: selected && sheet.hasVariants(entry)
+                                ring: tint.primary
+                                badgeEdge: tint.surfaceBright
+                                badge: tint.primaryFixedVariantContent
                                 growStart: cell.modelData.first ? 0 : sheet.bounceOf(cell.index) - sheet.bounceOf(cell.index - 1)
                                 growEnd: cell.modelData.last ? 0 : sheet.bounceOf(cell.index) - sheet.bounceOf(cell.index + 1)
                                 onClicked: {
-                                    if (!selected) {
+                                    if (editable) {
+                                        sheet.openVariants();
+                                    } else if (!selected) {
                                         sheet.pick(entry.id, cell.modelData.source);
                                         sheet.bounce(cell.index);
                                         sheet.centre(cell.index);
@@ -373,16 +544,20 @@ Item {
                 role: "titleMedium"
                 font.pixelSize: 16
                 font.weight: 500
-                color: M3.surfaceContent
+                color: tint.surfaceContent
                 text: i18n("Dark theme")
             }
             MSwitch {
                 id: darkSwitch
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
+                scheme: M3.classic ? null : tint.shown
                 text: darkLabel.text
                 checked: sheet.dark
-                onToggled: sheet.darkPicked(checked)
+                onToggled: {
+                    sheet.darkPicked(checked);
+                    checked = Qt.binding(() => sheet.dark);
+                }
             }
             MouseArea {
                 anchors.left: parent.left
@@ -443,11 +618,20 @@ Item {
         Keys.onSpacePressed: activated()
         Keys.onReturnPressed: activated()
 
-        MIcon {
+        Shape {
             anchors.centerIn: parent
-            size: 24
-            source: drill.icon
-            color: drill.content
+            width: 24
+            height: 24
+            preferredRendererType: Shape.CurveRenderer
+
+            ShapePath {
+                fillColor: drill.content
+                strokeColor: "transparent"
+                PathSvg {
+                    path: drill.icon === "check" ? "M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41L9,16.17z"
+                                                 : "M6.225,18.825L5.175,17.775L10.95,12L5.175,6.225L6.225,5.175L12,10.95L17.775,5.175L18.825,6.225L13.05,12L18.825,17.775L17.775,18.825L12,13.05L6.225,18.825Z"
+                }
+            }
         }
         MStateLayer {
             radius: 28
@@ -471,15 +655,15 @@ Item {
         width: sheet.width
         implicitHeight: 176
         height: implicitHeight
-        opacity: sheet.freeform ? sheet.ease : 1 - sheet.ease
+        opacity: sheet.shown("freeform")
         visible: opacity > 0
-        enabled: sheet.freeform
+        enabled: sheet.screen === "freeform"
 
         Rectangle {
             width: parent.width
             height: 112
             radius: 28
-            color: M3.surfaceBright
+            color: tint.surfaceBright
 
             MText {
                 x: 20
@@ -491,7 +675,7 @@ Item {
                 role: "titleMedium"
                 font.pixelSize: 16
                 font.weight: 500
-                color: M3.surfaceContent
+                color: tint.surfaceContent
                 elide: Text.ElideRight
                 text: i18n("Select a color")
             }
@@ -516,18 +700,140 @@ Item {
             spacing: 8
 
             DrillButton {
-                color: M3.secondaryContainer
-                content: M3.secondaryContainerContent
-                icon: "window-close"
+                color: tint.secondaryContainer
+                content: tint.secondaryContainerContent
+                icon: "close"
                 name: i18n("Undo theme style change")
                 onActivated: sheet.cancelFreeform()
             }
             DrillButton {
-                color: M3.primary
-                content: M3.primaryContent
-                icon: "checkmark"
+                color: tint.primary
+                content: tint.primaryContent
+                icon: "check"
                 name: i18n("Apply theme style change")
                 onActivated: sheet.confirmFreeform()
+            }
+        }
+    }
+
+    Item {
+        id: variantScreen
+        width: sheet.width
+        implicitHeight: 191
+        height: implicitHeight
+        opacity: sheet.shown("variant")
+        visible: opacity > 0
+        enabled: sheet.screen === "variant"
+
+        readonly property int labelPixels: {
+            const base = M3.labelSmall.pixelSize;
+            const widest = Math.max(1, ...sheet.styleNames.map(name => labelMetrics.advanceWidth(variantScreen.label(name))));
+            return Math.min(base, Math.max(11, Math.floor(base * 68 / widest)));
+        }
+
+        function label(style) {
+            return style === "spritz" ? i18nc("colour style", "Neutral")
+                 : style === "tonal-spot" ? i18nc("colour style", "Soft")
+                 : style === "vibrant" ? i18nc("colour style", "Bright")
+                 : i18nc("colour style", "Bold");
+        }
+
+        FontMetrics {
+            id: labelMetrics
+            font.family: M3.labelSmall.family
+            font.pixelSize: M3.labelSmall.pixelSize
+            font.letterSpacing: M3.labelSmall.letterSpacing
+            font.weight: 600
+        }
+
+        Rectangle {
+            x: Math.round((parent.width - width) / 2)
+            width: 318
+            height: 127
+            radius: 28
+            color: tint.surfaceBright
+
+            Row {
+                x: 20
+                y: 20
+                spacing: 2
+
+                Repeater {
+                    model: sheet.styleNames
+
+                    delegate: Item {
+                        id: variant
+                        required property string modelData
+                        required property int index
+                        readonly property bool chosen: sheet.shownStyle === modelData
+                        readonly property var roles: sheet.rolesOf(sheet.entry, modelData)
+                        readonly property string label: variantScreen.label(modelData)
+                        width: 68
+                        height: 87
+
+                        SeedOption {
+                            width: 68
+                            height: 68
+                            name: variant.label
+                            selected: variant.chosen
+                            ring: tint.primary
+                            swatch: variant.roles ? {
+                                background: variant.modelData === "spritz" ? variant.roles.secondaryFixed : variant.roles.tertiaryFixed,
+                                middle: variant.roles.secondaryFixed,
+                                top: variant.roles.primaryFixed
+                            } : null
+                            growStart: variant.index === 0 ? 0 : sheet.bounceOf(1000 + variant.index) - sheet.bounceOf(999 + variant.index)
+                            growEnd: variant.index === sheet.styleNames.length - 1 ? 0
+                                     : sheet.bounceOf(1000 + variant.index) - sheet.bounceOf(1001 + variant.index)
+                            onClicked: {
+                                sheet.tempStyle = variant.modelData;
+                                sheet.bounce(1000 + variant.index);
+                            }
+                        }
+
+                        MText {
+                            y: 71
+                            width: 68
+                            height: 16
+                            horizontalAlignment: Text.AlignHCenter
+                            role: "labelSmall"
+                            elide: Text.ElideNone
+                            font.pixelSize: variantScreen.labelPixels
+                            font.weight: variant.chosen ? 600 : 500
+                            color: tint.surfaceContent
+                            opacity: variant.chosen ? 1 : 0.25
+                            text: variant.label
+
+                            Behavior on opacity {
+                                NumberAnimation {
+                                    duration: 150
+                                    easing.type: Easing.OutCubic
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 135
+            spacing: 8
+
+            DrillButton {
+                color: tint.secondaryContainer
+                content: tint.secondaryContainerContent
+                icon: "close"
+                name: i18n("Undo theme style change")
+                onActivated: sheet.cancelVariant()
+            }
+            DrillButton {
+                color: tint.primary
+                content: tint.primaryContent
+                icon: "check"
+                name: i18n("Apply theme style change")
+                onActivated: sheet.confirmVariant()
             }
         }
     }

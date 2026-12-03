@@ -5,6 +5,7 @@ import os
 import re
 
 import m3color
+import m3dynamic
 
 COLOURS = {
     "kernora": {"seed": "#ff6a1e", "en": "Kernora", "ru": "Kernora"},
@@ -29,11 +30,19 @@ COLOURS = {
     "blue-grey": {"seed": "#607d8b", "chroma": 16.0, "tint": 0.4, "en": "Blue grey", "ru": "Сине-серый"},
 }
 DEFAULT_COLOUR = "kernora"
+PRESETS = tuple(COLOURS)
 CUSTOM_PATTERN = re.compile(r"custom-(\d{1,3})")
+STYLES = {
+    m3dynamic.NEUTRAL: {"en": "Neutral", "ru": "Нейтральная"},
+    m3dynamic.TONAL_SPOT: {"en": "Soft", "ru": "Мягкая"},
+    m3dynamic.VIBRANT: {"en": "Bright", "ru": "Яркая"},
+    m3dynamic.EXPRESSIVE: {"en": "Bold", "ru": "Насыщенная"},
+}
+VARIANT_PATTERN = re.compile(r"(?P<base>.+)-(?P<style>spritz|vibrant|expressive)")
 
 
 def custom_seed(hue: float) -> str:
-    return m3color.hex_from_rgb(m3color.rgb_from_hct(hue % 360.0, 100.0, 80.0))
+    return m3dynamic.hex_from_rgb(m3dynamic.solve(hue % 360.0, 100.0, 80.0))
 
 
 def custom_colour(name: str) -> dict | None:
@@ -50,15 +59,53 @@ def nearest_preset(seed: str) -> str:
         gap = abs(m3color.Hct.from_hex(COLOURS[name]["seed"]).hue - hue) % 360.0
         return min(gap, 360.0 - gap)
 
-    return min((name for name, info in COLOURS.items() if "chroma" not in info and not CUSTOM_PATTERN.fullmatch(name)),
-               key=distance)
+    return min((name for name, info in COLOURS.items() if "chroma" not in info and name in PRESETS), key=distance)
+
+
+def base_colour(name: str) -> dict | None:
+    return COLOURS.get(name) or custom_colour(name)
+
+
+def has_styles(name: str) -> bool:
+    info = base_colour(name)
+    return info is not None and info.get("chroma", 1.0) > 0.0
+
+
+def colour_variant(name: str) -> tuple[str, str] | None:
+    if base_colour(name):
+        return name, m3dynamic.TONAL_SPOT
+    match = VARIANT_PATTERN.fullmatch(name)
+    if match and has_styles(match["base"]):
+        return match["base"], match["style"]
+    return None
+
+
+def variant_name(base: str, style: str) -> str:
+    return base if style == m3dynamic.TONAL_SPOT else f"{base}-{style}"
+
+
+STYLE_ROLES = ("surfaceBright", "surfaceDim", "onSurface", "onSurfaceVariant", "primary", "onPrimary",
+               "secondaryContainer", "onSecondaryContainer", "tertiary", "primaryFixed", "secondaryFixed",
+               "tertiaryFixed", "onPrimaryFixedVariant", "primaryContainer", "onPrimaryContainer", "surfaceContainerHighest",
+               "outline")
+
+
+def style_roles(base: str, style: str, dark: bool) -> str:
+    info = base_colour(base)
+    roles = m3dynamic.scheme(info["seed"], dark, 0.0, style, info.get("chroma")).roles()
+    return "".join(roles[name].lstrip("#") for name in STYLE_ROLES)
 
 
 COLOUR = os.environ.get("KERNORA_COLOUR", DEFAULT_COLOUR)
-if COLOUR not in COLOURS and custom_colour(COLOUR):
-    COLOURS[COLOUR] = custom_colour(COLOUR)
-if COLOUR not in COLOURS:
+if not colour_variant(COLOUR):
     raise SystemExit(f"KERNORA_COLOUR must be one of {tuple(COLOURS)}, not {COLOUR!r}")
+BASE_COLOUR, STYLE = colour_variant(COLOUR)
+if COLOUR not in COLOURS:
+    info = dict(base_colour(BASE_COLOUR))
+    if STYLE != m3dynamic.TONAL_SPOT:
+        info["en"] = f"{info['en']} {STYLES[STYLE]['en']}"
+        info["ru"] = f"{info['ru']} · {STYLES[STYLE]['ru']}"
+    COLOURS[COLOUR] = info
 
 SEED = COLOURS[COLOUR]["seed"]
 SEED_CHROMA = COLOURS[COLOUR].get("chroma")
@@ -252,7 +299,7 @@ def scheme_id(dark: bool, generation: str | None = None) -> str:
 def palette(generation: str, dark: bool, contrast: str | None = None) -> dict[str, str]:
     if generation == "md3":
         level = m3color.CONTRAST_LEVELS[contrast or CONTRAST]
-        return m3color.Scheme(SEED, dark=dark, chroma=SEED_CHROMA, contrast=level).roles()
+        return m3dynamic.kernora_roles(SEED, dark, level, STYLE, SEED_CHROMA)
     return _classic_scheme(generation, dark)
 
 

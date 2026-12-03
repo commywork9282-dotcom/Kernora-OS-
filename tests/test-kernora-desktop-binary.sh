@@ -340,7 +340,7 @@ assert (theme / "variant").read_text().strip() == "light-blue-light"
 for png in theme.glob("*.png"):
     assert png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n", png
 script = (theme / f"{boot.NAME}.script").read_text()
-assert "@BG@" not in script and "Window.SetBackgroundTopColor(0.976, 0.976, 0.988)" in script, script[:400]
+assert "@BG@" not in script and "Window.SetBackgroundTopColor(0.973, 0.976, 0.992)" in script, script[:400]
 assert f"ImageDir={work / boot.NAME}" in (theme / f"{boot.NAME}.plymouth").read_text()
 PY
 rm -rf "$boot_work"

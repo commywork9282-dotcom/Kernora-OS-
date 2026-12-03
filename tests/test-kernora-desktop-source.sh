@@ -17,7 +17,7 @@ done
 version=$(dpkg-parsechangelog -l"$package_root/debian/changelog" -S Version)
 distribution=$(dpkg-parsechangelog \
   -l"$package_root/debian/changelog" -S Distribution)
-[[ "$version" == "1.4.87" ]] || fail "unexpected source version"
+[[ "$version" == "1.4.88" ]] || fail "unexpected source version"
 [[ "$distribution" == "UNRELEASED" ]] \
   || fail "development package must remain UNRELEASED"
 [[ "$(<"$package_root/debian/source/format")" == "3.0 (native)" ]] \
@@ -2465,7 +2465,7 @@ grep -Fxq 'windowExpanding: fullscreen' "$branding/branding.desc" \
   || fail "the installer is not the Pixel-style setup"
 grep -Fq 'item.colour = Qt.binding(() => live.colour);' "$branding/styleq.qml" \
   && [[ $(grep -c '^                            colour: page.colour$\|^                colour: page.colour$' "$branding/styleq.qml") == 2 ]] \
-  && [[ $(grep -lFx '    property string colour: M3.colour' "$package_root"/data/wallpaper/*/contents/ui/Scene.qml | wc -l) \
+  && [[ $(grep -lFx '    property string colour: M3.colour.replace(/-(spritz|vibrant|expressive)$/, "")' "$package_root"/data/wallpaper/*/contents/ui/Scene.qml | wc -l) \
     == $(ls "$package_root"/data/wallpaper/*/contents/ui/Scene.qml | wc -l) ]] \
   || fail "the style page previews do not show the chosen colour"
 grep -Fq 'ConfigFile("kernora-setup-style", "Style").readEntry("wallpaper")' \

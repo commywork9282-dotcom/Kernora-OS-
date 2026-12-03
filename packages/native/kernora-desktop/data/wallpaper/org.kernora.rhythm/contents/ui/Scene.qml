@@ -14,7 +14,7 @@ import org.kernora.m3
 Item {
     id: scene
 
-    property string colour: M3.colour
+    property string colour: M3.colour.replace(/-(spritz|vibrant|expressive)$/, "")
     property string missing: ""
     onColourChanged: missing = ""
     Loader {

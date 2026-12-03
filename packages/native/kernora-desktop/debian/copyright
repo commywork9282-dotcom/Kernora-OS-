@@ -64,6 +64,14 @@ License: Apache-2.0
 Comment: HCT, tonal palettes and the contrast curves are ported from
  material-color-utilities.
 
+Files: tools/m3dynamic.py
+Copyright: 2021-2025 Google LLC
+           2025 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The dynamic colour schemes, colour specs and variants are ported from
+ material-color-utilities and the Android 17 system UI theme engine.
+
 Files: data/symbols/kernora_*.svg
 Copyright: 2026 Kernora Developers
 License: GPL-2+

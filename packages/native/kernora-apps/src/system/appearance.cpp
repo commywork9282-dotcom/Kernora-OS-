@@ -85,6 +85,83 @@ static int customHueOf(const QString &colour)
     return hue < 360 && colour == QStringLiteral("custom-%1").arg(hue) ? hue : -1;
 }
 
+static const QString TonalSpot = QStringLiteral("tonal-spot");
+static const QStringList StyleRoles{QStringLiteral("surfaceBright"),
+                                    QStringLiteral("surfaceDim"),
+                                    QStringLiteral("onSurface"),
+                                    QStringLiteral("onSurfaceVariant"),
+                                    QStringLiteral("primary"),
+                                    QStringLiteral("onPrimary"),
+                                    QStringLiteral("secondaryContainer"),
+                                    QStringLiteral("onSecondaryContainer"),
+                                    QStringLiteral("tertiary"),
+                                    QStringLiteral("primaryFixed"),
+                                    QStringLiteral("secondaryFixed"),
+                                    QStringLiteral("tertiaryFixed"),
+                                    QStringLiteral("onPrimaryFixedVariant"),
+                                    QStringLiteral("primaryContainer"),
+                                    QStringLiteral("onPrimaryContainer"),
+                                    QStringLiteral("surfaceContainerHighest"),
+                                    QStringLiteral("outline")};
+static const QStringList StyleNames{QStringLiteral("spritz"), TonalSpot, QStringLiteral("vibrant"), QStringLiteral("expressive")};
+
+static std::pair<QString, QString> splitColour(const QString &colour)
+{
+    static const QRegularExpression pattern(QStringLiteral("^(.+)-(spritz|vibrant|expressive)$"));
+    const QRegularExpressionMatch match = pattern.match(colour);
+    return match.hasMatch() ? std::pair{match.captured(1), match.captured(2)} : std::pair{colour, TonalSpot};
+}
+
+static bool hasStyles(const QString &base)
+{
+    if (customHueOf(base) >= 0) {
+        return true;
+    }
+    const QString file = paletteFile(base);
+    if (file.isEmpty() || splitColour(base).second != TonalSpot) {
+        return false;
+    }
+    const KConfig palette(file, KConfig::SimpleConfig);
+    return palette.group(QStringLiteral("Styles")).hasKey("vibrant_dark") && palette.group(QStringLiteral("Colour")).readEntry("style", TonalSpot) == TonalSpot;
+}
+
+static bool generatedColour(const QString &colour)
+{
+    const auto [base, style] = splitColour(colour);
+    return style == TonalSpot ? customHueOf(base) >= 0 : hasStyles(base);
+}
+
+static QVariantMap styleRoles(const QString &packed)
+{
+    QVariantMap roles;
+    if (packed.size() != StyleRoles.size() * 6) {
+        return roles;
+    }
+    for (qsizetype i = 0; i < StyleRoles.size(); ++i) {
+        roles.insert(StyleRoles.at(i), QString(QLatin1Char('#') + packed.mid(i * 6, 6)));
+    }
+    return roles;
+}
+
+template<typename Lookup>
+static QVariantMap styleTable(Lookup packed)
+{
+    QVariantMap styles;
+    for (const QString &style : StyleNames) {
+        QVariantMap modes;
+        for (const QString &mode : {QStringLiteral("dark"), QStringLiteral("light")}) {
+            const QVariantMap roles = styleRoles(packed(style, mode));
+            if (!roles.isEmpty()) {
+                modes.insert(mode, roles);
+            }
+        }
+        if (modes.size() == 2) {
+            styles.insert(style, modes);
+        }
+    }
+    return styles.contains(TonalSpot) ? styles : QVariantMap();
+}
+
 static void renderFace(const QString &colour)
 {
     const QString folder = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/kernora/faces/");
@@ -138,7 +215,7 @@ QVariantList Appearance::colours() const
             KConfig palette(file.absoluteFilePath(), KConfig::SimpleConfig);
             const KConfigGroup group(&palette, QStringLiteral("Colour"));
             const QString id = group.readEntry("id", file.completeBaseName());
-            if (seen.contains(id) || customHueOf(id) >= 0) {
+            if (seen.contains(id) || generatedColour(id)) {
                 continue;
             }
             seen.append(id);
@@ -150,6 +227,13 @@ QVariantList Appearance::colours() const
                     swatch.insert(role, QString(QLatin1Char('#') + group.readEntry(QString(mode + QLatin1Char('_') + role), QStringLiteral("808080"))));
                 }
                 entry.insert(mode, swatch);
+            }
+            const KConfigGroup styles(&palette, QStringLiteral("Styles"));
+            const QVariantMap table = styleTable([&styles](const QString &style, const QString &mode) {
+                return styles.readEntry(QString(style + QLatin1Char('_') + mode), QString());
+            });
+            if (!table.isEmpty()) {
+                entry.insert(QStringLiteral("styles"), table);
             }
             const KConfigGroup tones(&palette, QStringLiteral("md3-light"));
             const auto tone = [&tones](const char *key) {
@@ -196,6 +280,14 @@ QVariantMap Appearance::customColour(int hue) const
     }
     entry.insert(QStringLiteral("id"), QStringLiteral("custom-%1").arg(hue));
     entry.insert(QStringLiteral("hue"), hue);
+    const QJsonObject packed = table.at(hue).toObject().value(QStringLiteral("styles")).toObject();
+    const QVariantMap styles = styleTable([&packed](const QString &style, const QString &mode) {
+        return packed.value(style).toObject().value(mode).toString();
+    });
+    entry.remove(QStringLiteral("styles"));
+    if (!styles.isEmpty()) {
+        entry.insert(QStringLiteral("styles"), styles);
+    }
     return entry;
 }
 
@@ -211,7 +303,7 @@ void Appearance::setCustomHue(int hue)
 
 void Appearance::prepareColour(const QString &colour, const std::function<void(bool)> &done)
 {
-    if (customHueOf(colour) < 0) {
+    if (!generatedColour(colour)) {
         done(true);
         return;
     }
@@ -234,9 +326,9 @@ void Appearance::runGenerator()
     }
     const QString target = m_generateQueue.takeFirst();
     m_generating = target;
-    QStringList arguments{QString::number(customHueOf(target))};
+    QStringList arguments{target};
     for (const QString &keep : {colour(), wantedColour()}) {
-        if (customHueOf(keep) >= 0 && keep != target && !arguments.contains(keep)) {
+        if (generatedColour(keep) && !arguments.contains(keep)) {
             arguments.append(keep);
         }
     }
@@ -463,13 +555,19 @@ void Appearance::followWallpaper(const QString &wallpaper, const QJSValue &callb
     if (!found.isEmpty()) {
         setColourSource(QStringLiteral("wallpaper"));
     }
-    if (found.isEmpty() || found.first() == wantedColour()) {
+    const QString wanted = wantedColour();
+    const QString style = splitColour(wanted).second;
+    QString next = found.value(0);
+    if (!next.isEmpty() && style != TonalSpot && hasStyles(next)) {
+        next += QLatin1Char('-') + style;
+    }
+    if (next.isEmpty() || next == wanted) {
         if (callback.isCallable()) {
             QJSValue(callback).call({true});
         }
         return;
     }
-    applyTheme(found.first(), wantedGeneration(), wantedDark(), callback);
+    applyTheme(next, wantedGeneration(), wantedDark(), callback);
 }
 
 void Appearance::apply(const QString &generation, bool enable, const QJSValue &callback)

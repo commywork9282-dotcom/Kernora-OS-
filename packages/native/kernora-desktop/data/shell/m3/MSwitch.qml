@@ -12,8 +12,13 @@ Item {
     property bool checked: false
     property string text
     property bool inverted: false
+    property var scheme: null
 
     signal toggled()
+
+    function tone(name: string, fallback: color): var {
+        return scheme && scheme[name] ? scheme[name] : fallback;
+    }
 
     implicitWidth: 52
     implicitHeight: 32
@@ -52,9 +57,10 @@ Item {
         radius: height / 2
         color: M3.classic
             ? (root.checked ? M3.withAlpha(M3.secondary, 0.5) : M3.withAlpha(M3.surfaceContent, 0.38))
-            : root.inverted ? M3.primaryContent : root.checked ? M3.primary : M3.surfaceContainerHighest
+            : root.inverted ? root.tone("onPrimary", M3.primaryContent) : root.checked ? root.tone("primary", M3.primary)
+            : root.tone("surfaceContainerHighest", M3.surfaceContainerHighest)
         border.width: root.checked || root.inverted || M3.classic ? 0 : 2
-        border.color: M3.outline
+        border.color: root.tone("outline", M3.outline)
 
         Behavior on color {
             ColorAnimation {
@@ -76,7 +82,7 @@ Item {
         Rectangle {
             anchors.fill: parent
             radius: width / 2
-            color: root.checked ? M3.primary : M3.surfaceContent
+            color: root.checked ? root.tone("primary", M3.primary) : root.tone("onSurface", M3.surfaceContent)
             opacity: mouse.pressed ? M3.statePressed
                    : root.activeFocus ? M3.stateFocus
                    : mouse.containsMouse ? M3.stateHover : 0
@@ -94,10 +100,10 @@ Item {
             radius: diameter / 2
             color: M3.classic
                 ? (root.checked ? M3.secondary : M3.dark ? "#bdbdbd" : "#fafafa")
-                : root.inverted ? (root.checked ? M3.primary : M3.withAlpha(M3.primary, 0.55))
+                : root.inverted ? (root.checked ? root.tone("primary", M3.primary) : M3.withAlpha(root.tone("primary", M3.primary), 0.55))
                 : root.checked
-                ? (mouse.containsMouse || mouse.pressed ? M3.primaryContainer : M3.primaryContent)
-                : (mouse.containsMouse || mouse.pressed ? M3.surfaceVariantContent : M3.outline)
+                ? (mouse.containsMouse || mouse.pressed ? root.tone("primaryContainer", M3.primaryContainer) : root.tone("onPrimary", M3.primaryContent))
+                : (mouse.containsMouse || mouse.pressed ? root.tone("onSurfaceVariant", M3.surfaceVariantContent) : root.tone("outline", M3.outline))
             shadow.size: M3.classic ? 3 : 0
             shadow.yOffset: M3.classic ? 1 : 0
             shadow.color: Qt.rgba(0, 0, 0, 0.35)
@@ -109,7 +115,7 @@ Item {
                 anchors.centerIn: parent
                 size: 16
                 source: "window-close"
-                color: root.inverted ? M3.primaryContent : M3.surfaceContainerHighest
+                color: root.inverted ? root.tone("onPrimary", M3.primaryContent) : root.tone("surfaceContainerHighest", M3.surfaceContainerHighest)
                 opacity: Math.max(0, 1 - root.position * 2)
                 visible: opacity > 0 && !M3.classic
             }
@@ -118,7 +124,7 @@ Item {
                 anchors.centerIn: parent
                 size: 16
                 source: "checkmark"
-                color: root.inverted ? M3.primaryContent : M3.primaryContainerContent
+                color: root.inverted ? root.tone("onPrimary", M3.primaryContent) : root.tone("onPrimaryContainer", M3.primaryContainerContent)
                 opacity: Math.max(0, root.position * 2 - 1)
                 visible: opacity > 0 && !M3.classic
             }

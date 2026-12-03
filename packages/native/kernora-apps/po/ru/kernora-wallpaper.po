@@ -72,6 +72,22 @@ msgstr "Отменить изменение темы"
 msgid "Apply theme style change"
 msgstr "Применить изменение темы"
 
+msgctxt "colour style"
+msgid "Neutral"
+msgstr "Нейтральная"
+
+msgctxt "colour style"
+msgid "Soft"
+msgstr "Мягкая"
+
+msgctxt "colour style"
+msgid "Bright"
+msgstr "Яркая"
+
+msgctxt "colour style"
+msgid "Bold"
+msgstr "Насыщенная"
+
 msgid "Dark theme"
 msgstr "Тёмная тема"
 

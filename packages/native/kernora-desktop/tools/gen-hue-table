@@ -10,6 +10,7 @@ import sys
 
 import kernora_design as design
 import m3color
+import m3dynamic
 
 
 def mid(first: str, second: str) -> str:
@@ -19,11 +20,14 @@ def mid(first: str, second: str) -> str:
 
 def entry(hue: int) -> dict:
     seed = design.custom_seed(hue)
+    name = f"custom-{hue}"
     result = {"seed": seed, "nearest": design.nearest_preset(seed)}
-    light = m3color.Scheme(seed, dark=False).roles()
+    light = m3dynamic.kernora_roles(seed, False)
     for mode in ("dark", "light"):
-        roles = m3color.Scheme(seed, dark=mode == "dark").roles()
+        roles = m3dynamic.kernora_roles(seed, mode == "dark")
         result[mode] = {role: roles[role] for role in ("primary", "secondaryContainer", "tertiary")}
+    result["styles"] = {style: {mode: design.style_roles(name, style, mode == "dark") for mode in ("dark", "light")}
+                        for style in design.STYLES}
     result["previewLight"] = [light["accent1_600"], light["accent1_600"],
                               mid(light["accent2_100"], light["accent2_200"]), light["accent3_300"]]
     result["previewDark"] = [light["accent1_200"], light["accent1_200"],

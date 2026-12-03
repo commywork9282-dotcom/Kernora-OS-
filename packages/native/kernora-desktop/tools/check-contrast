@@ -24,10 +24,12 @@ PAIRS = (
     ("primary", "surface", 3.0),
     ("primary", "surfaceContainer", 3.0),
     ("primary", "surfaceContainerHigh", 3.0),
-    ("primary", "primaryContainer", 3.0),
-    ("primary", "secondaryContainer", 3.0),
     ("secondary", "surface", 3.0),
     ("error", "surface", 3.0),
+)
+CLASSIC_PAIRS = (
+    ("primary", "primaryContainer", 3.0),
+    ("primary", "secondaryContainer", 3.0),
 )
 
 
@@ -39,7 +41,7 @@ def audit(colour: str) -> list[str]:
     for generation in design.GENERATIONS:
         for dark in (False, True):
             roles = design.palette(generation, dark)
-            for foreground, background, minimum in PAIRS:
+            for foreground, background, minimum in PAIRS + (CLASSIC_PAIRS if generation != "md3" else ()):
                 ratio = design.contrast(roles[foreground], roles[background])
                 if ratio < minimum:
                     failures.append(

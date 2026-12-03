@@ -1,5 +1,22 @@
 [
   {
+    "id": "2026-12-03-2",
+    "date": "2026-12-03",
+    "items": [
+      {
+        "icon": "preferences-desktop-color",
+        "title": {
+          "en": "Colour styles like on a Pixel",
+          "ru": "Стили цвета как на Pixel"
+        },
+        "text": {
+          "en": "In Wallpaper & style, Colours, tap the selected colour again: like on a Pixel, a pencil opens its styles, Neutral, Soft, Bright and Bold. Each one shows on the Home screen preview first, the check mark keeps it. Colours are now worked out the way Android 17 does it, so every colour looks a little different from before, and grey is now black and white like the Pixel monochrome theme.",
+          "ru": "В «Обоях и стиле», в разделе «Цвета», нажмите на выбранный цвет ещё раз: как на Pixel, карандаш открывает его стили: нейтральный, мягкий, яркий и насыщенный. Каждый сначала видно на главном экране в превью, галочка его оставляет. Цвета теперь считаются так же, как в Android 17, поэтому все они немного поменялись, а серый стал чёрно-белым, как монохромная тема Pixel."
+        }
+      }
+    ]
+  },
+  {
     "id": "2026-12-03-1",
     "date": "2026-12-03",
     "items": [

@@ -65,7 +65,8 @@ QtObject {{
         const value = String(tokens.styleStore.value("generation", "{default}"));
         tokens.generation = (value === "md1" || value === "md2" || value === "md3") ? value : "{default}";
         const colour = tokens.colourOverride.length > 0 ? tokens.colourOverride : String(tokens.styleStore.value("colour", "{colour}"));
-        const chosen = tokens.colourIds.indexOf(colour) >= 0 || /^custom-[0-9]{{1,3}}$/.test(colour) ? colour : "{colour}";
+        const chosen = /^custom-[0-9]{{1,3}}(-(spritz|vibrant|expressive))?$/.test(colour)
+                || tokens.colourIds.indexOf(colour.replace(/-(spritz|vibrant|expressive)$/, "")) >= 0 ? colour : "{colour}";
         const level = String(tokens.styleStore.value("contrast", "standard"));
         const contrast = (level === "medium" || level === "high") ? level : "standard";
         if (chosen !== tokens.colour || contrast !== tokens.contrast
@@ -393,11 +394,21 @@ def palette_file() -> str:
         f"name={info['en']}",
         f"name_ru={info['ru']}",
     ]
-    if design.CUSTOM_PATTERN.fullmatch(design.COLOUR):
+    lines.append(f"base={design.BASE_COLOUR}")
+    lines.append(f"style={design.STYLE}")
+    if design.CUSTOM_PATTERN.fullmatch(design.BASE_COLOUR):
         lines.append(f"nearest={design.nearest_preset(design.SEED)}")
+    elif design.BASE_COLOUR != design.COLOUR:
+        lines.append(f"nearest={design.BASE_COLOUR}")
     for mode in ("dark", "light"):
         for role in ("primary", "secondaryContainer", "tertiary"):
             lines.append(f"{mode}_{role}={md3[mode][role].lstrip('#')}")
+    if design.base_colour(design.BASE_COLOUR):
+        lines.append("")
+        lines.append("[Styles]")
+        for style in design.STYLES if design.has_styles(design.BASE_COLOUR) else (design.m3dynamic.TONAL_SPOT,):
+            for mode in ("dark", "light"):
+                lines.append(f"{style}_{mode}={design.style_roles(design.BASE_COLOUR, style, mode == 'dark')}")
     for generation in design.GENERATIONS:
         for mode in ("dark", "light"):
             lines.append("")

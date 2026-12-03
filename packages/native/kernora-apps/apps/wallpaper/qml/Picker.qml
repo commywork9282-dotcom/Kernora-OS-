@@ -61,18 +61,41 @@ FocusScope {
     property var wallpapers: Files.wallpapers()
     readonly property var wallpaperColourIds: homeImage.length === 0 ? [] : Appearance.wallpaperColours(homeImage)
     readonly property var wallpaperColours: wallpaperColourIds.map(id => colours.find(c => c.id === id)).filter(c => c !== undefined)
-    readonly property bool followsWallpaper: Appearance.colourSource === "wallpaper" && wallpaperColourIds.indexOf(Appearance.colour) >= 0
+    readonly property bool followsWallpaper: Appearance.colourSource === "wallpaper" && wallpaperColourIds.indexOf(baseOf(Appearance.colour)) >= 0
 
     property string stagedColour: ""
     property string stagedSource: ""
     property bool stagedDark: false
+    property string pickedStyle: ""
+    readonly property string previewColour: coloursSheet.screen === "variant" && coloursSheet.tempStyle.length > 0
+                                            ? withStyle(baseOf(stagedColour), coloursSheet.tempStyle) : stagedColour
     readonly property var stagedSwatch: {
-        const entry = coloursSheet.freeform ? Appearance.customColour(coloursSheet.liveHue) : colourEntry(stagedColour);
+        if (coloursSheet.freeform) {
+            const custom = Appearance.customColour(coloursSheet.liveHue);
+            return custom && custom.dark ? (stagedDark ? custom.dark : custom.light) : ({});
+        }
+        const entry = colourEntry(previewColour);
+        const modes = entry && entry.styles ? entry.styles[styleOf(previewColour)] : null;
+        const roles = modes ? modes[stagedDark ? "dark" : "light"] : null;
+        if (roles) {
+            return { primary: roles.primary, secondaryContainer: roles.secondaryContainer, tertiary: roles.tertiary };
+        }
         return entry && entry.dark ? (stagedDark ? entry.dark : entry.light) : ({});
     }
+    function baseOf(id: string): string {
+        return id.replace(/-(spritz|vibrant|expressive)$/, "");
+    }
+    function styleOf(id: string): string {
+        const found = /-(spritz|vibrant|expressive)$/.exec(id);
+        return found ? found[1] : "tonal-spot";
+    }
+    function withStyle(base: string, style: string): string {
+        return style === "tonal-spot" ? base : base + "-" + style;
+    }
     function colourEntry(id: string): var {
-        const custom = /^custom-([0-9]{1,3})$/.exec(id);
-        return custom ? Appearance.customColour(Number(custom[1])) : colours.find(c => c.id === id);
+        const base = baseOf(id);
+        const custom = /^custom-([0-9]{1,3})$/.exec(base);
+        return custom ? Appearance.customColour(Number(custom[1])) : colours.find(c => c.id === base);
     }
     property string stagedStyle: "default"
     property string stagedShape: "circle"
@@ -83,7 +106,7 @@ FocusScope {
     readonly property string iconShape: iconShapes.indexOf(String(shapeConfig.value)) >= 0 ? String(shapeConfig.value) : "circle"
     readonly property bool originalIcons: String(originalConfig.value) === "true"
     readonly property bool canApply: option === "colours"
-        ? (stagedColour !== Appearance.colour || stagedSource !== currentSource() || stagedDark !== Appearance.dark)
+        ? (previewColour !== Appearance.colour || stagedSource !== currentSource() || stagedDark !== Appearance.dark)
         : option === "icons" ? (stagedOriginal !== originalIcons || (!stagedOriginal && (stagedStyle !== iconStyle || stagedShape !== iconShape)))
         : option === "shortcuts" ? (stagedStart !== shortcutStart || stagedEnd !== shortcutEnd)
         : option === "clock" ? (stagedFace !== clockFace || stagedPreset !== clockPreset || stagedRound !== clockRound || stagedClockColour !== clockColour
@@ -407,6 +430,7 @@ FocusScope {
             stagedColour = Appearance.colour;
             stagedSource = currentSource();
             stagedDark = Appearance.dark;
+            pickedStyle = "";
         } else if (name === "icons") {
             stagedStyle = originalIcons ? "default" : iconStyle;
             stagedShape = iconShape;
@@ -492,8 +516,8 @@ FocusScope {
         if (infoSheet.opened || customizeSheet.opened) {
             infoSheet.close();
             customizeSheet.close();
-        } else if (inOption && option === "colours" && coloursSheet.freeform) {
-            coloursSheet.cancelFreeform();
+        } else if (inOption && option === "colours" && coloursSheet.screen !== "landing") {
+            coloursSheet.back();
         } else if (inOption) {
             closeOption();
         } else if (applying) {
@@ -536,7 +560,7 @@ FocusScope {
         if (option !== "colours" || Appearance.busy || applyBusy) {
             return;
         }
-        const colour = stagedColour;
+        const colour = previewColour;
         const source = stagedSource;
         const dark = stagedDark;
         const changeColour = colour !== Appearance.colour || source !== currentSource();
@@ -1060,22 +1084,29 @@ FocusScope {
                             colours: app.colours
                             customHue: Appearance.customHue
                             custom: Appearance.customHue >= 0 ? Appearance.customColour(Appearance.customHue) : null
-                            colour: app.stagedColour
+                            colour: app.baseOf(app.stagedColour)
+                            style: app.styleOf(app.stagedColour)
+                            entry: app.colourEntry(app.stagedColour)
                             source: app.stagedSource
                             dark: app.stagedDark
                             onPick: (id, source) => {
-                                app.stagedColour = id;
+                                app.pickedStyle = "";
+                                app.stagedColour = id === app.baseOf(Appearance.colour) && source === app.currentSource() ? Appearance.colour : id;
                                 app.stagedSource = source;
                             }
                             onDarkPicked: on => app.stagedDark = on
-                            onFreeformChanged: {
+                            onStylePicked: style => {
+                                app.pickedStyle = style;
+                                app.stagedColour = app.withStyle(app.baseOf(app.stagedColour), style);
+                            }
+                            onScreenChanged: {
                                 if (app.option === "colours") {
                                     app.revealSheet(targetHeight, 332);
                                 }
                             }
                             onCustomPicked: hue => {
                                 Appearance.setCustomHue(hue);
-                                app.stagedColour = "custom-" + hue;
+                                app.stagedColour = app.withStyle("custom-" + hue, app.pickedStyle || "tonal-spot");
                                 app.stagedSource = "preset";
                             }
                         }
