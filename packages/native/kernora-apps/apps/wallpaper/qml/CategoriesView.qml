@@ -20,7 +20,7 @@ Flickable {
     signal openCollection(var collection)
 
     readonly property bool wide: width >= 800
-    readonly property real edge: wide ? 127 : 18
+    readonly property real edge: wide ? Math.max(127, (width - 1026) / 2) : 18
     readonly property real gap: wide ? 8 : 6
     readonly property real rowSpacing: wide ? 16 : 12
     readonly property real tileSize: Math.max(1, Math.round((width - edge * 2 - gap * 6) / 3))

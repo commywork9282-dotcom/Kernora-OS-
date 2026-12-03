@@ -19,7 +19,7 @@ GridView {
     signal picked(var item)
 
     readonly property int columns: width >= 820 ? 5 : 3
-    readonly property real side: 32
+    readonly property real side: Math.max(32, (width - 1216) / 2)
 
     leftMargin: side
     rightMargin: side

@@ -163,28 +163,32 @@ FocusScope {
         }
     }
 
-    Row {
+    Item {
         id: buttons
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 8 + 24
         x: 24
         width: parent.width - 48
-        spacing: 8
+        height: 56
 
         BigButton {
-            width: (buttons.width - 8) / 2
-            height: 56
-            text: i18n("Apply")
-            enabled: (view.lockChecked || view.homeChecked) && !view.busy
-            onClicked: view.apply()
-        }
-        BigButton {
-            width: (buttons.width - 8) / 2
+            anchors.right: parent.horizontalCenter
+            anchors.rightMargin: 4
+            width: Math.min(Math.max(178, implicitWidth), (buttons.width - 8) / 2)
             height: 56
             filled: false
             text: i18n("Cancel")
             enabled: !view.busy
             onClicked: view.cancel()
+        }
+        BigButton {
+            anchors.left: parent.horizontalCenter
+            anchors.leftMargin: 4
+            width: Math.min(Math.max(178, implicitWidth), (buttons.width - 8) / 2)
+            height: 56
+            text: i18n("Apply")
+            enabled: (view.lockChecked || view.homeChecked) && !view.busy
+            onClicked: view.apply()
         }
     }
 

@@ -42,6 +42,7 @@ FocusScope {
     property bool forward: true
     property date now: new Date()
     readonly property bool compactBar: route === "collection" || route === "preview"
+    readonly property real columnWidth: Math.min(page.width - 32, header.cardWidth + 64)
 
     readonly property var colours: Appearance.colours()
     readonly property string appletsrc: "plasma-org.kde.plasma.desktop-appletsrc"
@@ -736,6 +737,7 @@ FocusScope {
                 width: page.width
 
                 PreviewHeader {
+                    id: header
                     width: parent.width
                     height: 530
                     screen: app.screen
@@ -759,8 +761,8 @@ FocusScope {
                 }
 
                 Column {
-                    x: 16
-                    width: parent.width - 32
+                    x: (parent.width - width) / 2
+                    width: app.columnWidth
                     visible: !app.inOption
 
                     WallpaperEntry {
@@ -904,8 +906,8 @@ FocusScope {
                 }
 
                 Item {
-                    x: 16
-                    width: parent.width - 32
+                    x: (parent.width - width) / 2
+                    width: app.columnWidth
                     height: shortcutsSheet.implicitHeight
                     visible: app.option === "shortcuts"
 
@@ -925,8 +927,8 @@ FocusScope {
                 }
 
                 Item {
-                    x: 16
-                    width: parent.width - 32
+                    x: (parent.width - width) / 2
+                    width: app.columnWidth
                     height: clockSheet.implicitHeight
                     visible: app.option === "clock"
 
@@ -955,8 +957,8 @@ FocusScope {
                 }
 
                 Item {
-                    x: 16
-                    width: parent.width - 32
+                    x: (parent.width - width) / 2
+                    width: app.columnWidth
                     height: icons.implicitHeight
                     visible: app.option === "icons"
 
@@ -982,8 +984,8 @@ FocusScope {
                 }
 
                 Item {
-                    x: 16
-                    width: parent.width - 32
+                    x: (parent.width - width) / 2
+                    width: app.columnWidth
                     height: coloursSheet.implicitHeight
                     visible: app.option === "colours"
 

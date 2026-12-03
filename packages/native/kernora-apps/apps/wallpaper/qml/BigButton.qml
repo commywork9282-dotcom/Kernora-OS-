@@ -15,6 +15,7 @@ Item {
 
     signal clicked()
 
+    implicitWidth: label.implicitWidth + 48
     implicitHeight: 56
     activeFocusOnTab: enabled
     Accessible.role: Accessible.Button
@@ -30,6 +31,7 @@ Item {
         border.color: M3.outlineVariant
 
         MText {
+            id: label
             anchors.centerIn: parent
             role: "labelLarge"
             color: !button.enabled ? M3.withAlpha(M3.surfaceContent, 0.38) : button.filled ? M3.primaryContent : M3.primary
