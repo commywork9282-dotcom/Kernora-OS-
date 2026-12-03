@@ -202,6 +202,17 @@
         }
       },
       {
+        "icon": "preferences-desktop-wallpaper",
+        "title": {
+          "en": "Home screen menu like on a Pixel",
+          "ru": "Меню главного экрана как на Pixel"
+        },
+        "text": {
+          "en": "Touch and hold an empty spot on the Home screen and the same menu as on a Pixel opens: your last wallpapers sit right in it, tap one and it's on the screen at once. Below are Widgets, the apps list and Home settings.",
+          "ru": "Нажмите и удерживайте пустое место на главном экране, и откроется такое же меню, как на Pixel: в нём сразу видны последние обои, нажмите на любые, и они тут же встанут на экран. Ниже «Виджеты», список приложений и настройки главного экрана."
+        }
+      },
+      {
         "icon": "kernora-shapes",
         "title": {
           "en": "App icons like on a Pixel",

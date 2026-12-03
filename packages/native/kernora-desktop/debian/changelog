@@ -157,6 +157,11 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
   * The icon themes carry the Pixel themed icon colours for the light and
     dark palettes (X-Kernora-ThemedLight and X-Kernora-ThemedDark), read
     by the Minimal app icon style.
+  * The Home screen long-press menu is copied from the Pixel launcher on
+    Android 17: one frosted card with "Wallpaper & style" on top, a strip
+    of the last four wallpapers that apply on tap while the menu stays
+    open, then Widgets, Apps list and Home settings with the Launcher3
+    icons. The picked tile grows with a check badge like on a Pixel.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 

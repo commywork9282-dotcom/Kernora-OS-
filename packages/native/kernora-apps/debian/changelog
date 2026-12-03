@@ -80,6 +80,9 @@ kernora-apps (1.1.97) UNRELEASED; urgency=medium
     icon, sheets change height smoothly, clock tiles and colour swatches
     bounce when picked, and Apply shows a spinner while the colours
     change.
+  * kernora-update-notifier remembers the last four Home screen
+    wallpapers in ~/.local/state/kernora/wallpapers for the Home screen
+    menu.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 

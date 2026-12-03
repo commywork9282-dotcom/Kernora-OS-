@@ -19,6 +19,7 @@ private:
     struct Wallpaper {
         QString plugin;
         QString image;
+        QString source;
         qint64 stamp = 0;
         QString colour;
         QString mode;
@@ -31,6 +32,7 @@ private:
     void sync();
     Wallpaper desktopWallpaper() const;
     bool alreadySynced(const Wallpaper &wallpaper) const;
+    void remember(const Wallpaper &wallpaper) const;
 
     QString m_appletsrc;
     QFileSystemWatcher m_watcher;

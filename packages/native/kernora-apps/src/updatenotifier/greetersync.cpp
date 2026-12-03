@@ -23,6 +23,7 @@
 static const QString GreeterSettings = QStringLiteral("/usr/share/sddm/themes/kernora/theme.conf.user");
 static const QString GreeterHelper = QStringLiteral("/usr/libexec/kernora-greeter-background");
 static constexpr int SettleDelay = 4000;
+static constexpr int RecentWallpapers = 4;
 
 static bool administrator()
 {
@@ -134,6 +135,7 @@ GreeterSync::Wallpaper GreeterSync::desktopWallpaper() const
             const QString image = containment.group(QStringLiteral("Wallpaper")).group(QStringLiteral("org.kde.image")).group(QStringLiteral("General")).readEntry("Image");
             const QUrl url(image);
             candidate.image = url.isLocalFile() ? url.toLocalFile() : image;
+            candidate.source = candidate.image;
         }
         if (first.plugin.isEmpty()) {
             first = candidate;
@@ -217,14 +219,38 @@ bool GreeterSync::alreadySynced(const Wallpaper &wallpaper) const
         && state.readEntry("mode") == wallpaper.mode && state.readEntry("clock") == wallpaper.clock;
 }
 
+void GreeterSync::remember(const Wallpaper &wallpaper) const
+{
+    const QString entry = wallpaper.plugin == QLatin1String("org.kde.image") ? QUrl::fromLocalFile(wallpaper.source).toString() : wallpaper.plugin;
+    if (wallpaper.plugin.isEmpty() || (wallpaper.plugin == QLatin1String("org.kde.image") && wallpaper.source.isEmpty())) {
+        return;
+    }
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/kernora");
+    QDir().mkpath(folder);
+    KConfig file(folder + QStringLiteral("/wallpapers"), KConfig::SimpleConfig);
+    KConfigGroup group = file.group(QStringLiteral("Wallpaper"));
+    QStringList recent = group.readEntry("Recent", QStringList());
+    if (!recent.isEmpty() && recent.first() == entry) {
+        return;
+    }
+    recent.removeAll(entry);
+    recent.prepend(entry);
+    while (recent.size() > RecentWallpapers) {
+        recent.removeLast();
+    }
+    group.writeEntry("Recent", recent);
+    file.sync();
+}
+
 void GreeterSync::sync()
 {
     m_seen = signature();
+    const Wallpaper wallpaper = desktopWallpaper();
+    remember(wallpaper);
     if (m_process) {
         m_again = true;
         return;
     }
-    const Wallpaper wallpaper = desktopWallpaper();
     if (wallpaper.plugin.isEmpty() || alreadySynced(wallpaper) || !administrator() || !QFileInfo::exists(GreeterHelper)) {
         return;
     }

@@ -1624,7 +1624,11 @@ grep -Fq 'readonly property string itemUrl: model.blank ? "" : String(model.url)
 grep -Fxq 'data/folderview/HomeOptions.qml usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui' "$package_root/debian/kernora-desktop.install" \
   && grep -Fq 'interval: 400' "$data_root/folderview/FolderView.qml" \
   && grep -Fq 'ContainmentLayoutManager.AppletsLayout.Manual' "$data_root/folderview/FolderView.qml" \
-  && grep -Fq 'readonly property real itemWidth: 216' "$data_root/folderview/HomeOptions.qml" \
+  && grep -Fq 'readonly property real narrowWidth: 216' "$data_root/folderview/HomeOptions.qml" \
+  && grep -Fq 'readonly property real wideWidth: 348' "$data_root/folderview/HomeOptions.qml" \
+  && grep -Fq 'readonly property real tileLarge: 137' "$data_root/folderview/HomeOptions.qml" \
+  && grep -Fq '"activateLauncherMenu"' "$data_root/folderview/HomeOptions.qml" \
+  && grep -Fq 'Files.setWallpaper(item.entry);' "$data_root/folderview/HomeOptions.qml" \
   && grep -Fq '"kernora-settings --fullscreen "' "$data_root/folderview/HomeOptions.qml" \
   && grep -Fq 'property bool edgeBack: false' "$data_root/ui/Page.qml" \
   || fail "the Android home menu is missing"
