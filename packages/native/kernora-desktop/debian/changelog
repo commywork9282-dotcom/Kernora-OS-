@@ -7,6 +7,15 @@ kernora-desktop (1.4.89) UNRELEASED; urgency=medium
     its Remove target and its drop outline stayed on the shared layout
     with a dead QML context and swallowed all presses until a restart.
     The frame now takes them off the layout when it is destroyed.
+  * Opening an app group on the Home screen no longer shows the launch
+    splash of its first app: the group opens its own popup, so the icon
+    is not handed to the launch effect, which kept the splash for six
+    seconds over the group.
+  * Fix transparent Plasma widgets (digital clock and others without a
+    background) being drawn twice on the Home screen: the shadow copy of
+    the widget stayed sized for a full-width card after the card was
+    inset by the Home gap, so it showed shifted and smaller behind the
+    widget. The shadow now follows the inset card.
 
  -- Kernora Developers <developers@kernora.invalid>  Thu, 03 Dec 2026 18:00:00 -0800
 

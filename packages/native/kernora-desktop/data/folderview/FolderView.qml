@@ -21,6 +21,7 @@ import QtQuick.Window
 import org.kernora.bartint
 import org.kernora.m3
 import org.kernora.ui as UI
+import org.kernora.system as KernoraSystem
 import "code/FolderTools.js" as FolderTools
 import "HomeGrid.js" as HomeGrid
 import "picker" as Picker
@@ -35,6 +36,12 @@ FocusScope {
 
     UI.LaunchHint {
         id: launchHint
+    }
+
+    function prepareLaunch(url: var, icon: Item): void {
+        if (!KernoraSystem.AppGroups.group(String(url)).file) {
+            launchHint.prepare("", url, icon);
+        }
     }
 
     property alias view: gridView
@@ -417,6 +424,16 @@ FocusScope {
             card.anchors.fill = undefined;
             card.anchors.fill = child;
             card.anchors.margins = gap;
+        }
+        if (card) {
+            for (const shadow of card.children) {
+                if (shadow.spread !== undefined && shadow.samples !== undefined && shadow.source !== undefined) {
+                    shadow.anchors.leftMargin = left - gap;
+                    shadow.anchors.topMargin = top - gap;
+                    shadow.anchors.rightMargin = right - gap;
+                    shadow.anchors.bottomMargin = bottom - gap;
+                }
+            }
         }
     }
 
@@ -991,7 +1008,7 @@ FocusScope {
     function openHomeItem(url: string): void {
         const delegate = main.selectHomeItem(url);
         if (delegate) {
-            launchHint.prepare("", url, delegate.iconArea);
+            main.prepareLaunch(url, delegate.iconArea);
             dir.run(positioner.map(delegate.index));
         }
     }
@@ -999,7 +1016,7 @@ FocusScope {
     function runEntryAction(url: string, action: string): void {
         const delegate = main.findHomeItem(url);
         if (delegate) {
-            launchHint.prepare("", url, delegate.iconArea);
+            main.prepareLaunch(url, delegate.iconArea);
         }
         launcherHelper.connectSource("/usr/libexec/kernora-home-entry run " + main.quoted(url) + " " + main.quoted(action));
     }
@@ -1696,7 +1713,7 @@ FocusScope {
                     var func = enter ? doCd : dir.run;
 
                     if (!enter) {
-                        launchHint.prepare("", hoveredItem.itemUrl, hoveredItem.iconArea);
+                        main.prepareLaunch(hoveredItem.itemUrl, hoveredItem.iconArea);
                     }
                     func(positioner.map(gridView.currentIndex));
                     previouslySelectedItemIndex = gridView.currentIndex;
@@ -2314,7 +2331,7 @@ FocusScope {
                             doCd(positioner.map(currentIndex));
                         } else {
                             if (currentItem) {
-                                launchHint.prepare("", currentItem.itemUrl, currentItem.iconArea);
+                                main.prepareLaunch(currentItem.itemUrl, currentItem.iconArea);
                             }
                             dir.runSelected();
                         }
