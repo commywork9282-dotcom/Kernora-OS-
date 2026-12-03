@@ -17,6 +17,10 @@ kernora-desktop (1.4.89) UNRELEASED; urgency=medium
     the widget stayed sized for a full-width card after the card was
     inset by the Home gap, so it showed shifted and smaller behind the
     widget. The shadow now follows the inset card.
+  * The Home screen comes back by itself when plasmashell is ended from
+    KRunner (killall plasmashell) or System Monitor: systemd restarted it
+    only after a crash, not after SIGTERM, so the desktop and the taskbar
+    stayed gone until the next login. Logging out still stops it.
 
  -- Kernora Developers <developers@kernora.invalid>  Thu, 03 Dec 2026 18:00:00 -0800
 

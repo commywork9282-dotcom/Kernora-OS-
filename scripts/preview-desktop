@@ -351,7 +351,7 @@ REFRESH
   rm -rf "$temporary"
 
   local restart='[ -s /root/plasmashell.env ] || cat /proc/$(pgrep -u live -x kded6 | head -1)/environ > /root/plasmashell.env'
-  restart+='; pkill -u live -x plasmashell; sleep 1'
+  restart+='; runuser -u live -- env XDG_RUNTIME_DIR=/run/user/$(id -u live) systemctl --user stop plasma-plasmashell.service 2>/dev/null; pkill -u live -x plasmashell; sleep 1'
   if [[ "$reset" == "--reset" ]]; then
     restart+='; rm -f /home/live/.config/plasma-org.kde.plasma.desktop-appletsrc /home/live/.config/plasmashellrc'
   fi

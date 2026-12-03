@@ -629,6 +629,9 @@ grep -Fxq 'Script=kernora-add-widgets-menu.sh,sh' "$temporary_root/desktop/usr/s
 grep -Fxq 'ExecStartPre=-/usr/share/kconf_update/kernora-add-widgets-menu.sh' \
   "$temporary_root/desktop/usr/lib/systemd/user/plasma-plasmashell.service.d/kernora-widgets-menu.conf" \
   || fail "the desktop menu lacks Add Widgets until plasmashell restarts"
+grep -Fxq 'RestartForceExitStatus=SIGTERM SIGINT SIGHUP' \
+  "$temporary_root/desktop/usr/lib/systemd/user/plasma-plasmashell.service.d/kernora-shell-restart.conf" \
+  || fail "the Home screen stays gone after plasmashell is ended from KRunner or System Monitor"
 grep -Fq 'text/x-plasmoidservicename' "$temporary_root/desktop/$shell/explorer/WidgetDrag.qml" \
   || fail "widgets cannot be dragged from the Kernora widget picker"
 grep -Fq 'onShouldClose: main.closed()' "$temporary_root/desktop/$shell/explorer/WidgetExplorer.qml" \
