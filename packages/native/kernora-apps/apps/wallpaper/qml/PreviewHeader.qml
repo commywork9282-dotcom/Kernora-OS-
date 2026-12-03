@@ -42,9 +42,8 @@ Item {
     clip: true
 
     component Fade: NumberAnimation {
-        duration: M3.durationMedium2
-        easing.type: Easing.Bezier
-        easing.bezierCurve: M3.easingStandard
+        duration: 400
+        easing.type: Easing.InOutSine
     }
 
     component Tab: Item {
@@ -111,13 +110,10 @@ Item {
         y: header.tabsHeight
         width: header.cardWidth
         height: header.cardHeight
-        opacity: header.focused && !chosen ? 0 : 1
-        visible: opacity > 0
 
         Behavior on x {
-            NumberAnimation { duration: M3.durationLong2; easing.type: Easing.Bezier; easing.bezierCurve: M3.easingEmphasizedDecelerate }
+            NumberAnimation { duration: 200; easing.type: Easing.InOutSine }
         }
-        Behavior on opacity { Fade {} }
 
         Item {
             id: holder
@@ -127,11 +123,12 @@ Item {
             anchors.fill: parent
             radius: 16
             color: header.background
-            opacity: card.chosen ? 0 : 0.6
+            opacity: card.chosen ? 0 : header.focused ? 1 : 0.6
             Behavior on opacity { Fade {} }
         }
         MouseArea {
             anchors.fill: parent
+            enabled: card.chosen || !header.focused
             cursorShape: Qt.PointingHandCursor
             onClicked: card.clicked()
         }

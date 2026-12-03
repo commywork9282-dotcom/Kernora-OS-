@@ -21,11 +21,49 @@ Column {
     property bool large: true
     property var themeColours: []
 
+    property string shown: "style"
+    property real switchFrom: 0
+    property real switchTo: 0
+    property real switching: 1
+    readonly property real wanted: heightOf(tab)
+
     signal facePicked(string face)
     signal presetPicked(int value)
     signal colourPicked(string id)
     signal tonePicked(int value)
     signal largePicked(bool on)
+
+    function heightOf(id: string): real {
+        return (id === "colour" ? colourContent.height : id === "size" ? sizeContent.height : styleContent.height) + 40;
+    }
+
+    function morph(): void {
+        switcher.stop();
+        if (!visible) {
+            switching = 1;
+            shown = tab;
+            return;
+        }
+        switchFrom = card.height;
+        switchTo = wanted;
+        switching = 0;
+        switcher.start();
+    }
+
+    Component.onCompleted: shown = tab
+    onTabChanged: morph()
+    onWantedChanged: morph()
+
+    NumberAnimation {
+        id: switcher
+        target: sheet
+        property: "switching"
+        from: 0
+        to: 1
+        duration: 200
+        easing.type: Easing.InOutSine
+        onFinished: sheet.shown = sheet.tab
+    }
 
     readonly property var faceNames: ({
         "flex": i18n("Digital default"),
@@ -69,30 +107,25 @@ Column {
     }
 
     Rectangle {
+        id: card
         width: sheet.width
-        height: content.height + 40
+        height: sheet.switching < 1 ? sheet.switchFrom + (sheet.switchTo - sheet.switchFrom) * sheet.switching : sheet.heightOf(sheet.shown)
         radius: 28
         color: M3.surfaceBright
         clip: true
-
-        Behavior on height {
-            NumberAnimation {
-                duration: M3.durationMedium2
-                easing.type: Easing.Bezier
-                easing.bezierCurve: M3.easingEmphasized
-            }
-        }
 
         Item {
             id: content
             y: 20
             width: parent.width
-            height: sheet.tab === "style" ? styleContent.height : sheet.tab === "colour" ? colourContent.height : sizeContent.height
+            height: sheet.heightOf(sheet.shown) - 40
 
             Column {
                 id: styleContent
                 width: parent.width
-                visible: sheet.tab === "style"
+                visible: sheet.shown === "style"
+                enabled: sheet.tab === "style"
+                opacity: sheet.tab === "style" || sheet.switchTo === sheet.switchFrom ? 1 : 1 - sheet.switching
 
                 Flickable {
                     width: parent.width
@@ -191,7 +224,9 @@ Column {
             Column {
                 id: colourContent
                 width: parent.width
-                visible: sheet.tab === "colour"
+                visible: sheet.shown === "colour"
+                enabled: sheet.tab === "colour"
+                opacity: sheet.tab === "colour" || sheet.switchTo === sheet.switchFrom ? 1 : 1 - sheet.switching
 
                 SheetTitle {
                     text: i18n("Clock color")
@@ -265,7 +300,9 @@ Column {
                 id: sizeContent
                 width: parent.width
                 height: Math.max(sizeTexts.implicitHeight, sizeSwitch.height)
-                visible: sheet.tab === "size"
+                visible: sheet.shown === "size"
+                enabled: sheet.tab === "size"
+                opacity: sheet.tab === "size" || sheet.switchTo === sheet.switchFrom ? 1 : 1 - sheet.switching
 
                 Column {
                     id: sizeTexts

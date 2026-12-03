@@ -27,7 +27,27 @@ QQC2.AbstractButton {
     QQC2.ToolTip.delay: 400
 
     Behavior on progress {
-        NumberAnimation { duration: M3.durationMedium2; easing.type: Easing.Bezier; easing.bezierCurve: M3.easingStandard }
+        NumberAnimation { duration: 333; easing.type: Easing.InOutSine }
+    }
+
+    property real springTime: 0.7
+    readonly property real springScale: springTime >= 0.7 ? 1 : 1 + Math.exp(-7.746 * springTime) * 0.13176 * Math.sin(37.947 * springTime)
+    property bool ready: false
+
+    Component.onCompleted: ready = true
+    onSelectedChanged: {
+        if (selected && ready) {
+            spring.restart();
+        }
+    }
+
+    NumberAnimation {
+        id: spring
+        target: tile
+        property: "springTime"
+        from: 0
+        to: 0.7
+        duration: 700
     }
 
     background: Item {
@@ -35,6 +55,7 @@ QQC2.AbstractButton {
             id: back
             width: tile.size
             height: tile.size
+            scale: tile.springScale
             radius: tile.size / 2 * (1 - 0.25 * tile.progress)
             color: Qt.tint(M3.surfaceContainerHigh, M3.withAlpha(M3.primaryFixed, tile.progress))
 

@@ -33,6 +33,9 @@ FocusScope {
     property string screen: "lock"
     property string option: ""
     readonly property bool inOption: option.length > 0
+    property string shownOption: ""
+    property real sheetShown: 0
+    property bool applyBusy: false
     property string route: "main"
     property var history: []
     property var collection: null
@@ -108,8 +111,8 @@ FocusScope {
     readonly property string shortcutEnd: shortcutKinds.indexOf(String(endConfig.value)) >= 0 ? String(endConfig.value) : "none"
     property string stagedStart: "dnd"
     property string stagedEnd: "mute"
-    readonly property string shownStart: option === "shortcuts" ? stagedStart : shortcutStart
-    readonly property string shownEnd: option === "shortcuts" ? stagedEnd : shortcutEnd
+    readonly property string shownStart: shownOption === "shortcuts" ? stagedStart : shortcutStart
+    readonly property string shownEnd: shownOption === "shortcuts" ? stagedEnd : shortcutEnd
 
     function shortcutName(kind: string): string {
         return kind === "dnd" ? i18n("Do Not Disturb") : kind === "mute" ? i18n("Mute") : "";
@@ -131,7 +134,7 @@ FocusScope {
     property string stagedClockColour: "default"
     property int stagedTone: MClockStyle.defaultTone
     property bool stagedLarge: true
-    readonly property bool clockStaged: option === "clock"
+    readonly property bool clockStaged: shownOption === "clock"
     readonly property var clockShown: clockStaged
         ? { face: stagedFace, preset: stagedPreset, round: stagedRound, colour: stagedClockColour, tone: stagedTone, large: stagedLarge, weather: clockWeather, start: shownStart, end: shownEnd }
         : { face: clockFace, preset: clockPreset, round: clockRound, colour: clockColour, tone: clockTone, large: clockLarge, weather: clockWeather, start: shownStart, end: shownEnd }
@@ -415,7 +418,41 @@ FocusScope {
             stagedLarge = clockLarge;
         }
         option = name;
-        page.contentY = 0;
+        if (page.contentY > 0) {
+            scrollTop.from = page.contentY;
+            scrollTop.restart();
+        }
+    }
+
+    onOptionChanged: {
+        if (option.length > 0) {
+            shownOption = option;
+        }
+        sheetMotion.stop();
+        sheetMotion.to = option.length > 0 ? 1 : 0;
+        sheetMotion.duration = Math.round(400 * Math.abs(sheetMotion.to - sheetShown));
+        sheetMotion.start();
+    }
+
+    NumberAnimation {
+        id: sheetMotion
+        target: app
+        property: "sheetShown"
+        easing.type: Easing.InOutSine
+        onFinished: {
+            if (!app.inOption) {
+                app.shownOption = "";
+            }
+        }
+    }
+
+    NumberAnimation {
+        id: scrollTop
+        target: page
+        property: "contentY"
+        to: 0
+        duration: 400
+        easing.type: Easing.InOutSine
     }
 
     function closeOption(): void {
@@ -468,21 +505,31 @@ FocusScope {
             closeOption();
             return;
         }
-        if (option !== "colours" || Appearance.busy) {
+        if (option !== "colours" || Appearance.busy || applyBusy) {
             return;
         }
         const colour = stagedColour;
         const source = stagedSource;
         const dark = stagedDark;
         const changeColour = colour !== Appearance.colour || source !== currentSource();
+        applyButton.busyWidth = applyButton.width;
+        applyBusy = true;
+        const end = () => {
+            app.applyBusy = false;
+            if (app.option === "colours") {
+                app.closeOption();
+            }
+        };
         const finish = () => {
             if (!changeColour) {
+                end();
                 return;
             }
             const done = ok => {
                 if (!ok) {
                     app.showMessage(i18n("The colour could not be changed."), "", null);
                 }
+                end();
             };
             if (source === "wallpaper") {
                 Appearance.setWallpaperColour(colour, done);
@@ -500,7 +547,6 @@ FocusScope {
         } else {
             finish();
         }
-        closeOption();
     }
 
     Component.onCompleted: readWallpaper()
@@ -528,72 +574,31 @@ FocusScope {
         id: layer
 
         property bool active: false
-        property real slide: 0
         property real distance: 30
+        property bool entering: active
+        property real direction: 1
+        property real move: 1
 
+        opacity: entering ? Math.max(0, Math.min(1, (move - 0.35) / 0.65)) : Math.max(0, 1 - move / 0.35)
         visible: opacity > 0
-        opacity: 0
-        transform: Translate { x: layer.slide }
-
-        Component.onCompleted: opacity = active ? 1 : 0
+        transform: Translate { x: layer.entering ? layer.distance * layer.direction * (1 - layer.move) : -layer.distance * layer.direction * layer.move }
 
         onActiveChanged: {
-            enter.stop();
-            leave.stop();
-            const direction = app.forward ? 1 : -1;
-            if (active) {
-                slide = distance * direction;
-                opacity = 0;
-                enter.start();
-            } else {
-                leave.target = -distance * direction;
-                leave.start();
-            }
+            shift.stop();
+            direction = app.forward ? 1 : -1;
+            entering = active;
+            move = 0;
+            shift.start();
         }
 
-        ParallelAnimation {
-            id: enter
-            NumberAnimation {
-                target: layer
-                property: "slide"
-                to: 0
-                duration: M3.durationLong1
-                easing.type: Easing.Bezier
-                easing.bezierCurve: M3.easingEmphasized
-            }
-            SequentialAnimation {
-                PauseAnimation {
-                    duration: Math.round(M3.durationLong1 * 0.35)
-                }
-                NumberAnimation {
-                    target: layer
-                    property: "opacity"
-                    to: 1
-                    duration: Math.round(M3.durationLong1 * 0.65)
-                    easing.type: Easing.Bezier
-                    easing.bezierCurve: M3.easingEmphasizedDecelerate
-                }
-            }
-        }
-        ParallelAnimation {
-            id: leave
-            property real target: 0
-            NumberAnimation {
-                target: layer
-                property: "slide"
-                to: leave.target
-                duration: M3.durationLong1
-                easing.type: Easing.Bezier
-                easing.bezierCurve: M3.easingEmphasized
-            }
-            NumberAnimation {
-                target: layer
-                property: "opacity"
-                to: 0
-                duration: Math.round(M3.durationLong1 * 0.35)
-                easing.type: Easing.Bezier
-                easing.bezierCurve: M3.easingEmphasizedAccelerate
-            }
+        NumberAnimation {
+            id: shift
+            target: layer
+            property: "move"
+            to: 1
+            duration: 300
+            easing.type: Easing.Bezier
+            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
         }
     }
 
@@ -693,10 +698,28 @@ FocusScope {
             anchors.rightMargin: 16
             anchors.verticalCenter: parent.verticalCenter
             visible: app.inOption && app.route === "main"
-            enabled: app.canApply && !Appearance.busy
+            enabled: app.applyBusy || (app.canApply && !Appearance.busy)
             variant: "filled"
-            text: i18n("Apply")
-            onClicked: app.apply()
+            property real busyWidth: 0
+            width: app.applyBusy ? busyWidth : implicitWidth
+            text: app.applyBusy ? "" : i18n("Apply")
+            Accessible.name: i18n("Apply")
+            onClicked: {
+                if (!app.applyBusy) {
+                    app.apply();
+                }
+            }
+
+            MCircularProgress {
+                anchors.centerIn: parent
+                width: 24
+                height: 24
+                visible: app.applyBusy
+                running: app.applyBusy
+                wavy: false
+                color: M3.primaryContent
+                trackColor: "transparent"
+            }
         }
 
         MButton {
@@ -726,15 +749,16 @@ FocusScope {
             id: page
             anchors.fill: parent
             contentWidth: width
-            contentHeight: body.implicitHeight + 24
+            contentHeight: body.height + 24
             boundsBehavior: Flickable.StopAtBounds
             clip: true
 
             QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
 
-            Column {
+            Item {
                 id: body
                 width: page.width
+                height: header.height + optionList.height * (1 - app.sheetShown) + sheetBox.height * app.sheetShown
 
                 PreviewHeader {
                     id: header
@@ -747,10 +771,10 @@ FocusScope {
                     homeImage: app.homeImage
                     lockScene: app.sceneOf(app.lockPlugin)
                     homeScene: app.sceneOf(app.homePlugin)
-                    dark: app.option === "colours" ? app.stagedDark : Appearance.dark
-                    swatch: app.option === "colours" ? app.stagedSwatch : ({})
-                    iconStyle: app.option !== "icons" ? (app.originalIcons ? "original" : app.iconStyle) : app.stagedOriginal ? "original" : app.stagedStyle
-                    iconShape: app.option !== "icons" ? app.iconShape : app.stagedShape
+                    dark: app.shownOption === "colours" ? app.stagedDark : Appearance.dark
+                    swatch: app.shownOption === "colours" ? app.stagedSwatch : ({})
+                    iconStyle: app.shownOption !== "icons" ? (app.originalIcons ? "original" : app.iconStyle) : app.stagedOriginal ? "original" : app.stagedStyle
+                    iconShape: app.shownOption !== "icons" ? app.iconShape : app.stagedShape
                     clock: app.clockShown
                     onChoose: which => app.screen = which
                     onLockClicked: {
@@ -761,9 +785,13 @@ FocusScope {
                 }
 
                 Column {
+                    id: optionList
                     x: (parent.width - width) / 2
+                    y: header.height
                     width: app.columnWidth
-                    visible: !app.inOption
+                    opacity: 1 - app.sheetShown
+                    visible: app.sheetShown < 1
+                    enabled: !app.inOption
 
                     WallpaperEntry {
                         width: parent.width
@@ -905,103 +933,112 @@ FocusScope {
                     }
                 }
 
-                Item {
-                    x: (parent.width - width) / 2
-                    width: app.columnWidth
-                    height: shortcutsSheet.implicitHeight
-                    visible: app.option === "shortcuts"
+                Column {
+                    id: sheetBox
+                    width: parent.width
+                    y: header.height + (1 - app.sheetShown) * (optionList.height + height)
+                    opacity: app.sheetShown
+                    visible: app.sheetShown > 0
+                    enabled: app.inOption
 
-                    ShortcutsSheet {
-                        id: shortcutsSheet
-                        width: parent.width
-                        start: app.stagedStart
-                        end: app.stagedEnd
-                        onPicked: (slot, kind) => {
-                            if (slot === "start") {
-                                app.stagedStart = kind;
-                            } else {
-                                app.stagedEnd = kind;
+                    Item {
+                        x: (parent.width - width) / 2
+                        width: app.columnWidth
+                        height: shortcutsSheet.implicitHeight
+                        visible: app.shownOption === "shortcuts"
+
+                        ShortcutsSheet {
+                            id: shortcutsSheet
+                            width: parent.width
+                            start: app.stagedStart
+                            end: app.stagedEnd
+                            onPicked: (slot, kind) => {
+                                if (slot === "start") {
+                                    app.stagedStart = kind;
+                                } else {
+                                    app.stagedEnd = kind;
+                                }
                             }
                         }
                     }
-                }
 
-                Item {
-                    x: (parent.width - width) / 2
-                    width: app.columnWidth
-                    height: clockSheet.implicitHeight
-                    visible: app.option === "clock"
+                    Item {
+                        x: (parent.width - width) / 2
+                        width: app.columnWidth
+                        height: clockSheet.implicitHeight
+                        visible: app.shownOption === "clock"
 
-                    ClockSheet {
-                        id: clockSheet
-                        width: parent.width
-                        face: app.stagedFace
-                        preset: app.stagedPreset
-                        round: app.stagedRound
-                        colour: app.stagedClockColour
-                        tone: app.stagedTone
-                        large: app.stagedLarge
-                        themeColours: {
-                            const entry = app.colours.find(c => c.id === Appearance.colour);
-                            return entry ? (Appearance.dark ? entry.previewDark : entry.previewLight) : [];
-                        }
-                        onFacePicked: face => app.stagedFace = face
-                        onPresetPicked: value => app.stagedPreset = value
-                        onColourPicked: id => {
-                            app.stagedClockColour = id;
-                            app.stagedTone = MClockStyle.defaultTone;
-                        }
-                        onTonePicked: value => app.stagedTone = value
-                        onLargePicked: on => app.stagedLarge = on
-                    }
-                }
-
-                Item {
-                    x: (parent.width - width) / 2
-                    width: app.columnWidth
-                    height: icons.implicitHeight
-                    visible: app.option === "icons"
-
-                    IconsSheet {
-                        id: icons
-                        width: parent.width
-                        iconStyle: app.stagedStyle
-                        shape: app.stagedShape
-                        original: app.stagedOriginal
-                        onPickStyle: style => {
-                            app.stagedStyle = style;
-                            app.stagedOriginal = false;
-                        }
-                        onPickShape: shape => {
-                            app.stagedShape = shape;
-                            app.stagedOriginal = false;
-                        }
-                        onPickOriginal: {
-                            app.stagedOriginal = true;
-                            app.stagedStyle = "default";
+                        ClockSheet {
+                            id: clockSheet
+                            width: parent.width
+                            face: app.stagedFace
+                            preset: app.stagedPreset
+                            round: app.stagedRound
+                            colour: app.stagedClockColour
+                            tone: app.stagedTone
+                            large: app.stagedLarge
+                            themeColours: {
+                                const entry = app.colours.find(c => c.id === Appearance.colour);
+                                return entry ? (Appearance.dark ? entry.previewDark : entry.previewLight) : [];
+                            }
+                            onFacePicked: face => app.stagedFace = face
+                            onPresetPicked: value => app.stagedPreset = value
+                            onColourPicked: id => {
+                                app.stagedClockColour = id;
+                                app.stagedTone = MClockStyle.defaultTone;
+                            }
+                            onTonePicked: value => app.stagedTone = value
+                            onLargePicked: on => app.stagedLarge = on
                         }
                     }
-                }
 
-                Item {
-                    x: (parent.width - width) / 2
-                    width: app.columnWidth
-                    height: coloursSheet.implicitHeight
-                    visible: app.option === "colours"
+                    Item {
+                        x: (parent.width - width) / 2
+                        width: app.columnWidth
+                        height: icons.implicitHeight
+                        visible: app.shownOption === "icons"
 
-                    ColoursSheet {
-                        id: coloursSheet
-                        width: parent.width
-                        wallpaperColours: app.wallpaperColours
-                        colours: app.colours
-                        colour: app.stagedColour
-                        source: app.stagedSource
-                        dark: app.stagedDark
-                        onPick: (id, source) => {
-                            app.stagedColour = id;
-                            app.stagedSource = source;
+                        IconsSheet {
+                            id: icons
+                            width: parent.width
+                            iconStyle: app.stagedStyle
+                            shape: app.stagedShape
+                            original: app.stagedOriginal
+                            onPickStyle: style => {
+                                app.stagedStyle = style;
+                                app.stagedOriginal = false;
+                            }
+                            onPickShape: shape => {
+                                app.stagedShape = shape;
+                                app.stagedOriginal = false;
+                            }
+                            onPickOriginal: {
+                                app.stagedOriginal = true;
+                                app.stagedStyle = "default";
+                            }
                         }
-                        onDarkPicked: on => app.stagedDark = on
+                    }
+
+                    Item {
+                        x: (parent.width - width) / 2
+                        width: app.columnWidth
+                        height: coloursSheet.implicitHeight
+                        visible: app.shownOption === "colours"
+
+                        ColoursSheet {
+                            id: coloursSheet
+                            width: parent.width
+                            wallpaperColours: app.wallpaperColours
+                            colours: app.colours
+                            colour: app.stagedColour
+                            source: app.stagedSource
+                            dark: app.stagedDark
+                            onPick: (id, source) => {
+                                app.stagedColour = id;
+                                app.stagedSource = source;
+                            }
+                            onDarkPicked: on => app.stagedDark = on
+                        }
                     }
                 }
             }

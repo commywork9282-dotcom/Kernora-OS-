@@ -26,10 +26,40 @@ QQC2.AbstractButton {
     QQC2.ToolTip.delay: 400
 
     Behavior on progress {
-        NumberAnimation { duration: M3.durationMedium2; easing.type: Easing.Bezier; easing.bezierCurve: M3.easingStandard }
+        NumberAnimation { duration: 333; easing.type: Easing.InOutSine }
+    }
+
+    property real springTime: 0.7
+    readonly property real springScale: springTime >= 0.7 ? 1 : 1 + Math.exp(-7.746 * springTime) * 0.13176 * Math.sin(37.947 * springTime)
+    property bool ready: false
+
+    Component.onCompleted: ready = true
+    onSelectedChanged: {
+        if (selected && ready) {
+            spring.restart();
+        }
+    }
+
+    NumberAnimation {
+        id: spring
+        target: option
+        property: "springTime"
+        from: 0
+        to: 0.7
+        duration: 700
+    }
+
+    component Quarter: Rectangle {
+        width: parent.width / 2
+        height: parent.height / 2
+        Behavior on color {
+            ColorAnimation { duration: 500; easing.type: Easing.InOutSine }
+        }
     }
 
     background: Item {
+        scale: option.springScale
+
         RoundedClip {
             id: pie
             x: option.stroke * 2
@@ -38,10 +68,10 @@ QQC2.AbstractButton {
             height: option.height - 2 * x
             radius: width / 2 * (1 - 0.25 * option.progress)
 
-            Rectangle { width: parent.width / 2; height: parent.height / 2; color: option.colours[0] }
-            Rectangle { x: parent.width / 2; width: parent.width / 2; height: parent.height / 2; color: option.colours[1] }
-            Rectangle { y: parent.height / 2; width: parent.width / 2; height: parent.height / 2; color: option.colours[2] }
-            Rectangle { x: parent.width / 2; y: parent.height / 2; width: parent.width / 2; height: parent.height / 2; color: option.colours[3] }
+            Quarter { color: option.colours[0] }
+            Quarter { x: parent.width / 2; color: option.colours[1] }
+            Quarter { y: parent.height / 2; color: option.colours[2] }
+            Quarter { x: parent.width / 2; y: parent.height / 2; color: option.colours[3] }
 
             MStateLayer {
                 radius: pie.radius

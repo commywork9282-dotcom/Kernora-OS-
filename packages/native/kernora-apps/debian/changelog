@@ -73,6 +73,13 @@ kernora-apps (1.1.97) UNRELEASED; urgency=medium
     in a column as wide as the preview, the photo grids stop growing past
     tablet size, and Apply and Cancel are normal sized buttons next to
     each other.
+  * Wallpaper & style moves like the Pixel picker: option sheets slide
+    up over 400 ms while the other rows fade, pages slide and fade
+    through like Android's shared axis, the Lock screen and Home screen
+    tabs and previews switch in 200 ms, sheet tabs grow their check
+    icon, sheets change height smoothly, clock tiles and colour swatches
+    bounce when picked, and Apply shows a spinner while the colours
+    change.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 

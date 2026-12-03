@@ -36,6 +36,8 @@ Rectangle {
 
                 required property var modelData
                 readonly property bool chosen: tabs.current === modelData.id
+                readonly property bool hasIcon: (modelData.icon || "").length > 0
+                readonly property color ink: chosen ? M3.secondaryContainerContent : M3.surfaceVariantContent
                 property real reveal: chosen ? 1 : 0
 
                 width: pill.width
@@ -48,7 +50,7 @@ Rectangle {
                 Keys.onSpacePressed: tabs.picked(modelData.id)
 
                 Behavior on reveal {
-                    NumberAnimation { duration: M3.durationMedium2; easing.type: Easing.Bezier; easing.bezierCurve: M3.easingEmphasizedDecelerate }
+                    NumberAnimation { duration: 200; easing.type: Easing.InOutSine }
                 }
 
                 Rectangle {
@@ -71,26 +73,27 @@ Rectangle {
                     Row {
                         id: content
                         anchors.centerIn: parent
+                        spacing: 8
 
                         Item {
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 28 * tab.reveal
+                            width: 20 * tab.reveal
                             height: 20
-                            visible: width > 0.5 && (tab.modelData.icon || "").length > 0
-                            opacity: tab.reveal
+                            visible: tab.hasIcon
 
                             MIcon {
-                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.centerIn: parent
                                 size: 20
                                 scale: tab.reveal
+                                visible: tab.reveal > 0
                                 source: tab.modelData.icon || ""
-                                color: M3.surfaceContent
+                                color: tab.ink
                             }
                         }
                         MText {
                             anchors.verticalCenter: parent.verticalCenter
                             role: "labelLarge"
-                            color: M3.surfaceContent
+                            color: tab.ink
                             text: tab.modelData.text
                         }
                     }
