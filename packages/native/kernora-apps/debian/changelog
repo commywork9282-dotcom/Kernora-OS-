@@ -12,6 +12,13 @@ kernora-apps (1.1.99) UNRELEASED; urgency=medium
     the Pixel vector icons in the button colours (they ignored them), and
     the Dark theme switch no longer stays off after the sheet is closed
     without applying.
+  * Wallpaper & style: the Large clock switch and the live wallpaper
+    Pause behind windows switch always show the setting being previewed,
+    like on a Pixel, also after the clock sheet is closed without
+    applying or another live wallpaper is opened.
+  * Wallpaper & style: the saved speed and switches of a live wallpaper
+    are read back again; the sheet always showed the defaults because the
+    settings lookup passed a null default that KConfig cannot read.
 
  -- Kernora Developers <developers@kernora.invalid>  Thu, 03 Dec 2026 16:30:00 -0800
 

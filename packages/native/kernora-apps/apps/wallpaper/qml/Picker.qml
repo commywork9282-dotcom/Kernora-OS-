@@ -353,7 +353,7 @@ FocusScope {
             if (!isDesktop("Containments/" + id)) {
                 continue;
             }
-            const value = Config.read(appletsrc, "Containments/" + id + "/Wallpaper/" + plugin + "/General", key, null);
+            const value = Config.read(appletsrc, "Containments/" + id + "/Wallpaper/" + plugin + "/General", key, "");
             if (value !== null && value !== undefined && value !== "") {
                 return value;
             }
@@ -1272,7 +1272,10 @@ FocusScope {
             anchors.verticalCenter: parent.verticalCenter
             text: row.title
             checked: row.checked
-            onToggled: row.toggled(checked)
+            onToggled: {
+                row.toggled(checked);
+                checked = Qt.binding(() => row.checked);
+            }
         }
         MouseArea {
             anchors.left: parent.left

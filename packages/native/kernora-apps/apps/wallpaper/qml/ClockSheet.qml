@@ -325,7 +325,10 @@ Column {
                     anchors.verticalCenter: parent.verticalCenter
                     text: i18n("Large")
                     checked: sheet.large
-                    onToggled: sheet.largePicked(checked)
+                    onToggled: {
+                        sheet.largePicked(checked);
+                        checked = Qt.binding(() => sheet.large);
+                    }
                 }
                 MouseArea {
                     anchors.left: parent.left
