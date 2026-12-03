@@ -423,10 +423,24 @@ FocusScope {
             stagedLarge = clockLarge;
         }
         option = name;
-        if (page.contentY > 0) {
+        if (name === "colours") {
+            revealSheet(coloursSheet.targetHeight, 400);
+        } else if (page.contentY > 0) {
             scrollTop.from = page.contentY;
             scrollTop.restart();
         }
+    }
+
+    function revealSheet(height: real, duration: int): void {
+        const to = Math.max(0, header.height + height + 24 - page.height);
+        if (Math.abs(page.contentY - to) < 1) {
+            return;
+        }
+        scrollTop.stop();
+        sheetScroll.from = page.contentY;
+        sheetScroll.to = to;
+        sheetScroll.duration = duration;
+        sheetScroll.restart();
     }
 
     onOptionChanged: {
@@ -457,6 +471,13 @@ FocusScope {
         property: "contentY"
         to: 0
         duration: 400
+        easing.type: Easing.InOutSine
+    }
+
+    NumberAnimation {
+        id: sheetScroll
+        target: page
+        property: "contentY"
         easing.type: Easing.InOutSine
     }
 
@@ -1047,6 +1068,11 @@ FocusScope {
                                 app.stagedSource = source;
                             }
                             onDarkPicked: on => app.stagedDark = on
+                            onFreeformChanged: {
+                                if (app.option === "colours") {
+                                    app.revealSheet(targetHeight, 332);
+                                }
+                            }
                             onCustomPicked: hue => {
                                 Appearance.setCustomHue(hue);
                                 app.stagedColour = "custom-" + hue;
