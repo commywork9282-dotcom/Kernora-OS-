@@ -20,6 +20,7 @@
 
 #include <QDBusConnection>
 #include <QDir>
+#include <QFileInfo>
 #include <QIcon>
 #include <QSet>
 #include <QStandardPaths>
@@ -183,6 +184,37 @@ static QString appKey(KWin::EffectWindow *w)
     return QString();
 }
 
+static bool tracked(KWin::EffectWindow *w)
+{
+    return w->window() && w->isNormalWindow() && !w->transientFor() && !w->isFullScreen();
+}
+
+static bool alone(KWin::EffectWindow *w, const QString &key)
+{
+    const auto windows = KWin::effects->stackingOrder();
+    return std::none_of(windows.begin(), windows.end(), [w, &key](KWin::EffectWindow *other) {
+        return other != w && !other->isDeleted() && tracked(other) && appKey(other) == key;
+    });
+}
+
+static bool maximized(KWin::EffectWindow *w)
+{
+    return w->window() && w->window()->maximizeMode() == KWin::MaximizeFull;
+}
+
+static bool sameState(bool maximizedA, const QSizeF &a, bool maximizedB, const QSizeF &b)
+{
+    if (maximizedA != maximizedB) {
+        return false;
+    }
+    return maximizedA || (std::abs(a.width() - b.width()) < 2 && std::abs(a.height() - b.height()) < 2);
+}
+
+static QString framesPath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/kernora/launch-frames");
+}
+
 static QRectF circle(const QRectF &box)
 {
     const qreal side = std::min(box.width(), box.height()) / kIconBox;
@@ -238,12 +270,20 @@ LaunchEffect::LaunchEffect()
     connect(&m_iconTimer, &QTimer::timeout, this, &LaunchEffect::rememberIcons);
     m_iconTimer.start();
 
+    loadFrames();
+    m_saveTimer.setSingleShot(true);
+    m_saveTimer.setInterval(1000);
+    connect(&m_saveTimer, &QTimer::timeout, this, &LaunchEffect::saveFrames);
+
     QDBusConnection::sessionBus().registerObject(QStringLiteral("/org/kernora/Launch"), this, QDBusConnection::ExportScriptableSlots);
 }
 
 LaunchEffect::~LaunchEffect()
 {
     QDBusConnection::sessionBus().unregisterObject(QStringLiteral("/org/kernora/Launch"));
+    if (m_saveTimer.isActive()) {
+        saveFrames();
+    }
     KWin::effects->makeOpenGLContextCurrent();
     for (const auto &[w, motion] : m_motions) {
         if (motion.elevated) {
@@ -358,28 +398,67 @@ bool LaunchEffect::docked(KWin::EffectWindow *w) const
     return false;
 }
 
-QRectF LaunchEffect::guessFrame(const QString &app, const QRectF &icon) const
+QRectF LaunchEffect::cascaded(const QRectF &geometry, const QRectF &area) const
 {
-    const QRectF work = KWin::effects->clientArea(KWin::MaximizeArea, icon.center().toPoint(), KWin::effects->currentDesktop());
-    QRectF frame;
+    const QPointF offset(int(area.width() / 48), int(area.height() / 48));
+    const auto windows = KWin::effects->stackingOrder();
+    QRectF possible = geometry;
+    bool noOverlap = false;
+    while (!noOverlap) {
+        noOverlap = true;
+        QRectF covered;
+        for (auto it = windows.crbegin(); it != windows.crend(); ++it) {
+            KWin::EffectWindow *other = *it;
+            KWin::Window *window = other->window();
+            if (other->isDeleted() || !window || !window->isClient() || !window->isShown() || window->isShade() || !other->isOnCurrentDesktop()
+                || !window->isOnCurrentActivity() || window->isDesktop()) {
+                continue;
+            }
+            const QRectF frame = other->frameGeometry();
+            if (!frame.intersects(possible)) {
+                continue;
+            }
+            if (possible.contains(frame) && !covered.contains(frame)) {
+                noOverlap = false;
+                possible.moveTopLeft(frame.topLeft() + offset);
+                if (possible.right() > area.right() || possible.bottom() > area.bottom()) {
+                    return geometry;
+                }
+                break;
+            }
+            covered |= frame;
+            if (covered.contains(area)) {
+                break;
+            }
+        }
+    }
+    return possible;
+}
+
+QRectF LaunchEffect::guessFrame(const QString &app) const
+{
+    KWin::Output *output = KWin::effects->activeScreen();
+    KWin::VirtualDesktop *desktop = KWin::effects->currentDesktop();
+    const QRectF area = KWin::effects->clientArea(KWin::PlacementArea, output, desktop);
+    const FrameMemory *memory = nullptr;
     for (auto it = m_frames.cbegin(); it != m_frames.cend(); ++it) {
         if (sameApp(it.key(), app)) {
-            frame = it.value();
+            memory = &it.value();
             if (it.key() == app) {
                 break;
             }
         }
     }
-    if (frame.isEmpty()) {
-        frame = QRectF(0, 0, work.width() * 0.82, work.height() * 0.95);
-        frame.moveCenter(work.center());
+    if (memory && (memory->restores ? memory->lastMaximized : memory->openedMaximized)) {
+        return KWin::effects->clientArea(KWin::MaximizeArea, output, desktop);
     }
-    frame.setWidth(std::min(frame.width(), work.width()));
-    frame.setHeight(std::min(frame.height(), work.height()));
-    if (!work.contains(frame)) {
-        frame.moveCenter(work.center());
+    QSizeF size = memory ? (memory->restores ? memory->last : memory->opened) : QSizeF();
+    if (size.isEmpty()) {
+        size = QSizeF(area.width() * 0.82, area.height() * 0.95);
     }
-    return frame;
+    const QPointF position(int(std::max(area.left() + (area.width() - size.width()) / 2, area.left())),
+                           int(std::max(area.top() + (area.height() - size.height()) / 2, area.top())));
+    return cascaded(QRectF(position, size), area);
 }
 
 QImage LaunchEffect::appArt(const QString &app) const
@@ -426,7 +505,7 @@ void LaunchEffect::Prepare(const QString &app, int x, int y, int width, int heig
         ghost.kind = Motion::Kind::Launch;
         ghost.ghost = true;
         ghost.icon = launch.icon;
-        ghost.frame = guessFrame(key, launch.icon);
+        ghost.frame = guessFrame(key);
         ghost.fill = splashColor();
         ghost.fill.setAlphaF(1);
         ghost.art = art;
@@ -459,21 +538,93 @@ QRectF LaunchEffect::iconOf(KWin::EffectWindow *w) const
     return m_icons.value(w);
 }
 
-void LaunchEffect::rememberFrame(KWin::EffectWindow *w)
+void LaunchEffect::learnOpened(KWin::EffectWindow *w)
 {
-    if (!w->isNormalWindow() || w->transientFor() || w->isFullScreen()) {
+    if (!tracked(w) || !animates(w)) {
         return;
     }
     const QString key = appKey(w);
-    const QRectF frame = w->frameGeometry();
-    if (!key.isEmpty() && !frame.isEmpty()) {
-        m_frames.insert(key, frame);
+    const QSizeF size = w->frameGeometry().size();
+    if (key.isEmpty() || size.isEmpty() || !alone(w, key)) {
+        return;
     }
+    const bool full = maximized(w);
+    if (const auto it = m_frames.find(key); it != m_frames.end()) {
+        const bool asLast = sameState(full, size, it->lastMaximized, it->last);
+        const bool asOpened = sameState(full, size, it->openedMaximized, it->opened);
+        if (asLast != asOpened) {
+            it->restores = asLast;
+        }
+    }
+    FrameMemory &memory = m_frames[key];
+    memory.openedMaximized = full;
+    memory.lastMaximized = full;
+    if (!full) {
+        memory.opened = size;
+        memory.last = size;
+    }
+    m_saveTimer.start();
+}
+
+void LaunchEffect::learnLast(KWin::EffectWindow *w)
+{
+    if (!tracked(w) || !animates(w)) {
+        return;
+    }
+    const QString key = appKey(w);
+    const QSizeF size = w->frameGeometry().size();
+    const bool full = maximized(w);
+    if (key.isEmpty() || (!full && size.isEmpty()) || !alone(w, key)) {
+        return;
+    }
+    FrameMemory &memory = m_frames[key];
+    memory.lastMaximized = full;
+    if (!full) {
+        memory.last = size;
+    }
+    m_saveTimer.start();
+}
+
+void LaunchEffect::loadFrames()
+{
+    const KConfig config(framesPath(), KConfig::SimpleConfig);
+    const QStringList apps = config.groupList();
+    for (const QString &app : apps) {
+        const KConfigGroup group = config.group(app);
+        FrameMemory memory;
+        memory.opened = group.readEntry("Opened", QSizeF());
+        memory.openedMaximized = group.readEntry("OpenedMaximized", false);
+        memory.last = group.readEntry("Last", QSizeF());
+        memory.lastMaximized = group.readEntry("LastMaximized", false);
+        memory.restores = group.readEntry("Restores", true);
+        m_frames.insert(app, memory);
+    }
+}
+
+void LaunchEffect::saveFrames() const
+{
+    const QString path = framesPath();
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    KConfig config(path, KConfig::SimpleConfig);
+    const QStringList old = config.groupList();
+    for (const QString &app : old) {
+        config.deleteGroup(app);
+    }
+    for (auto it = m_frames.cbegin(); it != m_frames.cend(); ++it) {
+        KConfigGroup group = config.group(it.key());
+        group.writeEntry("Opened", it->opened);
+        group.writeEntry("OpenedMaximized", it->openedMaximized);
+        group.writeEntry("Last", it->last);
+        group.writeEntry("LastMaximized", it->lastMaximized);
+        group.writeEntry("Restores", it->restores);
+    }
+    config.sync();
 }
 
 void LaunchEffect::watch(KWin::EffectWindow *w)
 {
     connect(w, &KWin::EffectWindow::minimizedChanged, this, &LaunchEffect::minimizedChanged, Qt::UniqueConnection);
+    connect(w, &KWin::EffectWindow::windowFinishUserMovedResized, this, &LaunchEffect::learnLast, Qt::UniqueConnection);
 }
 
 bool LaunchEffect::animates(KWin::EffectWindow *w) const
@@ -653,6 +804,7 @@ void LaunchEffect::startSprings(KWin::EffectWindow *w, Motion &motion)
 void LaunchEffect::windowAdded(KWin::EffectWindow *w)
 {
     watch(w);
+    learnOpened(w);
     if (!m_shader || KWin::effects->activeFullScreenEffect() || !animates(w) || !w->isVisible()) {
         return;
     }
@@ -668,7 +820,6 @@ void LaunchEffect::windowAdded(KWin::EffectWindow *w)
     const auto pending = findPending(w);
     if (pending == m_pending.end()) {
         begin(w, Motion::Kind::Appear);
-        rememberFrame(w);
         return;
     }
 
@@ -701,12 +852,11 @@ void LaunchEffect::windowAdded(KWin::EffectWindow *w)
         motion.done = false;
     }
     m_pending.erase(pending);
-    rememberFrame(w);
 }
 
 void LaunchEffect::windowClosed(KWin::EffectWindow *w)
 {
-    rememberFrame(w);
+    learnLast(w);
     const void *grab = w->data(KWin::WindowClosedGrabRole).value<void *>();
     if (grab && grab != this) {
         return;
@@ -742,7 +892,7 @@ void LaunchEffect::windowClosed(KWin::EffectWindow *w)
 
 void LaunchEffect::minimizedChanged(KWin::EffectWindow *w)
 {
-    rememberFrame(w);
+    learnLast(w);
     m_speed = KWin::effects->animationTimeFactor();
     const QRectF icon = iconOf(w);
     const bool usable = m_shader && m_speed > 0 && !KWin::effects->activeFullScreenEffect() && animates(w) && icon.isValid() && !icon.isEmpty();

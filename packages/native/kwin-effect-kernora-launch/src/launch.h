@@ -85,6 +85,15 @@ struct Motion
     qreal shift = 0;
 };
 
+struct FrameMemory
+{
+    QSizeF opened;
+    bool openedMaximized = false;
+    QSizeF last;
+    bool lastMaximized = false;
+    bool restores = true;
+};
+
 struct PendingLaunch
 {
     QString app;
@@ -129,7 +138,11 @@ private:
     void watch(KWin::EffectWindow *w);
     void rememberIcons();
     QRectF iconOf(KWin::EffectWindow *w) const;
-    void rememberFrame(KWin::EffectWindow *w);
+    void learnOpened(KWin::EffectWindow *w);
+    void learnLast(KWin::EffectWindow *w);
+    void loadFrames();
+    void saveFrames() const;
+    QRectF cascaded(const QRectF &geometry, const QRectF &area) const;
 
     bool animates(KWin::EffectWindow *w) const;
     bool running(const QString &app) const;
@@ -138,7 +151,7 @@ private:
     void release(KWin::EffectWindow *w, const Motion &motion);
     std::list<PendingLaunch>::iterator findPending(KWin::EffectWindow *w);
     void expirePending();
-    QRectF guessFrame(const QString &app, const QRectF &icon) const;
+    QRectF guessFrame(const QString &app) const;
     qreal windowRadius(KWin::EffectWindow *w) const;
     QColor splashColor() const;
     void loadArt(KWin::EffectWindow *w, Motion &motion, bool themeFill);
@@ -162,8 +175,9 @@ private:
     std::map<KWin::EffectWindow *, Motion> m_motions;
     std::list<PendingLaunch> m_pending;
     QHash<KWin::EffectWindow *, QRectF> m_icons;
-    QHash<QString, QRectF> m_frames;
+    QHash<QString, FrameMemory> m_frames;
     QTimer m_iconTimer;
+    QTimer m_saveTimer;
     KWin::EffectWindow *m_anchor = nullptr;
     qreal m_cornerRadius = 12;
     qreal m_speed = 1;

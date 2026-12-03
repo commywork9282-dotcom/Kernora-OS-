@@ -2,5 +2,8 @@ kwin-effect-kernora-launch (1.0.0) UNRELEASED; urgency=medium
 
   * Apps open out of the icon that was clicked and fly back into the dock
     when they close, like on a Pixel with Android 17.
+  * The opening animation ends exactly where the window appears: window
+    sizes are remembered between sessions and the animation is centred the
+    same way KWin places new windows.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 27 Nov 2026 19:33:42 -0800
