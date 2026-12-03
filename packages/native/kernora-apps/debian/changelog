@@ -1,4 +1,4 @@
-kernora-apps (1.1.97) UNRELEASED; urgency=medium
+kernora-apps (1.1.98) UNRELEASED; urgency=medium
 
   * /usr/libexec/kernora-uninstall removes one app for the desktop
     Uninstall button: a Debian package through PackageKit (with the
@@ -98,6 +98,12 @@ kernora-apps (1.1.97) UNRELEASED; urgency=medium
     kernora-update-notifier rebuilds the user's colour after upgrades.
 
  -- Kernora Developers <developers@kernora.invalid>  Thu, 03 Dec 2026 08:00:00 -0800
+
+kernora-apps (1.1.97) UNRELEASED; urgency=medium
+
+  * What's New: Android permission questions no longer leave app windows black.
+
+ -- Kernora Developers <developers@kernora.invalid>  Sun, 22 Nov 2026 13:00:00 -0800
 
 kernora-apps (1.1.96) UNRELEASED; urgency=medium
 

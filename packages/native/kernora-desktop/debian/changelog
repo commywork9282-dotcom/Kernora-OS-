@@ -1,4 +1,4 @@
-kernora-desktop (1.4.86) UNRELEASED; urgency=medium
+kernora-desktop (1.4.87) UNRELEASED; urgency=medium
 
   * The lock and login screens get the Pixel clocks: the AOSP 17 Flex
     clock (hours above minutes, seven weight and width presets, round or
@@ -172,6 +172,14 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
     hues. Live wallpapers and Android apps read the user's own colours.
 
  -- Kernora Developers <developers@kernora.invalid>  Thu, 03 Dec 2026 08:00:00 -0800
+
+kernora-desktop (1.4.86) UNRELEASED; urgency=medium
+
+  * Keep Android permission layers inside the app bounds and restore their
+    stacking order without exceeding KWin texture limits. Refresh the
+    compositor cache immediately when a permission question opens or closes.
+
+ -- Kernora Developers <developers@kernora.invalid>  Sun, 22 Nov 2026 13:00:00 -0800
 
 kernora-desktop (1.4.85) UNRELEASED; urgency=medium
 

@@ -1,7 +1,7 @@
 [
   {
-    "id": "2026-11-20-1",
-    "date": "2026-11-20",
+    "id": "2026-12-03-1",
+    "date": "2026-12-03",
     "items": [
       {
         "icon": "preferences-desktop-wallpaper",
@@ -232,6 +232,23 @@
         "text": {
           "en": "Right-click on an empty spot of the home screen opens the home menu, an empty notification list says You're all caught up, the main switch on settings pages is a bright bar, and rows in Settings have simple icons.",
           "ru": "Правый клик по пустому месту рабочего стола открывает меню главного экрана, пустой список уведомлений говорит «Вы всё просмотрели», главный переключатель на страницах настроек — яркая полоса, а у строк в настройках простые значки."
+        }
+      }
+    ]
+  },
+  {
+    "id": "2026-11-22-1",
+    "date": "2026-11-22",
+    "items": [
+      {
+        "icon": "kernora-android",
+        "title": {
+          "en": "Android permission windows stay visible",
+          "ru": "Без чёрных окон при запросе разрешений"
+        },
+        "text": {
+          "en": "Fixed an issue where an Android permission question could leave an app window black until another click. Opening and closing the question now refreshes the window correctly. After installing this update, close Android apps and sign out and back in.",
+          "ru": "Исправлена ошибка, из-за которой при запросе разрешения Android окно приложения могло оставаться чёрным до следующего нажатия. Теперь окно правильно перерисовывается при открытии и закрытии диалога. После установки обновления закройте Android-приложения, выйдите из сеанса и войдите снова."
         }
       }
     ]
