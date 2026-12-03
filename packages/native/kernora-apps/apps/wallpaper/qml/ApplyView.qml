@@ -128,7 +128,7 @@ FocusScope {
                 width: area.previewWidth
                 height: area.previewHeight
                 radius: Math.min(width, height) * 0.1
-                image: view.item && !view.live ? view.item.image : ""
+                image: view.item && !view.live ? view.item.image || "" : ""
                 scene: view.live ? view.item.scene : ""
                 phase: view.phase
                 clock: view.clock
@@ -150,7 +150,7 @@ FocusScope {
                 width: area.previewWidth
                 height: area.previewHeight
                 radius: Math.min(width, height) * 0.1
-                image: view.item && !view.live ? view.item.image : ""
+                image: view.item && !view.live ? view.item.image || "" : ""
                 scene: view.live ? view.item.scene : ""
                 phase: view.phase
             }

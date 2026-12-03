@@ -14,4 +14,7 @@ foreach(app settings files welcome editor photos player calculator screenshot st
     install(TARGETS kernora-${app} ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 endforeach()
 
+target_sources(kernora-wallpaper PRIVATE iconpreview.cpp iconpreview.h)
 target_link_libraries(kernora-wallpaper PRIVATE kernora-appicons)
+target_sources(kernora-settings PRIVATE domainloader.cpp domainloader.h iconpreview.cpp iconpreview.h)
+target_link_libraries(kernora-settings PRIVATE kernora-appicons)

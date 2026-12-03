@@ -53,7 +53,7 @@ grep -Fq 'void Appearance::apply(' "$package_root/src/system/appearance.cpp" \
 grep -Fq 'page.setGeneration(value)' "$package_root/apps/settings/qml/pages/DisplayPage.qml" \
   && grep -Fq 'Appearance.setGeneration(modelData.value' "$package_root/apps/welcome/qml/Main.qml" \
   || fail "Settings and Welcome do not offer the Material generations"
-grep -Fq 'Files.liveWallpapers()' "$package_root/apps/wallpaper/qml/Main.qml" \
+grep -Fq 'Files.liveWallpapers()' "$package_root/apps/wallpaper/qml/Picker.qml" \
   && grep -Fq 'Files.liveWallpapers()' "$package_root/apps/welcome/qml/Main.qml" \
   || fail "Wallpaper & style and Welcome do not list the live wallpapers"
 grep -Fq '!SystemInfo.live && Updates.available' "$package_root/apps/settings/qml/pages/UpdatesPage.qml" \
@@ -176,7 +176,7 @@ for dependency in ksystemstats libksysguard-bin qml6-module-org-kde-ksysguard qm
   grep -Eq "^ $dependency,?$" "$package_root/debian/control" || fail "Task Manager needs $dependency"
 done
 msgfmt --check -o /dev/null "$package_root/po/ru/kernora-taskmanager.po" || fail "the Task Manager translation is broken"
-grep -Fq 'key: "themedApps"' "$package_root/apps/wallpaper/qml/Main.qml" \
+grep -Fq 'key: "themedApps"' "$package_root/apps/wallpaper/qml/Picker.qml" \
   && grep -Fq 'msgid "Themed app icons"' "$package_root/po/ru/kernora-settings.po" \
   && grep -Eq '^ qt6-svg-plugins,$' "$package_root/debian/control" \
   || fail "themed app icons cannot be turned on"
@@ -186,7 +186,7 @@ grep -Fq 'msgid "Demo updates"' "$package_root/po/ru/kernora-settings.po" \
   || fail "the demo updates switch is not translated"
 
 grep -Fq 'void Files::setLockScreenPlugin' "$package_root/src/system/files.cpp" \
-  && grep -Fq 'Files.syncGreeterBackground' "$package_root/apps/wallpaper/qml/Main.qml" \
+  && grep -Fq 'Files.syncGreeterBackground' "$package_root/apps/wallpaper/qml/Picker.qml" \
   || fail "live wallpapers cannot reach the lock and login screens"
 
 grep -Fq 'GreeterSync greeter;' "$package_root/src/updatenotifier/main.cpp" \
@@ -356,7 +356,7 @@ grep -Fq 'KConfigGroup corners(kwin, QStringLiteral("Round-Corners"));' "$packag
   && grep -Fq 'QStringLiteral("kwin4_effect_shapecorners")' "$package_root/src/system/appearance.cpp" \
   || fail "the dark theme does not switch the window outline"
 grep -Fq '{QStringLiteral("category"), category}' "$package_root/src/system/files.cpp" \
-  && grep -Fq 'onOpenCollection: entry => app.openCollection(entry)' "$package_root/apps/wallpaper/qml/Main.qml" \
+  && grep -Fq 'onOpenCollection: entry => app.openCollection(entry)' "$package_root/apps/wallpaper/qml/Picker.qml" \
   && grep -Fq 'model: collection ? collection.items : []' "$package_root/apps/wallpaper/qml/CollectionView.qml" \
   && grep -Fq 'msgstr "Живые обои"' "$package_root/po/ru/kernora-wallpaper.po" \
   || fail "wallpapers are not grouped into collections"
@@ -388,7 +388,7 @@ grep -Fq 'wallpapercolours.cpp wallpapercolours.h' "$package_root/src/system/CMa
   && grep -Fq 'QList<QRgb> result = score(population, desired, true);' "$package_root/src/system/wallpapercolours.cpp" \
   && grep -Fq 'quantizeWsmeans(pixels, quantizeWu(pixels, 128), 128)' "$package_root/src/system/wallpapercolours.cpp" \
   && grep -Fq 'Q_INVOKABLE void followWallpaper(' "$package_root/src/system/appearance.h" \
-  && grep -Fq 'Appearance.followWallpaper(String(item.image)' "$package_root/apps/wallpaper/qml/Main.qml" \
+  && grep -Fq 'Appearance.followWallpaper(String(item.image)' "$package_root/apps/wallpaper/qml/Picker.qml" \
   && grep -Fq 'Appearance.followWallpaper(' "$package_root/apps/files/qml/Main.qml" \
   && grep -Fq 'Appearance.followWallpaper(' "$package_root/apps/photos/qml/Main.qml" \
   && grep -Fq 'Appearance.followWallpaper(' "$package_root/apps/welcome/qml/Main.qml" \
@@ -433,21 +433,31 @@ grep -Fq 'add_subdirectory(src/terminal)' "$package_root/CMakeLists.txt" \
   || fail "the Googlebook-style terminal is missing"
 grep -Fq 'readEntry("originalShapes", false)' "$package_root/src/updatenotifier/appiconsync.cpp" \
   && grep -Fq 'const bool themed = !original &&' "$package_root/src/updatenotifier/appiconsync.cpp" \
-  && grep -Fq 'key: "originalShapes"' "$package_root/apps/wallpaper/qml/Main.qml" \
-  && grep -Fq 'defaultValue: "false"' <<<"$(grep -A4 'id: originalConfig' "$package_root/apps/wallpaper/qml/Main.qml")" \
+  && grep -Fq 'key: "originalShapes"' "$package_root/apps/wallpaper/qml/Picker.qml" \
+  && grep -Fq 'defaultValue: "false"' <<<"$(grep -A4 'id: originalConfig' "$package_root/apps/wallpaper/qml/Picker.qml")" \
   || fail "the original icon shapes switch is missing or on by default"
 for shape in circle square four_sided_cookie seven_sided_cookie arch; do
   grep -Fq "\"$shape\"" "$package_root/src/updatenotifier/appicons.cpp" \
     && grep -Fq "$shape: \"M" "$package_root/apps/wallpaper/qml/IconShape.qml" \
     || fail "the $shape icon shape is missing"
 done
-grep -Fq 'key: "style"' "$package_root/apps/wallpaper/qml/Main.qml" \
-  && grep -Fq 'key: "shape"' "$package_root/apps/wallpaper/qml/Main.qml" \
-  && grep -Fq 'addImageProvider(QStringLiteral("appicon")' "$package_root/src/apps/wallpaper.cpp" \
+grep -Fq 'key: "style"' "$package_root/apps/wallpaper/qml/Picker.qml" \
+  && grep -Fq 'key: "shape"' "$package_root/apps/wallpaper/qml/Picker.qml" \
+  && grep -Fq 'addImageProvider(QStringLiteral("appicon")' "$package_root/src/apps/iconpreview.cpp" \
+  && grep -Fq 'Kernora::addIconPreview' "$package_root/src/apps/wallpaper.cpp" \
+  && grep -Fq 'Kernora::addIconPreview(engine)' "$package_root/src/apps/settings.cpp" \
   && grep -Fq '"image://appicon/"' "$package_root/apps/wallpaper/qml/StyledIcon.qml" \
   && grep -Fq 'target_link_libraries(kernora-wallpaper PRIVATE kernora-appicons)' "$package_root/src/apps/CMakeLists.txt" \
+  && grep -Fq 'target_link_libraries(kernora-settings PRIVATE kernora-appicons)' "$package_root/src/apps/CMakeLists.txt" \
   && grep -Fq 'msgid "Seven-sided cookie"' "$package_root/po/ru/kernora-wallpaper.po" \
   || fail "the Pixel icon style and shape picker is missing"
+grep -Fq 'page: "WallpaperPage.qml", app: "kernora-wallpaper"' "$package_root/apps/settings/qml/components/Catalog.qml" \
+  && grep -Fq 'file: "Picker.qml"' "$package_root/apps/settings/qml/pages/WallpaperPage.qml" \
+  && grep -Fq 'domain: "kernora-wallpaper"' "$package_root/apps/settings/qml/pages/WallpaperPage.qml" \
+  && grep -Fq 'localized->setTranslationDomain(m_domain);' "$package_root/src/apps/domainloader.cpp" \
+  && grep -Fq 'Picker {' "$package_root/apps/wallpaper/qml/Main.qml" \
+  && grep -Fq 'category.app && !category.page' "$package_root/apps/settings/qml/Main.qml" \
+  || fail "Settings does not show Wallpaper & style as its own page"
 unit="$package_root/data/systemd/kernora-setup-style.service"
 grep -Fxq 'ExecStart=/usr/libexec/kernora-setup-apply --early' "$unit" \
   && grep -Fxq 'Before=plasma-plasmashell.service' "$unit" \

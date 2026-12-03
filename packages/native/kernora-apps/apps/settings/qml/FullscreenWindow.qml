@@ -35,7 +35,7 @@ AppWindow {
         if (!category) {
             return;
         }
-        if (category.app && !(subpage && subpage.length > 0)) {
+        if (category.app && !category.page && !(subpage && subpage.length > 0)) {
             Process.startDetached(category.app, []);
             return;
         }
@@ -49,7 +49,9 @@ AppWindow {
     }
 
     function goBack(): void {
-        if (stack.depth > 1) {
+        if (stack.currentItem && stack.currentItem.ownsBack === true) {
+            stack.currentItem.back();
+        } else if (stack.depth > 1) {
             stack.pop();
         } else {
             app.close();
@@ -83,6 +85,7 @@ AppWindow {
 
     Shortcut {
         sequences: [StandardKey.Back, "Alt+Left"]
+        enabled: !(stack.currentItem && stack.currentItem.ownsBack === true)
         onActivated: app.goBack()
     }
 

@@ -15,6 +15,7 @@ Item {
 
     property string screen: "lock"
     property bool focused: false
+    property color background: M3.surfaceContainer
     property url lockImage
     property url homeImage
     property url lockScene
@@ -125,7 +126,7 @@ Item {
         Rectangle {
             anchors.fill: parent
             radius: 16
-            color: M3.surfaceContainer
+            color: header.background
             opacity: card.chosen ? 0 : 0.6
             Behavior on opacity { Fade {} }
         }

@@ -66,6 +66,9 @@ kernora-apps (1.1.97) UNRELEASED; urgency=medium
     window title bar show the new icon right away: the icon theme change
     is announced through KGlobalSettings too, so KWin stops using the
     old theme.
+  * Settings shows Wallpaper & style as its own page inside the Settings
+    window, like the other sections. The app still opens on its own from
+    Home.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
 
