@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 
 import m3color
 
@@ -28,7 +29,34 @@ COLOURS = {
     "blue-grey": {"seed": "#607d8b", "chroma": 16.0, "tint": 0.4, "en": "Blue grey", "ru": "Сине-серый"},
 }
 DEFAULT_COLOUR = "kernora"
+CUSTOM_PATTERN = re.compile(r"custom-(\d{1,3})")
+
+
+def custom_seed(hue: float) -> str:
+    return m3color.hex_from_rgb(m3color.rgb_from_hct(hue % 360.0, 100.0, 80.0))
+
+
+def custom_colour(name: str) -> dict | None:
+    match = CUSTOM_PATTERN.fullmatch(name)
+    if not match or int(match.group(1)) > 359 or name != f"custom-{int(match.group(1))}":
+        return None
+    return {"seed": custom_seed(int(match.group(1))), "en": "Your color", "ru": "Ваш цвет"}
+
+
+def nearest_preset(seed: str) -> str:
+    hue = m3color.Hct.from_hex(seed).hue
+
+    def distance(name: str) -> float:
+        gap = abs(m3color.Hct.from_hex(COLOURS[name]["seed"]).hue - hue) % 360.0
+        return min(gap, 360.0 - gap)
+
+    return min((name for name, info in COLOURS.items() if "chroma" not in info and not CUSTOM_PATTERN.fullmatch(name)),
+               key=distance)
+
+
 COLOUR = os.environ.get("KERNORA_COLOUR", DEFAULT_COLOUR)
+if COLOUR not in COLOURS and custom_colour(COLOUR):
+    COLOURS[COLOUR] = custom_colour(COLOUR)
 if COLOUR not in COLOURS:
     raise SystemExit(f"KERNORA_COLOUR must be one of {tuple(COLOURS)}, not {COLOUR!r}")
 

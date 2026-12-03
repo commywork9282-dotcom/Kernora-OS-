@@ -34,8 +34,8 @@ static QStringList stockFaces()
     if (!stock.isEmpty()) {
         paths.append(stock);
     }
-    const QString faces = QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("kernora/faces"), QStandardPaths::LocateDirectory);
-    if (!faces.isEmpty()) {
+    const QStringList folders = QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, QStringLiteral("kernora/faces"), QStandardPaths::LocateDirectory);
+    for (const QString &faces : folders) {
         for (const QFileInfo &info : QDir(faces).entryInfoList({QStringLiteral("*.png")}, QDir::Files)) {
             paths.append(info.absoluteFilePath());
         }
@@ -67,7 +67,7 @@ void AvatarSync::sync()
     m_seen = QFileInfo(m_kernorarc).lastModified();
     KConfig config(m_kernorarc, KConfig::SimpleConfig);
     const QString colour = config.group(QStringLiteral("Style")).readEntry("colour", QStringLiteral("kernora"));
-    static const QRegularExpression valid(QStringLiteral("^[a-z]+(-[a-z]+)*$"));
+    static const QRegularExpression valid(QStringLiteral("^[a-z]+(-[a-z0-9]+)*$"));
     if (!valid.match(colour).hasMatch()) {
         return;
     }

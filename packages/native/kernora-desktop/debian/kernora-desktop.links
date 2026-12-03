@@ -4,3 +4,4 @@ etc/skel/.face etc/skel/.face.icon
 usr/lib/systemd/user/kernora-android-sync.path usr/lib/systemd/user/default.target.wants/kernora-android-sync.path
 usr/lib/systemd/user/kernora-android-done.path usr/lib/systemd/user/default.target.wants/kernora-android-done.path
 usr/lib/systemd/user/kernora-first-login.service usr/lib/systemd/user/plasma-workspace.target.wants/kernora-first-login.service
+usr/share/kernora/colour-kit/tools/gen-custom-colour usr/libexec/kernora-custom-colour

@@ -86,8 +86,18 @@ kernora-apps (1.1.97) UNRELEASED; urgency=medium
   * Shortcut captions wrap like in the Pixel picker, at most two lines
     with an ellipsis, and "Не беспокоить" no longer breaks inside a
     word.
+  * Colors sheet like on a Pixel with Android 17: one row with Your
+    colors, the wallpaper colors and Other colors split by thin bars, a
+    title that follows the group in view, a bounce on the tapped colour,
+    and the palette button opens Select a color with the hue slider and
+    the round cancel and check buttons. The preview follows the slider.
+  * Appearance knows custom-<hue> colours: the hue is kept in kernorarc
+    [Style] customHue, the themes are built in the background by
+    /usr/libexec/kernora-custom-colour and applied like the other
+    colours. The login screen takes the nearest ready colour, and
+    kernora-update-notifier rebuilds the user's colour after upgrades.
 
- -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
+ -- Kernora Developers <developers@kernora.invalid>  Thu, 03 Dec 2026 08:00:00 -0800
 
 kernora-apps (1.1.96) UNRELEASED; urgency=medium
 

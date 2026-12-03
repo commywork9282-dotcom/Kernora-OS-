@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""usage: gen-gtk-theme OUTPUT_DIRECTORY
+"""usage: gen-gtk-theme OUTPUT_DIRECTORY [BREEZE_DIRECTORY]
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ def alpha(roles: dict[str, str], role: str, amount: float) -> str:
     return f"rgba({r}, {g}, {b}, {amount})"
 
 
+BREEZE = "../Breeze"
 SYMBOLS = pathlib.Path(__file__).resolve().parent.parent / "data" / "symbols"
 
 
@@ -162,7 +163,8 @@ modelbutton {{
 modelbutton:hover {{
   background-color: {alpha(r, "onSurface", 0.08)};
 }}"""
-    return f"""@import url("../../Breeze/gtk-{'4' if gtk4 else '3'}.0/{base}");
+    breeze = f"file://{BREEZE}" if BREEZE.startswith("/") else f"../{BREEZE}"
+    return f"""@import url("{breeze}/gtk-{'4' if gtk4 else '3'}.0/{base}");
 
 button {{
   min-height: 24px;
@@ -426,9 +428,12 @@ scrollbar slider {{
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
+    global BREEZE
+    if len(argv) not in (2, 3):
         print(__doc__.strip(), file=sys.stderr)
         return 2
+    if len(argv) == 3:
+        BREEZE = argv[2]
     output = pathlib.Path(argv[1]) / THEME
     for gtk4 in (False, True):
         folder = output / ("gtk-4.0" if gtk4 else "gtk-3.0")
@@ -455,7 +460,7 @@ def main(argv: list[str]) -> int:
     )
     gtk2 = output / "gtk-2.0"
     if not gtk2.exists() and not gtk2.is_symlink():
-        gtk2.symlink_to("../Breeze/gtk-2.0")
+        gtk2.symlink_to(f"{BREEZE}/gtk-2.0")
     print(f"gtk theme: {output}")
     return 0
 

@@ -9,7 +9,12 @@
 #include <QVariant>
 #include <QtQml/qqmlregistration.h>
 
+#include <QHash>
+
+#include <functional>
 #include <memory>
+
+class QProcess;
 
 class Appearance : public QObject
 {
@@ -23,6 +28,7 @@ class Appearance : public QObject
     Q_PROPERTY(QString colourSource READ colourSource NOTIFY colourChanged)
     Q_PROPERTY(QString contrast READ contrast NOTIFY contrastChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(int customHue READ customHue NOTIFY customHueChanged)
 
 public:
     explicit Appearance(QObject *parent = nullptr);
@@ -33,6 +39,7 @@ public:
     QString colourSource() const;
     QString contrast() const;
     bool busy() const { return m_busy; }
+    int customHue() const;
 
     Q_INVOKABLE void setDark(bool dark, const QJSValue &callback = QJSValue());
     Q_INVOKABLE void setGeneration(const QString &generation, const QJSValue &callback = QJSValue());
@@ -45,6 +52,8 @@ public:
     Q_INVOKABLE void setWallpaperColour(const QString &colour, const QJSValue &callback = QJSValue());
     Q_INVOKABLE void followWallpaper(const QString &wallpaper, const QJSValue &callback = QJSValue());
     Q_INVOKABLE QStringList fontFamilies(bool monospace) const;
+    Q_INVOKABLE QVariantMap customColour(int hue) const;
+    Q_INVOKABLE void setCustomHue(int hue);
 
 Q_SIGNALS:
     void darkChanged();
@@ -52,12 +61,17 @@ Q_SIGNALS:
     void colourChanged();
     void contrastChanged();
     void busyChanged();
+    void customHueChanged();
 
 private:
     struct Switch;
     void writeTerminalColours(const QString &colour, bool dark) const;
     void setColourSource(const QString &source);
     void applyTheme(const QString &colour, const QString &generation, bool dark, const QJSValue &callback);
+    void applyPrepared(const QString &colour, const QString &generation, bool dark, const QJSValue &callback);
+    void prepareColour(const QString &colour, const std::function<void(bool)> &done);
+    void runGenerator();
+    void generatorDone(QProcess *process, const QString &target, bool success);
     QString wantedColour() const;
     QString wantedGeneration() const;
     bool wantedDark() const;
@@ -73,4 +87,7 @@ private:
     QString m_pendingGeneration;
     bool m_pendingDark = true;
     QJSValue m_pendingCallback;
+    QString m_generating;
+    QStringList m_generateQueue;
+    QHash<QString, QList<std::function<void(bool)>>> m_waiters;
 };

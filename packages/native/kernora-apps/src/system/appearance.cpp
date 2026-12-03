@@ -12,10 +12,17 @@
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QHash>
+#include <QImage>
 #include <QJSEngine>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPainter>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QSvgRenderer>
 #include <QUrl>
 
 #include <KConfig>
@@ -65,6 +72,38 @@ static QString paletteFile(const QString &colour)
     return QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("kernora/palettes/%1.conf").arg(colour));
 }
 
+static const QString CustomColourTool = QStringLiteral("/usr/libexec/kernora-custom-colour");
+
+static int customHueOf(const QString &colour)
+{
+    static const QRegularExpression pattern(QStringLiteral("^custom-([0-9]{1,3})$"));
+    const QRegularExpressionMatch match = pattern.match(colour);
+    if (!match.hasMatch()) {
+        return -1;
+    }
+    const int hue = match.captured(1).toInt();
+    return hue < 360 && colour == QStringLiteral("custom-%1").arg(hue) ? hue : -1;
+}
+
+static void renderFace(const QString &colour)
+{
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/kernora/faces/");
+    QSvgRenderer renderer(folder + colour + QStringLiteral(".svg"));
+    if (!renderer.isValid()) {
+        return;
+    }
+    QImage image(512, 512, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    renderer.render(&painter);
+    painter.end();
+    QSaveFile out(folder + colour + QStringLiteral(".png"));
+    if (out.open(QIODevice::WriteOnly) && image.save(&out, "PNG")) {
+        out.commit();
+    }
+}
+
 static QString colourSuffix(const QString &colour)
 {
     if (colour == QLatin1String("kernora")) {
@@ -99,7 +138,7 @@ QVariantList Appearance::colours() const
             KConfig palette(file.absoluteFilePath(), KConfig::SimpleConfig);
             const KConfigGroup group(&palette, QStringLiteral("Colour"));
             const QString id = group.readEntry("id", file.completeBaseName());
-            if (seen.contains(id)) {
+            if (seen.contains(id) || customHueOf(id) >= 0) {
                 continue;
             }
             seen.append(id);
@@ -134,6 +173,101 @@ QVariantList Appearance::colours() const
         result.append(item.second);
     }
     return result;
+}
+
+int Appearance::customHue() const
+{
+    auto config = KSharedConfig::openConfig(QStringLiteral("kernorarc"));
+    config->reparseConfiguration();
+    const int saved = KConfigGroup(config, QStringLiteral("Style")).readEntry("customHue", -1);
+    return saved >= 0 && saved < 360 ? saved : customHueOf(colour());
+}
+
+QVariantMap Appearance::customColour(int hue) const
+{
+    static const QJsonArray table = [] {
+        QFile file(QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("kernora/hues.json")));
+        return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).array() : QJsonArray();
+    }();
+    hue = ((hue % 360) + 360) % 360;
+    QVariantMap entry = table.at(hue).toObject().toVariantMap();
+    if (entry.isEmpty()) {
+        return entry;
+    }
+    entry.insert(QStringLiteral("id"), QStringLiteral("custom-%1").arg(hue));
+    entry.insert(QStringLiteral("hue"), hue);
+    return entry;
+}
+
+void Appearance::setCustomHue(int hue)
+{
+    hue = ((hue % 360) + 360) % 360;
+    auto config = KSharedConfig::openConfig(QStringLiteral("kernorarc"));
+    KConfigGroup(config, QStringLiteral("Style")).writeEntry("customHue", hue);
+    config->sync();
+    Q_EMIT customHueChanged();
+    prepareColour(QStringLiteral("custom-%1").arg(hue), [](bool) {});
+}
+
+void Appearance::prepareColour(const QString &colour, const std::function<void(bool)> &done)
+{
+    if (customHueOf(colour) < 0) {
+        done(true);
+        return;
+    }
+    const bool queued = m_generating == colour || m_generateQueue.contains(colour);
+    if (!queued && !paletteFile(colour).isEmpty()) {
+        done(true);
+        return;
+    }
+    m_waiters[colour].append(done);
+    if (!queued) {
+        m_generateQueue.append(colour);
+    }
+    runGenerator();
+}
+
+void Appearance::runGenerator()
+{
+    if (!m_generating.isEmpty() || m_generateQueue.isEmpty()) {
+        return;
+    }
+    const QString target = m_generateQueue.takeFirst();
+    m_generating = target;
+    QStringList arguments{QString::number(customHueOf(target))};
+    for (const QString &keep : {colour(), wantedColour()}) {
+        if (customHueOf(keep) >= 0 && keep != target && !arguments.contains(keep)) {
+            arguments.append(keep);
+        }
+    }
+    auto *process = new QProcess(this);
+    connect(process, &QProcess::finished, this, [this, process, target](int code, QProcess::ExitStatus status) {
+        generatorDone(process, target, code == 0 && status == QProcess::NormalExit);
+    });
+    connect(process, &QProcess::errorOccurred, this, [this, process, target](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            generatorDone(process, target, false);
+        }
+    });
+    process->start(CustomColourTool, arguments);
+}
+
+void Appearance::generatorDone(QProcess *process, const QString &target, bool success)
+{
+    if (m_generating != target) {
+        return;
+    }
+    const bool ok = success && !paletteFile(target).isEmpty();
+    if (ok) {
+        renderFace(target);
+    }
+    m_generating.clear();
+    process->deleteLater();
+    const auto waiters = m_waiters.take(target);
+    for (const auto &waiter : waiters) {
+        waiter(ok);
+    }
+    runGenerator();
 }
 
 void Appearance::writeTerminalColours(const QString &colour, bool dark) const
@@ -358,8 +492,14 @@ void Appearance::applyTheme(const QString &requestedColour, const QString &reque
     m_targetGeneration = requested;
     m_targetDark = enable;
     Q_EMIT busyChanged();
+    prepareColour(requestedColour, [this, requestedColour, requested, enable, callback](bool) {
+        applyPrepared(requestedColour, requested, enable, callback);
+    });
+}
 
-    const QString colour = requestedColour == QLatin1String("kernora") || !paletteFile(requestedColour).isEmpty() ? requestedColour : QStringLiteral("kernora");
+void Appearance::applyPrepared(const QString &requestedColour, const QString &requested, bool enable, const QJSValue &callback)
+{
+    const QString colour = requestedColour == QLatin1String("kernora") || !paletteFile(requestedColour).isEmpty() ? requestedColour : this->colour();
     const QString generation = requested == QLatin1String("md1") || requested == QLatin1String("md2") ? requested : QStringLiteral("md3");
     const bool colourChanges = colour != this->colour();
     const QString previousGeneration = this->generation();
@@ -465,6 +605,7 @@ void Appearance::applyTheme(const QString &requestedColour, const QString &reque
     }
     if (colourChanges) {
         Q_EMIT colourChanged();
+        Q_EMIT customHueChanged();
     }
     runStep(state, 0);
 }

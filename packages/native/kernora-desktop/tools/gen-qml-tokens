@@ -65,7 +65,7 @@ QtObject {{
         const value = String(tokens.styleStore.value("generation", "{default}"));
         tokens.generation = (value === "md1" || value === "md2" || value === "md3") ? value : "{default}";
         const colour = tokens.colourOverride.length > 0 ? tokens.colourOverride : String(tokens.styleStore.value("colour", "{colour}"));
-        const chosen = tokens.colourIds.indexOf(colour) >= 0 ? colour : "{colour}";
+        const chosen = tokens.colourIds.indexOf(colour) >= 0 || /^custom-[0-9]{{1,3}}$/.test(colour) ? colour : "{colour}";
         const level = String(tokens.styleStore.value("contrast", "standard"));
         const contrast = (level === "medium" || level === "high") ? level : "standard";
         if (chosen !== tokens.colour || contrast !== tokens.contrast
@@ -393,6 +393,8 @@ def palette_file() -> str:
         f"name={info['en']}",
         f"name_ru={info['ru']}",
     ]
+    if design.CUSTOM_PATTERN.fullmatch(design.COLOUR):
+        lines.append(f"nearest={design.nearest_preset(design.SEED)}")
     for mode in ("dark", "light"):
         for role in ("primary", "secondaryContainer", "tertiary"):
             lines.append(f"{mode}_{role}={md3[mode][role].lstrip('#')}")

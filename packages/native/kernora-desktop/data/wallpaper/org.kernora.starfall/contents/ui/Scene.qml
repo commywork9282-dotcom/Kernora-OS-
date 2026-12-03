@@ -5,6 +5,7 @@
 
 pragma ComponentBehavior: Bound
 
+import QtCore
 import QtQuick
 import QtQuick.Shapes
 import "materialshapes.js" as MaterialShapes
@@ -14,9 +15,18 @@ Item {
     id: scene
 
     property string colour: M3.colour
+    property string missing: ""
+    onColourChanged: missing = ""
     Loader {
         id: paletteSource
-        source: Qt.resolvedUrl("palettes/" + scene.colour + ".qml")
+        source: /^custom-[0-9]+$/.test(scene.colour) && scene.colour !== scene.missing
+                ? StandardPaths.writableLocation(StandardPaths.GenericDataLocation) + "/kernora/wallpapers/org.kernora.starfall/palettes/" + scene.colour + ".qml"
+                : Qt.resolvedUrl("palettes/" + (scene.colour === scene.missing ? "kernora" : scene.colour) + ".qml")
+        onStatusChanged: {
+            if (status === Loader.Error) {
+                scene.missing = scene.colour;
+            }
+        }
     }
     readonly property var colours: paletteSource.item ? paletteSource.item.palette : null
 

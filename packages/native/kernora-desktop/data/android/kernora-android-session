@@ -250,9 +250,11 @@ def prepare() -> int:
 
 def kernora_theme() -> tuple[str, str, str]:
     colour = setting("kernorarc", "Style", "colour", "kernora")
-    if not re.fullmatch(r"[a-z-]+", colour):
+    if not re.fullmatch(r"[a-z]+(-[a-z0-9]+)*", colour):
         colour = "kernora"
-    seed = read_ini(f"/usr/share/kernora/palettes/{colour}.conf").get("Colour", "seed", fallback="ff6a1e")
+    data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    palettes = [os.path.join(folder, "kernora", "palettes", f"{colour}.conf") for folder in (data, "/usr/share")]
+    seed = read_ini(next((path for path in palettes if os.path.isfile(path)), palettes[-1])).get("Colour", "seed", fallback="ff6a1e")
     if not re.fullmatch(r"[0-9A-Fa-f]{6}", seed):
         seed = "ff6a1e"
     scheme = setting("kdeglobals", "General", "ColorScheme", "KernoraDark")

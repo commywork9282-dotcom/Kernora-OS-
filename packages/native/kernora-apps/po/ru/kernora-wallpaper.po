@@ -51,17 +51,26 @@ msgstr "Блокировка экрана, пароль и время блоки
 msgid "Colors"
 msgstr "Палитра"
 
-msgid "Icons, text, and more match colors in your wallpaper"
-msgstr "Значки, текст и многое другое будет сочетаться по цвету с обоями."
+msgid "Your colors"
+msgstr "Ваши цвета"
 
-msgid "Choose any color for your icons, clock, and more"
-msgstr "Выберите любой цвет для значков, часов и не только."
-
-msgid "Wallpaper colors"
+msgid "Your wallpaper colors"
 msgstr "Цвета обоев"
 
-msgid "Basic colors"
-msgstr "Основные цвета"
+msgid "Other colors"
+msgstr "Другие цвета"
+
+msgid "Your color"
+msgstr "Ваш цвет"
+
+msgid "Select a color"
+msgstr "Выбрать цвет"
+
+msgid "Undo theme style change"
+msgstr "Отменить изменение темы"
+
+msgid "Apply theme style change"
+msgstr "Применить изменение темы"
 
 msgid "Dark theme"
 msgstr "Тёмная тема"

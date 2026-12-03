@@ -67,8 +67,12 @@ FocusScope {
     property string stagedSource: ""
     property bool stagedDark: false
     readonly property var stagedSwatch: {
-        const entry = colours.find(c => c.id === stagedColour);
-        return entry ? (stagedDark ? entry.dark : entry.light) : ({});
+        const entry = coloursSheet.freeform ? Appearance.customColour(coloursSheet.liveHue) : colourEntry(stagedColour);
+        return entry && entry.dark ? (stagedDark ? entry.dark : entry.light) : ({});
+    }
+    function colourEntry(id: string): var {
+        const custom = /^custom-([0-9]{1,3})$/.exec(id);
+        return custom ? Appearance.customColour(Number(custom[1])) : colours.find(c => c.id === id);
     }
     property string stagedStyle: "default"
     property string stagedShape: "circle"
@@ -399,6 +403,7 @@ FocusScope {
 
     function openOption(name: string): void {
         if (name === "colours") {
+            coloursSheet.reset();
             stagedColour = Appearance.colour;
             stagedSource = currentSource();
             stagedDark = Appearance.dark;
@@ -466,6 +471,8 @@ FocusScope {
         if (infoSheet.opened || customizeSheet.opened) {
             infoSheet.close();
             customizeSheet.close();
+        } else if (inOption && option === "colours" && coloursSheet.freeform) {
+            coloursSheet.cancelFreeform();
         } else if (inOption) {
             closeOption();
         } else if (applying) {
@@ -898,8 +905,8 @@ FocusScope {
                                 height: 48
                                 enabled: false
                                 colours: {
-                                    const entry = app.colours.find(c => c.id === Appearance.colour);
-                                    return entry ? (Appearance.dark ? entry.previewDark : entry.previewLight) : [M3.primary, M3.primary, M3.secondaryContainer, M3.tertiary];
+                                    const entry = app.colourEntry(Appearance.colour);
+                                    return entry && entry.previewDark ? (Appearance.dark ? entry.previewDark : entry.previewLight) : [M3.primary, M3.primary, M3.secondaryContainer, M3.tertiary];
                                 }
                             }
                         }
@@ -978,8 +985,8 @@ FocusScope {
                             tone: app.stagedTone
                             large: app.stagedLarge
                             themeColours: {
-                                const entry = app.colours.find(c => c.id === Appearance.colour);
-                                return entry ? (Appearance.dark ? entry.previewDark : entry.previewLight) : [];
+                                const entry = app.colourEntry(Appearance.colour);
+                                return entry && entry.previewDark ? (Appearance.dark ? entry.previewDark : entry.previewLight) : [];
                             }
                             onFacePicked: face => app.stagedFace = face
                             onPresetPicked: value => app.stagedPreset = value
@@ -1030,6 +1037,8 @@ FocusScope {
                             width: parent.width
                             wallpaperColours: app.wallpaperColours
                             colours: app.colours
+                            customHue: Appearance.customHue
+                            custom: Appearance.customHue >= 0 ? Appearance.customColour(Appearance.customHue) : null
                             colour: app.stagedColour
                             source: app.stagedSource
                             dark: app.stagedDark
@@ -1038,6 +1047,11 @@ FocusScope {
                                 app.stagedSource = source;
                             }
                             onDarkPicked: on => app.stagedDark = on
+                            onCustomPicked: hue => {
+                                Appearance.setCustomHue(hue);
+                                app.stagedColour = "custom-" + hue;
+                                app.stagedSource = "preset";
+                            }
                         }
                     }
                 }

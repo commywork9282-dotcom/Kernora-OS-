@@ -23,8 +23,8 @@ Item {
     property string iconShape: "circle"
     property date now: new Date()
     readonly property real scaleFactor: width / Math.max(1, Screen.width)
-    readonly property color bar: dark ? Qt.tint("#1d1e1b", M3.withAlpha(swatch.primary || M3.primary, 0.06))
-                                      : Qt.tint("#fbfcf6", M3.withAlpha(swatch.primary || M3.primary, 0.06))
+    readonly property color accent: swatch.primary || M3.primary
+    readonly property color bar: Qt.tint(dark ? "#1d1e1b" : "#fbfcf6", M3.withAlpha(accent, 0.06))
     readonly property color barInk: dark ? "#e3e3dc" : "#1a1c18"
 
     function px(value: real): real {

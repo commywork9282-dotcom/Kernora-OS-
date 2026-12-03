@@ -16,9 +16,9 @@ public:
 
     static bool syncNow();
     static QImage preview(const QString &name, const QString &style, const QString &shape, bool dark);
+    void schedule();
 
 private:
-    void schedule();
 
     QString m_kernorarc;
     QString m_kdeglobals;

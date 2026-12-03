@@ -20,6 +20,10 @@ APPLETS = launcher:org.kernora.launcher shade:org.kernora.quicksettings clipboar
 WIDGETS = clock worldclock stopwatch timer glance weather battery cputemperature calendar media photo note
 COLOURS := $(shell cd $(TOOLS) && python3 -c 'import kernora_design as d; print(" ".join(d.COLOURS))')
 EXTRA_COLOURS := $(filter-out kernora,$(COLOURS))
+KIT_TOOLS = gen-custom-colour gen-wallpaper-assets gen-icon-theme gen-plasma-theme gen-color-schemes gen-kvantum-theme \
+  gen-aurorae-theme gen-gtk-theme gen-terminal-theme gen-avatar gen-qml-tokens
+
+include /usr/share/dpkg/pkg-info.mk
 
 %:
 	dh $@
@@ -98,6 +102,13 @@ override_dh_auto_build:
 	set -e; for colour in $(COLOURS); do \
 	  KERNORA_COLOUR=$$colour python3 $(TOOLS)/gen-qml-tokens --palette generated/palettes/$$colour.conf; \
 	done
+	python3 $(TOOLS)/gen-hue-table generated/hues.json
+	install -d generated/colour-kit/tools generated/colour-kit/data/icons
+	install -m 0755 $(addprefix $(TOOLS)/,$(KIT_TOOLS)) generated/colour-kit/tools/
+	install -m 0644 $(TOOLS)/*.py generated/colour-kit/tools/
+	cp -a $(SYMBOLS) generated/colour-kit/data/symbols
+	install -m 0644 $(LOGO) data/icons/org.kernora.wallpaper.svg.in generated/colour-kit/data/icons/
+	echo $(DEB_VERSION) > generated/colour-kit/tools/kit-version
 	python3 $(TOOLS)/gen-setup-data generated/palettes data/wallpaper generated/branding/setupdata.js
 	python3 $(TOOLS)/gen-kdeglobals generated/xdg/kdeglobals
 	set -e; for entry in $(APPLETS); do \

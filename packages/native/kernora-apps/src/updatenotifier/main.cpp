@@ -21,6 +21,7 @@
 #include <QPointer>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTimer>
 
@@ -391,5 +392,14 @@ int main(int argc, char **argv)
     GreeterSync greeter;
     AvatarSync avatar;
     HomeIconSync home;
+    static const QRegularExpression customColour(QStringLiteral("^custom-([0-9]{1,3})$"));
+    const QRegularExpressionMatch custom =
+        customColour.match(KSharedConfig::openConfig(QStringLiteral("kernorarc"))->group(QStringLiteral("Style")).readEntry("colour", QString()));
+    if (custom.hasMatch() && QFileInfo::exists(QStringLiteral("/usr/libexec/kernora-custom-colour"))) {
+        auto *colour = new QProcess(&app);
+        colour->setStandardOutputFile(QProcess::nullDevice());
+        QObject::connect(colour, &QProcess::finished, &icons, &AppIconSync::schedule);
+        colour->start(QStringLiteral("/usr/libexec/kernora-custom-colour"), {custom.captured(1)});
+    }
     return app.exec();
 }

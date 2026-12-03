@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""usage: gen-hue-table OUTPUT_FILE
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+
+import kernora_design as design
+import m3color
+
+
+def mid(first: str, second: str) -> str:
+    a, b = m3color.rgb_from_hex(first), m3color.rgb_from_hex(second)
+    return m3color.hex_from_rgb(tuple((x + y) // 2 for x, y in zip(a, b)))
+
+
+def entry(hue: int) -> dict:
+    seed = design.custom_seed(hue)
+    result = {"seed": seed, "nearest": design.nearest_preset(seed)}
+    light = m3color.Scheme(seed, dark=False).roles()
+    for mode in ("dark", "light"):
+        roles = m3color.Scheme(seed, dark=mode == "dark").roles()
+        result[mode] = {role: roles[role] for role in ("primary", "secondaryContainer", "tertiary")}
+    result["previewLight"] = [light["accent1_600"], light["accent1_600"],
+                              mid(light["accent2_100"], light["accent2_200"]), light["accent3_300"]]
+    result["previewDark"] = [light["accent1_200"], light["accent1_200"],
+                             mid(light["accent2_600"], light["accent2_700"]), light["accent3_300"]]
+    return result
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    output = pathlib.Path(argv[1])
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps([entry(hue) for hue in range(360)], separators=(",", ":")) + "\n", encoding="utf-8")
+    print(f"hue table: {output}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

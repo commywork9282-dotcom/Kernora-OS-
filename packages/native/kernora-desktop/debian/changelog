@@ -164,8 +164,14 @@ kernora-desktop (1.4.86) UNRELEASED; urgency=medium
     icons. The picked tile grows with a check badge like on a Pixel.
   * The app hold menu says "Закрепить на панели" and "Открепить от
     панели" in Russian, so the labels fit like on a Pixel.
+  * /usr/libexec/kernora-custom-colour builds the theme set for any hue
+    in the user's data folder: Plasma style, colour schemes, Kvantum,
+    window decorations, GTK, icons, terminal, live wallpapers and the
+    avatar, from the colour kit in /usr/share/kernora/colour-kit.
+    /usr/share/kernora/hues.json holds the preview colours of all 360
+    hues. Live wallpapers and Android apps read the user's own colours.
 
- -- Kernora Developers <developers@kernora.invalid>  Fri, 20 Nov 2026 20:00:00 -0800
+ -- Kernora Developers <developers@kernora.invalid>  Thu, 03 Dec 2026 08:00:00 -0800
 
 kernora-desktop (1.4.85) UNRELEASED; urgency=medium
 

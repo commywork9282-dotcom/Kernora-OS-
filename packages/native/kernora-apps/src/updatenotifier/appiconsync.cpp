@@ -40,6 +40,11 @@ QStringList iconBases()
     return bases;
 }
 
+QString sourceApps(const QString &theme)
+{
+    return userIcons() + QLatin1Char('/') + theme + QStringLiteral("/source/apps");
+}
+
 QStringList systemIconBases()
 {
     QStringList bases = iconBases();
@@ -140,8 +145,12 @@ AppIcons::Palette fallback(const QString &theme)
     static const QRegularExpression container(QStringLiteral("<circle[^>]*\\bfill=\"(#[0-9A-Fa-f]{6})\""));
     static const QRegularExpression ink(QStringLiteral("<g fill=\"(#[0-9A-Fa-f]{6})\""));
     for (const QString &name : {theme, QStringLiteral("Kernora")}) {
+        QStringList paths{sourceApps(name) + QStringLiteral("/org.kernora.settings.svg")};
         for (const QString &base : systemIconBases()) {
-            QFile file(base + QLatin1Char('/') + name + QStringLiteral("/scalable/apps/org.kernora.settings.svg"));
+            paths << base + QLatin1Char('/') + name + QStringLiteral("/scalable/apps/org.kernora.settings.svg");
+        }
+        for (const QString &path : std::as_const(paths)) {
+            QFile file(path);
             if (!file.open(QIODevice::ReadOnly)) {
                 continue;
             }
@@ -160,7 +169,7 @@ AppIcons::Palette themedColours(const QString &theme, bool dark)
 {
     const QString key = dark ? QStringLiteral("X-Kernora-ThemedDark") : QStringLiteral("X-Kernora-ThemedLight");
     for (const QString &name : {theme, QStringLiteral("Kernora")}) {
-        for (const QString &base : systemIconBases()) {
+        for (const QString &base : iconBases()) {
             const QString path = base + QLatin1Char('/') + name + QStringLiteral("/index.theme");
             if (!QFileInfo::exists(path)) {
                 continue;
@@ -184,8 +193,12 @@ QHash<QString, QString> ownIcons(const QString &theme)
         themes << QStringLiteral("Kernora");
     }
     for (const QString &name : std::as_const(themes)) {
+        QStringList folders{sourceApps(name)};
         for (const QString &base : systemIconBases()) {
-            QDirIterator it(base + QLatin1Char('/') + name + QStringLiteral("/scalable/apps"), {QStringLiteral("*.svg")}, QDir::Files);
+            folders << base + QLatin1Char('/') + name + QStringLiteral("/scalable/apps");
+        }
+        for (const QString &folder : std::as_const(folders)) {
+            QDirIterator it(folder, {QStringLiteral("*.svg")}, QDir::Files);
             while (it.hasNext()) {
                 const QFileInfo info(it.next());
                 if (!found.contains(info.completeBaseName())) {
@@ -280,7 +293,7 @@ bool AppIconSync::syncNow()
 {
     KConfig globals(QStringLiteral("kdeglobals"));
     const QString theme = globals.group(QStringLiteral("Icons")).readEntry("Theme", QString());
-    if (!theme.startsWith(QLatin1String("Kernora"))) {
+    if (!theme.startsWith(QLatin1String("Kernora")) || KService::allServices().isEmpty()) {
         return false;
     }
     const bool dark = !globals.group(QStringLiteral("General")).readEntry("ColorScheme", QStringLiteral("KernoraDark")).endsWith(QLatin1String("Light"));
@@ -352,7 +365,13 @@ bool AppIconSync::syncNow()
     const QStringList listed = manifest.keyList();
     for (const QString &entry : listed) {
         if (!kept.contains(entry)) {
-            QFile::remove(fileFor(entry));
+            const QString file = fileFor(entry);
+            QFile::remove(file);
+            const int slash = entry.indexOf(QLatin1Char('/'));
+            const QString original = slash < 0 ? QString() : sourceApps(entry.left(slash)) + QLatin1Char('/') + entry.mid(slash + 1) + QStringLiteral(".svg");
+            if (!original.isEmpty() && QFileInfo::exists(original)) {
+                QFile::copy(original, file);
+            }
             manifest.deleteEntry(entry);
             changed = true;
         }
