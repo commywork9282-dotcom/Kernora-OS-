@@ -150,6 +150,16 @@ static QString normalized(QString id)
     return id;
 }
 
+static bool silentApp(const QString &app)
+{
+    static const QSet<QString> apps{
+        QStringLiteral("org.kernora.appgroup"),
+        QStringLiteral("org.kernora.screenshot"),
+        QStringLiteral("org.kde.spectacle"),
+    };
+    return apps.contains(normalized(app));
+}
+
 static QString tail(const QString &id)
 {
     return id.section(QLatin1Char('.'), -1);
@@ -482,7 +492,7 @@ QImage LaunchEffect::appArt(const QString &app) const
 
 void LaunchEffect::Prepare(const QString &app, int x, int y, int width, int height)
 {
-    if (width <= 0 || height <= 0) {
+    if (width <= 0 || height <= 0 || silentApp(app)) {
         return;
     }
     expirePending();
@@ -636,10 +646,6 @@ bool LaunchEffect::animates(KWin::EffectWindow *w) const
         QStringLiteral("spectacle spectacle"),
         QStringLiteral("spectacle org.kde.spectacle"),
     };
-    static const QSet<QString> skippedApps{
-        QStringLiteral("org.kernora.appgroup"),
-        QStringLiteral("org.kernora.screenshot"),
-    };
     const QString windowClass = w->windowClass();
     if (windowClass.startsWith(QLatin1String("plasmashell "))) {
         return w->hasDecoration();
@@ -647,7 +653,7 @@ bool LaunchEffect::animates(KWin::EffectWindow *w) const
     if (skipped.contains(windowClass)) {
         return false;
     }
-    if (w->window() && skippedApps.contains(w->window()->desktopFileName())) {
+    if (w->window() && silentApp(w->window()->desktopFileName())) {
         return false;
     }
     if (w->hasDecoration()) {
