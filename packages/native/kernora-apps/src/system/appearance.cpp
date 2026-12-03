@@ -32,6 +32,7 @@ struct Appearance::Switch {
     QList<QPair<QString, QString>> steps;
     QJSValue callback;
     bool ok = true;
+    bool icons = false;
 };
 
 Appearance::Appearance(QObject *parent)
@@ -456,6 +457,7 @@ void Appearance::applyTheme(const QString &requestedColour, const QString &reque
     if (colourChanges) {
         state->steps.append({QStringLiteral(KERNORA_LIBEXECDIR "/plasma-changeicons"),
                              colour == QLatin1String("kernora") ? QStringLiteral("Kernora") : QStringLiteral("Kernora-") + colour});
+        state->icons = true;
     }
     state->callback = callback;
     if (generationChanges) {
@@ -476,6 +478,14 @@ void Appearance::runStep(const std::shared_ptr<Switch> &state, int index)
                                                               QStringLiteral("org.kde.kwin.Effects"), QStringLiteral("reconfigureEffect"));
         corners.setArguments({QStringLiteral("kwin4_effect_shapecorners")});
         QDBusConnection::sessionBus().send(corners);
+        if (state->icons) {
+            QDBusMessage icons = QDBusMessage::createSignal(QStringLiteral("/KGlobalSettings"), QStringLiteral("org.kde.KGlobalSettings"), QStringLiteral("notifyChange"));
+            icons.setArguments({4, 0});
+            QDBusConnection::sessionBus().send(icons);
+            QDBusMessage loader = QDBusMessage::createSignal(QStringLiteral("/KIconLoader"), QStringLiteral("org.kde.KIconLoader"), QStringLiteral("iconChanged"));
+            loader.setArguments({0});
+            QDBusConnection::sessionBus().send(loader);
+        }
         QDBusMessage style = QDBusMessage::createSignal(QStringLiteral("/KGlobalSettings"), QStringLiteral("org.kde.KGlobalSettings"), QStringLiteral("notifyChange"));
         style.setArguments({2, 0});
         QDBusConnection::sessionBus().send(style);

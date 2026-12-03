@@ -359,6 +359,9 @@ bool AppIconSync::syncNow()
     }
     if (changed) {
         manifestFile.sync();
+        QDBusMessage theme = QDBusMessage::createSignal(QStringLiteral("/KGlobalSettings"), QStringLiteral("org.kde.KGlobalSettings"), QStringLiteral("notifyChange"));
+        theme.setArguments({4, 0});
+        QDBusConnection::sessionBus().send(theme);
         QDBusMessage message = QDBusMessage::createSignal(QStringLiteral("/KIconLoader"), QStringLiteral("org.kde.KIconLoader"), QStringLiteral("iconChanged"));
         message << 0;
         QDBusConnection::sessionBus().send(message);
