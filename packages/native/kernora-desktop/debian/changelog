@@ -1,3 +1,15 @@
+kernora-desktop (1.4.89) UNRELEASED; urgency=medium
+
+  * Fix the Home screen ignoring every click after a widget was removed
+    from KDE edit mode (right-click Remove, Alt+D R) while its frame was
+    open: Plasma deletes the widget container without its edit frame, so
+    the frame's tap-outside layer, its Remove target and its drop
+    outline stayed on the shared layout with a dead QML context and
+    swallowed all presses until a restart. The frame now takes them off
+    the layout when it is destroyed.
+
+ -- Kernora Developers <developers@kernora.invalid>  Thu, 03 Dec 2026 18:00:00 -0800
+
 kernora-desktop (1.4.88) UNRELEASED; urgency=medium
 
   * Colours are computed like on a Pixel: tools/m3dynamic.py ports the

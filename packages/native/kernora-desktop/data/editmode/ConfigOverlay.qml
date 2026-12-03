@@ -90,6 +90,13 @@ ContainmentLayoutManager.ConfigOverlay {
         }
     }
 
+    Component.onDestruction: {
+        outsideTap.enabled = false;
+        outsideTap.parent = null;
+        removeTarget.parent = null;
+        homeDrop.parent = null;
+    }
+
     Connections {
         target: appletsLayout
         function onEditModeChanged(): void {
@@ -275,6 +282,8 @@ ContainmentLayoutManager.ConfigOverlay {
     }
 
     MouseArea {
+        id: outsideTap
+
         parent: overlay.itemContainer ? overlay.itemContainer.layout : null
         anchors.fill: parent
         z: 0.9
