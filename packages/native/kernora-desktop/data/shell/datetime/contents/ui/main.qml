@@ -17,7 +17,8 @@ PlasmoidItem {
     property date now: new Date()
     readonly property bool clear: Plasmoid.location === PlasmaCore.Types.TopEdge
         && !(Plasmoid.containmentDisplayHints & PlasmaCore.Types.ContainmentPrefersOpaqueBackground)
-    readonly property color ink: expanded ? M3.primaryContent : clear ? BarTint.ink(Screen.name, "left") : M3.surfaceContent
+    readonly property color barInk: clear ? BarTint.ink(Screen.name, "left") : M3.surfaceContent
+    readonly property color ink: expanded ? M3.primaryContent : barInk
     readonly property string timeFormat: Qt.locale().timeFormat(Locale.ShortFormat)
         .replace(/[.:]?s+/g, "").replace(/\s+t$/, "").trim()
     readonly property int trailingPadding: Plasmoid.location === PlasmaCore.Types.TopEdge ? 2 : 10
@@ -67,9 +68,11 @@ PlasmoidItem {
     compactRepresentation: Item {
         id: compact
 
-        Layout.minimumWidth: row.implicitWidth + 10 + root.trailingPadding
-        Layout.preferredWidth: row.implicitWidth + 10 + root.trailingPadding
-        Layout.maximumWidth: row.implicitWidth + 10 + root.trailingPadding
+        readonly property int clockWidth: row.implicitWidth + 10 + root.trailingPadding
+
+        Layout.minimumWidth: clockWidth + icons.width
+        Layout.preferredWidth: clockWidth + icons.width
+        Layout.maximumWidth: clockWidth + icons.width
         Layout.fillHeight: true
 
         Accessible.role: Accessible.Button
@@ -78,7 +81,7 @@ PlasmoidItem {
         Rectangle {
             id: pill
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width
+            width: compact.clockWidth
             height: Math.min(parent.height, 28)
             radius: height / 2
             color: root.expanded ? M3.primary : "transparent"
@@ -121,10 +124,34 @@ PlasmoidItem {
 
         MouseArea {
             id: mouse
-            anchors.fill: parent
+            width: compact.clockWidth
+            height: parent.height
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: root.expanded = !root.expanded
+        }
+
+        Loader {
+            id: icons
+            x: compact.clockWidth
+            width: item ? item.implicitWidth : 0
+            height: parent.height
+            active: Plasmoid.location === PlasmaCore.Types.TopEdge
+            source: "NotificationIcons.qml"
+        }
+
+        Binding {
+            target: icons.item
+            property: "ink"
+            value: root.barInk
+            when: icons.status === Loader.Ready
+        }
+
+        Binding {
+            target: icons.item
+            property: "screen"
+            value: compact.Screen.name
+            when: icons.status === Loader.Ready
         }
     }
 

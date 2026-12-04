@@ -1,3 +1,15 @@
+kernora-desktop (1.4.92) UNRELEASED; urgency=medium
+
+  * Notification icons in the status bar, like on a Pixel: right after the
+    clock each app with notifications in the shade shows its icon as a
+    white symbol, newest first. After four icons the rest fold into a dot.
+    Icons fade in, slide aside and shrink away with the Android timings,
+    and clicking them opens the notification shade. Settings > Notifications
+    > Status bar > Notification icons picks All, Priority only (default)
+    or None; silent notifications only show with All.
+
+ -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
+
 kernora-desktop (1.4.91) UNRELEASED; urgency=medium
 
   * The app icon next to the pointer while an app starts is gone for good:

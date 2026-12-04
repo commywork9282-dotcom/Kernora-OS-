@@ -1,5 +1,22 @@
 [
   {
+    "id": "2026-12-04-1",
+    "date": "2026-12-04",
+    "items": [
+      {
+        "icon": "preferences-desktop-notification",
+        "title": {
+          "en": "Notification icons in the status bar",
+          "ru": "Значки уведомлений в строке состояния"
+        },
+        "text": {
+          "en": "Like on a Pixel, apps with notifications now show their icon right after the clock, newest first. After four icons the rest fold into a dot. Click the icons to open your notifications. In Settings, Notifications, Status bar you can show all icons, only priority ones or none.",
+          "ru": "Как на Pixel, приложения с уведомлениями теперь показывают свой значок сразу после часов, новые слева. После четырёх значков остальные сворачиваются в точку. Нажмите на значки, чтобы открыть уведомления. В Настройках, в разделе «Уведомления» → «Строка состояния», можно показывать все значки, только важные или ни одного."
+        }
+      }
+    ]
+  },
+  {
     "id": "2026-12-03-2",
     "date": "2026-12-03",
     "items": [

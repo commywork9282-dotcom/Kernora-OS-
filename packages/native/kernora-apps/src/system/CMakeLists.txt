@@ -8,6 +8,7 @@ target_sources(kernorasystem PRIVATE
     android.cpp android.h
     apk.cpp apk.h
     appearance.cpp appearance.h
+    appglyph.cpp appglyph.h
     wallpapercolours.cpp wallpapercolours.h
     appgroups.cpp appgroups.h
     autostart.cpp autostart.h
@@ -29,6 +30,7 @@ target_sources(kernorasystem PRIVATE
 )
 
 target_link_libraries(kernorasystem PRIVATE
+    kernora-appicons
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus Qt6::Widgets Qt6::Svg
     KF6::Archive KF6::ConfigCore KF6::CoreAddons KF6::I18n KF6::KIOCore KF6::KIOFileWidgets KF6::KIOGui KF6::KIOWidgets KF6::Service
     KF6::Screen

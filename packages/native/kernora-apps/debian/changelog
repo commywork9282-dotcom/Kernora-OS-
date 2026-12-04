@@ -1,3 +1,17 @@
+kernora-apps (1.1.101) UNRELEASED; urgency=medium
+
+  * Settings, Notifications: new Status bar page with Notification icons,
+    like on a Pixel: All, Priority only (the default, silent ones stay out
+    of the bar) or None.
+  * New AppGlyph type for the shell: the one-colour app symbol a
+    notification shows in the status bar. Kernora apps use their own
+    Material symbol, other apps their -symbolic icon when the theme has
+    one, and otherwise a symbol worked out from the colour icon: the
+    glyph on a plain round or square plate, or the icon's outline with
+    its white parts cut out.
+
+ -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
+
 kernora-apps (1.1.100) UNRELEASED; urgency=medium
 
   * Settings, About Kernora: Based on shows "Debian 13.7" instead of

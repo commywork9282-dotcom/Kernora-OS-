@@ -6,6 +6,7 @@
 
 import QtQuick 2.8
 import QtQml 2.15
+import QtQuick.Window
 
 import org.kde.plasma.plasmoid 2.0
 import org.kde.plasma.core as PlasmaCore
@@ -20,6 +21,8 @@ import org.kde.notificationmanager as NotificationManager
 import org.kde.plasma.workspace.dbus as DBus
 
 import org.kde.plasma.private.notifications 2.0 as Notifications
+
+import org.kernora.bartint
 
 import "kernora" as Kernora
 import "kernora/global"
@@ -148,6 +151,15 @@ PlasmoidItem {
 
     NotificationManager.Settings {
         id: notificationSettings
+    }
+
+    Connections {
+        target: ShadeState
+        function onToggleRequested(screen) {
+            if (root.inPanel && screen === root.Screen.name) {
+                root.expanded = !root.expanded;
+            }
+        }
     }
 
     NotificationManager.Notifications {

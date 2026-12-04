@@ -4377,3 +4377,28 @@ msgstr "Готово"
 #: apps/settings/qml/pages/AndroidPage.qml
 msgid "You're signed in."
 msgstr "Вы вошли в аккаунт."
+
+#: apps/settings/qml/pages/StatusBarPage.qml
+msgid "Status bar"
+msgstr "Строка состояния"
+
+msgid "Notification icons"
+msgstr "Значки уведомлений"
+
+msgid "All"
+msgstr "Все"
+
+msgid "Priority only"
+msgstr "Только важные"
+
+msgid "Show all notification icons"
+msgstr "Показывать все значки уведомлений"
+
+msgid "Show priority notifications only"
+msgstr "Показывать только важные уведомления"
+
+msgid "Show no notification icons"
+msgstr "Не показывать значки уведомлений"
+
+msgid "status bar icons top all priority silent none dot"
+msgstr "строка состояния значки сверху все важные беззвучные нет точка"

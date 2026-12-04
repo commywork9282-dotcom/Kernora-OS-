@@ -10,3 +10,9 @@ msgstr ""
 
 msgid "Time and Date"
 msgstr "Время и дата"
+
+msgid "%1 notification"
+msgid_plural "%1 notifications"
+msgstr[0] "%1 уведомление"
+msgstr[1] "%1 уведомления"
+msgstr[2] "%1 уведомлений"

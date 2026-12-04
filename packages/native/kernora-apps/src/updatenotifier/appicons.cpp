@@ -473,6 +473,16 @@ Plate AppIcons::plate(const QImage &icon)
     return Plate::Free;
 }
 
+bool AppIcons::plateEdge(const QImage &icon, Plate &kind, QRect &box, QColor &colour)
+{
+    kind = plate(icon);
+    if (kind == Plate::Free) {
+        return false;
+    }
+    box = bounds(icon, 24);
+    return uniformEdge(icon.copy(box), kind, colour);
+}
+
 Layers AppIcons::wrap(const QImage &icon)
 {
     const Plate kind = plate(icon);

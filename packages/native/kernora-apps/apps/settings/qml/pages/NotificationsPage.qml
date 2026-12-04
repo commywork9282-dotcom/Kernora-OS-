@@ -26,6 +26,7 @@ SettingsPage {
 
     ConfigEntry { id: lockShow; file: "kernorarc"; group: "LockNotifications"; key: "show"; defaultValue: "true" }
     ConfigEntry { id: lockCompact; file: "kernorarc"; group: "LockNotifications"; key: "compact"; defaultValue: "false" }
+    ConfigEntry { id: barIcons; file: "kernorarc"; group: "StatusBar"; key: "notificationIcons"; defaultValue: "priority" }
 
     property double now: Date.now()
     Timer {
@@ -209,6 +210,20 @@ SettingsPage {
             iconStyle: "plain"
             chevron: true
             onClicked: page.open("LockNotificationsPage.qml", {})
+        }
+    }
+
+    Group {
+        title: i18n("Status bar")
+
+        ListItem {
+            title: i18n("Notification icons")
+            subtitle: String(barIcons.value) === "all" ? i18n("All")
+                : String(barIcons.value) === "none" ? i18n("None") : i18n("Priority only")
+            icon: "notifications"
+            iconStyle: "plain"
+            chevron: true
+            onClicked: page.open("StatusBarPage.qml", {})
         }
     }
 

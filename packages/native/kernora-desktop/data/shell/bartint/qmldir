@@ -1,3 +1,4 @@
 module org.kernora.bartint
 singleton BarTint 1.0 BarTint.qml
 singleton LauncherState 1.0 LauncherState.qml
+singleton ShadeState 1.0 ShadeState.qml

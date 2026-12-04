@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Kernora Developers
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-add_library(kernora-appicons STATIC appicons.cpp appicons.h appiconsync.cpp appiconsync.h)
+add_library(kernora-appicons STATIC appicons.cpp appicons.h appiconsync.cpp appiconsync.h appglyphs.cpp appglyphs.h)
+set_target_properties(kernora-appicons PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(kernora-appicons PUBLIC Qt6::Gui Qt6::DBus KF6::ConfigCore KF6::Service)
 target_include_directories(kernora-appicons PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 

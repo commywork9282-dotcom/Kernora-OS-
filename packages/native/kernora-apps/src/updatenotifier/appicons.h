@@ -59,6 +59,7 @@ QPainterPath shapePath(Shape shape, const QRectF &rect);
 
 QImage load(const QString &path);
 Plate plate(const QImage &icon);
+bool plateEdge(const QImage &icon, Plate &kind, QRect &box, QColor &colour);
 Layers wrap(const QImage &icon);
 Layers own(const QByteArray &svg);
 QImage monochrome(const Layers &layers);
