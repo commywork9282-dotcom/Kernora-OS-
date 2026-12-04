@@ -196,8 +196,11 @@ int main(int argc, char **argv)
         return selfTest();
     }
     if (args.value(0) == QLatin1String("sync")) {
-        AppIconSync::syncNow();
-        return 0;
+        if (!AppIconSync::syncNow()) {
+            return 0;
+        }
+        QTimer::singleShot(3000, &app, &QCoreApplication::quit);
+        return app.exec();
     }
     if (args.value(0) == QLatin1String("render") && args.size() >= 3) {
         const int shapeAt = args.indexOf(QLatin1String("--shape"));

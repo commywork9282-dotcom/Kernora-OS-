@@ -18,6 +18,7 @@
 
 #include <KConfig>
 #include <KConfigGroup>
+#include <KDesktopFile>
 #include <KService>
 #include <KSycoca>
 
@@ -26,6 +27,7 @@
 namespace
 {
 constexpr int SettleDelay = 1500;
+constexpr int TasksDelay = 2000;
 constexpr int Version = 3;
 
 QString userIcons()
@@ -262,6 +264,91 @@ QSet<QString> applicationIcons()
     }
     return names;
 }
+
+QString androidEntries()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/applications");
+}
+
+QString androidPicture(const QString &name)
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/waydroid/data/icons/") + name.mid(9)
+        + QStringLiteral(".png");
+}
+
+QHash<QString, QString> androidIcons()
+{
+    QHash<QString, QString> icons;
+    const QDir folder(androidEntries());
+    const QStringList files = folder.entryList({QStringLiteral("waydroid.*.desktop")}, QDir::Files);
+    for (const QString &file : files) {
+        const QString name = file.chopped(8);
+        const QString picture = androidPicture(name);
+        const KDesktopFile entry(folder.filePath(file));
+        const QString icon = entry.readIcon();
+        if (!entry.noDisplay() && (icon == picture || icon == name) && QFileInfo::exists(picture)) {
+            icons.insert(name, picture);
+        }
+    }
+    return icons;
+}
+
+bool pointAndroidIcons(const QSet<QString> &themed)
+{
+    bool changed = false;
+    const QStringList folders{androidEntries(), QStandardPaths::writableLocation(QStandardPaths::DesktopLocation)};
+    for (const QString &path : folders) {
+        const QDir folder(path);
+        const QStringList files = folder.entryList({QStringLiteral("waydroid.*.desktop")}, QDir::Files);
+        for (const QString &file : files) {
+            const QString name = file.chopped(8);
+            const QString picture = androidPicture(name);
+            QFile entry(folder.filePath(file));
+            if (!entry.open(QIODevice::ReadOnly)) {
+                continue;
+            }
+            QStringList lines = QString::fromUtf8(entry.readAll()).split(QLatin1Char('\n'));
+            entry.close();
+            bool main = false;
+            bool edited = false;
+            for (QString &line : lines) {
+                if (line.startsWith(QLatin1Char('['))) {
+                    main = line == QLatin1String("[Desktop Entry]");
+                } else if (main && line.startsWith(QLatin1String("Icon="))) {
+                    const QString current = line.mid(5);
+                    const QString wanted = themed.contains(name) ? name : current == name ? picture : current;
+                    if (current != wanted) {
+                        line = QStringLiteral("Icon=") + wanted;
+                        edited = true;
+                    }
+                }
+            }
+            if (!edited) {
+                continue;
+            }
+            QSaveFile out(entry.fileName());
+            if (out.open(QIODevice::WriteOnly) && out.write(lines.join(QLatin1Char('\n')).toUtf8()) >= 0 && out.commit()) {
+                changed = true;
+            }
+        }
+    }
+    return changed;
+}
+
+void refreshTasks()
+{
+    QFile rules(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/taskmanagerrulesrc"));
+    if (rules.open(QIODevice::ReadWrite)) {
+        rules.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);
+    }
+}
+
+bool androidPointed()
+{
+    KSycoca::self()->ensureCacheValid();
+    QTimer::singleShot(TasksDelay, &refreshTasks);
+    return true;
+}
 }
 
 AppIconSync::AppIconSync()
@@ -293,7 +380,10 @@ bool AppIconSync::syncNow()
 {
     KConfig globals(QStringLiteral("kdeglobals"));
     const QString theme = globals.group(QStringLiteral("Icons")).readEntry("Theme", QString());
-    if (!theme.startsWith(QLatin1String("Kernora")) || KService::allServices().isEmpty()) {
+    if (!theme.startsWith(QLatin1String("Kernora"))) {
+        return pointAndroidIcons({}) && androidPointed();
+    }
+    if (KService::allServices().isEmpty()) {
         return false;
     }
     const bool dark = !globals.group(QStringLiteral("General")).readEntry("ColorScheme", QStringLiteral("KernoraDark")).endsWith(QLatin1String("Light"));
@@ -324,6 +414,12 @@ bool AppIconSync::syncNow()
         for (auto it = own.cbegin(); it != own.cend(); ++it) {
             if (used.contains(it.key())) {
                 wanted.insert(theme + QLatin1Char('/') + it.key(), {it.value(), true});
+            }
+        }
+        if (themed) {
+            const QHash<QString, QString> android = androidIcons();
+            for (auto it = android.cbegin(); it != android.cend(); ++it) {
+                wanted.insert(it.key(), {it.value(), false});
             }
         }
     }
@@ -362,6 +458,13 @@ bool AppIconSync::syncNow()
             changed = true;
         }
     }
+    QSet<QString> android;
+    for (const QString &entry : std::as_const(kept)) {
+        if (entry.startsWith(QLatin1String("waydroid."))) {
+            android.insert(entry);
+        }
+    }
+    const bool pointed = pointAndroidIcons(android);
     const QStringList listed = manifest.keyList();
     for (const QString &entry : listed) {
         if (!kept.contains(entry)) {
@@ -384,6 +487,9 @@ bool AppIconSync::syncNow()
         QDBusMessage message = QDBusMessage::createSignal(QStringLiteral("/KIconLoader"), QStringLiteral("org.kde.KIconLoader"), QStringLiteral("iconChanged"));
         message << 0;
         QDBusConnection::sessionBus().send(message);
+    }
+    if (pointed) {
+        changed = androidPointed();
     }
     return changed;
 }

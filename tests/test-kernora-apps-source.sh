@@ -498,4 +498,17 @@ grep -Fq 'add_subdirectory(src/archive)' "$package_root/CMakeLists.txt" \
   && grep -Fq '} else if (String(app.folder) === from) {' "$package_root/apps/files/qml/Main.qml" \
   && grep -Fq 'msgstr "Распаковка"' "$package_root/po/ru/kernora-system.po" \
   || fail "Files does not extract and compress in the background with progress"
+sync="$package_root/src/updatenotifier/appiconsync.cpp"
+grep -Fq '"/waydroid/data/icons/"' "$sync" \
+  && grep -Fq 'const QHash<QString, QString> android = androidIcons();' "$sync" \
+  && grep -Fq 'const QString wanted = themed.contains(name) ? name : current == name ? picture : current;' "$sync" \
+  && grep -Fq 'const bool pointed = pointAndroidIcons(android);' "$sync" \
+  && grep -Fq 'return pointAndroidIcons({}) && androidPointed();' "$sync" \
+  && grep -Fq 'const QStringList folders{androidEntries(), QStandardPaths::writableLocation(QStandardPaths::DesktopLocation)};' "$sync" \
+  || fail "themed app icons skip Google Play and other Android apps"
+grep -Fq 'QStringLiteral("/taskmanagerrulesrc")' "$sync" \
+  && grep -Fq 'rules.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);' "$sync" \
+  && grep -Fq 'QTimer::singleShot(TasksDelay, &refreshTasks);' "$sync" \
+  && grep -Fq 'changed = androidPointed();' "$sync" \
+  || fail "an open Android app keeps a stale or blank taskbar icon after the icon style changes"
 printf 'kernora-apps source test: OK\n'

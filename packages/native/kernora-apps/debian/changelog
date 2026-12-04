@@ -16,6 +16,13 @@ kernora-apps (1.1.100) UNRELEASED; urgency=medium
     and keep going after Files is closed. Cancel removes the half-made
     folder or ZIP. Files still opens the new folder if you stayed where
     the archive is.
+  * Themed app icons now cover Google Play and other Android apps too.
+    Waydroid points their menu entries and Home screen shortcuts at a
+    picture file, which the icon theme can't change, so the themed copy
+    gets its own icon name and both are pointed back at the picture when
+    themed icons are turned off. The taskbar is told to read the icons
+    again, so an Android app that is already open switches too instead of
+    keeping the old icon or going blank.
 
  -- Kernora Developers <developers@kernora.invalid>  Thu, 03 Dec 2026 22:10:00 -0800
 
