@@ -10,6 +10,13 @@ kernora-desktop (1.4.90) UNRELEASED; urgency=medium
     always from their saved places, once the grid has settled; the new
     places are saved when you drop a widget or a shortcut, like on
     Android, and the grid is resynced when Plasma's count runs ahead.
+  * Android apps: the ready notification after setting up Google Play
+    asks to register the computer with Google and sign in, and people
+    who set Android up earlier get one notification to register. After
+    registering, the next Android app that opens restarts Android once,
+    so Google Play sees the registration.
+  * Clicking an Android apps notification brings Settings to the front
+    even when it is already open behind other windows.
 
  -- Kernora Developers <developers@kernora.invalid>  Thu, 03 Dec 2026 22:00:00 -0800
 

@@ -27,6 +27,7 @@ SCREENS = pathlib.Path.home() / ".cache/kernora/android-screens"
 READY = pathlib.Path.home() / ".cache/kernora/android-ready"
 WARMED = pathlib.Path.home() / ".cache/kernora/android-warmed"
 WARMING = pathlib.Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "kernora-android-warming"
+ASKED = pathlib.Path.home() / ".cache/kernora/android-google-asked"
 SETTLE = {"gapps": 90, "vanilla": 15}
 PATHS = ("kernora-android-sync.path", "kernora-android-done.path")
 RULE = "kernora-android"
@@ -50,7 +51,8 @@ TEXT = {
         "source": "Android-приложения",
         "starting": ("Открываем приложение", "Это займёт несколько секунд."),
         "failed": ("Приложение не открылось", "Попробуйте ещё раз. Если не поможет, перезагрузите компьютер."),
-        "ready-gapps": ("Android-приложения готовы", "Осталось войти в Google Play. Нажмите, чтобы продолжить."),
+        "ready-gapps": ("Android-приложения готовы", "Осталось зарегистрировать компьютер в Google и войти в Google Play. Нажмите, чтобы продолжить."),
+        "register": ("Зарегистрируйте компьютер в Google", "Без этого Google Play может не пустить в аккаунт. Нажмите, это займёт минуту."),
         "ready-vanilla": ("Android-приложения готовы", "Откройте любой APK-файл, чтобы установить приложение."),
         "setup-failed": ("Не удалось настроить Android-приложения", "Нажмите, чтобы попробовать ещё раз."),
         "wayland": ("Android-приложениям нужен сеанс Wayland", "Сейчас вы вошли через X11. Нажмите, чтобы выйти: в следующий раз включится Wayland."),
@@ -59,7 +61,8 @@ TEXT = {
         "source": "Android apps",
         "starting": ("Opening the app", "This takes a few seconds."),
         "failed": ("The app didn't open", "Try again. If that doesn't help, restart the computer."),
-        "ready-gapps": ("Android apps are ready", "Sign in to Google Play to finish. Click to continue."),
+        "ready-gapps": ("Android apps are ready", "Register this computer with Google and sign in to Google Play to finish. Click to continue."),
+        "register": ("Register this computer with Google", "Google Play may not let you sign in without it. Click, it takes a minute."),
         "ready-vanilla": ("Android apps are ready", "Open any APK file to install an app."),
         "setup-failed": ("Android apps couldn't be set up", "Click to try again."),
         "wayland": ("Android apps need a Wayland session", "You're signed in with X11. Click to sign out, and Wayland is used next time."),
@@ -319,7 +322,9 @@ def sync_after_boot() -> int:
                              stderr=subprocess.DEVNULL, start_new_session=True)
             subprocess.Popen([sys.argv[0], "--keyboard-follow"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, start_new_session=True)
-            return sync()
+            result = sync()
+            ask_google()
+            return result
         time.sleep(2)
     return 1
 
@@ -384,10 +389,15 @@ def wait_for_click(notification: int, command: list[str]) -> None:
     monitor = subprocess.Popen(["gdbus", "monitor", "--session", "--dest", "org.freedesktop.Notifications",
                                 "--object-path", "/org/freedesktop/Notifications"],
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    token = ""
     try:
         for line in monitor.stdout:
+            found = re.search(rf"ActivationToken \(uint32 {notification}, '([^']*)'\)", line)
+            if found:
+                token = found.group(1)
             if f"(uint32 {notification}, 'default')" in line and "ActionInvoked" in line:
-                quiet("systemd-run", "--user", "--collect", "--quiet", "--", *command, timeout=30)
+                environment = [f"--setenv=XDG_ACTIVATION_TOKEN={token}"] if token else []
+                quiet("systemd-run", "--user", "--collect", "--quiet", *environment, "--", *command, timeout=30)
                 break
             if f"NotificationClosed (uint32 {notification}," in line:
                 break
@@ -479,12 +489,54 @@ def setup_done() -> int:
     if done.get("status") == "ready":
         key = "ready-gapps" if done.get("kind") == "gapps" else "ready-vanilla"
         warm_up(done.get("kind", ""), stamp)
+        found = read_state("google").get("android_id", "")
+        if key == "ready-gapps" and found:
+            ASKED.parent.mkdir(parents=True, exist_ok=True)
+            ASKED.write_text(found + "\n", encoding="utf-8")
     elif done.get("status") == "failed":
         key = "setup-failed"
     else:
         return 0
     wait_for_click(notify(key, 0, clickable=True), ["kernora-settings", "android"])
     return 0
+
+
+def unregistered() -> str:
+    state = read_state("google")
+    found = state.get("android_id", "")
+    if not found or state.get("accounts", "0") not in ("", "0"):
+        return ""
+    if setting("kernorarc", "Android", "googleRegistered", "") == found:
+        return ""
+    return found
+
+
+def ask_google() -> None:
+    found = unregistered()
+    if not found or WARMING.exists():
+        return
+    try:
+        if ASKED.read_text(encoding="utf-8").strip() == found:
+            return
+    except OSError:
+        pass
+    ASKED.parent.mkdir(parents=True, exist_ok=True)
+    ASKED.write_text(found + "\n", encoding="utf-8")
+    quiet("systemd-run", "--user", "--collect", "--quiet", "--", sys.argv[0], "--ask-google", timeout=30)
+
+
+def offer_google() -> int:
+    if unregistered():
+        wait_for_click(notify("register", 0, clickable=True), ["kernora-settings", "android"])
+    return 0
+
+
+def registered_later(since: float | None) -> bool:
+    try:
+        stamp = float(setting("kernorarc", "Android", "googleRegisteredAt", "0"))
+    except ValueError:
+        return False
+    return since is not None and 0 < since < stamp
 
 
 def google() -> int:
@@ -514,6 +566,8 @@ def main() -> int:
         return setup_done()
     if len(sys.argv) > 1 and sys.argv[1] == "--google":
         return google()
+    if len(sys.argv) > 1 and sys.argv[1] == "--ask-google":
+        return offer_google()
     if len(sys.argv) > 1 and sys.argv[1] in ("--prepare", "--screens"):
         return prepare()
     if len(sys.argv) > 1 and sys.argv[1] == "--keyboard-follow":
@@ -522,6 +576,8 @@ def main() -> int:
         return offer_wayland()
     if len(sys.argv) > 1 and sys.argv[1] == "--use-wayland":
         return use_wayland()
+    if session_running() and registered_later(session_started()):
+        quiet("systemctl", "--user", "stop", UNIT, timeout=90)
     if session_running() and booted() and unlocked(session_started()):
         return 0
     if needs_wayland():

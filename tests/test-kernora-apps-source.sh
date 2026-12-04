@@ -286,12 +286,22 @@ grep -Fq 'property string choice: "gapps"' "$package_root/apps/settings/qml/page
   && grep -Fxq 'msgstr "Установить приложение?"' "$package_root/po/ru/kernora-apkinstaller.po" \
   && grep -Fq '"id": "2026-10-31-2"' "$package_root/data/whatsnew.json" \
   || fail "Google Play is not the recommended choice or the installer does not follow Android's"
-! grep -Fq 'registerWithGoogle' "$package_root/apps/settings/qml/pages/AndroidPage.qml" \
-  && grep -Fq 'Open Google Play and sign in with your Google account.' "$package_root/apps/settings/qml/pages/AndroidPage.qml" \
+grep -Fq 'Open Google Play and sign in with your Google account.' "$package_root/apps/settings/qml/pages/AndroidPage.qml" \
   && grep -Fq 'info.bytes_total' "$package_root/apps/settings/qml/pages/AndroidPage.qml" \
   && grep -Fxq 'msgstr "Завершите настройку Google Play"' "$package_root/po/ru/kernora-settings.po" \
   && grep -Fq '"id": "2026-10-31-3"' "$package_root/data/whatsnew.json" \
   || fail "Settings does not walk through Google Play or show the whole setup progress"
+grep -Fq 'Process.openUrl("https://www.google.com/android/uncertified");' "$package_root/apps/settings/qml/pages/AndroidPage.qml" \
+  && grep -Fq 'Process.run("/usr/libexec/kernora-android-session", ["--google"]' "$package_root/apps/settings/qml/pages/AndroidPage.qml" \
+  && grep -Fq 'key: "googleRegistered"; defaultValue: ""' "$package_root/apps/settings/qml/pages/AndroidPage.qml" \
+  && grep -Fq 'key: "googleRegisteredAt"; defaultValue: "0"' "$package_root/apps/settings/qml/pages/AndroidPage.qml" \
+  && grep -Fq 'key: "googleCodeShown"; defaultValue: ""' "$package_root/apps/settings/qml/pages/AndroidPage.qml" \
+  && grep -Fq 'String(registeredId.value) === googleId' "$package_root/apps/settings/qml/pages/AndroidPage.qml" \
+  && grep -Fq 'Number(started[1]) >= at + 600' "$package_root/apps/settings/qml/pages/AndroidPage.qml" \
+  && grep -Fq '!(page.googleSignedIn && page.googleRegistered)' "$package_root/apps/settings/qml/pages/AndroidPage.qml" \
+  && grep -Fxq 'msgstr "Ваш код: %1. Нажмите «Зарегистрировать» на странице Google, затем вернитесь сюда и нажмите «Готово»."' "$package_root/po/ru/kernora-settings.po" \
+  && grep -Fxq 'msgstr "Зарегистрируйте компьютер"' "$package_root/po/ru/kernora-settings.po" \
+  || fail "Settings does not walk through registering this computer with Google"
 grep -Fq '"id": "2026-10-31-4"' "$package_root/data/whatsnew.json" \
   || fail "What's new does not mention the Android keyboard and setup changes"
 grep -Fq '"id": "2026-11-01-1"' "$package_root/data/whatsnew.json" \

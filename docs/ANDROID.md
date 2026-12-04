@@ -480,15 +480,32 @@ through Android's own dialog
 (`waydroid app intent android.intent.action.DELETE package:<name>`):
 `waydroid app remove` fails with code -3 on the LineageOS 20 image and still
 exits 0. The list follows the `waydroid.*.desktop` files, which Waydroid
-deletes when the package goes. With the
-Google Play image it shows two steps until a Google account is signed in.
-"Register this computer" uses the Google Services device ID that the sync
-keeps in `/var/lib/kernora/android/google` (with the number of Google
-accounts); if there is none yet, `kernora-android-session --google` starts
-Android and waits for it. Settings copies the ID and opens
-`google.com/android/uncertified`. "Sign in to Google Play" restarts Android
-once after registering, so Google Play sees the change, and opens the Play
-Store.
+deletes when the package goes.
+
+With the Google Play image, Settings shows "Finish setting up Google Play"
+until the computer is registered with Google and a Google account is signed
+in. Step 1, "Register this computer", uses the Google Services device ID that
+the sync keeps in `/var/lib/kernora/android/google` (with the number of
+Google accounts); if there is none yet, `kernora-android-session --google`
+starts Android and waits for it. Settings copies the ID, opens
+`google.com/android/uncertified` and remembers in `kernorarc` `[Android]`
+that the code was shown (`googleCodeShown`). The row then shows the code,
+"Open again" and "Done"; "Done" stores the ID as `googleRegistered` and the
+time as `googleRegisteredAt`. A new ID (Android removed and set up again)
+asks again. Step 2, "Sign in to Google Play", opens the Play Store. While no
+account is signed in, it first restarts Android if Android was started
+before the registration or less than ten minutes after it, because Google
+takes a few minutes to accept a code and Google Play only checks the device
+again when Android starts. Any other app launch
+through `kernora-android-session` restarts Android once if it was started
+before the registration.
+
+The "ready" notification after setup asks for both steps. Users who set up
+Android before this existed get one notification per device ID
+("Register this computer with Google"), sent by `--sync-after-boot` when the
+ID is known, no Google account is signed in and the ID isn't registered; it
+is skipped while setup warms Android up and is remembered in
+`~/.cache/kernora/android-google-asked`.
 
 ## What does not work
 

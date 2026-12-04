@@ -1836,6 +1836,16 @@ grep -Fq 'APT::Status-Fd=3' "$android/kernora-android" \
 grep -Fq 'kernora-appsplash' "$android/waydroid" \
   && ! grep -Fq 'Starting Android' "$android/kernora-android-session" \
   || fail "opening an Android app still talks about starting Android"
+grep -Fq 'if setting("kernorarc", "Android", "googleRegistered", "") == found:' "$android/kernora-android-session" \
+  && grep -Fq 'ASKED = pathlib.Path.home() / ".cache/kernora/android-google-asked"' "$android/kernora-android-session" \
+  && grep -Fq 'if not found or WARMING.exists():' "$android/kernora-android-session" \
+  && grep -Fq 'wait_for_click(notify("register", 0, clickable=True), ["kernora-settings", "android"])' "$android/kernora-android-session" \
+  && grep -Fq 'if session_running() and registered_later(session_started()):' "$android/kernora-android-session" \
+  && grep -Fq 'Осталось зарегистрировать компьютер в Google и войти в Google Play.' "$android/kernora-android-session" \
+  || fail "Android apps do not ask to register the computer with Google or restart after it"
+grep -Fq 'environment = [f"--setenv=XDG_ACTIVATION_TOKEN={token}"] if token else []' "$android/kernora-android-session" \
+  && grep -Fq 'found = re.search(rf"ActivationToken \(uint32 {notification}, '"'"'([^'"'"']*)'"'"'\)", line)' "$android/kernora-android-session" \
+  || fail "clicking an Android apps notification does not bring the opened window to the front"
 for component in android com.android.permissioncontroller com.android.packageinstaller com.google.android.gms; do
   grep -Fxq 'Icon=org.kernora.android' "$android/applications/waydroid.$component.desktop" \
     || fail "Android's $component windows have no Kernora icon"

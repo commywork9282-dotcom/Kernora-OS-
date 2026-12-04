@@ -4357,3 +4357,23 @@ msgstr "Средняя"
 msgctxt "contrast level"
 msgid "High"
 msgstr "Высокая"
+
+#: apps/settings/qml/pages/AndroidPage.qml
+msgid "Registered. Google can take a few minutes to accept it."
+msgstr "Готово. Google принимает регистрацию несколько минут."
+
+#: apps/settings/qml/pages/AndroidPage.qml
+msgid "Your code is %1. After you press Register on Google's page, come back and press Done."
+msgstr "Ваш код: %1. Нажмите «Зарегистрировать» на странице Google, затем вернитесь сюда и нажмите «Готово»."
+
+#: apps/settings/qml/pages/AndroidPage.qml
+msgid "Open again"
+msgstr "Открыть снова"
+
+#: apps/settings/qml/pages/AndroidPage.qml
+msgid "Done"
+msgstr "Готово"
+
+#: apps/settings/qml/pages/AndroidPage.qml
+msgid "You're signed in."
+msgstr "Вы вошли в аккаунт."

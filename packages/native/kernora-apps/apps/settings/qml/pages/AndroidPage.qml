@@ -45,6 +45,10 @@ SettingsPage {
     readonly property real bytesTotal: Number(info.bytes_total || 0)
     readonly property bool setupStage: busy && (status === "installing" || status === "downloading" || status === "unpacking")
     readonly property bool googleSignedIn: Number(info.google_accounts || 0) > 0
+    readonly property string googleId: info.google_id || ""
+    readonly property bool googleRegistered: googleId.length > 0 && String(registeredId.value) === googleId
+    readonly property bool googleShown: googleId.length > 0 && String(shownId.value) === googleId
+    property bool googleWorking: false
     readonly property bool needsWayland: info.display === "x11"
     readonly property var userApps: Android.apps.filter(app => app.package !== page.store)
 
@@ -103,8 +107,51 @@ SettingsPage {
     }
 
     function openStore(): void {
-        Android.launch(page.store);
+        const at = Number(registeredAt.value || 0);
+        if (!page.google || page.googleSignedIn || !page.googleRegistered || at <= 0) {
+            Android.launch(page.store);
+            return;
+        }
+        Process.run("systemctl", ["--user", "show", "--timestamp=unix", "-p", "ActiveState", "-p", "ExecMainStartTimestamp",
+                                  "kernora-android.service"], (code, output) => {
+            const started = output.match(/ExecMainStartTimestamp=@(\d+)/);
+            if (!/ActiveState=active/.test(output) || !started || Number(started[1]) >= at + 600) {
+                Android.launch(page.store);
+                return;
+            }
+            Process.run("systemctl", ["--user", "stop", "kernora-android.service"], () => Android.launch(page.store));
+        });
     }
+
+    function registerWithGoogle(): void {
+        if (page.googleId.length > 0) {
+            Android.copyText(page.googleId);
+            Process.openUrl("https://www.google.com/android/uncertified");
+            shownId.value = page.googleId;
+            page.notify(i18n("Code copied. Paste it on Google's page."));
+            return;
+        }
+        page.googleWorking = true;
+        Process.run("/usr/libexec/kernora-android-session", ["--google"], () => {
+            page.refresh(() => {
+                page.googleWorking = false;
+                if (page.googleId.length > 0) {
+                    page.registerWithGoogle();
+                } else {
+                    page.notify(i18n("The code isn't ready yet. Try again in a minute."));
+                }
+            });
+        });
+    }
+
+    function markRegistered(): void {
+        registeredAt.value = String(Math.floor(Date.now() / 1000));
+        registeredId.value = page.googleId;
+    }
+
+    ConfigEntry { id: registeredId; file: "kernorarc"; group: "Android"; key: "googleRegistered"; defaultValue: "" }
+    ConfigEntry { id: registeredAt; file: "kernorarc"; group: "Android"; key: "googleRegisteredAt"; defaultValue: "0" }
+    ConfigEntry { id: shownId; file: "kernorarc"; group: "Android"; key: "googleCodeShown"; defaultValue: "" }
 
     Component.onCompleted: refresh()
 
@@ -371,16 +418,66 @@ SettingsPage {
 
     Group {
         title: i18n("Finish setting up Google Play")
-        visible: page.ready && !page.busy && page.google && !page.googleSignedIn && !page.needsWayland
+        note: i18n("Google asks to register computers that run Android apps. You only do this once.")
+        visible: page.ready && !page.busy && page.google && !page.needsWayland && !(page.googleSignedIn && page.googleRegistered)
 
         ListItem {
-            title: i18n("Sign in to Google Play")
-            subtitle: i18n("Open Google Play and sign in with your Google account.")
+            title: i18n("Register this computer")
+            subtitle: {
+                if (page.googleWorking) {
+                    return i18n("Getting the code, this takes a minute the first time…");
+                }
+                if (page.googleRegistered) {
+                    return i18n("Registered. Google can take a few minutes to accept it.");
+                }
+                if (page.googleShown) {
+                    return i18n("Your code is %1. After you press Register on Google's page, come back and press Done.", page.googleId);
+                }
+                return i18n("Opens Google's page with the code copied. Paste it there and press Register.");
+            }
             maximumSubtitleLines: 3
             interactive: false
+            leading: Component {
+                Step {
+                    number: 1
+                    done: page.googleRegistered
+                }
+            }
+            trailing: Component {
+                Row {
+                    spacing: 8
+                    MButton {
+                        visible: page.googleShown && !page.googleRegistered
+                        variant: "text"
+                        text: i18n("Open again")
+                        onClicked: page.registerWithGoogle()
+                    }
+                    MButton {
+                        enabled: !page.googleWorking
+                        variant: page.googleRegistered ? "text" : "filled"
+                        text: page.googleRegistered ? i18n("Again") : (page.googleShown ? i18n("Done") : i18n("Register"))
+                        onClicked: page.googleShown && !page.googleRegistered ? page.markRegistered() : page.registerWithGoogle()
+                    }
+                }
+            }
+        }
+        ListItem {
+            title: i18n("Sign in to Google Play")
+            subtitle: page.googleSignedIn ? i18n("You're signed in.")
+                    : page.googleRegistered ? i18n("Google can take a few minutes to accept the code. If Google Play says this device isn't certified, wait a little and try again.")
+                    : i18n("Open Google Play and sign in with your Google account.")
+            maximumSubtitleLines: 3
+            interactive: false
+            leading: Component {
+                Step {
+                    number: 2
+                    done: page.googleSignedIn
+                }
+            }
             trailing: Component {
                 MButton {
-                    variant: "filled"
+                    visible: !page.googleSignedIn
+                    variant: page.googleRegistered ? "filled" : "tonal"
                     text: i18n("Open")
                     onClicked: page.openStore()
                 }
@@ -479,6 +576,30 @@ SettingsPage {
             iconStyle: "plain"
             destructive: true
             onClicked: removeDialog.open()
+        }
+    }
+
+    component Step: Rectangle {
+        id: step
+        property int number
+        property bool done
+        implicitWidth: 32
+        implicitHeight: 32
+        radius: 16
+        color: done ? M3.primary : M3.secondaryContainer
+        MText {
+            anchors.centerIn: parent
+            visible: !step.done
+            role: "labelLarge"
+            text: step.number
+            color: M3.secondaryContainerContent
+        }
+        MIcon {
+            anchors.centerIn: parent
+            visible: step.done
+            size: 20
+            source: "checkmark"
+            color: M3.primaryContent
         }
     }
 
