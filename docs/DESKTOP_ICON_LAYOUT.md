@@ -44,3 +44,31 @@ on a reserved cell, and saving.
 
 Shipped in `kernora-desktop` / `kernora-calamares` 1.4.29 and `kernora-apps`
 1.1.36 (What's New entry `2026-10-13-9`), and it's in the Oct 14 ISO.
+
+## Shortcuts moving after a reboot (1.4.90)
+
+A tester with a lot of widgets reported that shortcuts shuffled around after
+every reboot and the desktop got a scroll bar, with Firefox and Steam below
+the screen. I got the same thing in the VM.
+
+During login the panels slide in, so the icon grid changes height on every
+frame (857 → 745 px, cells 116 → 126 px tall). The old code pushed icons away
+from widgets on each of those frames and saved the result each time, so the
+saved places drifted a bit more with every login. On top of that, Plasma
+6.3.6's Positioner doesn't report a removed row when the last icon moves to
+an earlier cell, so the GridView count only ever went up (69 → 85 → 133 in
+the VM). That's the scroll bar.
+
+Now:
+
+- Pushing icons aside is display only. It always starts from the saved
+  places and waits until the grid hasn't changed size for 400 ms.
+- New places are saved only when you drop a widget (its edit mode ends) or
+  drag a shortcut yourself, like Android commits on drop.
+- Nothing is rearranged while a shortcut is being dragged.
+- If the GridView count gets ahead of the Positioner, the model is set again.
+
+Checked in the VM over several reboots: saved places stayed the same, the
+count stayed at the real number of rows, no scroll bar. Also checked moving
+a widget over shortcuts and back, dropping it, and dragging a shortcut, each
+followed by a reboot.

@@ -1,3 +1,18 @@
+kernora-desktop (1.4.90) UNRELEASED; urgency=medium
+
+  * Desktop shortcuts no longer move around after every reboot, and the
+    desktop no longer gets a scroll bar with shortcuts hidden below the
+    screen. While the panels loaded at login, the icon grid changed size
+    on every animation frame and the shortcuts were pushed away from the
+    widgets and saved again each time, so they drifted, and Plasma's
+    Positioner counted the moved last icon twice, which grew the grid
+    past the screen. Shortcuts are now only shown aside from widgets,
+    always from their saved places, once the grid has settled; the new
+    places are saved when you drop a widget or a shortcut, like on
+    Android, and the grid is resynced when Plasma's count runs ahead.
+
+ -- Kernora Developers <developers@kernora.invalid>  Thu, 03 Dec 2026 22:00:00 -0800
+
 kernora-desktop (1.4.89) UNRELEASED; urgency=medium
 
   * Fix the Home screen ignoring every click, and widgets refusing to

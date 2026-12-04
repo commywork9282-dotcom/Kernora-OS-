@@ -17,7 +17,7 @@ done
 version=$(dpkg-parsechangelog -l"$package_root/debian/changelog" -S Version)
 distribution=$(dpkg-parsechangelog \
   -l"$package_root/debian/changelog" -S Distribution)
-[[ "$version" == "1.4.89" ]] || fail "unexpected source version"
+[[ "$version" == "1.4.90" ]] || fail "unexpected source version"
 [[ "$distribution" == "UNRELEASED" ]] \
   || fail "development package must remain UNRELEASED"
 [[ "$(<"$package_root/debian/source/format")" == "3.0 (native)" ]] \
@@ -1725,6 +1725,14 @@ grep -Fq 'const insetX = cellWidth * 0.15;' "$data_root/folderview/IconPlacement
   && grep -Fq 'const candidate = cover[i] * 1000' "$data_root/folderview/IconPlacement.js" \
   && grep -Fq 'no off-screen icons while room is left' "$project_root/tests/desktop-icon-layout/placement.cjs" \
   || fail "desktop shortcuts can be pushed below the screen, which makes the desktop scroll"
+grep -Fq 'const origin = sorted ? current[source] : home[source];' "$data_root/folderview/KernoraIconLayout.qml" \
+  && grep -Fq 'positioner.move(moves.length > 0 ? moves : [first, first], save);' "$data_root/folderview/KernoraIconLayout.qml" \
+  && grep -Fq 'const save = commit && !sorted;' "$data_root/folderview/KernoraIconLayout.qml" \
+  && grep -Fq 'interval: 400' "$data_root/folderview/KernoraIconLayout.qml" \
+  && grep -Fq '|| directory.dragging || grid.cellWidth <= 0' "$data_root/folderview/KernoraIconLayout.qml" \
+  && grep -Fq 'grid.count <= positioner.rowCount()' "$data_root/folderview/KernoraIconLayout.qml" \
+  && grep -Fq 'iconLayout.remember();' "$data_root/folderview/FolderView.qml" \
+  || fail "desktop shortcuts move and the desktop scrolls after every reboot"
 grep -Fq 'const outside = inside.x !== x || inside.y !== y;' "$data_root/folderview/FolderView.qml" \
   && grep -Fq 'const free = main.nearestFreeCell(layout, columns, rows, x, y);' "$data_root/folderview/FolderView.qml" \
   || fail "a widget past the edge of the screen stays there"

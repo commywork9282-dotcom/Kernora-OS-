@@ -2657,6 +2657,7 @@ FocusScope {
 
 
                     gridView.currentIndex = positioner.move(moves);
+                    iconLayout.remember();
                     gridView.forceLayout();
                 }
 
