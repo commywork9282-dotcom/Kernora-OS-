@@ -63,8 +63,7 @@ SystemInfo::SystemInfo(QObject *parent)
 
 QString SystemInfo::osBase() const
 {
-    const QString version = readText(QStringLiteral("/etc/debian_version"));
-    return version.isEmpty() ? QStringLiteral("Debian") : QStringLiteral("Debian %1").arg(version);
+    return readText(QStringLiteral("/etc/debian_version"));
 }
 
 QString SystemInfo::kernel() const

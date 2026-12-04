@@ -15,7 +15,7 @@ for dependency in dpkg-parsechangelog grep; do
 done
 
 version=$(dpkg-parsechangelog -l"$package_root/debian/changelog" -S Version)
-[[ "$version" == "1.1.99" ]] || fail "unexpected source version"
+[[ "$version" == "1.1.100" ]] || fail "unexpected source version"
 [[ "$(dpkg-parsechangelog -l"$package_root/debian/changelog" -S Distribution)" == "UNRELEASED" ]] \
   || fail "development package must remain UNRELEASED"
 [[ "$(<"$package_root/debian/source/format")" == "3.0 (native)" ]] || fail "wrong source format"
@@ -233,6 +233,10 @@ grep -Fq 'onClosing: retire()' "$package_root/apps/welcome/qml/Main.qml" \
   || fail "welcome does not leave after its first showing"
 grep -Fq 'readonly property string versionText: SystemInfo.osVersion' "$package_root/apps/settings/qml/pages/AboutPage.qml" \
   || fail "About still glues the codename onto the version"
+grep -Fq 'return readText(QStringLiteral("/etc/debian_version"));' "$package_root/src/system/systeminfo.cpp" \
+  && grep -Fq 'value: i18n("Debian %1", SystemInfo.osBase);' "$package_root/apps/settings/qml/pages/AboutPage.qml" \
+  && ! grep -Fq 'QStringLiteral("Debian %1")' "$package_root/src/system/systeminfo.cpp" \
+  || fail "About shows Debian twice under Based on"
 grep -Fq 'indeterminate: Updates.progress <= 0 || Updates.progress >= 100' "$package_root/apps/settings/qml/pages/UpdatesPage.qml" \
   || fail "the update bar flashes full while packagekit reports 100%"
 
