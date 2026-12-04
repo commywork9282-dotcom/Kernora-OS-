@@ -17,6 +17,9 @@ kernora-desktop (1.4.90) UNRELEASED; urgency=medium
     so Google Play sees the registration.
   * Clicking an Android apps notification brings Settings to the front
     even when it is already open behind other windows.
+  * External monitor brightness over DDC/CI works without permission
+    errors: the i2c-dev module loads at boot and the person signed in
+    gets access to the graphics card's I2C buses, like ddcutil sets up.
 
  -- Kernora Developers <developers@kernora.invalid>  Thu, 03 Dec 2026 22:00:00 -0800
 

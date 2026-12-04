@@ -167,6 +167,8 @@ data/drivers/kernora-drivers.service usr/lib/systemd/system
 data/drivers/kernora-drivers.timer usr/lib/systemd/system
 data/drivers/kernora-drivers@.service usr/lib/systemd/system
 data/drivers/org.kernora.drivers.policy usr/share/polkit-1/actions
+data/drivers/60-kernora-ddc.rules usr/lib/udev/rules.d
+data/drivers/kernora-ddc.conf usr/lib/modules-load.d
 data/android/kernora-android usr/libexec
 data/android/kernora-android-session usr/libexec
 data/android/kernora-android-fetch usr/libexec

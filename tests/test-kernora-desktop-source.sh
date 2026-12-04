@@ -186,6 +186,11 @@ grep -Fq 'OnActiveSec=90s' "$drivers/kernora-drivers.timer" \
   || fail "the driver check is not scheduled"
 grep -Fq '<annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/kernora-drivers</annotate>' "$drivers/org.kernora.drivers.policy" \
   || fail "Settings cannot run kernora-drivers"
+grep -Fxq 'SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", ATTRS{class}=="0x03*", TAG+="uaccess"' "$drivers/60-kernora-ddc.rules" \
+  && grep -Fxq 'i2c-dev' "$drivers/kernora-ddc.conf" \
+  && grep -Fxq 'data/drivers/60-kernora-ddc.rules usr/lib/udev/rules.d' "$package_root/debian/kernora-desktop.install" \
+  && grep -Fxq 'data/drivers/kernora-ddc.conf usr/lib/modules-load.d' "$package_root/debian/kernora-desktop.install" \
+  || fail "external monitor brightness over DDC/CI has no access to the I2C buses"
 [[ -x "$drivers/kernora-hardware" && -x "$drivers/kernora-driver-job" ]] \
   || fail "the hardware scanner or driver job is not executable"
 grep -Fq 'ExecStart=/usr/libexec/kernora-driver-job run' "$drivers/kernora-driver-job.service" \
