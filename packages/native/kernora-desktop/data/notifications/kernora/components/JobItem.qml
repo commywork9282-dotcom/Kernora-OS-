@@ -32,12 +32,12 @@ ColumnLayout {
 
     Notifications.FileInfo {
         id: fileInfo
-        url: jobItem.totalFiles === 1 ? modelInterface.jobDetails.effectiveDestUrl : ""
+        url: jobItem.totalFiles === 1 ? modelInterface.jobDetails?.effectiveDestUrl ?? "" : ""
     }
 
     Notifications.FileInfo {
         id: folderInfo
-        url: jobItem.totalFiles !== 1 ? modelInterface.jobDetails.effectiveDestUrl : ""
+        url: jobItem.totalFiles !== 1 ? modelInterface.jobDetails?.effectiveDestUrl ?? "" : ""
     }
 
     RowLayout {
@@ -53,8 +53,8 @@ ColumnLayout {
             value: modelInterface.percentage / 100
             indeterminate: visible && Window.window && Window.window.visible && modelInterface.percentage < 1
                            && modelInterface.jobState === NotificationManager.Notifications.JobStateRunning
-                           && (modelInterface.jobDetails.processedBytes === 0 || modelInterface.jobDetails.totalBytes === 0)
-                           && modelInterface.jobDetails.processedFiles === 0
+                           && (modelInterface.jobDetails?.processedBytes === 0 || modelInterface.jobDetails?.totalBytes === 0)
+                           && modelInterface.jobDetails?.processedFiles === 0
         }
 
         MText {
@@ -102,7 +102,7 @@ ColumnLayout {
         variant: "text"
         icon: checked ? "arrow-up" : "arrow-down"
         text: i18ndc("plasma_applet_org.kde.plasma.notifications", "Hides/expands item details", "Details")
-        visible: modelInterface.jobDetails && modelInterface.jobDetails.hasDetails
+        visible: !!modelInterface.jobDetails?.hasDetails
         onClicked: checked = !checked
     }
 
@@ -121,11 +121,12 @@ ColumnLayout {
         id: fileActionsRow
         Layout.fillWidth: true
         spacing: 8
-        visible: modelInterface.jobDetails.effectiveDestUrl.toString() !== "" && !fileInfo.error
+        visible: (modelInterface.jobDetails?.effectiveDestUrl ?? "").toString() !== "" && !fileInfo.error
 
         MButton {
             id: openButton
-            Layout.maximumWidth: fileActionsRow.width - otherFileActionsButton.width - fileActionsRow.spacing
+            Layout.fillWidth: true
+            Layout.maximumWidth: implicitWidth
             variant: "tonal"
             text: i18nd("plasma_applet_org.kde.plasma.notifications", "Open")
             onClicked: {
@@ -139,10 +140,10 @@ ColumnLayout {
 
             states: [
                 State {
-                    when: modelInterface.jobDetails && modelInterface.jobDetails.totalFiles !== 1
+                    when: !!modelInterface.jobDetails && modelInterface.jobDetails.totalFiles !== 1
                     PropertyChanges {
                         target: openButton
-                        text: i18nd("plasma_applet_org.kde.plasma.notifications", "Open Containing Folder")
+                        text: i18nd("kernora-notifications", "Open folder")
                         icon: "folder-open"
                     }
                 },
@@ -177,7 +178,7 @@ ColumnLayout {
 
             Notifications.FileMenu {
                 id: otherFileActionsMenu
-                url: modelInterface.jobDetails.effectiveDestUrl
+                url: modelInterface.jobDetails?.effectiveDestUrl ?? ""
                 onActionTriggered: action => modelInterface.fileActionInvoked(action)
             }
         }

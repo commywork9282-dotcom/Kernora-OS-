@@ -24,8 +24,25 @@ kernora-desktop (1.4.90) UNRELEASED; urgency=medium
     opens the folder again. The popup closed before Wayland handed out
     the window activation token, so the folder never opened; it now goes
     through the same KIO launcher that already opened single files.
+  * The progress ring around the notification bell during a copy or
+    archive job is round and smooth, and the bell sits exactly in its
+    middle: the ring was drawn by the curve renderer, which left it
+    blocky at this size, and the smaller bell was placed half a pixel
+    off. With the shade open the progress is drawn in the bell's colour
+    instead of disappearing into the filled circle, and the gaps between
+    the progress and the track are really visible.
+  * Pop-ups no longer stay on screen under the open notification shade
+    or come back after it closes, and notifications that arrive while
+    it is open only go to the list, like on Android. A running copy or
+    archive job is minimised the same way and keeps its progress in the
+    shade.
+  * A finished copy or archive job shows a short "Open folder" button
+    with the menu button next to it: the long button pushed the menu
+    button out of the card.
+  * Fixed errors in the log when a copy or archive job was cancelled or
+    finished.
 
- -- Kernora Developers <developers@kernora.invalid>  Thu, 03 Dec 2026 22:00:00 -0800
+ -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 04:00:00 -0800
 
 kernora-desktop (1.4.89) UNRELEASED; urgency=medium
 

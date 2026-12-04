@@ -148,6 +148,34 @@ QtObject {
     }
     onObstructingDialogChanged: repositionTimer.start()
 
+    readonly property bool shadeOpen: plasmoidItem ? plasmoidItem.expanded : false
+    onShadeOpenChanged: {
+        if (shadeOpen) {
+            expirePopups();
+        }
+    }
+
+    function expirePopups() {
+        const popups = [];
+        for (let i = 0; i < popupInstantiator.count; ++i) {
+            const popup = popupInstantiator.objectAt(i);
+            if (popup) {
+                popups.push(popup);
+            }
+        }
+        popups.reverse().forEach(popup => hidePopup(popup));
+    }
+
+    function hidePopup(popup) {
+        const modelInterface = popup.modelInterface;
+        if (modelInterface.notificationType === NotificationManager.Notifications.JobType
+                && modelInterface.jobState !== NotificationManager.Notifications.JobStateStopped) {
+            modelInterface.dismissClicked();
+        } else {
+            popup.expired();
+        }
+    }
+
     property int popupWidth: 360
     property int popupEdgeDistance: 12
     property int popupSpacing: 8
@@ -353,7 +381,7 @@ QtObject {
                 }
             }
 
-            popup.visible = visible;
+            popup.visible = visible && !globals.shadeOpen;
         }
     }
 
@@ -583,11 +611,15 @@ QtObject {
                 }
 
                 popupNotificationsModel.stopTimeout(popupNotificationsModel.index(index, 0));
+
+                if (globals.shadeOpen) {
+                    Qt.callLater(() => globals.hidePopup(popup));
+                }
             }
         }
         onObjectAdded: (index, object) => {
             positionPopups();
-            object.visible = true;
+            object.visible = !globals.shadeOpen;
         }
         onObjectRemoved: (index, object) => {
             var notificationId = object.notificationId

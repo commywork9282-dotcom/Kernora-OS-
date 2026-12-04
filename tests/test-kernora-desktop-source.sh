@@ -193,7 +193,7 @@ grep -Fxq 'SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", ATTRS{class}=="0x03*", TA
   || fail "external monitor brightness over DDC/CI has no access to the I2C buses"
 
 jobitem="$package_root/data/notifications/kernora/components/JobItem.qml"
-grep -Fq 'url: jobItem.totalFiles !== 1 ? modelInterface.jobDetails.effectiveDestUrl : ""' "$jobitem" \
+grep -Fq 'url: jobItem.totalFiles !== 1 ? modelInterface.jobDetails?.effectiveDestUrl ?? "" : ""' "$jobitem" \
   && grep -Fq 'folderInfo.openAction.trigger();' "$jobitem" \
   && grep -Fq 'modelInterface.fileActionInvoked(folderInfo.openAction);' "$jobitem" \
   || fail "Open Containing Folder in job popups is lost when the popup closes"
@@ -1795,6 +1795,20 @@ grep -Fq 'readonly property bool bar: Plasmoid.location === PlasmaCore.Types.Top
   && grep -Fq 'silentModel.clear(NotificationManager.Notifications.ClearExpired);' "$data_root/notifications/main.qml" \
   && grep -Fq 'msgid "Silent"' "$package_root/data/shell/po/kernora-notifications.ru.po" \
   || fail "the status bar's notification panel does not look like Googlebook"
+notif_root="$data_root/notifications/kernora"
+grep -Fq 'readonly property bool shadeOpen: plasmoidItem ? plasmoidItem.expanded : false' "$notif_root/global/Globals.qml" \
+  && grep -Fq 'popup.visible = visible && !globals.shadeOpen;' "$notif_root/global/Globals.qml" \
+  && grep -Fq 'modelInterface.dismissClicked();' "$notif_root/global/Globals.qml" \
+  && grep -Fq 'Layout.maximumWidth: implicitWidth' "$notif_root/components/JobItem.qml" \
+  && grep -Fq 'visible: !!modelInterface.jobDetails?.hasDetails' "$notif_root/components/JobItem.qml" \
+  && grep -Fq 'msgstr "Открыть папку"' "$package_root/data/shell/po/kernora-notifications.ru.po" \
+  || fail "notification pop-ups stay under the open shade or job cards break"
+grep -Fq 'ctx.arc(cx, cy, r, start, start + span, false);' "$notif_root/CompactRepresentation.qml" \
+  && grep -Fq 'readonly property color arcColor: root.expanded ? compactRoot.ink : M3.primary' "$notif_root/CompactRepresentation.qml" \
+  && grep -Fq 'anchors.fill: container' "$notif_root/CompactRepresentation.qml" \
+  && ! grep -Fq 'PathAngleArc' "$notif_root/CompactRepresentation.qml" \
+  && grep -Fq 'ctx.translate(width / 2 - root.bodyWidth * s / 2, height / 2 - root.iconHeight / 2);' "$notif_root/NotificationBell.qml" \
+  || fail "the job progress ring around the bell is not round or not centred"
 grep -Fq 'role: Monitor.MediaRole.Camera' "$package_root/data/shell/shade/contents/ui/StatusChip.qml" \
   && grep -Fq 'filters: [{ role: "VirtualStream", value: false }]' "$package_root/data/shell/shade/contents/ui/StatusChip.qml" \
   && grep -Fq 'source: "kernora-bar-mic"' "$package_root/data/shell/shade/contents/ui/StatusChip.qml" \

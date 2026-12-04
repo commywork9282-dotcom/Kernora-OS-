@@ -20,3 +20,6 @@ msgstr "Беззвучные"
 
 msgid "You're all caught up"
 msgstr "Вы всё просмотрели"
+
+msgid "Open folder"
+msgstr "Открыть папку"

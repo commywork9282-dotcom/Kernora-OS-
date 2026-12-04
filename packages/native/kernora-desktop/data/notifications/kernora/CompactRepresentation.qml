@@ -6,7 +6,6 @@
 
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Shapes
 import QtQuick.Window
 
 import org.kde.plasma.core as PlasmaCore
@@ -73,20 +72,21 @@ MouseArea {
         }
     }
 
-    Shape {
+    Canvas {
         id: ring
         anchors.fill: container
         visible: compactRoot.jobsCount > 0
-        preferredRendererType: Shape.CurveRenderer
+        renderStrategy: Canvas.Cooperative
 
         readonly property real stroke: 3
         readonly property real r: width / 2 - stroke / 2 - 1
         readonly property bool indeterminate: compactRoot.jobsPercentage <= 0
-        readonly property real sweep: indeterminate ? 90 : 360 * compactRoot.jobsPercentage / 100
-        readonly property real gap: sweep > 0 && sweep < 360 ? 24 : 0
+        readonly property real sweep: indeterminate ? 90 : Math.min(360, 360 * compactRoot.jobsPercentage / 100)
+        readonly property real gap: 2
+        readonly property color arcColor: root.expanded ? compactRoot.ink : M3.primary
+        readonly property color trackColor: root.expanded ? Qt.alpha(compactRoot.ink, 0.3) : M3.secondaryContainer
 
         property real spin: 0
-        rotation: indeterminate ? spin : 0
         NumberAnimation on spin {
             running: ring.visible && ring.indeterminate
             from: 0
@@ -95,32 +95,40 @@ MouseArea {
             loops: Animation.Infinite
         }
 
-        ShapePath {
-            strokeColor: M3.secondaryContainer
-            strokeWidth: ring.stroke
-            fillColor: "transparent"
-            capStyle: ShapePath.RoundCap
-            PathAngleArc {
-                centerX: ring.width / 2
-                centerY: ring.height / 2
-                radiusX: ring.r
-                radiusY: ring.r
-                startAngle: -90 + ring.sweep + ring.gap / 2
-                sweepAngle: Math.max(0, 360 - ring.sweep - ring.gap)
+        onSpinChanged: requestPaint()
+        onSweepChanged: requestPaint()
+        onArcColorChanged: requestPaint()
+        onTrackColorChanged: requestPaint()
+        onVisibleChanged: requestPaint()
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+
+        onPaint: {
+            const ctx = getContext("2d");
+            ctx.reset();
+            if (r <= stroke) {
+                return;
             }
-        }
-        ShapePath {
-            strokeColor: M3.primary
-            strokeWidth: ring.stroke
-            fillColor: "transparent"
-            capStyle: ShapePath.RoundCap
-            PathAngleArc {
-                centerX: ring.width / 2
-                centerY: ring.height / 2
-                radiusX: ring.r
-                radiusY: ring.r
-                startAngle: -90
-                sweepAngle: ring.sweep
+            const cx = width / 2;
+            const cy = height / 2;
+            const start = (indeterminate ? spin : 0) * Math.PI / 180 - Math.PI / 2;
+            const span = sweep * Math.PI / 180;
+            const cut = (stroke + gap) / r;
+            ctx.lineWidth = stroke;
+            ctx.lineCap = "round";
+
+            const rest = 2 * Math.PI - span - 2 * cut;
+            if (span < 2 * Math.PI && rest > 0) {
+                ctx.strokeStyle = trackColor;
+                ctx.beginPath();
+                ctx.arc(cx, cy, r, start + span + cut, start + span + cut + rest, false);
+                ctx.stroke();
+            }
+            if (span > 0) {
+                ctx.strokeStyle = arcColor;
+                ctx.beginPath();
+                ctx.arc(cx, cy, r, start, start + span, false);
+                ctx.stroke();
             }
         }
     }
@@ -128,8 +136,7 @@ MouseArea {
     NotificationBell {
         id: barBell
         visible: compactRoot.bar && !compactRoot.inhibited
-        x: Math.round(container.x + (container.width - width) / 2)
-        y: Math.round(container.y + (container.height - height) / 2)
+        anchors.fill: container
         iconHeight: compactRoot.jobsCount > 0 ? 12 : 16
         unread: compactRoot.unreadCount > 0
         tintDot: root.expanded

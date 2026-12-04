@@ -14,7 +14,8 @@ Item {
     property bool tintDot: false
     property real iconHeight: 16
 
-    readonly property real viewportWidth: unread ? 13.23 : 12.21
+    readonly property real bodyWidth: 12.21
+    readonly property real viewportWidth: unread ? 13.23 : bodyWidth
     readonly property real viewportHeight: 16.23
 
     readonly property string bellPath: "M0.834,13.708C0.598,13.708 0.396,13.632 0.229,13.479C0.077,13.313 0,13.118 0,12.896C0,12.66 0.077,12.465 0.229,12.313C0.396,12.146 0.591,12.063 0.813,12.063H0.959V7.167C0.959,5.931 1.334,4.847 2.084,3.917C2.848,2.972 3.834,2.382 5.042,2.146V1.062C5.042,0.771 5.146,0.521 5.354,0.312C5.563,0.104 5.813,-0 6.104,-0C6.396,-0 6.646,0.104 6.854,0.312C7.063,0.521 7.167,0.771 7.167,1.062V2.146C8.375,2.382 9.354,2.972 10.104,3.917C10.868,4.847 11.25,5.931 11.25,7.167V12.063H11.396C11.618,12.063 11.806,12.146 11.959,12.313C12.125,12.465 12.209,12.653 12.209,12.875C12.209,13.111 12.125,13.313 11.959,13.479C11.806,13.632 11.618,13.708 11.396,13.708H0.834ZM6.104,16.229C5.674,16.229 5.306,16.083 5,15.792C4.709,15.486 4.563,15.125 4.563,14.708H7.646C7.646,15.139 7.493,15.5 7.188,15.792C6.882,16.083 6.521,16.229 6.104,16.229Z"
@@ -27,19 +28,20 @@ Item {
     onUnreadChanged: canvas.requestPaint()
     onColorChanged: canvas.requestPaint()
     onTintDotChanged: canvas.requestPaint()
+    onIconHeightChanged: canvas.requestPaint()
 
     Canvas {
         id: canvas
-        width: root.implicitWidth
-        height: root.implicitHeight
+        anchors.fill: parent
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
 
         onPaint: {
             const ctx = getContext("2d");
             ctx.reset();
-            const s = height / root.viewportHeight;
+            const s = root.iconHeight / root.viewportHeight;
             ctx.save();
+            ctx.translate(width / 2 - root.bodyWidth * s / 2, height / 2 - root.iconHeight / 2);
             ctx.scale(s, s);
             ctx.fillStyle = root.color;
             ctx.path = root.unread ? root.basePath : root.bellPath;
