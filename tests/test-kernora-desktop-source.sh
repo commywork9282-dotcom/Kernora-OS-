@@ -17,7 +17,7 @@ done
 version=$(dpkg-parsechangelog -l"$package_root/debian/changelog" -S Version)
 distribution=$(dpkg-parsechangelog \
   -l"$package_root/debian/changelog" -S Distribution)
-[[ "$version" == "1.4.92" ]] || fail "unexpected source version"
+[[ "$version" == "1.4.93" ]] || fail "unexpected source version"
 [[ "$distribution" == "UNRELEASED" ]] \
   || fail "development package must remain UNRELEASED"
 [[ "$(<"$package_root/debian/source/format")" == "3.0 (native)" ]] \
@@ -2364,9 +2364,10 @@ grep -Fq '"lock_24px.svg": ("lock", "onSurface")' "$package_root/tools/gen-greet
   || fail "the swipe hint has no icon or translation"
 grep -Fq 'leave.start();' "$package_root/data/sddm-theme/kernora/Main.qml" \
   && grep -Fq 'return (offset + Date.now() / 1000 / loop) % 1;' "$package_root/data/sddm-theme/kernora/Main.qml" \
-  && grep -Fq 'onFinished: Qt.quit()' "$package_root/data/lockscreen/LockScreen.qml" \
-  && ! grep -Fq 'Qt.quit();' "$package_root/data/lockscreen/LockScreen.qml" \
-  || fail "login and lock screens do not slide away on success"
+  || fail "the login screen does not slide away on success"
+grep -Pzq 'function unlock\(\): void \{\n\s*Qt\.quit\(\);\n\s*\}' "$package_root/data/lockscreen/LockScreen.qml" \
+  && ! grep -Fq 'id: leave' "$package_root/data/lockscreen/LockScreen.qml" \
+  || fail "the lock screen does not leave the unlock fade to KWin"
 grep -Fxq 'data/greeter/kernora-splash-wallpaper usr/libexec' "$package_root/debian/kernora-desktop.install" \
   && grep -Fq '/usr/libexec/kernora-splash-wallpaper || true' "$package_root/data/greeter/kernora-greeter-background" \
   && grep -Fq '/usr/libexec/kernora-splash-wallpaper || true' "$package_root/debian/kernora-desktop.postinst" \

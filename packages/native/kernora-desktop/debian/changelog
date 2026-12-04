@@ -1,3 +1,10 @@
+kernora-desktop (1.4.93) UNRELEASED; urgency=medium
+
+  * Unlocking looks like on a Pixel with Android 17: the lock screen fades
+    out at once and the windows behind it rise into place.
+
+ -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
+
 kernora-desktop (1.4.92) UNRELEASED; urgency=medium
 
   * Notification icons in the status bar, like on a Pixel: right after the

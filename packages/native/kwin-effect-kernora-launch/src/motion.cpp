@@ -99,6 +99,12 @@ const Curve &alphaOut()
     return curve;
 }
 
+const Curve &touchResponse()
+{
+    static const Curve curve = Curve::bezier(0.3, 0, 0.1, 1);
+    return curve;
+}
+
 }
 
 qreal accelerate(qreal t)

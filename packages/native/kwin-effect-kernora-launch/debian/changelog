@@ -1,3 +1,11 @@
+kwin-effect-kernora-launch (1.0.2) UNRELEASED; urgency=medium
+
+  * Unlocking works like on a Pixel with Android 17: the lock screen fades
+    away and the open windows rise into place from slightly smaller.
+  * The lock screen fades in when the computer locks.
+
+ -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
+
 kwin-effect-kernora-launch (1.0.1) UNRELEASED; urgency=medium
 
   * Apps the effect never animates (Screenshot, Spectacle, app groups)

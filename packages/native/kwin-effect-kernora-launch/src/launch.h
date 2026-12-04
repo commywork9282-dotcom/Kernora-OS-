@@ -37,16 +37,21 @@ struct Motion
         Minimize,
         Appear,
         Disappear,
+        LockIn,
+        LockOut,
+        Unlock,
     };
 
     Kind kind = Kind::Appear;
     bool started = false;
     bool done = false;
+    bool waiting = false;
     std::chrono::milliseconds start{0};
     qreal elapsed = 0;
 
     QRectF icon;
     QRectF frame;
+    QRectF screen;
     qreal startRadius = 0;
     int tracking = 1;
     bool floating = true;
@@ -135,6 +140,9 @@ private:
     void windowClosed(KWin::EffectWindow *w);
     void windowDataChanged(KWin::EffectWindow *w, int role);
     void minimizedChanged(KWin::EffectWindow *w);
+    void screenLockingChanged(bool locked);
+    bool lockWindowAdded(KWin::EffectWindow *w);
+    bool lockWindowClosed(KWin::EffectWindow *w);
     void watch(KWin::EffectWindow *w);
     void rememberIcons();
     QRectF iconOf(KWin::EffectWindow *w) const;
@@ -168,6 +176,8 @@ private:
     void stepClose(Motion &motion);
     void stepAppear(KWin::EffectWindow *w, Motion &motion);
     void stepDisappear(Motion &motion);
+    void stepLock(KWin::EffectWindow *w, Motion &motion);
+    void stepUnlock(KWin::EffectWindow *w, Motion &motion);
     void handOver(Motion &motion, const QRectF &frame) const;
 
     std::unique_ptr<KWin::GLShader> m_shader;

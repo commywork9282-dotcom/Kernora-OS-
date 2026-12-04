@@ -51,23 +51,9 @@ Item {
     }
 
     property bool passwordless: false
-    property real exit: 0
 
     function unlock(): void {
-        if (!leave.running) {
-            leave.start();
-        }
-    }
-
-    NumberAnimation {
-        id: leave
-        target: root
-        property: "exit"
-        to: 1
-        duration: 220
-        easing.type: Easing.Bezier
-        easing.bezierCurve: [0.3, 0.0, 0.8, 0.15, 1.0, 1.0]
-        onFinished: Qt.quit()
+        Qt.quit();
     }
 
     Connections {
@@ -174,7 +160,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         color: M3.darkScheme.surface
-        opacity: (0.3 + 0.25 * lockScreen.reveal) * (1 - root.exit)
+        opacity: 0.3 + 0.25 * lockScreen.reveal
     }
 
     MouseArea {
@@ -243,8 +229,6 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: dragging ? Qt.ClosedHandCursor : uiVisible || hinting ? Qt.ArrowCursor : Qt.BlankCursor
-        opacity: 1 - root.exit
-        transform: Translate { y: -72 * root.exit }
         onPressed: mouse => {
             pressY = mouse.y;
             lastY = mouse.y;

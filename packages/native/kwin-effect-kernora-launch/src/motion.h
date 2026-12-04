@@ -31,6 +31,7 @@ const Curve &standardAccelerate();
 const Curve &splashIcon();
 const Curve &splashMask();
 const Curve &alphaOut();
+const Curve &touchResponse();
 }
 
 qreal accelerate(qreal t);

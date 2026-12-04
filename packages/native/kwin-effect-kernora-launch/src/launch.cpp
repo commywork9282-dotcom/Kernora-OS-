@@ -55,6 +55,14 @@ static constexpr qreal kDisappearDuration = 200;
 static constexpr qreal kDisappearAlpha = 100;
 static constexpr qreal kDisappearScale = 0.95;
 static constexpr qreal kDisappearOffset = 36;
+static constexpr qreal kUnlockDelay = 67;
+static constexpr qreal kUnlockDuration = 300;
+static constexpr qreal kUnlockScale = 0.95;
+static constexpr qreal kUnlockShift = 0.05;
+static constexpr qreal kUnlockPivot = 0.66;
+static constexpr qreal kLockOutDuration = 200;
+static constexpr qreal kLockInDuration = 250;
+static constexpr int kLockHold = 1000;
 static constexpr qreal kWindowAlphaEnd = 0.85;
 static constexpr qreal kIconAlphaEnd = 0.9;
 static constexpr qreal kShadowFade = 100;
@@ -265,6 +273,7 @@ LaunchEffect::LaunchEffect()
     connect(KWin::effects, &KWin::EffectsHandler::windowAdded, this, &LaunchEffect::windowAdded);
     connect(KWin::effects, &KWin::EffectsHandler::windowClosed, this, &LaunchEffect::windowClosed);
     connect(KWin::effects, &KWin::EffectsHandler::windowDataChanged, this, &LaunchEffect::windowDataChanged);
+    connect(KWin::effects, &KWin::EffectsHandler::screenLockingChanged, this, &LaunchEffect::screenLockingChanged);
     connect(KWin::effects, &KWin::EffectsHandler::windowActivated, this, &LaunchEffect::rememberIcons);
     connect(KWin::effects, &KWin::EffectsHandler::windowDeleted, this, [this](KWin::EffectWindow *w) {
         m_icons.remove(w);
@@ -809,6 +818,9 @@ void LaunchEffect::startSprings(KWin::EffectWindow *w, Motion &motion)
 
 void LaunchEffect::windowAdded(KWin::EffectWindow *w)
 {
+    if (lockWindowAdded(w)) {
+        return;
+    }
     watch(w);
     learnOpened(w);
     if (!m_shader || KWin::effects->activeFullScreenEffect() || !animates(w) || !w->isVisible()) {
@@ -862,6 +874,9 @@ void LaunchEffect::windowAdded(KWin::EffectWindow *w)
 
 void LaunchEffect::windowClosed(KWin::EffectWindow *w)
 {
+    if (lockWindowClosed(w)) {
+        return;
+    }
     learnLast(w);
     const void *grab = w->data(KWin::WindowClosedGrabRole).value<void *>();
     if (grab && grab != this) {
@@ -924,6 +939,106 @@ void LaunchEffect::minimizedChanged(KWin::EffectWindow *w)
     }
 }
 
+bool LaunchEffect::lockWindowAdded(KWin::EffectWindow *w)
+{
+    if (!w->isLockScreen()) {
+        return false;
+    }
+    KWin::effects->makeOpenGLContextCurrent();
+    for (auto it = m_motions.begin(); it != m_motions.end();) {
+        if (it->second.kind == Motion::Kind::LockOut || it->second.kind == Motion::Kind::Unlock) {
+            release(it->first, it->second);
+            it = m_motions.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    m_speed = KWin::effects->animationTimeFactor();
+    if (!m_shader || m_speed <= 0 || !w->isVisible()) {
+        return true;
+    }
+    const void *grab = w->data(KWin::WindowAddedGrabRole).value<void *>();
+    if (grab && grab != this) {
+        return true;
+    }
+    w->setData(KWin::WindowAddedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
+    begin(w, Motion::Kind::LockIn);
+    return true;
+}
+
+bool LaunchEffect::lockWindowClosed(KWin::EffectWindow *w)
+{
+    if (!w->isLockScreen()) {
+        return false;
+    }
+    const void *grab = w->data(KWin::WindowClosedGrabRole).value<void *>();
+    if (grab && grab != this) {
+        return true;
+    }
+    KWin::effects->makeOpenGLContextCurrent();
+    m_speed = KWin::effects->animationTimeFactor();
+    if (!m_shader || m_speed <= 0 || !w->isVisible()) {
+        if (const auto it = m_motions.find(w); it != m_motions.end()) {
+            release(w, it->second);
+            m_motions.erase(it);
+        }
+        return true;
+    }
+    w->setData(KWin::WindowClosedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
+    Motion &motion = begin(w, Motion::Kind::LockOut);
+    motion.deletedRef = KWin::EffectWindowDeletedRef(w);
+    motion.waiting = KWin::effects->isScreenLocked();
+    if (motion.waiting) {
+        QTimer::singleShot(kLockHold, this, [this]() {
+            for (auto &entry : m_motions) {
+                if (entry.second.kind == Motion::Kind::LockOut) {
+                    entry.second.waiting = false;
+                }
+            }
+            KWin::effects->addRepaintFull();
+        });
+    }
+    return true;
+}
+
+void LaunchEffect::screenLockingChanged(bool locked)
+{
+    KWin::effects->makeOpenGLContextCurrent();
+    for (auto it = m_motions.begin(); it != m_motions.end();) {
+        Motion &motion = it->second;
+        if (motion.kind == Motion::Kind::LockOut) {
+            motion.waiting = false;
+        }
+        if (motion.kind == Motion::Kind::Unlock && locked) {
+            release(it->first, motion);
+            it = m_motions.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (locked) {
+        return;
+    }
+    m_speed = KWin::effects->animationTimeFactor();
+    if (!m_shader || m_speed <= 0 || KWin::effects->activeFullScreenEffect()) {
+        return;
+    }
+    const auto windows = KWin::effects->stackingOrder();
+    for (KWin::EffectWindow *w : windows) {
+        if (w->isDeleted() || w->isLockScreen() || w->isDesktop() || !w->isVisible() || m_motions.contains(w)) {
+            continue;
+        }
+        const bool dock = w->isDock();
+        if (!dock && !animates(w)) {
+            continue;
+        }
+        Motion &motion = begin(w, Motion::Kind::Unlock);
+        motion.screen = KWin::effects->clientArea(KWin::ScreenArea, w);
+        motion.floating = !dock;
+    }
+    KWin::effects->addRepaintFull();
+}
+
 void LaunchEffect::windowDataChanged(KWin::EffectWindow *w, int role)
 {
     if (role != KWin::WindowAddedGrabRole && role != KWin::WindowClosedGrabRole) {
@@ -943,7 +1058,7 @@ void LaunchEffect::prePaintScreen(KWin::ScreenPrePaintData &data, std::chrono::m
 {
     const qreal speed = std::max(0.01, m_speed);
     for (auto &[w, motion] : m_motions) {
-        if (!motion.started) {
+        if (!motion.started || motion.waiting) {
             motion.started = true;
             motion.start = presentTime;
         }
@@ -1183,6 +1298,13 @@ void LaunchEffect::step(KWin::EffectWindow *w, Motion &motion)
     case Motion::Kind::Disappear:
         stepDisappear(motion);
         break;
+    case Motion::Kind::LockIn:
+    case Motion::Kind::LockOut:
+        stepLock(w, motion);
+        break;
+    case Motion::Kind::Unlock:
+        stepUnlock(w, motion);
+        break;
     }
 }
 
@@ -1351,6 +1473,45 @@ void LaunchEffect::stepDisappear(Motion &motion)
     motion.windowAlpha = 1 - progress(motion.elapsed, 0, kDisappearAlpha);
     motion.layerAlpha = 0;
     motion.done = motion.elapsed >= kDisappearDuration;
+}
+
+void LaunchEffect::stepLock(KWin::EffectWindow *w, Motion &motion)
+{
+    const QRectF frame = w->frameGeometry();
+    motion.scale = 1;
+    motion.origin = frame.topLeft();
+    motion.crop = QRectF(QPointF(0, 0), frame.size());
+    motion.radius = 0;
+    motion.shadow = 1;
+    motion.layerAlpha = 0;
+    if (motion.kind == Motion::Kind::LockIn) {
+        motion.windowAlpha = progress(motion.elapsed, 0, kLockInDuration);
+        motion.done = motion.elapsed >= kLockInDuration;
+    } else {
+        motion.windowAlpha = motion.waiting ? 1 : 1 - progress(motion.elapsed, 0, kLockOutDuration);
+        motion.done = !motion.waiting && motion.elapsed >= kLockOutDuration;
+    }
+}
+
+void LaunchEffect::stepUnlock(KWin::EffectWindow *w, Motion &motion)
+{
+    const QRectF frame = w->frameGeometry();
+    const qreal q = Curves::touchResponse().at(progress(motion.elapsed, kUnlockDelay, kUnlockDuration));
+    motion.crop = QRectF(QPointF(0, 0), frame.size());
+    motion.radius = 0;
+    motion.shadow = 1;
+    motion.layerAlpha = 0;
+    motion.windowAlpha = q;
+    if (motion.floating) {
+        const QPointF pivot(motion.screen.center().x(), motion.screen.top() + motion.screen.height() * kUnlockPivot);
+        const QPointF shifted(frame.left(), frame.top() + motion.screen.height() * kUnlockShift * (1 - q));
+        motion.scale = lerp(kUnlockScale, 1, q);
+        motion.origin = pivot + (shifted - pivot) * motion.scale;
+    } else {
+        motion.scale = 1;
+        motion.origin = frame.topLeft();
+    }
+    motion.done = motion.elapsed >= kUnlockDelay + kUnlockDuration;
 }
 
 }
