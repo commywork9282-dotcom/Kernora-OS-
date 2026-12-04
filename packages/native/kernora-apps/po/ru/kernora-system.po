@@ -314,3 +314,28 @@ msgstr "Инструменты"
 msgctxt "@title name of a group of apps"
 msgid "Apps"
 msgstr "Приложения"
+
+msgctxt "@title job"
+msgid "Extracting"
+msgstr "Распаковка"
+
+msgctxt "@title job"
+msgid "Compressing"
+msgstr "Сжатие в ZIP"
+
+msgctxt "The source of a file operation"
+msgid "Source"
+msgstr "Источник"
+
+msgctxt "The destination of a file operation"
+msgid "Destination"
+msgstr "Назначение"
+
+msgid "Couldn't extract “%1”."
+msgstr "Не удалось распаковать «%1»."
+
+msgid "Couldn't compress the files."
+msgstr "Не удалось сжать файлы."
+
+msgid "Couldn't start working with the archive."
+msgstr "Не удалось начать работу с архивом."

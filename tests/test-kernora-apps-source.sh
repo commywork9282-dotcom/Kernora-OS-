@@ -482,4 +482,20 @@ grep -Fxq 'ExecStart=/usr/libexec/kernora-setup-apply --early' "$unit" \
   && grep -Fq "if (d.wallpaperPlugin === '%1') { continue; }" "$package_root/src/setupapply/main.cpp" \
   && grep -Fq 'Q_INVOKABLE void setStyle(const QString &colour, bool dark' "$package_root/src/system/appearance.h" \
   || fail "the style from setup is not applied before the desktop starts"
+archive="$package_root/src/archive/main.cpp"
+grep -Fq 'add_subdirectory(src/archive)' "$package_root/CMakeLists.txt" \
+  && grep -Fq 'KF6::JobWidgets' "$package_root/src/archive/CMakeLists.txt" \
+  && grep -Fq 'install(TARGETS kernora-files-archive DESTINATION libexec)' "$package_root/src/archive/CMakeLists.txt" \
+  && grep -Fq 'libkf6jobwidgets-dev' "$package_root/debian/control" \
+  && grep -Fq 'setCapabilities(Killable | Suspendable);' "$archive" \
+  && grep -Fq 'tracker->registerJob(job);' "$archive" \
+  && grep -Fq 'QStringLiteral("/proc/%1/io")' "$archive" \
+  && grep -Fq 'folder.removeRecursively();' "$archive" \
+  && grep -Fq 'QStringLiteral("/usr/libexec/kernora-files-archive")' "$package_root/src/system/files.cpp" \
+  && grep -Fq 'QProcess::startDetached(QStringLiteral("systemd-run"), unit + arguments)' "$package_root/src/system/files.cpp" \
+  && ! grep -Fq 'process->start(QStringLiteral("bsdtar")' "$package_root/src/system/files.cpp" \
+  && grep -Fq 'SLOT(archiveFinished(QString,bool,QString))' "$package_root/src/system/files.cpp" \
+  && grep -Fq '} else if (String(app.folder) === from) {' "$package_root/apps/files/qml/Main.qml" \
+  && grep -Fq 'msgstr "Распаковка"' "$package_root/po/ru/kernora-system.po" \
+  || fail "Files does not extract and compress in the background with progress"
 printf 'kernora-apps source test: OK\n'

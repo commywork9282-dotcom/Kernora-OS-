@@ -22,7 +22,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
     Core Gui Qml Quick QuickControls2 QuickWidgets Widgets DBus Network Svg)
 find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS
-    Archive Config CoreAddons DBusAddons I18n KIO Notifications Service WindowSystem)
+    Archive Config CoreAddons DBusAddons I18n JobWidgets KIO Notifications Service WindowSystem)
 find_package(KF6Screen REQUIRED)
 find_package(PackageKitQt6 REQUIRED)
 find_package(Plasma REQUIRED)
@@ -42,6 +42,7 @@ add_subdirectory(src/settingsrunner)
 add_subdirectory(src/terminal)
 add_subdirectory(src/setupapply)
 add_subdirectory(src/uninstall)
+add_subdirectory(src/archive)
 
 set(KERNORA_APPS settings files welcome editor photos player calculator screenshot store share taskmanager drivers apkinstaller appsplash androiddialog appgroup wallpaper)
 foreach(app ${KERNORA_APPS})

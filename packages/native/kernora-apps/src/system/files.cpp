@@ -406,6 +406,29 @@ bool Files::isArchive(const QUrl &url) const
     return types.contains(mimeType(url));
 }
 
+void Files::startArchiveJob(const QStringList &arguments, const QString &target, const QJSValue &callback)
+{
+    if (!m_watchingArchives) {
+        m_watchingArchives = QDBusConnection::sessionBus().connect(QString(), QStringLiteral("/org/kernora/Archive"),
+                                                                   QStringLiteral("org.kernora.Archive"), QStringLiteral("Finished"), this,
+                                                                   SLOT(archiveFinished(QString,bool,QString)));
+    }
+    m_archiveJobs.insert(target, callback);
+    const QString helper = QStringLiteral("/usr/libexec/kernora-files-archive");
+    const QStringList unit{QStringLiteral("--user"), QStringLiteral("--collect"), QStringLiteral("--quiet"), QStringLiteral("--"), helper};
+    if (!QProcess::startDetached(QStringLiteral("systemd-run"), unit + arguments) && !QProcess::startDetached(helper, arguments)) {
+        m_archiveJobs.remove(target);
+        report(callback, false, i18n("Couldn't start working with the archive."));
+    }
+}
+
+void Files::archiveFinished(const QString &target, bool ok, const QString &message)
+{
+    if (m_archiveJobs.contains(target)) {
+        report(m_archiveJobs.take(target), ok, ok ? target : message);
+    }
+}
+
 void Files::compress(const QList<QUrl> &urls, const QJSValue &callback)
 {
     if (urls.isEmpty()) {
@@ -416,16 +439,11 @@ void Files::compress(const QList<QUrl> &urls, const QJSValue &callback)
     const QString base = urls.size() == 1 ? first.completeBaseName().isEmpty() ? first.fileName() : first.completeBaseName()
                                           : i18nc("name of an archive of several files", "Archive");
     const QString target = uniqueName(QUrl::fromLocalFile(folder), base + QStringLiteral(".zip"));
-    QStringList arguments{QStringLiteral("-a"), QStringLiteral("-c"), QStringLiteral("-f"), target, QStringLiteral("-C"), folder, QStringLiteral("--")};
+    QStringList arguments{QStringLiteral("compress"), target, folder};
     for (const QUrl &url : urls) {
         arguments.append(QFileInfo(url.toLocalFile()).fileName());
     }
-    auto *process = new QProcess(this);
-    connect(process, &QProcess::finished, this, [this, process, callback](int code) {
-        report(callback, code == 0, QString::fromUtf8(process->readAllStandardError()));
-        process->deleteLater();
-    });
-    process->start(QStringLiteral("bsdtar"), arguments);
+    startArchiveJob(arguments, target, callback);
 }
 
 void Files::extract(const QUrl &archive, const QJSValue &callback)
@@ -444,12 +462,7 @@ void Files::extract(const QUrl &archive, const QJSValue &callback)
     }
     const QString target = uniqueName(QUrl::fromLocalFile(file.absolutePath()), base);
     QDir().mkpath(target);
-    auto *process = new QProcess(this);
-    connect(process, &QProcess::finished, this, [this, process, callback, target](int code) {
-        report(callback, code == 0, code == 0 ? target : QString::fromUtf8(process->readAllStandardError()));
-        process->deleteLater();
-    });
-    process->start(QStringLiteral("bsdtar"), {QStringLiteral("-x"), QStringLiteral("-f"), file.absoluteFilePath(), QStringLiteral("-C"), target});
+    startArchiveJob({QStringLiteral("extract"), file.absoluteFilePath(), target}, target, callback);
 }
 
 QUrl Files::standardFolder(const QString &name) const

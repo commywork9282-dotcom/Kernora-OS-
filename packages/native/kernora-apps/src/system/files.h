@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QHash>
 #include <QJSValue>
 #include <QObject>
 #include <QUrl>
@@ -61,6 +62,13 @@ public:
     Q_INVOKABLE QVariantList wallpapers() const;
     Q_INVOKABLE QString wallpaperPicture(const QString &image, bool dark) const;
 
+private Q_SLOTS:
+    void archiveFinished(const QString &target, bool ok, const QString &message);
+
 private:
     void report(const QJSValue &callback, bool ok, const QString &message = QString());
+    void startArchiveJob(const QStringList &arguments, const QString &target, const QJSValue &callback);
+
+    QHash<QString, QJSValue> m_archiveJobs;
+    bool m_watchingArchives = false;
 };

@@ -11,6 +11,11 @@ kernora-apps (1.1.100) UNRELEASED; urgency=medium
     again. Sign in to Google Play restarts Android first while Google
     may still be accepting the code, so Google Play checks the device
     again instead of saying it isn't certified.
+  * Files: extracting an archive and compressing to ZIP run in the
+    background with progress in the notifications, Pause and Cancel,
+    and keep going after Files is closed. Cancel removes the half-made
+    folder or ZIP. Files still opens the new folder if you stayed where
+    the archive is.
 
  -- Kernora Developers <developers@kernora.invalid>  Thu, 03 Dec 2026 22:10:00 -0800
 

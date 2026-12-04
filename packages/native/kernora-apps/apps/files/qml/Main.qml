@@ -1334,13 +1334,16 @@ AppWindow {
         title: i18n("Extract “%1”?", decodeURIComponent(url.split("/").pop()))
         text: i18n("The contents go into a new folder next to the archive.")
         acceptText: i18n("Extract")
-        onAccepted: Files.extract(url, (ok, message) => {
-            if (ok) {
-                app.go("file://" + message.split("/").map(encodeURIComponent).join("/"));
-            } else {
-                app.report(ok, message);
-            }
-        })
+        onAccepted: {
+            const from = String(app.folder);
+            Files.extract(url, (ok, message) => {
+                if (!ok) {
+                    app.report(ok, message);
+                } else if (String(app.folder) === from) {
+                    app.go("file://" + message.split("/").map(encodeURIComponent).join("/"));
+                }
+            });
+        }
     }
 
     Dialog {

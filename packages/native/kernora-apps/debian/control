@@ -16,6 +16,7 @@ Build-Depends:
  libkf6coreaddons-dev,
  libkf6dbusaddons-dev,
  libkf6i18n-dev,
+ libkf6jobwidgets-dev,
  libkf6kio-dev,
  libkf6notifications-dev,
  libkf6service-dev,
