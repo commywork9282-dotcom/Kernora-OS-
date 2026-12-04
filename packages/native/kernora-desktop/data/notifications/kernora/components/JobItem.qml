@@ -35,6 +35,11 @@ ColumnLayout {
         url: jobItem.totalFiles === 1 ? modelInterface.jobDetails.effectiveDestUrl : ""
     }
 
+    Notifications.FileInfo {
+        id: folderInfo
+        url: jobItem.totalFiles !== 1 ? modelInterface.jobDetails.effectiveDestUrl : ""
+    }
+
     RowLayout {
         id: progressRow
         Layout.fillWidth: true
@@ -123,7 +128,14 @@ ColumnLayout {
             Layout.maximumWidth: fileActionsRow.width - otherFileActionsButton.width - fileActionsRow.spacing
             variant: "tonal"
             text: i18nd("plasma_applet_org.kde.plasma.notifications", "Open")
-            onClicked: modelInterface.openUrl(modelInterface.jobDetails.effectiveDestUrl)
+            onClicked: {
+                if (folderInfo.openAction) {
+                    folderInfo.openAction.trigger();
+                    modelInterface.fileActionInvoked(folderInfo.openAction);
+                } else {
+                    modelInterface.openUrl(modelInterface.jobDetails.effectiveDestUrl);
+                }
+            }
 
             states: [
                 State {

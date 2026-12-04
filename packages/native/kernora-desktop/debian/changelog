@@ -20,6 +20,10 @@ kernora-desktop (1.4.90) UNRELEASED; urgency=medium
   * External monitor brightness over DDC/CI works without permission
     errors: the i2c-dev module loads at boot and the person signed in
     gets access to the graphics card's I2C buses, like ddcutil sets up.
+  * Open Containing Folder in a finished copy or archive notification
+    opens the folder again. The popup closed before Wayland handed out
+    the window activation token, so the folder never opened; it now goes
+    through the same KIO launcher that already opened single files.
 
  -- Kernora Developers <developers@kernora.invalid>  Thu, 03 Dec 2026 22:00:00 -0800
 

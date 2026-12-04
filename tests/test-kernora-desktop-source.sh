@@ -191,6 +191,12 @@ grep -Fxq 'SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", ATTRS{class}=="0x03*", TA
   && grep -Fxq 'data/drivers/60-kernora-ddc.rules usr/lib/udev/rules.d' "$package_root/debian/kernora-desktop.install" \
   && grep -Fxq 'data/drivers/kernora-ddc.conf usr/lib/modules-load.d' "$package_root/debian/kernora-desktop.install" \
   || fail "external monitor brightness over DDC/CI has no access to the I2C buses"
+
+jobitem="$package_root/data/notifications/kernora/components/JobItem.qml"
+grep -Fq 'url: jobItem.totalFiles !== 1 ? modelInterface.jobDetails.effectiveDestUrl : ""' "$jobitem" \
+  && grep -Fq 'folderInfo.openAction.trigger();' "$jobitem" \
+  && grep -Fq 'modelInterface.fileActionInvoked(folderInfo.openAction);' "$jobitem" \
+  || fail "Open Containing Folder in job popups is lost when the popup closes"
 [[ -x "$drivers/kernora-hardware" && -x "$drivers/kernora-driver-job" ]] \
   || fail "the hardware scanner or driver job is not executable"
 grep -Fq 'ExecStart=/usr/libexec/kernora-driver-job run' "$drivers/kernora-driver-job.service" \
