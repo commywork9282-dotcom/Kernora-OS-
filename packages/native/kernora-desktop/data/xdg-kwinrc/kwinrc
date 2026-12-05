@@ -39,3 +39,4 @@ kernoralaunchEnabled=true
 overviewEnabled=false
 scaleEnabled=false
 squashEnabled=false
+startupfeedbackEnabled=false

@@ -17,7 +17,7 @@ done
 version=$(dpkg-parsechangelog -l"$package_root/debian/changelog" -S Version)
 distribution=$(dpkg-parsechangelog \
   -l"$package_root/debian/changelog" -S Distribution)
-[[ "$version" == "1.4.90" ]] || fail "unexpected source version"
+[[ "$version" == "1.4.91" ]] || fail "unexpected source version"
 [[ "$distribution" == "UNRELEASED" ]] \
   || fail "development package must remain UNRELEASED"
 [[ "$(<"$package_root/debian/source/format")" == "3.0 (native)" ]] \
@@ -2724,4 +2724,7 @@ grep -Fq 'blur.enabled = Qt.binding(() => root.visible && sheet.frost > 0);' "$p
   || fail "quick settings blur lags the moving sheet or its tiles drift"
 grep -Fq 'return shape("panelShape", "square")' "$package_root/data/panel/kernora-panel-layout" \
   || fail "the layout migration keeps a rounded floating taskbar"
+grep -Fxq 'startupfeedbackEnabled=false' "$package_root/data/xdg-kwinrc/kwinrc" \
+  && grep -Fxq 'BusyCursor=false' "$package_root/data/xdg-klaunchrc/klaunchrc" \
+  || fail "a starting app still puts its icon next to the pointer"
 printf 'kernora-desktop source test: OK\n'

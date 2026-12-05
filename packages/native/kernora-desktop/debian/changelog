@@ -1,3 +1,11 @@
+kernora-desktop (1.4.91) UNRELEASED; urgency=medium
+
+  * The app icon next to the pointer while an app starts is gone for good:
+    KWin's startup feedback effect is now off, so an old busy cursor
+    setting in the home folder can no longer bring it back.
+
+ -- Kernora Developers <developers@kernora.invalid>  Sat, 05 Dec 2026 14:00:00 -0800
+
 kernora-desktop (1.4.90) UNRELEASED; urgency=medium
 
   * Desktop shortcuts no longer move around after every reboot, and the
