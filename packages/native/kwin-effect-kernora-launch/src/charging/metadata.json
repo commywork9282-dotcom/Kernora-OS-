@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Category": "Appearance",
+        "Description": "A ripple rises from the bottom of the screen when the charger is plugged in, like on a Pixel",
+        "Description[ru]": "При подключении зарядки снизу экрана расходится волна, как на Pixel",
+        "EnabledByDefault": true,
+        "License": "GPL",
+        "Name": "Pixel charging ripple",
+        "Name[ru]": "Волна зарядки как на Pixel"
+    }
+}

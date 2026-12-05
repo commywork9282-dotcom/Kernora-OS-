@@ -51,9 +51,45 @@ Item {
     }
 
     property bool passwordless: false
+    property int said: 0
+    property string guess
+    property string lastGuess
+    property bool queued: false
+    readonly property bool busy: authenticator.graceLocked || graceLockTimer.running
+    readonly property string primaryLine: said === 1 ? i18nd("kernora-ui", "Wrong password. Try again.") : i18nd("kernora-ui", "Enter password")
+    readonly property string secondaryLine: said === 2 ? i18nd("kernora-ui", "Already tried that password. Try another.")
+        : root.notification ? root.notification
+        : capsLock.locked ? root.tr("Caps Lock is on") : ""
 
     function unlock(): void {
         Qt.quit();
+    }
+
+    function say(kind: int): void {
+        root.said = kind;
+        saidTimer.restart();
+    }
+
+    function submit(text: string): void {
+        if (root.passwordless) {
+            root.unlock();
+            return;
+        }
+        if (text.length === 0 || root.guess.length > 0) {
+            return;
+        }
+        if (text === root.lastGuess) {
+            root.say(2);
+            bouncer.text = "";
+            return;
+        }
+        if (root.busy) {
+            root.queued = true;
+            return;
+        }
+        root.queued = false;
+        root.guess = text;
+        authenticator.respond(text);
     }
 
     Connections {
@@ -62,18 +98,17 @@ Item {
             if (kind != 0) {
                 return;
             }
-            root.handleMessage(root.tr("Unlocking failed"));
+            root.lastGuess = root.guess;
+            root.guess = "";
+            root.say(1);
             graceLockTimer.restart();
-            notificationRemoveTimer.restart();
-            shake.restart();
-            echo.shake();
+            bouncer.text = "";
         }
         function onSucceeded() {
             if (authenticator.hadPrompt) {
                 root.unlock();
             } else {
                 root.passwordless = true;
-                unlockButton.forceActiveFocus();
             }
         }
         function onInfoMessageChanged() {
@@ -86,13 +121,17 @@ Item {
             root.handleMessage(authenticator.prompt);
         }
         function onPromptForSecretChanged(msg) {
-            password.forceActiveFocus();
+            bouncer.focusInput();
+            if (root.queued && !root.busy) {
+                root.submit(bouncer.text);
+            }
         }
     }
 
     onClearPassword: {
-        password.text = "";
-        password.forceActiveFocus();
+        root.queued = false;
+        bouncer.text = "";
+        bouncer.focusInput();
     }
 
     SessionManagement {
@@ -118,10 +157,12 @@ Item {
     Timer {
         id: graceLockTimer
         interval: 3000
-        onTriggered: {
-            root.clearPassword();
-            authenticator.startAuthenticating();
-        }
+        onTriggered: authenticator.startAuthenticating()
+    }
+    Timer {
+        id: saidTimer
+        interval: 2000
+        onTriggered: root.said = 0
     }
 
     readonly property bool ownBackground: typeof wallpaper === "undefined" || !wallpaper
@@ -151,16 +192,21 @@ Item {
     MultiEffect {
         anchors.fill: parent
         source: root.ownBackground ? scene : (typeof wallpaper !== "undefined" ? wallpaper : null)
-        visible: source !== null && lockScreen.reveal > 0.01
+        visible: source !== null && bouncer.backdropOpacity > 0.01
         autoPaddingEnabled: false
         blurEnabled: true
         blurMax: 64
-        blur: lockScreen.reveal
+        blur: bouncer.backdropOpacity
     }
     Rectangle {
         anchors.fill: parent
         color: M3.darkScheme.surface
-        opacity: 0.3 + 0.25 * lockScreen.reveal
+        opacity: 0.3 * (1 - bouncer.backdropOpacity)
+    }
+    Rectangle {
+        anchors.fill: parent
+        color: M3.scrim
+        opacity: 0.32 * bouncer.backdropOpacity
     }
 
     MouseArea {
@@ -168,10 +214,14 @@ Item {
 
         property bool uiVisible: false
         readonly property color wallpaperInk: M3.darkScheme.surfaceContent
-        readonly property bool blockUI: password.text.length > 0 || root.passwordless
+        readonly property bool blockUI: bouncer.text.length > 0 || root.passwordless
         readonly property real reveal: Math.max(0, Math.min(1, revealSpring.value))
+        readonly property real lift: Math.max(reveal, 0.08 * peekSpring.value)
+        readonly property real lockFade: Math.max(0, 1 - lift / 0.3)
+        readonly property real lockRise: Math.min(1, lift / 0.3)
         readonly property real travel: Math.max(240, height * 0.4)
         property bool dragging: false
+        property bool flinging: false
         property bool hinting: false
         property string shortcutMessage: ""
         property real pressY: 0
@@ -181,10 +231,24 @@ Item {
         property real flick: 0
 
         function settle(open: bool, velocity: real): void {
+            flinging = true;
             if (open !== uiVisible) {
                 uiVisible = open;
             }
+            flinging = false;
+            sweep.stop();
             revealSpring.animateTo(open ? 1 : 0, velocity);
+            if (open && root.passwordless) {
+                root.unlock();
+            }
+        }
+
+        function move(open: bool): void {
+            revealSpring.stop();
+            sweep.stop();
+            sweep.to = open ? 1 : 0;
+            sweep.duration = Math.max(1, Math.round((open ? 250 : 500) * M3.motionScale));
+            sweep.start();
             if (open && root.passwordless) {
                 root.unlock();
             }
@@ -192,7 +256,7 @@ Item {
 
         function endPeek(): void {
             if (!uiVisible && !dragging) {
-                revealSpring.animateTo(0, 0);
+                peekSpring.animateTo(0, 0);
             }
         }
 
@@ -210,11 +274,32 @@ Item {
             response: 0.42
         }
 
+        MSpring {
+            id: peekSpring
+            dampingRatio: 0.82
+            response: 0.42
+        }
+
+        NumberAnimation {
+            id: sweep
+            target: revealSpring
+            property: "value"
+            easing.type: Easing.Bezier
+            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+            onFinished: revealSpring.jumpTo(to)
+        }
+
         SequentialAnimation {
             id: nudge
-            ScriptAction { script: revealSpring.animateTo(0.08, 0) }
+            ScriptAction { script: peekSpring.animateTo(1, 0) }
             PauseAnimation { duration: 180 }
             ScriptAction { script: lockScreen.endPeek() }
+        }
+
+        onRevealChanged: {
+            if (reveal <= 0 && !uiVisible && !dragging) {
+                bouncer.reset();
+            }
         }
 
         Timer {
@@ -248,6 +333,9 @@ Item {
             if (!dragging && Math.abs(distance) > 8) {
                 dragging = true;
                 nudge.stop();
+                sweep.stop();
+                revealSpring.stop();
+                peekSpring.animateTo(0, 0);
             }
             if (dragging) {
                 revealSpring.jumpTo(Math.max(0, Math.min(1, pressReveal + distance / travel)));
@@ -259,7 +347,11 @@ Item {
         }
         onReleased: {
             if (!dragging) {
-                settle(true, 0);
+                if (uiVisible) {
+                    move(true);
+                } else {
+                    uiVisible = true;
+                }
                 return;
             }
             dragging = false;
@@ -274,6 +366,7 @@ Item {
                 return;
             }
             const delta = wheel.pixelDelta.y !== 0 ? wheel.pixelDelta.y : wheel.angleDelta.y / 2;
+            sweep.stop();
             revealSpring.jumpTo(Math.max(0, Math.min(1, reveal + Math.abs(delta) / travel)));
             wheelSettle.restart();
         }
@@ -284,7 +377,7 @@ Item {
         }
         Component.onCompleted: {
             revealSpring.jumpTo(uiVisible ? 1 : 0);
-            password.forceActiveFocus();
+            bouncer.focusInput();
         }
         onUiVisibleChanged: {
             if (blockUI) {
@@ -292,10 +385,10 @@ Item {
             } else if (uiVisible) {
                 fadeoutTimer.restart();
             }
-            if (!dragging) {
-                revealSpring.animateTo(uiVisible ? 1 : 0);
+            if (!dragging && !flinging) {
+                move(uiVisible);
             }
-            password.forceActiveFocus();
+            bouncer.focusInput();
             authenticator.startAuthenticating();
         }
         onBlockUIChanged: {
@@ -309,7 +402,6 @@ Item {
         Keys.onEscapePressed: {
             if (uiVisible) {
                 uiVisible = false;
-                root.clearPassword();
             }
         }
         Keys.onPressed: event => {
@@ -425,7 +517,7 @@ Item {
         readonly property string clockFace: MClockStyle.validFace(clockStore.style)
         readonly property bool clockBoard: clockFace === "weather" && clockStore.large
         readonly property var skyNow: MClockStyle.weather(weatherStore.nowTemperature, weatherStore.nowCode, weatherStore.nowDay, weatherStore.nowTime)
-        readonly property real clockFade: Math.max(0, 1 - 2 * reveal)
+        readonly property real clockFade: lockFade
         MClock {
             visible: lockScreen.clockBoard && opacity > 0
             x: 28
@@ -433,6 +525,7 @@ Item {
             width: parent.width * (1 - lockScreen.split / 2) - 56
             height: parent.height - 28 - 48 - 56 - 24
             opacity: lockScreen.clockFade
+            transform: Translate { y: -48 * lockScreen.lockRise }
             face: "weather"
             now: lockScreen.now
             ticking: false
@@ -449,8 +542,7 @@ Item {
             y: clockStore.large ? Math.max(24, (parent.height - lockSpace - height) / 2) : 28
             spacing: 0
             opacity: lockScreen.clockFade
-            scale: 1 - 0.08 * lockScreen.reveal
-            transformOrigin: clockStore.large ? Item.Center : Item.TopLeft
+            transform: Translate { y: -48 * lockScreen.lockRise }
             RowLayout {
                 Layout.alignment: clockStore.large ? Qt.AlignHCenter : Qt.AlignLeft
                 spacing: 12
@@ -497,6 +589,7 @@ Item {
             y: parent.height - 120
             visible: lockScreen.shelfMode && lockScreen.clockBoard
             opacity: lockScreen.clockFade
+            transform: Translate { y: -72 * lockScreen.lockRise }
             notes: lockScreen.shownNotes
             ink: lockScreen.wallpaperInk
         }
@@ -574,7 +667,8 @@ Item {
             property string kind
             property bool active: false
             property bool held: false
-            property real shake: 0
+            property real cycle: 0
+            readonly property real shake: cycle > 0 && cycle < 1 ? -4 + 8 * Math.sin(2 * Math.PI * 3 * cycle) : 0
             property real fade: 1
             property bool available: false
             readonly property bool known: kind === "dnd" || kind === "mute"
@@ -645,12 +739,14 @@ Item {
                 easing.type: Easing.Bezier
                 easing.bezierCurve: M3.easingStandard
             }
-            SequentialAnimation {
+            NumberAnimation {
                 id: shakeAnimation
-                loops: 3
-                NumberAnimation { target: shortcut; property: "shake"; to: -4; duration: 24 }
-                NumberAnimation { target: shortcut; property: "shake"; to: 4; duration: 47 }
-                NumberAnimation { target: shortcut; property: "shake"; to: 0; duration: 24 }
+                target: shortcut
+                property: "cycle"
+                from: 0
+                to: 1
+                duration: Math.max(1, Math.round(285 * M3.motionScale))
+                onFinished: shortcut.cycle = 0
             }
 
             MouseArea {
@@ -695,7 +791,7 @@ Item {
             y: parent.height - 32 - height
             kind: shortcutStore.start
             available: shortcutService.registered
-            fade: Math.max(0, 1 - 2.5 * lockScreen.reveal)
+            fade: lockScreen.lockFade
             onTooShort: lockScreen.shortcutHint()
         }
         Shortcut {
@@ -703,7 +799,7 @@ Item {
             y: parent.height - 32 - height
             kind: shortcutStore.end
             available: shortcutService.registered
-            fade: Math.max(0, 1 - 2.5 * lockScreen.reveal)
+            fade: lockScreen.lockFade
             onTooShort: lockScreen.shortcutHint()
         }
 
@@ -720,8 +816,9 @@ Item {
             x: parent.width / 2 + (parent.width / 2 - width) / 2
             y: 72
             height: Math.max(0, floor - y)
-            opacity: lockScreen.split * Math.max(0, 1 - 2.5 * lockScreen.reveal)
+            opacity: lockScreen.split * lockScreen.lockFade
             visible: opacity > 0
+            transform: Translate { y: -72 * lockScreen.lockRise }
 
             Column {
                 id: noteColumn
@@ -847,14 +944,21 @@ Item {
             }
         }
 
-        KernoraMediaControls {
-            id: media
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 24
-            opacity: active ? 1 : 0
+        Item {
+            anchors.fill: parent
+            opacity: lockScreen.lockFade
             visible: opacity > 0
-            Behavior on opacity { NumberAnimation { duration: M3.durationMedium4 } }
+            transform: Translate { y: -72 * lockScreen.lockRise }
+
+            KernoraMediaControls {
+                id: media
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 24
+                opacity: active ? 1 : 0
+                visible: opacity > 0
+                Behavior on opacity { NumberAnimation { duration: M3.durationMedium4 } }
+            }
         }
 
         Column {
@@ -862,9 +966,9 @@ Item {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: media.active ? 24 + media.height + 24 : 48
             spacing: 12
-            opacity: Math.max(0, 1 - 2.5 * lockScreen.reveal)
+            opacity: lockScreen.lockFade
             visible: opacity > 0
-            transform: Translate { y: -lockScreen.travel * 0.5 * lockScreen.reveal }
+            transform: Translate { y: -lockScreen.travel * 0.5 * lockScreen.lift }
 
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -891,239 +995,47 @@ Item {
             }
         }
 
-        Rectangle {
-            id: card
-            readonly property bool shown: lockScreen.reveal > 0.5
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: parent.height * 0.5 - height * 0.25 + (1 - lockScreen.reveal) * lockScreen.travel * 0.6
-            width: 400
-            height: cardColumn.implicitHeight + 64
-            radius: M3.classic ? M3.cornerDialog : 36
-            color: Qt.alpha(M3.surfaceContainer, 0.94)
-            opacity: Math.max(0, Math.min(1, (lockScreen.reveal - 0.25) / 0.55))
-
-            SequentialAnimation {
-                id: shake
-                NumberAnimation { target: card; property: "anchors.horizontalCenterOffset"; to: -14; duration: 50 }
-                NumberAnimation { target: card; property: "anchors.horizontalCenterOffset"; to: 14; duration: 80 }
-                NumberAnimation { target: card; property: "anchors.horizontalCenterOffset"; to: -8; duration: 70 }
-                NumberAnimation { target: card; property: "anchors.horizontalCenterOffset"; to: 0; duration: 60 }
-            }
-
-            ColumnLayout {
-                id: cardColumn
-                anchors.centerIn: parent
-                width: parent.width - 64
-                spacing: 14
-
-                Item {
-                    Layout.alignment: Qt.AlignHCenter
-                    implicitWidth: 104
-                    implicitHeight: 104
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: width / 2
-                        color: M3.primaryContainer
-                        Text {
-                            anchors.centerIn: parent
-                            visible: face.status !== Image.Ready
-                            text: kscreenlocker_userName.charAt(0).toUpperCase()
-                            color: M3.primaryContainerContent
-                            font.family: M3.typeface
-                            font.pixelSize: 44
-                            font.weight: Font.Medium
-                        }
-                    }
-                    Image {
-                        id: face
-                        anchors.fill: parent
-                        source: kscreenlocker_userImage !== ""
-                            ? "file://" + kscreenlocker_userImage.split("/").map(encodeURIComponent).join("/") : ""
-                        sourceSize: Qt.size(208, 208)
-                        fillMode: Image.PreserveAspectCrop
-                        visible: false
-                    }
-                    Rectangle {
-                        id: faceMask
-                        anchors.fill: parent
-                        radius: width / 2
-                        visible: false
-                        layer.enabled: true
-                    }
-                    MultiEffect {
-                        anchors.fill: parent
-                        source: face
-                        visible: face.status === Image.Ready
-                        maskEnabled: true
-                        maskSource: faceMask
-                        maskThresholdMin: 0.5
-                        maskSpreadAtMin: 1.0
-                    }
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter
-                    text: kscreenlocker_userName
-                    color: M3.surfaceContent
-                    font.family: M3.typeface
-                    font.pixelSize: 24
-                    elide: Text.ElideRight
-                    renderType: Text.QtRendering
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 6
-                    spacing: 10
-                    visible: !root.passwordless
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        implicitHeight: 56
-                        radius: M3.radius("field", 56)
-                        color: M3.surfaceContainerHighest
-                        border.width: password.activeFocus ? 2 : 0
-                        border.color: root.notification.length > 0 ? M3.error : M3.primary
-
-                        TextInput {
-                            id: password
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.leftMargin: 24
-                            anchors.rightMargin: 20
-                            anchors.verticalCenter: parent.verticalCenter
-                            echoMode: TextInput.NoEcho
-                            cursorDelegate: Item {}
-                            focus: true
-                            enabled: !authenticator.graceLocked && !graceLockTimer.running
-                            color: M3.surfaceContent
-                            selectionColor: M3.primaryContainer
-                            font.family: M3.typeface
-                            font.pixelSize: 18
-                            renderType: Text.QtRendering
-                            clip: true
-                            onAccepted: authenticator.respond(text)
-                            onTextChanged: notificationRemoveTimer.restart()
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                visible: password.text.length === 0
-                                text: root.tr("Password")
-                                color: M3.surfaceVariantContent
-                                font: password.font
-                            }
-                        }
-                        MShapeEcho {
-                            id: echo
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.leftMargin: 20
-                            anchors.rightMargin: 16
-                            anchors.verticalCenter: parent.verticalCenter
-                            count: password.text.length
-                            color: M3.primary
-                            size: 24
-                            spacing: 9
-                        }
-                    }
-                    Rectangle {
-                        implicitWidth: 56
-                        implicitHeight: 56
-                        radius: 28 - 12 * loginMorph.value
-                        color: M3.primary
-                        opacity: password.enabled ? 1 : 0.5
-                        MMorph { id: loginMorph; active: loginMouse.pressed && !M3.classic }
-                        MIcon {
-                            anchors.centerIn: parent
-                            size: 26
-                            source: "go-next"
-                            color: M3.primaryContent
-                        }
-                        MouseArea {
-                            id: loginMouse
-                            anchors.fill: parent
-                            enabled: card.shown
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: password.accepted()
-                        }
-                    }
-                }
-
-                Rectangle {
-                    id: unlockButton
-                    Layout.alignment: Qt.AlignHCenter
-                    visible: root.passwordless
-                    implicitWidth: unlockLabel.implicitWidth + 48
-                    implicitHeight: 48
-                    radius: M3.radius("button", 48)
-                    color: M3.primary
-                    activeFocusOnTab: true
-                    Keys.onReturnPressed: root.unlock()
-                    Keys.onEnterPressed: root.unlock()
-                    Text {
-                        id: unlockLabel
-                        anchors.centerIn: parent
-                        text: root.tr("Unlock")
-                        color: M3.primaryContent
-                        font.family: M3.typeface
-                        font.pixelSize: 15
-                        font.weight: Font.Medium
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        enabled: card.shown
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.unlock()
-                    }
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter
-                    visible: text.length > 0
-                    text: {
-                        const parts = [];
-                        if (capsLock.locked) {
-                            parts.push(root.tr("Caps Lock is on"));
-                        }
-                        if (root.notification) {
-                            parts.push(root.notification);
-                        }
-                        return parts.join(" • ");
-                    }
-                    color: root.notification.length > 0 ? M3.error : M3.surfaceVariantContent
-                    font.family: M3.typeface
-                    font.pixelSize: 14
-                    wrapMode: Text.Wrap
-                }
-            }
+        PW.KeyboardLayoutSwitcher {
+            id: keyboardLayouts
+            acceptedButtons: Qt.NoButton
+            visible: false
         }
 
-        RowLayout {
-            anchors.left: parent.left
+        MBouncer {
+            id: bouncer
+            anchors.fill: parent
+            focus: true
+            progress: lockScreen.reveal
+            active: lockScreen.uiVisible
+            userName: kscreenlocker_userName
+            avatar: kscreenlocker_userImage !== "" ? "file://" + kscreenlocker_userImage.split("/").map(encodeURIComponent).join("/") : ""
+            primaryMessage: root.primaryLine
+            secondaryMessage: root.secondaryLine
+            layoutLabel: keyboardLayouts.hasMultipleKeyboardLayouts && keyboardLayouts.layoutNames.shortName ? keyboardLayouts.layoutNames.shortName : ""
+            passwordless: root.passwordless
+            backLabel: i18nd("kernora-ui", "Back")
+            signInLabel: i18nd("kernora-ui", "Sign in")
+            showLabel: i18nd("kernora-ui", "Show password")
+            hideLabel: i18nd("kernora-ui", "Hide password")
+            onSubmitted: text => root.submit(text)
+            onBack: lockScreen.uiVisible = false
+            onWake: lockScreen.uiVisible = true
+            onLayoutClicked: {
+                keyboardLayouts.keyboardLayout.switchToNextLayout();
+                bouncer.focusInput();
+            }
+            onTextChanged: notificationRemoveTimer.restart()
+        }
+
+        Row {
+            anchors.top: parent.top
             anchors.right: parent.right
-            anchors.bottom: parent.bottom
             anchors.margins: 24
             spacing: 8
-            opacity: Math.max(0, Math.min(1, (lockScreen.reveal - 0.4) / 0.6))
+            opacity: bouncer.contentOpacity
             visible: opacity > 0
+            enabled: lockScreen.uiVisible
 
-            PW.KeyboardLayoutSwitcher {
-                id: keyboardLayouts
-                acceptedButtons: Qt.NoButton
-                visible: false
-            }
-            Chip {
-                visible: keyboardLayouts.hasMultipleKeyboardLayouts
-                icon: "input-keyboard"
-                label: keyboardLayouts.layoutNames.shortName ? keyboardLayouts.layoutNames.shortName.toUpperCase() : ""
-                onClicked: {
-                    keyboardLayouts.keyboardLayout.switchToNextLayout();
-                    password.forceActiveFocus();
-                }
-            }
-            Item { Layout.fillWidth: true }
             PowerButton {
                 visible: root.suspendToRamSupported
                 icon: "system-suspend"
@@ -1142,31 +1054,6 @@ Item {
                 label: root.tr("Switch &User")
                 onClicked: sessionManagement.switchUser()
             }
-        }
-    }
-
-    component Chip: Rectangle {
-        id: chip
-        property string icon
-        property string label
-        signal clicked()
-        implicitWidth: chipRow.implicitWidth + 28
-        implicitHeight: 40
-        radius: 20
-        color: chipMouse.containsMouse ? Qt.alpha(M3.surfaceContainerHigh, 0.95) : Qt.alpha(M3.surfaceContainer, 0.85)
-        RowLayout {
-            id: chipRow
-            anchors.centerIn: parent
-            spacing: 8
-            MIcon { size: 20; source: chip.icon; color: M3.surfaceVariantContent }
-            Text { text: chip.label; color: M3.surfaceContent; font.family: M3.typeface; font.pixelSize: 14 }
-        }
-        MouseArea {
-            id: chipMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: chip.clicked()
         }
     }
 
@@ -1195,8 +1082,8 @@ Item {
             onClicked: button.clicked()
         }
         Rectangle {
-            anchors.bottom: parent.top
-            anchors.bottomMargin: 8
+            anchors.top: parent.bottom
+            anchors.topMargin: 8
             anchors.horizontalCenter: parent.horizontalCenter
             width: tipText.implicitWidth + 16
             height: 28

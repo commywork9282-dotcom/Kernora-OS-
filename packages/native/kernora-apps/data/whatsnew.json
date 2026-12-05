@@ -1,5 +1,44 @@
 [
   {
+    "id": "2026-12-05-1",
+    "date": "2026-12-05",
+    "items": [
+      {
+        "icon": "system-lock-screen",
+        "title": {
+          "en": "New password screen like on a Pixel",
+          "ru": "Новый экран пароля как на Pixel"
+        },
+        "text": {
+          "en": "The lock and login screens now ask for your password like Android 17 on a big Pixel screen: the wallpaper blurs, your picture and name are on the left, the password on the right. Every letter you type pops in as a little shape and turns into a dot. Just start typing, any key opens it. The eye shows the password, and the keyboard layout is right in the field, click it to switch.",
+          "ru": "Экраны блокировки и входа теперь спрашивают пароль как Android 17 на большом экране Pixel: обои размываются, слева ваше фото и имя, справа пароль. Каждая буква появляется маленькой фигурой и превращается в точку. Просто начните печатать, экран откроется от любой клавиши. Глазок показывает пароль, а раскладка клавиатуры прямо в поле, нажмите на неё, чтобы переключить."
+        }
+      },
+      {
+        "icon": "preferences-desktop-effects",
+        "title": {
+          "en": "Unlocking and signing in like on a Pixel",
+          "ru": "Разблокировка и вход как на Pixel"
+        },
+        "text": {
+          "en": "After unlocking, your windows rise into place like on a Pixel. Signing in no longer goes through a black screen: the blurred wallpaper stays, and if the desktop takes a moment to load, the Pixel loading star turns in the middle. Then the icons and widgets grow into place.",
+          "ru": "После разблокировки окна плавно поднимаются на место, как на Pixel. Вход в систему больше не проходит через чёрный экран: размытые обои остаются на месте, а если рабочий стол загружается дольше, в центре крутится звёздочка загрузки как на Pixel. Потом значки и виджеты вырастают на свои места."
+        }
+      },
+      {
+        "icon": "window-maximize",
+        "title": {
+          "en": "Windows move like Android 17",
+          "ru": "Окна двигаются как в Android 17"
+        },
+        "text": {
+          "en": "Maximizing and snapping a window now animate like Android 17 desktop windows. Drag a window to a screen edge and a rounded panel in your accent colour shows where it will go. The power menu also slides away when you close it.",
+          "ru": "Развёртывание и прикрепление окон теперь анимируются как окна Android 17 на компьютере. Перетащите окно к краю экрана, и закруглённая панель вашего цвета покажет, где оно окажется. Меню питания тоже плавно уходит, когда вы его закрываете."
+        }
+      }
+    ]
+  },
+  {
     "id": "2026-12-04-1",
     "date": "2026-12-04",
     "items": [

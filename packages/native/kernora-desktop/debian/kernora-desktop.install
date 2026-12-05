@@ -97,6 +97,7 @@ data/panelspacer/main.qml usr/share/plasma/plasmoids/org.kde.plasma.panelspacer/
 data/kwin-tabbox/org.kernora.switcher usr/share/kwin/tabbox
 data/kwin-scripts/kernora-android-place usr/share/kwin/scripts
 data/kwin-effects/kernorarecents usr/share/kwin/effects
+data/kwin-outline/outline.qml usr/share/kwin/outline/kernora
 data/kconf_update/kernora-recents.upd usr/share/kconf_update
 data/kconf_update/kernora-recents.sh usr/share/kconf_update
 generated/librewolf/theme@kernora.os.xpi usr/share/librewolf/distribution/extensions
@@ -207,5 +208,6 @@ data/xdg-kscreenlockerrc/kscreenlockerrc usr/share/kernora/xdg
 data/xdg-ksmserverrc/ksmserverrc usr/share/kernora/xdg
 data/plasma-env/kernora-config-dirs.sh etc/xdg/plasma-workspace/env
 data/plasma-env/kernora-video-decoding.sh etc/xdg/plasma-workspace/env
+data/plasma-env/kernora-login-time.sh etc/xdg/plasma-workspace/env
 data/locales/kernora-locales usr/libexec
 data/clock-fonts/* usr/share/kernora/clock-fonts

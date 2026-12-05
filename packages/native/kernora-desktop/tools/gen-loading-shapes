@@ -9,20 +9,29 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import material_shapes
 
-SEQUENCE = ["softBurst", "cookie9", "gem", "pill", "sunny", "cookie4", "oval"]
+SEQUENCE = ["softBurst", "cookie9", "pentagon", "pill", "sunny", "cookie4", "oval"]
 SAMPLES = 96
+
+
+def definitions() -> dict:
+    shapes = material_shapes.shape_definitions()
+    R = material_shapes.Rounding
+    shapes["pentagon"] = material_shapes.custom_polygon(
+        [(0.500, -0.009, R(0.172)), (1.030, 0.365, R(0.164)), (0.828, 0.970, R(0.169))],
+        reps=1, mirroring=True)
+    return shapes
 
 
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    definitions = material_shapes.shape_definitions()
-    shapes = [material_shapes.polar_radii(definitions[name], SAMPLES) for name in SEQUENCE]
+    shapes = definitions()
+    radii = [material_shapes.polar_radii(shapes[name], SAMPLES) for name in SEQUENCE]
     text = (".pragma library\n\n"
             f"var samples = {SAMPLES};\n"
             f"var names = {json.dumps(SEQUENCE)};\n"
-            f"var shapes = {json.dumps(shapes, separators=(',', ':'))};\n")
+            f"var shapes = {json.dumps(radii, separators=(',', ':'))};\n")
     pathlib.Path(argv[1]).write_text(text, encoding="utf-8")
     return 0
 

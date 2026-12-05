@@ -17,6 +17,7 @@ import org.kde.kquickcontrolsaddons 2.0
 import org.kde.private.desktopcontainment.folder as Folder
 import org.kde.plasma.private.containmentlayoutmanager as ContainmentLayoutManager
 import org.kde.plasma.plasma5support as P5Support
+import org.kde.plasma.workspace.dbus as DBus
 import QtQuick.Window
 import org.kernora.bartint
 import org.kernora.m3
@@ -145,8 +146,69 @@ FocusScope {
     Binding {
         target: main.homeView ? root.appletsLayout : null
         property: "scale"
-        value: main.homeScale * spring.pageScale
+        value: main.homeScale * spring.pageScale * (0.88 + 0.12 * main.loginReveal)
         when: target !== null
+    }
+
+    Binding {
+        target: main.homeView ? root.appletsLayout : null
+        property: "opacity"
+        value: main.loginReveal
+        when: target !== null
+    }
+
+    property real loginReveal: 1
+    property bool loginPending: false
+
+    function splashState(): void {
+        if (splashWatch.registered && loginWindow.running) {
+            main.loginPending = true;
+            loginEnter.stop();
+            main.loginReveal = 0;
+            loginFallback.restart();
+        } else if (!splashWatch.registered && main.loginPending) {
+            main.loginPending = false;
+            loginFallback.stop();
+            loginEnter.restart();
+        }
+    }
+
+    DBus.DBusServiceWatcher {
+        id: splashWatch
+        busType: DBus.BusType.Session
+        watchedService: "org.kde.KSplash"
+        onRegisteredChanged: main.splashState()
+        Component.onCompleted: main.splashState()
+    }
+
+    Timer {
+        id: loginWindow
+        interval: 20000
+        running: true
+    }
+
+    Timer {
+        id: loginFallback
+        interval: 30000
+        onTriggered: {
+            main.loginPending = false;
+            loginEnter.restart();
+        }
+    }
+
+    SequentialAnimation {
+        id: loginEnter
+        PauseAnimation {
+            duration: 25
+        }
+        NumberAnimation {
+            target: main
+            property: "loginReveal"
+            to: 1
+            duration: Math.max(1, Math.round(633 * (Kirigami.Units.longDuration > 1 ? Kirigami.Units.longDuration / 200 : 0)))
+            easing.type: Easing.Bezier
+            easing.bezierCurve: [0, 0, 0.2, 1, 1, 1]
+        }
     }
 
     Translate {

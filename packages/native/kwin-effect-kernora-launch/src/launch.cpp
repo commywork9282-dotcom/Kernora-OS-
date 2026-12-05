@@ -3,6 +3,7 @@
 
 #include "launch.h"
 
+#include <core/output.h>
 #include <core/rendertarget.h>
 #include <core/renderviewport.h>
 #include <effect/effect.h>
@@ -19,9 +20,15 @@
 #include <KSharedConfig>
 
 #include <QDBusConnection>
+#include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QIcon>
+#include <QImageReader>
+#include <QMatrix4x4>
+#include <QRegularExpression>
+#include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
 #include <QUrl>
@@ -30,8 +37,14 @@
 
 #include <epoxy/gl.h>
 
+#include <fcntl.h>
+#include <pwd.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 using namespace std::chrono_literals;
 
@@ -63,6 +76,13 @@ static constexpr qreal kUnlockPivot = 0.66;
 static constexpr qreal kLockOutDuration = 200;
 static constexpr qreal kLockInDuration = 250;
 static constexpr int kLockHold = 1000;
+static constexpr qreal kSplashOutDuration = 150;
+static constexpr qreal kResizeDuration = 300;
+static constexpr qreal kVeilIcon = 96;
+static constexpr qreal kVeilIconFade = 50;
+static constexpr qreal kVeilExitDelay = 33;
+static constexpr qreal kVeilExitDuration = 200;
+static constexpr auto kArmedTime = std::chrono::milliseconds(600);
 static constexpr qreal kWindowAlphaEnd = 0.85;
 static constexpr qreal kIconAlphaEnd = 0.9;
 static constexpr qreal kShadowFade = 100;
@@ -70,6 +90,12 @@ static constexpr qreal kHandoverDuration = 250;
 static constexpr qreal kGhostTimeout = 6000;
 static constexpr int kArtSize = 384;
 static constexpr int kIconUnit = 3;
+static constexpr char kCoverDirectory[] = "/var/lib/kernora/greeter-cover";
+static constexpr qint64 kCoverAge = 30000;
+static constexpr qint64 kCoverBefore = 20000;
+static constexpr qint64 kCoverBytes = 64 << 20;
+static constexpr int kCoverSide = 4096;
+static constexpr int kCoverTimeout = 10000;
 
 static const char kFragment[] = R"(
 uniform sampler2D sampler;
@@ -277,10 +303,16 @@ LaunchEffect::LaunchEffect()
     connect(KWin::effects, &KWin::EffectsHandler::windowActivated, this, &LaunchEffect::rememberIcons);
     connect(KWin::effects, &KWin::EffectsHandler::windowDeleted, this, [this](KWin::EffectWindow *w) {
         m_icons.remove(w);
+        m_shapes.remove(w);
+        m_armed.remove(w);
+        m_reshaped.removeAll(w);
         if (m_anchor == w) {
             m_anchor = nullptr;
         }
     });
+    m_shapeTimer.setSingleShot(true);
+    m_shapeTimer.setInterval(0);
+    connect(&m_shapeTimer, &QTimer::timeout, this, &LaunchEffect::settleShapes);
     const auto windows = KWin::effects->stackingOrder();
     for (KWin::EffectWindow *w : windows) {
         watch(w);
@@ -293,6 +325,11 @@ LaunchEffect::LaunchEffect()
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(1000);
     connect(&m_saveTimer, &QTimer::timeout, this, &LaunchEffect::saveFrames);
+
+    m_coverTimer.setSingleShot(true);
+    m_coverTimer.setInterval(kCoverTimeout);
+    connect(&m_coverTimer, &QTimer::timeout, this, &LaunchEffect::leaveCover);
+    loadCover();
 
     QDBusConnection::sessionBus().registerObject(QStringLiteral("/org/kernora/Launch"), this, QDBusConnection::ExportScriptableSlots);
 }
@@ -311,6 +348,7 @@ LaunchEffect::~LaunchEffect()
     }
     m_motions.clear();
     m_pending.clear();
+    m_covers.clear();
     m_blank.reset();
     m_shader.reset();
 }
@@ -334,7 +372,7 @@ int LaunchEffect::requestedEffectChainPosition() const
 
 bool LaunchEffect::blocksDirectScanout() const
 {
-    return false;
+    return !m_covers.empty();
 }
 
 bool LaunchEffect::hasGhosts() const
@@ -344,9 +382,196 @@ bool LaunchEffect::hasGhosts() const
     });
 }
 
+bool LaunchEffect::moving() const
+{
+    return !m_motions.empty() || hasGhosts() || m_coverLeaving;
+}
+
 bool LaunchEffect::isActive() const
 {
-    return !m_motions.empty() || hasGhosts();
+    return moving() || !m_covers.empty();
+}
+
+void LaunchEffect::loadCover()
+{
+    if (!KWin::effects->stackingOrder().isEmpty()) {
+        return;
+    }
+    const struct passwd *greeter = ::getpwnam("sddm");
+    const QString runtime = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    if (!greeter || runtime.isEmpty()) {
+        return;
+    }
+    const uid_t owner = greeter->pw_uid;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const KConfig login(runtime + QStringLiteral("/kernora-login"), KConfig::SimpleConfig);
+    const qint64 opened = login.group(QStringLiteral("Login")).readEntry("opened", qint64(0));
+    const qint64 reference = opened > 0 && opened <= now ? opened : now;
+    if (now - reference > kCoverAge) {
+        return;
+    }
+
+    static const QRegularExpression pattern(QStringLiteral("^(-?\\d{1,5})_(-?\\d{1,5})\\.bmp$"));
+    const QDir directory(QString::fromLatin1(kCoverDirectory));
+    const QStringList entries = directory.entryList(QDir::Files | QDir::NoSymLinks, QDir::Name);
+    std::vector<Cover> covers;
+    qint64 newest = 0;
+    for (const QString &entry : entries) {
+        const QRegularExpressionMatch match = pattern.match(entry);
+        if (!match.hasMatch()) {
+            continue;
+        }
+        const QByteArray path = QFile::encodeName(directory.filePath(entry));
+        const int fd = ::open(path.constData(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+        if (fd < 0) {
+            continue;
+        }
+        struct stat info;
+        if (::fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_uid != owner || (info.st_mode & S_IWOTH)
+            || info.st_size <= 0 || info.st_size > kCoverBytes) {
+            ::close(fd);
+            continue;
+        }
+        const qint64 changed = qint64(info.st_mtim.tv_sec) * 1000 + info.st_mtim.tv_nsec / 1000000;
+        if (changed < reference - kCoverBefore || changed > now + 1000) {
+            ::close(fd);
+            continue;
+        }
+        QFile file;
+        if (!file.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle)) {
+            ::close(fd);
+            continue;
+        }
+        QImageReader reader(&file, "bmp");
+        const QSize size = reader.size();
+        if (!size.isValid() || size.width() > kCoverSide || size.height() > kCoverSide) {
+            continue;
+        }
+        const QImage image = reader.read();
+        if (image.isNull()) {
+            continue;
+        }
+        covers.push_back(Cover{QPoint(match.captured(1).toInt(), match.captured(2).toInt()), image.convertToFormat(QImage::Format_RGB32), nullptr});
+        newest = std::max(newest, changed);
+    }
+    if (covers.empty()) {
+        return;
+    }
+
+    const QString marker = runtime + QStringLiteral("/kernora-cover");
+    const QByteArray stamp = QByteArray::number(newest);
+    QFile shown(marker);
+    if (shown.open(QIODevice::ReadOnly) && shown.readAll().trimmed() == stamp) {
+        return;
+    }
+    shown.close();
+    QSaveFile save(marker);
+    if (save.open(QIODevice::WriteOnly)) {
+        save.write(stamp + '\n');
+        save.commit();
+    }
+
+    std::sort(covers.begin(), covers.end(), [](const Cover &a, const Cover &b) {
+        return a.position.y() != b.position.y() ? a.position.y() < b.position.y() : a.position.x() < b.position.x();
+    });
+    m_covers = std::move(covers);
+    m_coverTimer.start();
+    KWin::effects->addRepaintFull();
+}
+
+void LaunchEffect::leaveCover()
+{
+    if (m_covers.empty() || m_coverLeaving) {
+        return;
+    }
+    m_coverTimer.stop();
+    m_coverLeaving = true;
+    m_coverStarted = false;
+    m_speed = KWin::effects->animationTimeFactor();
+    KWin::effects->addRepaintFull();
+}
+
+void LaunchEffect::dropCover()
+{
+    if (m_covers.empty()) {
+        return;
+    }
+    m_coverTimer.stop();
+    KWin::effects->makeOpenGLContextCurrent();
+    m_covers.clear();
+    m_coverLeaving = false;
+    m_coverStarted = false;
+    m_coverDone = false;
+    m_coverAlpha = 1;
+    KWin::effects->addRepaintFull();
+}
+
+Cover *LaunchEffect::coverFor(KWin::Output *screen)
+{
+    if (!screen) {
+        return m_covers.size() == 1 ? &m_covers.front() : nullptr;
+    }
+    const QPoint position = screen->geometry().topLeft();
+    for (Cover &cover : m_covers) {
+        if (cover.position == position) {
+            return &cover;
+        }
+    }
+    QList<KWin::Output *> screens = KWin::effects->screens();
+    if (screens.size() != qsizetype(m_covers.size())) {
+        return nullptr;
+    }
+    std::sort(screens.begin(), screens.end(), [](KWin::Output *a, KWin::Output *b) {
+        const QPoint p = a->geometry().topLeft();
+        const QPoint q = b->geometry().topLeft();
+        return p.y() != q.y() ? p.y() < q.y() : p.x() < q.x();
+    });
+    const qsizetype index = screens.indexOf(screen);
+    return index >= 0 ? &m_covers[index] : nullptr;
+}
+
+void LaunchEffect::drawCover(const KWin::RenderTarget &renderTarget, const KWin::RenderViewport &viewport, KWin::Output *screen)
+{
+    Cover *cover = coverFor(screen);
+    if (!cover || m_coverAlpha <= 0) {
+        return;
+    }
+    if (!cover->texture) {
+        cover->texture = KWin::GLTexture::upload(cover->image);
+        if (!cover->texture) {
+            return;
+        }
+        cover->texture->setFilter(GL_LINEAR);
+        cover->texture->setWrapMode(GL_CLAMP_TO_EDGE);
+        cover->image = QImage();
+    }
+
+    const qreal scale = viewport.scale();
+    const QRectF rect = viewport.renderRect();
+    const QSizeF target = rect.size() * scale;
+    const QSizeF image = cover->texture->size();
+    if (target.isEmpty() || image.isEmpty()) {
+        return;
+    }
+    const qreal fill = std::max(target.width() / image.width(), target.height() / image.height());
+    const QSizeF shown = target / fill;
+    const QRectF source(QPointF((image.width() - shown.width()) / 2, (image.height() - shown.height()) / 2), shown);
+
+    QMatrix4x4 matrix = viewport.projectionMatrix();
+    matrix.translate(rect.x() * scale, rect.y() * scale);
+
+    KWin::ShaderBinder binder(KWin::ShaderTrait::MapTexture | KWin::ShaderTrait::Modulate | KWin::ShaderTrait::TransformColorspace);
+    KWin::GLShader *shader = binder.shader();
+    const float alpha = m_coverAlpha;
+    shader->setUniform(KWin::GLShader::Mat4Uniform::ModelViewProjectionMatrix, matrix);
+    shader->setUniform(KWin::GLShader::Vec4Uniform::ModulationConstant, QVector4D(alpha, alpha, alpha, alpha));
+    shader->setColorspaceUniforms(KWin::ColorDescription::sRGB, renderTarget.colorDescription(), KWin::RenderingIntent::Perceptual);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    cover->texture->bind();
+    cover->texture->render(source, KWin::infiniteRegion(), target);
+    cover->texture->unbind();
+    glDisable(GL_BLEND);
 }
 
 void LaunchEffect::expirePending()
@@ -644,6 +869,125 @@ void LaunchEffect::watch(KWin::EffectWindow *w)
 {
     connect(w, &KWin::EffectWindow::minimizedChanged, this, &LaunchEffect::minimizedChanged, Qt::UniqueConnection);
     connect(w, &KWin::EffectWindow::windowFinishUserMovedResized, this, &LaunchEffect::learnLast, Qt::UniqueConnection);
+    if (m_shapes.contains(w) || !w->window()) {
+        return;
+    }
+    m_shapes.insert(w, shapeOf(w));
+    connect(w, &KWin::EffectWindow::windowFrameGeometryChanged, this, &LaunchEffect::reshaped);
+    connect(w, &KWin::EffectWindow::windowMaximizedStateChanged, this, &LaunchEffect::reshaped);
+    connect(w->window(), &KWin::Window::quickTileModeChanged, this, [this, w]() {
+        reshaped(w);
+    });
+}
+
+Shape LaunchEffect::shapeOf(KWin::EffectWindow *w) const
+{
+    Shape shape;
+    shape.frame = w->frameGeometry();
+    shape.fullScreen = w->isFullScreen();
+    if (KWin::Window *window = w->window()) {
+        shape.maximize = int(window->maximizeMode());
+        shape.tile = int(window->quickTileMode());
+    }
+    return shape;
+}
+
+qreal LaunchEffect::shapeRadius(const Shape &shape) const
+{
+    if (shape.fullScreen || shape.maximize == int(KWin::MaximizeFull) || shape.tile != 0) {
+        return 0;
+    }
+    return m_cornerRadius;
+}
+
+QColor LaunchEffect::veilColor() const
+{
+    const KConfig globals(QStringLiteral("kdeglobals"));
+    QColor color = KConfigGroup(&globals, QStringLiteral("Colors:Header")).readEntry("BackgroundNormal", splashColor());
+    color.setAlphaF(1);
+    return color;
+}
+
+void LaunchEffect::reshaped(KWin::EffectWindow *w)
+{
+    if (!m_reshaped.contains(w)) {
+        m_reshaped.append(w);
+    }
+    m_shapeTimer.start();
+}
+
+void LaunchEffect::settleShapes()
+{
+    const QList<KWin::EffectWindow *> windows = std::exchange(m_reshaped, {});
+    const auto now = std::chrono::steady_clock::now();
+    for (KWin::EffectWindow *w : windows) {
+        const auto known = m_shapes.find(w);
+        if (known == m_shapes.end() || w->isDeleted() || !w->window()) {
+            continue;
+        }
+        const Shape before = *known;
+        const Shape after = shapeOf(w);
+        *known = after;
+        if (w->window()->isInteractiveMove() || w->window()->isInteractiveResize() || before.fullScreen != after.fullScreen) {
+            m_armed.remove(w);
+            continue;
+        }
+        const bool moved = before.frame != after.frame;
+        const bool changed = before.maximize != after.maximize || before.tile != after.tile;
+        if (changed && !moved) {
+            m_armed.insert(w, Armed{before.frame, shapeRadius(before), now});
+            continue;
+        }
+        if (changed) {
+            m_armed.remove(w);
+            startResize(w, before.frame, shapeRadius(before));
+            continue;
+        }
+        if (!moved) {
+            continue;
+        }
+        const auto armed = m_armed.find(w);
+        if (armed == m_armed.end()) {
+            continue;
+        }
+        const Armed waiting = *armed;
+        m_armed.erase(armed);
+        if (now - waiting.time < kArmedTime) {
+            startResize(w, waiting.from, waiting.radius);
+        }
+    }
+}
+
+void LaunchEffect::startResize(KWin::EffectWindow *w, const QRectF &from, qreal radius)
+{
+    m_speed = KWin::effects->animationTimeFactor();
+    if (!m_shader || m_speed <= 0 || KWin::effects->activeFullScreenEffect() || KWin::effects->isScreenLocked()) {
+        return;
+    }
+    if (!animates(w) || !w->isVisible() || w->isMinimized() || !w->isOnCurrentDesktop() || w->isFullScreen()) {
+        return;
+    }
+    if (from.isEmpty() || w->frameGeometry().isEmpty()) {
+        return;
+    }
+    QRectF start = from;
+    qreal startRadius = radius;
+    if (const auto it = m_motions.find(w); it != m_motions.end()) {
+        if (it->second.kind != Motion::Kind::Resize) {
+            return;
+        }
+        if (it->second.veil.isValid()) {
+            start = it->second.veil;
+            startRadius = it->second.radius * it->second.scale;
+        }
+    }
+    KWin::effects->makeOpenGLContextCurrent();
+    Motion &motion = begin(w, Motion::Kind::Resize);
+    motion.from = start;
+    motion.startRadius = startRadius;
+    loadArt(w, motion, false);
+    motion.fill = veilColor();
+    stepResize(w, motion);
 }
 
 bool LaunchEffect::animates(KWin::EffectWindow *w) const
@@ -818,7 +1162,15 @@ void LaunchEffect::startSprings(KWin::EffectWindow *w, Motion &motion)
 
 void LaunchEffect::windowAdded(KWin::EffectWindow *w)
 {
+    if (!m_covers.empty() && (w->windowClass().startsWith(QLatin1String("ksplashqml ")) || w->isNormalWindow() || w->isDesktop() || w->isDock() || w->isLockScreen())) {
+        leaveCover();
+    }
     if (lockWindowAdded(w)) {
+        return;
+    }
+    if (w->isOutline()) {
+        w->setData(KWin::WindowAddedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
+        w->setData(KWin::WindowClosedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
         return;
     }
     watch(w);
@@ -874,7 +1226,11 @@ void LaunchEffect::windowAdded(KWin::EffectWindow *w)
 
 void LaunchEffect::windowClosed(KWin::EffectWindow *w)
 {
-    if (lockWindowClosed(w)) {
+    if (lockWindowClosed(w) || splashWindowClosed(w)) {
+        return;
+    }
+    if (w->isOutline()) {
+        w->setData(KWin::WindowClosedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
         return;
     }
     learnLast(w);
@@ -1001,8 +1357,32 @@ bool LaunchEffect::lockWindowClosed(KWin::EffectWindow *w)
     return true;
 }
 
+bool LaunchEffect::splashWindowClosed(KWin::EffectWindow *w)
+{
+    if (!w->windowClass().startsWith(QLatin1String("ksplashqml "))) {
+        return false;
+    }
+    const void *grab = w->data(KWin::WindowClosedGrabRole).value<void *>();
+    if (grab && grab != this) {
+        return true;
+    }
+    m_speed = KWin::effects->animationTimeFactor();
+    if (!m_shader || m_speed <= 0 || !w->isVisible()) {
+        return true;
+    }
+    KWin::effects->makeOpenGLContextCurrent();
+    w->setData(KWin::WindowClosedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
+    Motion &motion = begin(w, Motion::Kind::Splash);
+    motion.deletedRef = KWin::EffectWindowDeletedRef(w);
+    unlockWindows();
+    return true;
+}
+
 void LaunchEffect::screenLockingChanged(bool locked)
 {
+    if (locked) {
+        dropCover();
+    }
     KWin::effects->makeOpenGLContextCurrent();
     for (auto it = m_motions.begin(); it != m_motions.end();) {
         Motion &motion = it->second;
@@ -1020,12 +1400,18 @@ void LaunchEffect::screenLockingChanged(bool locked)
         return;
     }
     m_speed = KWin::effects->animationTimeFactor();
+    unlockWindows();
+}
+
+void LaunchEffect::unlockWindows()
+{
     if (!m_shader || m_speed <= 0 || KWin::effects->activeFullScreenEffect()) {
         return;
     }
     const auto windows = KWin::effects->stackingOrder();
     for (KWin::EffectWindow *w : windows) {
-        if (w->isDeleted() || w->isLockScreen() || w->isDesktop() || !w->isVisible() || m_motions.contains(w)) {
+        if (w->isDeleted() || w->isLockScreen() || w->isDesktop() || !w->isVisible() || m_motions.contains(w)
+            || w->windowClass().startsWith(QLatin1String("ksplashqml "))) {
             continue;
         }
         const bool dock = w->isDock();
@@ -1066,6 +1452,16 @@ void LaunchEffect::prePaintScreen(KWin::ScreenPrePaintData &data, std::chrono::m
         step(w, motion);
     }
 
+    if (m_coverLeaving) {
+        if (!m_coverStarted) {
+            m_coverStarted = true;
+            m_coverStart = presentTime;
+        }
+        const qreal elapsed = (presentTime - m_coverStart).count() / speed;
+        m_coverAlpha = 1 - progress(elapsed, 0, kSplashOutDuration);
+        m_coverDone = elapsed >= kSplashOutDuration;
+    }
+
     m_anchor = nullptr;
     if (hasGhosts()) {
         for (PendingLaunch &launch : m_pending) {
@@ -1101,6 +1497,14 @@ void LaunchEffect::prePaintScreen(KWin::ScreenPrePaintData &data, std::chrono::m
     KWin::effects->prePaintScreen(data, presentTime);
 }
 
+void LaunchEffect::paintScreen(const KWin::RenderTarget &renderTarget, const KWin::RenderViewport &viewport, int mask, const QRegion &region, KWin::Output *screen)
+{
+    KWin::effects->paintScreen(renderTarget, viewport, mask, region, screen);
+    if (!m_covers.empty()) {
+        drawCover(renderTarget, viewport, screen);
+    }
+}
+
 void LaunchEffect::postPaintScreen()
 {
     bool finished = false;
@@ -1121,7 +1525,11 @@ void LaunchEffect::postPaintScreen()
         }
     }
     expirePending();
-    if (finished || isActive()) {
+    if (m_coverDone) {
+        dropCover();
+        finished = true;
+    }
+    if (finished || moving()) {
         KWin::effects->addRepaintFull();
     }
     KWin::effects->postPaintScreen();
@@ -1300,10 +1708,14 @@ void LaunchEffect::step(KWin::EffectWindow *w, Motion &motion)
         break;
     case Motion::Kind::LockIn:
     case Motion::Kind::LockOut:
+    case Motion::Kind::Splash:
         stepLock(w, motion);
         break;
     case Motion::Kind::Unlock:
         stepUnlock(w, motion);
+        break;
+    case Motion::Kind::Resize:
+        stepResize(w, motion);
         break;
     }
 }
@@ -1487,6 +1899,9 @@ void LaunchEffect::stepLock(KWin::EffectWindow *w, Motion &motion)
     if (motion.kind == Motion::Kind::LockIn) {
         motion.windowAlpha = progress(motion.elapsed, 0, kLockInDuration);
         motion.done = motion.elapsed >= kLockInDuration;
+    } else if (motion.kind == Motion::Kind::Splash) {
+        motion.windowAlpha = 1 - progress(motion.elapsed, 0, kSplashOutDuration);
+        motion.done = motion.elapsed >= kSplashOutDuration;
     } else {
         motion.windowAlpha = motion.waiting ? 1 : 1 - progress(motion.elapsed, 0, kLockOutDuration);
         motion.done = !motion.waiting && motion.elapsed >= kLockOutDuration;
@@ -1512,6 +1927,40 @@ void LaunchEffect::stepUnlock(KWin::EffectWindow *w, Motion &motion)
         motion.origin = frame.topLeft();
     }
     motion.done = motion.elapsed >= kUnlockDelay + kUnlockDuration;
+}
+
+
+void LaunchEffect::stepResize(KWin::EffectWindow *w, Motion &motion)
+{
+    const QRectF frame = w->frameGeometry();
+    if (frame.isEmpty() || (w->window() && (w->window()->isInteractiveMove() || w->window()->isInteractiveResize()))) {
+        motion.scale = 1;
+        motion.origin = frame.topLeft();
+        motion.crop = QRectF(QPointF(0, 0), frame.size());
+        motion.radius = windowRadius(w);
+        motion.shadow = 1;
+        motion.windowAlpha = 1;
+        motion.layerAlpha = 0;
+        motion.done = true;
+        return;
+    }
+    const qreal p = Curves::emphasized().at(progress(motion.elapsed, 0, kResizeDuration));
+    const QRectF &from = motion.from;
+    const QRectF veil(lerp(from.left(), frame.left(), p), lerp(from.top(), frame.top(), p), lerp(from.width(), frame.width(), p), lerp(from.height(), frame.height(), p));
+    const qreal scale = std::max(veil.width() / frame.width(), veil.height() / frame.height());
+    motion.veil = veil;
+    motion.scale = scale;
+    motion.origin = veil.topLeft();
+    motion.crop = QRectF(0, 0, veil.width() / scale, veil.height() / scale);
+    motion.radius = lerp(motion.startRadius, windowRadius(w), p) / scale;
+    motion.iconBox = centred(motion.crop.center(), kVeilIcon / scale);
+    motion.windowAlpha = 1;
+    motion.layerOver = true;
+    const qreal e = motion.elapsed - kResizeDuration;
+    motion.iconAlpha = 1 - accelerateDecelerate(progress(e, 0, kVeilIconFade));
+    motion.layerAlpha = 1 - accelerateDecelerate(progress(e, kVeilExitDelay, kVeilExitDuration));
+    motion.shadow = e < 0 ? 0 : progress(e, 0, kShadowFade);
+    motion.done = e >= std::max({kVeilIconFade, kVeilExitDelay + kVeilExitDuration, kShadowFade});
 }
 
 }

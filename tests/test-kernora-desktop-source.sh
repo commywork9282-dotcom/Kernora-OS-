@@ -2147,13 +2147,29 @@ if grep -Fq '"AccentColor"' "$tools_root/kde_colors.py"; then
 fi
 splash="$data_root/look-and-feel/org.kernora.desktop/contents/splash/Splash.qml"
 [[ -s "$splash" ]] || fail "session splash is missing"
-if grep '^import' "$splash" | grep -Evq '^import (QtCore|QtQuick|QtQuick\.Window|org\.kernora\.m3)$'; then
+if grep '^import' "$splash" | grep -Evq '^import (QtCore|QtQuick|QtQuick\.Effects|QtQuick\.Window|org\.kernora\.m3)$'; then
   fail "splash imports something unexpected"
 fi
 grep -Fq 'source: "file:///var/lib/kernora/greeter/wallpaper.qml"' "$splash" \
   && grep -Fq 'return (offset + Date.now() / 1000 / loop) % 1;' "$splash" \
   && ! grep -Fq 'MCircularProgress' "$splash" && ! grep -Fq 'kernora.png' "$splash" \
   || fail "the session splash is a loading screen instead of the wallpaper"
+grep -Fq 'blurMax: Math.round(34 * M3.scale)' "$splash" \
+  && grep -Fq 'MLoadingIndicator {' "$splash" \
+  && grep -Fq 'PauseAnimation { duration: root.wait }' "$splash" \
+  && grep -Fq 'root.wait = Math.max(0, Math.min(2000, 2000 - (Date.now() - opened)));' "$splash" \
+  && grep -Fq 'location: StandardPaths.writableLocation(StandardPaths.RuntimeLocation) + "/kernora-login"' "$splash" \
+  && grep -Fq 'Timestamp 2>/dev/null)' "$package_root/data/plasma-env/kernora-login-time.sh" \
+  && grep -Fq "printf '[Login]\\nopened=%s\\n'" "$package_root/data/plasma-env/kernora-login-time.sh" \
+  && grep -Fxq 'data/plasma-env/kernora-login-time.sh etc/xdg/plasma-workspace/env' "$package_root/debian/kernora-desktop.install" \
+  && grep -Fq 'easing.bezierCurve: [0.4, 0.0, 0.2, 1.0, 1.0, 1.0]' "$splash" \
+  && grep -Fq 'blur: root.blur' "$data_root/sddm-theme/kernora/Main.qml" \
+  || fail "signing in does not wait on the blurred wallpaper with the Pixel loading indicator"
+grep -Fq 'const file = "/var/lib/kernora/greeter-cover/" + Screen.virtualX + "_" + Screen.virtualY + ".bmp";' "$data_root/sddm-theme/kernora/Main.qml" \
+  && grep -Fq 'const grabbed = wallpapers.grabToImage(result => {' "$data_root/sddm-theme/kernora/Main.qml" \
+  && grep -Fq '}, Qt.size(Math.ceil(width / 4), Math.ceil(height / 4)));' "$data_root/sddm-theme/kernora/Main.qml" \
+  && grep -Fxq 'D /var/lib/kernora/greeter-cover 0755 sddm sddm -' "$package_root/debian/kernora-desktop.tmpfiles" \
+  || fail "the login screen does not leave its last frame for the session to start from"
 grep -Fxq 'Current=kernora' "$data_root/sddm.conf.d/kernora-theme.conf" \
   || fail "greeter does not use the Kernora login screen"
 grep -Fxq 'InputMethod=' "$data_root/sddm.conf.d/kernora-theme.conf" \
@@ -2249,6 +2265,26 @@ grep -Fq 'function kernoraRecolor()' "$package_root/data/systemmonitor/main.qml"
 grep -Fq 'session.requestReboot()' "$package_root/data/shell/launcher/contents/ui/main.qml" \
   && grep -Fq 'all.push({ icon: "system-reboot", text: ui("Restart"), run: () => root.rebootRequested() });' "$package_root/data/look-and-feel/org.kernora.desktop/contents/logout/Logout.qml" \
   || fail "the power menu has no restart"
+grep -Fq 'easing.bezierCurve: M3.easingStandardAccelerate' "$package_root/data/look-and-feel/org.kernora.desktop/contents/logout/Logout.qml" \
+  && grep -Fq 'duration: Math.max(1, Math.round(150 * M3.motionScale))' "$package_root/data/look-and-feel/org.kernora.desktop/contents/logout/Logout.qml" \
+  && grep -Fq 'anchors.horizontalCenterOffset: Math.round(20 * (1 - root.entered) - 10 * root.gone)' "$package_root/data/look-and-feel/org.kernora.desktop/contents/logout/Logout.qml" \
+  && grep -Fq 'onFinished: root.cancelRequested()' "$package_root/data/look-and-feel/org.kernora.desktop/contents/logout/Logout.qml" \
+  && grep -Fxq 'maximizeEnabled=false' "$package_root/data/xdg-kwinrc/kwinrc" \
+  || fail "the power menu does not leave like on Android 17"
+outline_qml="$package_root/data/kwin-outline/outline.qml"
+grep -Fxq 'QmlPath=kwin/outline/kernora/outline.qml' "$package_root/data/xdg-kwinrc/kwinrc" \
+  && grep -Fxq 'data/kwin-outline/outline.qml usr/share/kwin/outline/kernora' "$package_root/debian/kernora-desktop.install" \
+  && grep -Fq 'readonly property Window view: Window {' "$outline_qml" \
+  && grep -Fq 'property bool __kwin_outline: true' "$outline_qml" \
+  && grep -Fq 'readonly property int duration: Math.max(1, Math.round(200 * M3.motionScale))' "$outline_qml" \
+  && grep -Fq 'const dx = Math.trunc(bounds.width * 0.015);' "$outline_qml" \
+  && grep -Fq 'color: M3.withAlpha(M3.primaryFixed, 0.35 * window.fraction)' "$outline_qml" \
+  && grep -Fq 'border.color: M3.withAlpha(M3.primaryFixed, window.fraction)' "$outline_qml" \
+  && [ "$(grep -c 'radius: M3.px(28)' "$outline_qml")" = 2 ] \
+  && grep -Fq 'if (!dragging() || M3.motionScale <= 0) {' "$outline_qml" \
+  && grep -Fq 'easing.type: Easing.OutQuad' "$outline_qml" \
+  && ! grep -n '^ *//' "$outline_qml" \
+  || fail "the snap zone highlight is not the Android 17 desktop windowing indicator"
 grep -Fq 'org.freedesktop.policykit.exec.path">/usr/libexec/kernora-greeter-background' "$package_root/data/greeter/org.kernora.greeter-background.policy" \
   && grep -Fq 'config.wallpaper' "$package_root/data/sddm-theme/kernora/Main.qml" \
   && grep -Fq 'readonly property bool ownBackground' "$package_root/data/lockscreen/LockScreen.qml" \
@@ -2257,14 +2293,30 @@ grep -Fq 'org.freedesktop.policykit.exec.path">/usr/libexec/kernora-greeter-back
   || fail "lock and login screens ignore the wallpaper"
 
 lockscreen="$package_root/data/lockscreen/LockScreen.qml"
-grep -Fq 'MShapeEcho {' "$lockscreen" && grep -Fq 'echoMode: TextInput.NoEcho' "$lockscreen" \
+bouncer_qml="$package_root/data/shell/m3/MBouncer.qml"
+echo_qml="$package_root/data/shell/m3/MShapeEcho.qml"
+grep -Fq 'MBouncer {' "$lockscreen" \
+  && grep -Fq 'echoMode: root.revealed ? TextInput.Normal : TextInput.NoEcho' "$bouncer_qml" \
+  && grep -Fq 'MShapeEcho {' "$bouncer_qml" \
   || fail "the lock screen still shows plain password dots"
 [[ "$(grep -c 'M3.darkScheme' "$lockscreen")" -le 4 ]] || fail "the lock screen card ignores the light theme"
 greeter_qml="$package_root/data/sddm-theme/kernora/Main.qml"
-grep -Fq 'import org.kernora.m3' "$greeter_qml" && grep -Fq 'MShapeEcho {' "$greeter_qml" \
+grep -Fq 'import org.kernora.m3' "$greeter_qml" && grep -Fq 'MBouncer {' "$greeter_qml" \
   && grep -Fq 'M3.colourOverride' "$greeter_qml" && ! grep -Fq 'palette.js' "$greeter_qml" \
   || fail "the login screen does not follow the synced colour and theme"
-grep -Fq 'MShapeEcho MShapeEcho.qml' "$package_root/data/shell/m3/qmldir" || fail "MShapeEcho is not registered"
+grep -Fxq 'MShapeEcho MShapeEcho.qml' "$package_root/data/shell/m3/qmldir" \
+  && grep -Fxq 'MBouncer MBouncer.qml' "$package_root/data/shell/m3/qmldir" \
+  || fail "the bouncer is not registered"
+[ "$(grep -o '"parts":' "$package_root/data/shell/m3/bouncershapes.js" | wc -l)" = 6 ] \
+  && grep -Fq 'import "bouncershapes.js" as BouncerShapes' "$echo_qml" \
+  && grep -Fq 'easing.bezierCurve: [0.7, 0, 0.6, 1, 1, 1]' "$echo_qml" \
+  && grep -Fq 'hold.duration = Math.max(0, Math.round(33 * index * M3.motionScale));' "$echo_qml" \
+  && grep -Fq 'property: "size"; to: 0; duration: root.time(450)' "$echo_qml" \
+  && grep -Fq 'property: "size"; to: 0; duration: root.time(200)' "$echo_qml" \
+  && ! grep -Fq 'horizontalCenterOffset"; to: -14' "$lockscreen" \
+  && ! grep -Fq 'horizontalCenterOffset"; to: -14' "$greeter_qml" \
+  && grep -Fq 'readonly property real shake: cycle > 0 && cycle < 1 ? -4 + 8 * Math.sin(2 * Math.PI * 3 * cycle) : 0' "$lockscreen" \
+  || fail "typing a password does not look like the Android 17 bouncer"
 grep -Fq 'MLinearProgress {' "$package_root/data/ui/LinearProgress.qml" \
   && grep -Fq 'MCircularProgress {' "$package_root/data/style/org.kernora.desktop/BusyIndicator.qml" \
   && grep -Fq 'contentItem: MLinearProgress {' "$package_root/data/style/org.kernora.desktop/ProgressBar.qml" \
@@ -2275,6 +2327,9 @@ grep -Fq 'readonly property bool waving: wavy && !M3.classic' "$package_root/dat
 grep -Fq 'MLoadingIndicator MLoadingIndicator.qml' "$package_root/data/shell/m3/qmldir" \
   && grep -Fq 'gen-loading-shapes generated/style/org/kernora/m3/loadingshapes.js' "$package_root/debian/rules" \
   || fail "the shape morphing loading indicator is not built"
+grep -Fq 'return 1 - Math.exp(-8.48528 * s) * (Math.cos(11.31371 * s) + 0.75 * Math.sin(11.31371 * s));' "$package_root/data/shell/m3/MLoadingIndicator.qml" \
+  && grep -Fq 'const turn = (140 * step + 50 * t / 650 + 90 * progress - 90) * Math.PI / 180;' "$package_root/data/shell/m3/MLoadingIndicator.qml" \
+  || fail "the loading indicator does not move like the Material one"
 shapes_out=$(mktemp)
 python3 "$package_root/tools/gen-loading-shapes" "$shapes_out"
 python3 - "$shapes_out" <<'PY' || fail "loading shapes are not sampled the same way"
@@ -2283,6 +2338,8 @@ text = open(sys.argv[1]).read()
 samples = int(re.search(r"var samples = (\d+);", text).group(1))
 shapes = json.loads(re.search(r"var shapes = (.*);", text).group(1))
 assert len(shapes) == 7 and all(len(s) == samples for s in shapes)
+names = json.loads(re.search(r"var names = (.*);", text).group(1))
+assert names == ["softBurst", "cookie9", "pentagon", "pill", "sunny", "cookie4", "oval"]
 assert all(0.2 < r < 0.75 for s in shapes for r in s)
 PY
 rm -f "$shapes_out"
@@ -2362,9 +2419,21 @@ done
 grep -Fq '"lock_24px.svg": ("lock", "onSurface")' "$package_root/tools/gen-greeter-palette" \
   && grep -Fq 'msgid "Swipe up or start typing"' "$package_root/data/shell/po/kernora-ui.ru.po" \
   || fail "the swipe hint has no icon or translation"
-grep -Fq 'leave.start();' "$package_root/data/sddm-theme/kernora/Main.qml" \
-  && grep -Fq 'return (offset + Date.now() / 1000 / loop) % 1;' "$package_root/data/sddm-theme/kernora/Main.qml" \
-  || fail "the login screen does not slide away on success"
+greeter_qml="$package_root/data/sddm-theme/kernora/Main.qml"
+grep -Fq 'readonly property bool ready: pending && bouncer.settled' "$greeter_qml" \
+  && grep -Fq 'Qt.callLater(root.send);' "$greeter_qml" \
+  && grep -Fq 'sddm.login(name, text, session);' "$greeter_qml" \
+  && grep -Pzq 'function onLoginFailed\(\) \{\n\s*if \(!root\.busy\) \{\n\s*return;' "$greeter_qml" \
+  && grep -Pzq 'function onLoginSucceeded\(\) \{\n\s*root\.exit = 1;\n\s*\}' "$greeter_qml" \
+  && grep -Fq 'return (offset + Date.now() / 1000 / loop) % 1;' "$greeter_qml" \
+  || fail "the login screen does not sign in from the settled password shapes"
+! grep -Fq 'NumberAnimation on opacity' "$package_root/data/look-and-feel/org.kernora.desktop/contents/splash/Splash.qml" \
+  && grep -Fxq 'loginEnabled=false' "$package_root/data/xdg-kwinrc/kwinrc" \
+  || fail "the splash after login fades in from black"
+grep -Fq 'watchedService: "org.kde.KSplash"' "$package_root/data/folderview/FolderView.qml" \
+  && grep -Fq 'value: main.homeScale * spring.pageScale * (0.88 + 0.12 * main.loginReveal)' "$package_root/data/folderview/FolderView.qml" \
+  && grep -Fq 'easing.bezierCurve: [0, 0, 0.2, 1, 1, 1]' "$package_root/data/folderview/FolderView.qml" \
+  || fail "the home screen does not grow into place after signing in"
 grep -Pzq 'function unlock\(\): void \{\n\s*Qt\.quit\(\);\n\s*\}' "$package_root/data/lockscreen/LockScreen.qml" \
   && ! grep -Fq 'id: leave' "$package_root/data/lockscreen/LockScreen.qml" \
   || fail "the lock screen does not leave the unlock fade to KWin"
@@ -2380,7 +2449,7 @@ grep -Fxq 'FloatingToolbar 1.0 FloatingToolbar.qml' "$package_root/data/ui/qmldi
   && grep -Fq 'checkedFill: M3.secondaryContainer' "$package_root/data/ui/IconButton.qml" \
   || fail "there is no floating toolbar"
 for file in shell/shade/contents/ui/PanelRow.qml shell/shade/contents/ui/MediaCard.qml shell/launcher/contents/ui/LauncherButton.qml \
-    lockscreen/LockScreen.qml lockscreen/KernoraMediaControls.qml \
+    lockscreen/KernoraMediaControls.qml \
     calamares/branding/kernora/keyboardq.qml calamares/branding/kernora/finishedq.qml; do
   ! grep -Fq 'Behavior on radius' "$package_root/data/$file" && grep -Fq 'MMorph {' "$package_root/data/$file" \
     || fail "$file still changes shape on a plain curve"
@@ -2602,8 +2671,8 @@ with tempfile.TemporaryDirectory() as root:
     code["mark_first_login"](root, "ann")
     assert "firstLogin=true" in open(os.path.join(config, "kernora-first-login")).read()
 PY
-grep -Fq 'source: parent.user ? parent.user.picture : ""' "$greeter_qml" \
-  && ! grep -Fq '"file://" + parent.user.picture' "$greeter_qml" \
+grep -Fq 'avatar: root.user ? root.user.picture : ""' "$greeter_qml" \
+  && ! grep -Fq '"file://" + root.user.picture' "$greeter_qml" \
   || fail "the login screen breaks the avatar url sddm already gives it"
 tokens_out=$(mktemp)
 python3 "$package_root/tools/gen-qml-tokens" "$tokens_out" >/dev/null
@@ -2713,7 +2782,7 @@ grep -Fq '"translucent/dialogs/background.svg": dialog_background(DIALOG_FROSTED
   && grep -Fq 'SHARED = ("dialogs", "icons", "solid", "translucent", "widgets")' "$package_root/tools/gen-plasma-theme" \
   && grep -Fq 'frosted: root.blur !== null && root.blur.available' "$package_root/data/shell/shade/contents/ui/ShadeWindow.qml" \
   && grep -Fq 'readonly property bool frosted: blur !== null && blur.available' "$package_root/data/shell/launcher/contents/ui/DrawerScene.qml" \
-  && grep -Fq 'blur: lockScreen.reveal' "$package_root/data/lockscreen/LockScreen.qml" \
+  && grep -Fq 'blur: bouncer.backdropOpacity' "$package_root/data/lockscreen/LockScreen.qml" \
   && grep -Fxq 'BlurBackground=true' "$package_root/data/xdg-kwinrc/kwinrc" \
   || fail "blur is not where Android 16 has it"
 grep -Fq 'blur.enabled = Qt.binding(() => root.visible && sheet.frost > 0);' "$package_root/data/shell/shade/contents/ui/ShadeWindow.qml" \

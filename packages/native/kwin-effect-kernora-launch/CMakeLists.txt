@@ -31,3 +31,18 @@ target_link_libraries(kernoralaunch
     Qt6::DBus
     epoxy::epoxy
 )
+
+kcoreaddons_add_plugin(kernoracharging
+    SOURCES
+        src/charging/main.cpp
+        src/charging/charging.cpp
+        src/motion.cpp
+    INSTALL_NAMESPACE "kwin/effects/plugins"
+)
+
+target_link_libraries(kernoracharging
+    KWin::kwin
+    KF6::ConfigCore
+    Qt6::DBus
+    epoxy::epoxy
+)

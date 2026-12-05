@@ -2,6 +2,40 @@ kernora-desktop (1.4.93) UNRELEASED; urgency=medium
 
   * Unlocking looks like on a Pixel with Android 17: the lock screen fades
     out at once and the windows behind it rise into place.
+  * Signing in no longer goes through a black screen: after the password the
+    wallpaper stays on screen, and the home screen icons and widgets grow
+    into place like on a Pixel after unlocking.
+  * While the desktop loads after signing in the wallpaper stays blurred,
+    and if loading takes longer than two seconds the spinning Pixel loading
+    indicator (the star that changes shape) shows up in the middle, like on
+    a Pixel with Android 17 after a restart.
+  * The login screen blurs as it signs in and leaves that frame behind for
+    the session, so there is no black blink before the splash.
+  * The power menu slides away and fades out when you close it with Esc or
+    a click outside, like the Android 17 power menu.
+  * KWin's own maximize animation is off: the launch effect now animates
+    maximize and snap like Android 17 desktop windows.
+  * Dragging a window to a screen edge highlights the snap zone like on
+    Android 17 desktop windows: a rounded panel in the accent colour with a
+    thin outline grows in, slides to the next zone and fades when the window
+    leaves it, instead of the square KWin outline.
+  * The lock and login screens ask for the password like the Android 17
+    bouncer on a big Pixel screen: the wallpaper blurs, the avatar and name
+    sit on the left, the message and the password field on the right, Back
+    and Sign in at the bottom. Any key opens it and letters go straight
+    into the field.
+  * Every typed letter shows up as one of the Android 17 password shapes:
+    it pops in as a big shape and settles into a circle, deleting shrinks
+    it away, and a wrong password folds them all one after another while
+    the error message fades in. The card no longer shakes.
+  * The eye button shows the password and hides it again after 5 seconds,
+    an untouched password is cleared after 30 seconds, and the current
+    keyboard layout sits in the field and switches with a click.
+  * The login screen picks another user from a menu under the name, says
+    so when the same wrong password is tried again, and after a restart
+    asks for the password with the Android message.
+  * The shake of a lock screen shortcut tapped too briefly uses the
+    Android 17 timing.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
 

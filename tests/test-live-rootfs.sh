@@ -337,7 +337,8 @@ done
 # The Kernora login screen, and what it is drawn with.
 grep -Fxq 'Current=kernora' /etc/sddm.conf.d/kernora-theme.conf \
   || fail "SDDM does not use the Kernora login screen"
-[[ -s /usr/share/sddm/themes/kernora/Main.qml && -s /usr/lib/x86_64-linux-gnu/qt6/qml/org/kernora/m3/MShapeEcho.qml ]] \
+[[ -s /usr/share/sddm/themes/kernora/Main.qml && -s /usr/lib/x86_64-linux-gnu/qt6/qml/org/kernora/m3/MShapeEcho.qml \
+  && -s /usr/lib/x86_64-linux-gnu/qt6/qml/org/kernora/m3/MBouncer.qml && -s /usr/lib/x86_64-linux-gnu/qt6/qml/org/kernora/m3/bouncershapes.js ]] \
   || fail "the Kernora login screen is incomplete"
 grep -Fxq "User=${LIVE_USER:?}" /etc/sddm.conf.d/kernora-autologin.conf \
   || fail "SDDM autologin does not use the live account"

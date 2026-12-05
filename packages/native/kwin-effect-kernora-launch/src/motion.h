@@ -36,6 +36,7 @@ const Curve &touchResponse();
 
 qreal accelerate(qreal t);
 qreal decelerate(qreal t);
+qreal accelerateDecelerate(qreal t);
 qreal progress(qreal elapsed, qreal delay, qreal duration);
 qreal lerp(qreal from, qreal to, qreal t);
 

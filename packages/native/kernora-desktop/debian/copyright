@@ -108,6 +108,22 @@ Comment: The notification bell, its unread notch and dot and their sizes
  are ported from the AOSP SystemUI desktop status bar (NotificationsChip,
  ic_notification_bell and ic_notification_bell_unread_base and _dot).
 
+Files: data/kwin-outline/outline.qml
+Copyright: 2023-2025 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The snap zone highlight, its 28dp corners, primaryFixed fill and
+ stroke, 1.5% grow-in and timings are ported from AOSP WindowManager Shell
+ (DesktopModeVisualIndicator and VisualIndicatorViewContainer).
+
+Files: data/shell/m3/MBouncer.qml data/shell/m3/MShapeEcho.qml data/shell/m3/bouncershapes.js
+Copyright: 2023-2025 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The password screen layout, its messages and motion and the typed
+ character shapes are ported from AOSP SystemUI (the bouncer, PinInputDisplay,
+ PinShapeNonHintingView, bouncer_shape_1 to 6 and bouncer_shape_delete).
+
 Files: data/shell/m3/MShortcutPopup.qml data/shell/launcher/contents/ui/DrawerTile.qml
 Copyright: 2016 The Android Open Source Project
            2026 Kernora Developers

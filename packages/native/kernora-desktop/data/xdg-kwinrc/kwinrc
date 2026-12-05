@@ -31,11 +31,16 @@ OuterOutlineThickness=0
 InactiveOuterOutlineThickness=0
 Exclusions=org.kernora.appgroup,org.kernora.appsplash,org.kernora.androiddialog,org.kernora.apkinstaller,org.kernora.screenshot,org.kde.polkit-kde-authentication-agent-1
 
+[Outline]
+QmlPath=kwin/outline/kernora/outline.qml
+
 [Effect-overview]
 BlurBackground=true
 
 [Plugins]
 kernoralaunchEnabled=true
+loginEnabled=false
+maximizeEnabled=false
 overviewEnabled=false
 scaleEnabled=false
 squashEnabled=false

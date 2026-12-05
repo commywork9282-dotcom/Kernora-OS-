@@ -120,6 +120,12 @@ qreal decelerate(qreal t)
     return 1 - u * u * u;
 }
 
+qreal accelerateDecelerate(qreal t)
+{
+    t = std::clamp(t, 0.0, 1.0);
+    return std::cos((t + 1) * M_PI) / 2 + 0.5;
+}
+
 qreal progress(qreal elapsed, qreal delay, qreal duration)
 {
     if (duration <= 0) {

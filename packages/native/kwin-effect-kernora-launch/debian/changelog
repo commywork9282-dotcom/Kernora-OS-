@@ -3,6 +3,18 @@ kwin-effect-kernora-launch (1.0.2) UNRELEASED; urgency=medium
   * Unlocking works like on a Pixel with Android 17: the lock screen fades
     away and the open windows rise into place from slightly smaller.
   * The lock screen fades in when the computer locks.
+  * After signing in the splash screen fades away quickly and the panels and
+    windows come in the same way as after unlocking.
+  * Plugging in the charger sends a ripple in the accent colour up from the
+    bottom of the screen with sparkles, like on a Pixel with Android 17.
+  * Signing in no longer blinks black before the splash: the effect keeps
+    the login screen's last blurred frame on screen until the splash is up.
+  * Maximizing, restoring and snapping a window works like desktop windows
+    on Android 17: the window slides to its new place under a veil with the
+    app icon, then the veil fades away to show the app at its new size.
+  * The snap zone highlight is animated only by itself, so it vanishes at
+    once when the window is dropped into the zone, like on Android 17,
+    instead of slowly fading with the popup effect.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
 

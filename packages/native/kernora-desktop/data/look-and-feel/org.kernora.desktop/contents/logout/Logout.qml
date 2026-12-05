@@ -86,7 +86,7 @@ Item {
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape) {
-            root.cancelRequested();
+            root.leave();
         } else if (event.key === Qt.Key_Left) {
             keyboardUsed = true;
             move(-1);
@@ -121,22 +121,41 @@ Item {
         easing.bezierCurve: M3.easingStandard
     }
 
+    property real gone: 0
+    readonly property real shown: entered * (1 - gone)
+    NumberAnimation {
+        id: leaving
+        target: root
+        property: "gone"
+        from: 0
+        to: 1
+        duration: Math.max(1, Math.round(150 * M3.motionScale))
+        easing.type: Easing.Bezier
+        easing.bezierCurve: M3.easingStandardAccelerate
+        onFinished: root.cancelRequested()
+    }
+    function leave(): void {
+        if (!leaving.running && gone === 0) {
+            leaving.start();
+        }
+    }
+
     Rectangle {
         id: scrim
         anchors.fill: parent
         color: Qt.rgba(0, 0, 0, 0.6)
-        opacity: root.entered
+        opacity: root.shown
     }
     MouseArea {
         anchors.fill: parent
-        onClicked: root.cancelRequested()
+        onClicked: root.leave()
     }
 
     Rectangle {
         id: card
         anchors.centerIn: parent
-        anchors.horizontalCenterOffset: Math.round(20 * (1 - root.entered))
-        opacity: root.entered
+        anchors.horizontalCenterOffset: Math.round(20 * (1 - root.entered) - 10 * root.gone)
+        opacity: root.shown
         width: grid.implicitWidth + 48
         height: grid.implicitHeight + 48
         radius: M3.classic ? M3.cornerDialog : 28

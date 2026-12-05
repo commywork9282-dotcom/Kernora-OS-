@@ -283,6 +283,8 @@ for path in \
   usr/share/kernora/faces/kernora.png \
   usr/share/kernora/faces/light-blue.png \
   usr/lib/x86_64-linux-gnu/qt6/qml/org/kernora/m3/MShapeEcho.qml \
+  usr/lib/x86_64-linux-gnu/qt6/qml/org/kernora/m3/MBouncer.qml \
+  usr/lib/x86_64-linux-gnu/qt6/qml/org/kernora/m3/bouncershapes.js \
   usr/lib/x86_64-linux-gnu/qt6/qml/org/kernora/m3/materialshapes.js \
   usr/lib/x86_64-linux-gnu/qt6/qml/org/kernora/m3/MLinearProgress.qml \
   usr/lib/x86_64-linux-gnu/qt6/qml/org/kernora/m3/MCircularProgress.qml \
@@ -309,7 +311,8 @@ for path in \
 done
 [[ ! -e "$temporary_root/desktop/usr/share/sddm/themes/kernora/palette.js" ]] || fail "the login screen still ships a fixed palette"
 grep -Fxq 'MShapeEcho MShapeEcho.qml' "$temporary_root/desktop/usr/lib/x86_64-linux-gnu/qt6/qml/org/kernora/m3/qmldir" \
-  || fail "the shape echo is not part of org.kernora.m3"
+  && grep -Fxq 'MBouncer MBouncer.qml' "$temporary_root/desktop/usr/lib/x86_64-linux-gnu/qt6/qml/org/kernora/m3/qmldir" \
+  || fail "the bouncer is not part of org.kernora.m3"
 grep -Fxq 'MLinearProgress MLinearProgress.qml' "$temporary_root/desktop/usr/lib/x86_64-linux-gnu/qt6/qml/org/kernora/m3/qmldir" \
   && grep -Fxq 'MCircularProgress MCircularProgress.qml' "$temporary_root/desktop/usr/lib/x86_64-linux-gnu/qt6/qml/org/kernora/desktop/impl/qmldir" \
   && grep -Fxq 'ProgressBar 1.0 ProgressBar.qml' "$temporary_root/desktop/usr/lib/x86_64-linux-gnu/qt6/qml/org/kernora/desktop/qmldir" \

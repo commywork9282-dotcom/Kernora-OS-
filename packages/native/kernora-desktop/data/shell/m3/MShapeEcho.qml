@@ -1,145 +1,233 @@
 /*
+    SPDX-FileCopyrightText: 2023-2025 The Android Open Source Project
     SPDX-FileCopyrightText: 2026 Kernora Developers
-    SPDX-License-Identifier: GPL-2.0-or-later
+    SPDX-License-Identifier: Apache-2.0
 */
 
 import QtQuick
 import QtQuick.Shapes
-import "materialshapes.js" as MaterialShapes
+import "bouncershapes.js" as BouncerShapes
 
 Item {
     id: root
 
     property int count: 0
     property color color: M3.surfaceContent
-    property int size: 22
-    property int spacing: 8
+    property real cell: 30
+    property bool centred: true
+    property real bleed: 0
 
-    readonly property var sequence: ["cookie9", "sunny", "clover4", "pill", "flower", "gem", "cookie4", "softBurst", "puffy", "cookie6", "heart", "verySunny"]
+    readonly property bool clear: entries.count === 0
+    readonly property bool settled: !rest.running
+    readonly property real contentWidth: row.width
+    readonly property var order: {
+        const list = [0, 1, 2, 3, 4, 5];
+        for (let i = list.length - 1; i > 0; --i) {
+            const j = Math.floor(Math.random() * (i + 1));
+            const keep = list[i];
+            list[i] = list[j];
+            list[j] = keep;
+        }
+        return list;
+    }
+    property int sequence: 0
+    property int clearing: 0
 
-    implicitWidth: Math.max(0, count * (size + spacing) - spacing)
-    implicitHeight: size
+    implicitWidth: row.width
+    implicitHeight: cell
 
-    function shake(): void {
-        jolt.restart();
+    function time(ms: real): int {
+        return Math.max(1, Math.round(ms * M3.motionScale));
     }
 
-    onCountChanged: {
-        while (shapes.count < root.count) {
-            shapes.append({ shape: root.sequence[shapes.count % root.sequence.length] });
+    function live(): int {
+        let n = 0;
+        for (let i = 0; i < entries.count; ++i) {
+            if (entries.get(i).phase === 0) {
+                ++n;
+            }
         }
-        while (shapes.count > root.count) {
-            shapes.remove(shapes.count - 1);
-        }
-        list.positionViewAtEnd();
+        return n;
     }
+
+    function clearAll(): void {
+        let index = 0;
+        for (let i = 0; i < entries.count; ++i) {
+            if (entries.get(i).phase !== 0) {
+                continue;
+            }
+            entries.setProperty(i, "phase", 2);
+            const entry = shapes.itemAt(i);
+            if (entry) {
+                ++root.clearing;
+                entry.collapse(index++);
+            }
+        }
+    }
+
+    function collapsed(): void {
+        if (--root.clearing > 0) {
+            return;
+        }
+        for (let i = entries.count - 1; i >= 0; --i) {
+            if (entries.get(i).phase === 2) {
+                entries.remove(i);
+            }
+        }
+        sync();
+    }
+
+    function prune(seq: int): void {
+        for (let i = 0; i < entries.count; ++i) {
+            if (entries.get(i).seq === seq) {
+                entries.remove(i);
+                return;
+            }
+        }
+    }
+
+    function sync(): void {
+        if (root.clearing > 0) {
+            return;
+        }
+        let shown = live();
+        if (root.count === 0 && shown > 1) {
+            clearAll();
+            return;
+        }
+        if (shown < root.count) {
+            rest.restart();
+        }
+        while (shown < root.count) {
+            entries.append({ seq: root.sequence, shape: root.order[root.sequence % root.order.length], phase: 0 });
+            ++root.sequence;
+            ++shown;
+        }
+        for (let i = entries.count - 1; i >= 0 && shown > root.count; --i) {
+            if (entries.get(i).phase !== 0) {
+                continue;
+            }
+            entries.setProperty(i, "phase", 1);
+            const entry = shapes.itemAt(i);
+            if (entry) {
+                entry.vanish();
+            } else {
+                entries.remove(i);
+            }
+            --shown;
+        }
+    }
+
+    onCountChanged: sync()
 
     ListModel {
-        id: shapes
+        id: entries
     }
 
-    component Glyph: Shape {
-        id: glyph
-        property string name: "circle"
-        property color tint: root.color
-        width: MaterialShapes.units
-        height: MaterialShapes.units
-        preferredRendererType: Shape.CurveRenderer
-        ShapePath {
-            strokeWidth: -1
-            strokeColor: "transparent"
-            fillColor: glyph.tint
-            PathSvg {
-                path: (MaterialShapes.shapes[glyph.name] || MaterialShapes.shapes.circle).path
-            }
-        }
+    Timer {
+        id: rest
+        interval: root.time(350)
     }
 
-    ListView {
-        id: list
-        anchors.left: parent.left
-        anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(root.width, Math.max(1, Math.floor((root.width + root.spacing) / (root.size + root.spacing))) * (root.size + root.spacing) - root.spacing)
-        height: root.size * 1.6
-        orientation: ListView.Horizontal
-        interactive: false
-        spacing: root.spacing
+    Item {
+        x: -root.bleed
+        width: root.width + 2 * root.bleed
+        height: root.height
         clip: true
-        model: shapes
-        transform: Translate { id: nudge }
 
-        delegate: Item {
-            id: cell
+        Row {
+            id: row
+            x: root.bleed + (root.centred ? Math.round((root.width - width) / 2) : Math.min(0, root.width - width))
+            height: root.cell
 
-            required property string shape
+            Repeater {
+                id: shapes
+                model: entries
 
-            width: root.size
-            height: list.height
+                delegate: Item {
+                    id: entry
 
-            property real grow: 0
-            property real form: 0
+                    required property int seq
+                    required property int shape
+                    readonly property var art: BouncerShapes.shapes[shape]
 
-            ParallelAnimation {
-                id: appear
-                running: true
-                NumberAnimation {
-                    target: cell
-                    property: "grow"
-                    from: 0
-                    to: 1
-                    duration: M3.durationMedium4
-                    easing.type: Easing.OutBack
-                    easing.overshoot: 2.2
-                }
-                NumberAnimation {
-                    target: cell
-                    property: "form"
-                    from: 0
-                    to: 1
-                    duration: M3.durationLong2
-                    easing.type: Easing.Bezier
-                    easing.bezierCurve: M3.easingEmphasizedDecelerate
+                    property real span: 0
+                    property real size: root.cell
+                    property real grow: 0
+                    property real morph: 0
+
+                    width: span
+                    height: root.cell
+
+                    function vanish(): void {
+                        appear.stop();
+                        removal.start();
+                    }
+
+                    function collapse(index: int): void {
+                        hold.duration = Math.max(0, Math.round(33 * index * M3.motionScale));
+                        fold.start();
+                    }
+
+                    ParallelAnimation {
+                        id: appear
+                        running: true
+                        NumberAnimation { target: entry; property: "span"; from: 0; to: root.cell; duration: root.time(250); easing.type: Easing.Bezier; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
+                        NumberAnimation { target: entry; property: "grow"; from: 0; to: 1; duration: root.time(67); easing.type: Easing.Bezier; easing.bezierCurve: [0.001, 0, 0.5, 1, 1, 1] }
+                        SequentialAnimation {
+                            PauseAnimation { duration: root.time(33) }
+                            NumberAnimation { target: entry; property: "morph"; from: 0; to: 1; duration: root.time(34) }
+                            NumberAnimation { target: entry; property: "morph"; from: 1; to: 0; duration: root.time(283); easing.type: Easing.Bezier; easing.bezierCurve: [0.7, 0, 0.6, 1, 1, 1] }
+                        }
+                    }
+
+                    ParallelAnimation {
+                        id: removal
+                        NumberAnimation { target: entry; property: "span"; to: 0; duration: root.time(250); easing.type: Easing.Bezier; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] }
+                        NumberAnimation { target: entry; property: "size"; to: 0; duration: root.time(200); easing.type: Easing.Bezier; easing.bezierCurve: [0, 0, 0, 1, 1, 1] }
+                        onFinished: root.prune(entry.seq)
+                    }
+
+                    SequentialAnimation {
+                        id: fold
+                        PauseAnimation { id: hold }
+                        NumberAnimation { target: entry; property: "size"; to: 0; duration: root.time(450); easing.type: Easing.Bezier; easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1] }
+                        onFinished: root.collapsed()
+                    }
+
+                    Shape {
+                        x: (entry.span - width) / 2
+                        y: (root.cell - height) / 2
+                        width: BouncerShapes.viewport
+                        height: BouncerShapes.viewport
+                        scale: entry.size / BouncerShapes.viewport * entry.grow
+                        visible: scale > 0
+                        preferredRendererType: Shape.CurveRenderer
+
+                        ShapePath {
+                            strokeWidth: -1
+                            strokeColor: "transparent"
+                            fillColor: root.color
+                            PathSvg {
+                                path: {
+                                    const parts = entry.art.parts;
+                                    const from = entry.art.dot;
+                                    const to = entry.art.shape;
+                                    const t = entry.morph;
+                                    let text = "";
+                                    for (let i = 0; i < parts.length; ++i) {
+                                        text += parts[i];
+                                        if (i < from.length) {
+                                            text += (from[i] + (to[i] - from[i]) * t).toFixed(3);
+                                        }
+                                    }
+                                    return text;
+                                }
+                            }
+                        }
+                    }
                 }
             }
-
-            Item {
-                anchors.centerIn: parent
-                width: root.size
-                height: root.size
-                scale: cell.grow
-                rotation: (1 - cell.form) * -150
-
-                Glyph {
-                    name: "circle"
-                    scale: root.size * 0.62 / MaterialShapes.units
-                    transformOrigin: Item.Center
-                    anchors.centerIn: parent
-                    opacity: 1 - cell.form
-                }
-                Glyph {
-                    name: cell.shape
-                    scale: root.size / MaterialShapes.units * (0.7 + 0.3 * cell.form)
-                    transformOrigin: Item.Center
-                    anchors.centerIn: parent
-                    opacity: cell.form
-                }
-            }
         }
-
-        remove: Transition {
-            NumberAnimation { property: "scale"; to: 0; duration: M3.durationShort4; easing.type: Easing.InBack }
-            NumberAnimation { property: "opacity"; to: 0; duration: M3.durationShort4 }
-        }
-        displaced: Transition {
-            NumberAnimation { property: "x"; duration: M3.durationMedium2; easing.type: Easing.Bezier; easing.bezierCurve: M3.easingEmphasizedDecelerate }
-        }
-    }
-
-    SequentialAnimation {
-        id: jolt
-        NumberAnimation { target: nudge; property: "x"; to: -10; duration: 50 }
-        NumberAnimation { target: nudge; property: "x"; to: 10; duration: 80 }
-        NumberAnimation { target: nudge; property: "x"; to: -6; duration: 70 }
-        NumberAnimation { target: nudge; property: "x"; to: 0; duration: 60 }
     }
 }

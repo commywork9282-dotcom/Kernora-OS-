@@ -453,3 +453,15 @@ msgstr "Удалить"
 
 msgid "Uninstalled %1"
 msgstr "Приложение \"%1\" удалено."
+
+msgid "Enter password"
+msgstr "Введите пароль"
+
+msgid "Wrong password. Try again."
+msgstr "Неверный пароль."
+
+msgid "Already tried that password. Try another."
+msgstr "Вы уже вводили этот пароль. Попробуйте другой."
+
+msgid "Sign in"
+msgstr "Войти"

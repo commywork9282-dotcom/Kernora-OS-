@@ -12,12 +12,15 @@
 #include <QColor>
 #include <QHash>
 #include <QImage>
+#include <QList>
+#include <QPoint>
 #include <QTimer>
 
 #include <chrono>
 #include <list>
 #include <map>
 #include <memory>
+#include <vector>
 
 namespace KWin
 {
@@ -40,6 +43,8 @@ struct Motion
         LockIn,
         LockOut,
         Unlock,
+        Splash,
+        Resize,
     };
 
     Kind kind = Kind::Appear;
@@ -88,6 +93,9 @@ struct Motion
     qreal revealRadius = 0;
     qreal revealAlpha = 0;
     qreal shift = 0;
+
+    QRectF from;
+    QRectF veil;
 };
 
 struct FrameMemory
@@ -97,6 +105,28 @@ struct FrameMemory
     QSizeF last;
     bool lastMaximized = false;
     bool restores = true;
+};
+
+struct Shape
+{
+    QRectF frame;
+    int maximize = 0;
+    int tile = 0;
+    bool fullScreen = false;
+};
+
+struct Armed
+{
+    QRectF from;
+    qreal radius = 0;
+    std::chrono::steady_clock::time_point time;
+};
+
+struct Cover
+{
+    QPoint position;
+    QImage image;
+    std::unique_ptr<KWin::GLTexture> texture;
 };
 
 struct PendingLaunch
@@ -121,6 +151,7 @@ public:
 
     void reconfigure(ReconfigureFlags flags) override;
     void prePaintScreen(KWin::ScreenPrePaintData &data, std::chrono::milliseconds presentTime) override;
+    void paintScreen(const KWin::RenderTarget &renderTarget, const KWin::RenderViewport &viewport, int mask, const QRegion &region, KWin::Output *screen) override;
     void postPaintScreen() override;
     void prePaintWindow(KWin::EffectWindow *w, KWin::WindowPrePaintData &data, std::chrono::milliseconds presentTime) override;
     void paintWindow(const KWin::RenderTarget &renderTarget, const KWin::RenderViewport &viewport, KWin::EffectWindow *w, int mask, QRegion region, KWin::WindowPaintData &data) override;
@@ -143,6 +174,14 @@ private:
     void screenLockingChanged(bool locked);
     bool lockWindowAdded(KWin::EffectWindow *w);
     bool lockWindowClosed(KWin::EffectWindow *w);
+    bool splashWindowClosed(KWin::EffectWindow *w);
+    void unlockWindows();
+    void reshaped(KWin::EffectWindow *w);
+    void settleShapes();
+    void startResize(KWin::EffectWindow *w, const QRectF &from, qreal radius);
+    Shape shapeOf(KWin::EffectWindow *w) const;
+    qreal shapeRadius(const Shape &shape) const;
+    QColor veilColor() const;
     void watch(KWin::EffectWindow *w);
     void rememberIcons();
     QRectF iconOf(KWin::EffectWindow *w) const;
@@ -170,6 +209,12 @@ private:
     void setUniforms(const Motion &motion, const QSizeF &textureSize, const QPointF &frameOffset, const QSizeF &frameSize, qreal deviceScale);
     void drawGhosts(const KWin::RenderTarget &renderTarget, const KWin::RenderViewport &viewport);
     bool hasGhosts() const;
+    bool moving() const;
+    void loadCover();
+    void leaveCover();
+    void dropCover();
+    Cover *coverFor(KWin::Output *screen);
+    void drawCover(const KWin::RenderTarget &renderTarget, const KWin::RenderViewport &viewport, KWin::Output *screen);
 
     void step(KWin::EffectWindow *w, Motion &motion);
     void stepOpen(Motion &motion, const QRectF &frame, qreal finalRadius);
@@ -178,6 +223,7 @@ private:
     void stepDisappear(Motion &motion);
     void stepLock(KWin::EffectWindow *w, Motion &motion);
     void stepUnlock(KWin::EffectWindow *w, Motion &motion);
+    void stepResize(KWin::EffectWindow *w, Motion &motion);
     void handOver(Motion &motion, const QRectF &frame) const;
 
     std::unique_ptr<KWin::GLShader> m_shader;
@@ -186,11 +232,22 @@ private:
     std::list<PendingLaunch> m_pending;
     QHash<KWin::EffectWindow *, QRectF> m_icons;
     QHash<QString, FrameMemory> m_frames;
+    QHash<KWin::EffectWindow *, Shape> m_shapes;
+    QHash<KWin::EffectWindow *, Armed> m_armed;
+    QList<KWin::EffectWindow *> m_reshaped;
+    QTimer m_shapeTimer;
     QTimer m_iconTimer;
     QTimer m_saveTimer;
     KWin::EffectWindow *m_anchor = nullptr;
     qreal m_cornerRadius = 12;
     qreal m_speed = 1;
+    std::vector<Cover> m_covers;
+    QTimer m_coverTimer;
+    std::chrono::milliseconds m_coverStart{0};
+    bool m_coverLeaving = false;
+    bool m_coverStarted = false;
+    bool m_coverDone = false;
+    qreal m_coverAlpha = 1;
 };
 
 }

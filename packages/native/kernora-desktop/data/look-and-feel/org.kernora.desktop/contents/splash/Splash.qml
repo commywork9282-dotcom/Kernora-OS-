@@ -5,6 +5,7 @@
 
 import QtCore
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Window
 import org.kernora.m3
 
@@ -31,7 +32,14 @@ Rectangle {
         category: "Setup"
     }
 
+    Settings {
+        id: login
+        location: StandardPaths.writableLocation(StandardPaths.RuntimeLocation) + "/kernora-login"
+        category: "Login"
+    }
+
     property bool firstLogin: false
+    property int wait: 2000
 
     function applySetupStyle(): void {
         if (!root.firstLogin) {
@@ -50,20 +58,26 @@ Rectangle {
 
     Component.onCompleted: {
         root.firstLogin = String(setup.value("firstLogin", "false")) === "true";
+        const opened = Number(login.value("opened", 0));
+        if (opened > 0) {
+            root.wait = Math.max(0, Math.min(2000, 2000 - (Date.now() - opened)));
+        }
         root.applySetupStyle();
+        if (!root.firstLogin) {
+            reveal.start();
+        }
     }
 
     Rectangle {
         id: backdrop
         anchors.fill: parent
         color: M3.surface
-        opacity: 0
-
-        NumberAnimation on opacity {
-            from: 0
-            to: 1
-            duration: 450
-            easing.type: Easing.OutCubic
+        layer.enabled: !root.firstLogin
+        layer.effect: MultiEffect {
+            autoPaddingEnabled: false
+            blurEnabled: true
+            blur: 1
+            blurMax: Math.round(34 * M3.scale)
         }
 
         Loader {
@@ -109,6 +123,28 @@ Rectangle {
             source: root.image.length > 0 ? "file://" + root.image : ""
             fillMode: Image.PreserveAspectCrop
             sourceSize.width: width
+        }
+    }
+
+    MLoadingIndicator {
+        id: loading
+        anchors.centerIn: parent
+        width: Math.round(61 * M3.scale)
+        height: width
+        visible: !root.firstLogin && opacity > 0
+        opacity: 0
+
+        SequentialAnimation {
+            id: reveal
+            PauseAnimation { duration: root.wait }
+            NumberAnimation {
+                target: loading
+                property: "opacity"
+                to: 1
+                duration: 500
+                easing.type: Easing.Bezier
+                easing.bezierCurve: [0.4, 0.0, 0.2, 1.0, 1.0, 1.0]
+            }
         }
     }
 
