@@ -35,6 +35,17 @@
           "en": "Maximizing and snapping a window now animate like Android 17 desktop windows. Drag a window to a screen edge and a rounded panel in your accent colour shows where it will go. The power menu also slides away when you close it.",
           "ru": "Развёртывание и прикрепление окон теперь анимируются как окна Android 17 на компьютере. Перетащите окно к краю экрана, и закруглённая панель вашего цвета покажет, где оно окажется. Меню питания тоже плавно уходит, когда вы его закрываете."
         }
+      },
+      {
+        "icon": "preferences-desktop-effects",
+        "title": {
+          "en": "Menus, dialogs and pop-ups move like Android 17",
+          "ru": "Меню, диалоги и уведомления двигаются как в Android 17"
+        },
+        "text": {
+          "en": "The old KDE animations are gone. Menus grow out of the corner by the pointer, tooltips fade, dialogs rise into place and dim the window behind them, notifications slide down and unroll, and show desktop sends windows into the dock. The little app icon next to the pointer while an app starts is gone too.",
+          "ru": "Старые анимации KDE убраны. Меню вырастают из угла возле курсора, подсказки плавно появляются, диалоги поднимаются на место и затемняют окно за собой, уведомления выезжают сверху и раскрываются, а «Показать рабочий стол» убирает окна в док. Маленький значок приложения возле курсора при запуске тоже больше не появляется."
+        }
       }
     ]
   },

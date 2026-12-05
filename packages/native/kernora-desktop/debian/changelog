@@ -28,6 +28,18 @@ kernora-desktop (1.4.93) UNRELEASED; urgency=medium
     it pops in as a big shape and settles into a circle, deleting shrinks
     it away, and a wrong password folds them all one after another while
     the error message fades in. The card no longer shakes.
+  * The KDE animations that do not exist on Android are off: popups fading
+    and sliding, dialogs turning the window behind them grey, windows flying
+    to the corners on show desktop, the screen dimming for passwords, frozen
+    windows turning grey, the shaking cursor growing, edge glows, the logout
+    screen fade and others. The launch effect does the Android 17 versions.
+  * The small app icon that followed the pointer while an app was starting
+    is gone for good, even if an old setting asks for it.
+  * Dock icons no longer pulse while their app starts.
+  * Status bar icons no longer shrink when pressed or pulse when they need
+    attention.
+  * A new notification in the open list unrolls from the top like on
+    Android 17, and the cards below move down with the Android timing.
   * The eye button shows the password and hides it again after 5 seconds,
     an untouched password is cleared after 30 seconds, and the current
     keyboard layout sits in the field and switches with a click.

@@ -19,6 +19,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.plasma.private.taskmanager as TaskManagerApplet
 import org.kde.plasma.plasmoid
 import org.kde.plasma.workspace.dbus as DBus
+import org.kernora.m3
 
 import "code/layoutmetrics.js" as LayoutMetrics
 import "code/tools.js" as TaskTools
@@ -127,16 +128,18 @@ PlasmaCore.ToolTipArea {
                 properties: "x"
                 from: moveAnim.x
                 to: 0
-                easing.type: Easing.OutQuad
-                duration: Kirigami.Units.longDuration
+                easing.type: Easing.Bezier
+                easing.bezierCurve: M3.easingEmphasized
+                duration: Math.max(1, Math.round(500 * M3.motionScale))
             }
             NumberAnimation {
                 target: translateTransform
                 properties: "y"
                 from: moveAnim.y
                 to: 0
-                easing.type: Easing.OutQuad
-                duration: Kirigami.Units.longDuration
+                easing.type: Easing.Bezier
+                easing.bezierCurve: M3.easingEmphasized
+                duration: Math.max(1, Math.round(500 * M3.motionScale))
             }
         }
     }
@@ -627,21 +630,6 @@ PlasmaCore.ToolTipArea {
                 }
             }
         ]
-
-        SequentialAnimation {
-            running: model.IsStartup && Kirigami.Units.longDuration > 1
-            loops: Animation.Infinite
-            alwaysRunToEnd: true
-
-            ParallelAnimation {
-                NumberAnimation { target: icon; property: "scale"; to: 0.82; duration: 520; easing.type: Easing.InOutSine }
-                NumberAnimation { target: icon; property: "opacity"; to: 0.55; duration: 520; easing.type: Easing.InOutSine }
-            }
-            ParallelAnimation {
-                NumberAnimation { target: icon; property: "scale"; to: 1; duration: 520; easing.type: Easing.InOutSine }
-                NumberAnimation { target: icon; property: "opacity"; to: 1; duration: 520; easing.type: Easing.InOutSine }
-            }
-        }
     }
 
     PlasmaComponents3.Label {

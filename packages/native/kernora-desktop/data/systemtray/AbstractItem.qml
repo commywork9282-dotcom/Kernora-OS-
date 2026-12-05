@@ -54,13 +54,6 @@ PlasmaCore.ToolTipArea {
     signal wheel(var wheel)
     signal contextMenu(var mouse)
 
-    PulseAnimation {
-        targetItem: iconContainer
-        running: (abstractItem.status === PlasmaCore.Types.NeedsAttentionStatus
-                || abstractItem.status === PlasmaCore.Types.RequiresAttentionStatus)
-            && Kirigami.Units.longDuration > 0
-    }
-
     MouseArea {
         id: mouseArea
         propagateComposedEvents: true
@@ -109,7 +102,6 @@ PlasmaCore.ToolTipArea {
 
         FocusScope {
             id: iconContainer
-            scale: (abstractItem.effectivePressed || mouseArea.containsPress) ? 0.8 : 1
 
             activeFocusOnTab: true
             focus: true // Required in HiddenItemsView so keyboard events can be forwarded to this item
@@ -117,13 +109,6 @@ PlasmaCore.ToolTipArea {
             Accessible.description: abstractItem.subText
             Accessible.role: Accessible.Button
             Accessible.onPressAction: abstractItem.activated(Plasmoid.popupPosition(iconContainer, iconContainer.width/2, iconContainer.height/2));
-
-            Behavior on scale {
-                ScaleAnimator {
-                    duration: Kirigami.Units.longDuration
-                    easing.type: (effectivePressed || mouseArea.containsPress) ? Easing.OutCubic : Easing.InCubic
-                }
-            }
 
             Keys.onPressed: event => {
                 switch (event.key) {

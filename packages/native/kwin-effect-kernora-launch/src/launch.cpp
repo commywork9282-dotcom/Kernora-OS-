@@ -12,6 +12,8 @@
 #include <opengl/gltexture.h>
 #include <opengl/glvertexbuffer.h>
 #include <opengl/openglcontext.h>
+#include <wayland/slide.h>
+#include <wayland/surface.h>
 #include <window.h>
 
 #include <KConfig>
@@ -96,6 +98,25 @@ static constexpr qint64 kCoverBefore = 20000;
 static constexpr qint64 kCoverBytes = 64 << 20;
 static constexpr int kCoverSide = 4096;
 static constexpr int kCoverTimeout = 10000;
+static constexpr qreal kPopupDuration = 250;
+static constexpr qreal kPopupAlphaFrom = 0.1;
+static constexpr qreal kPopupAlphaDuration = 100;
+static constexpr qreal kPopupExitDuration = 300;
+static constexpr qreal kEpicenter = 48;
+static constexpr qreal kTooltipDuration = 150;
+static constexpr qreal kTooltipTallest = 72;
+static constexpr qreal kDialogInDuration = 220;
+static constexpr qreal kDialogOutDuration = 150;
+static constexpr qreal kDialogFrom = 20;
+static constexpr qreal kDialogTo = -10;
+static constexpr qreal kDimAmount = 0.6;
+static constexpr qreal kDimIn = 220;
+static constexpr qreal kDimOut = 150;
+static constexpr qreal kNoteDuration = 400;
+static constexpr qreal kNoteAbove = 32;
+static constexpr qreal kPanelDuration = 200;
+static constexpr qreal kBackdropIn = 220;
+static constexpr qreal kBackdropOut = 150;
 
 static const char kFragment[] = R"(
 uniform sampler2D sampler;
@@ -270,6 +291,60 @@ static QRectF centred(const QPointF &centre, qreal side)
     return QRectF(centre.x() - side / 2, centre.y() - side / 2, side, side);
 }
 
+static bool authAgent(KWin::EffectWindow *w)
+{
+    static const QSet<QString> agents{
+        QStringLiteral("kdesu kdesu"),
+        QStringLiteral("kdesudo kdesudo"),
+        QStringLiteral("pinentry pinentry"),
+        QStringLiteral("polkit-kde-authentication-agent-1 polkit-kde-authentication-agent-1"),
+        QStringLiteral("polkit-kde-manager polkit-kde-manager"),
+        QStringLiteral(" org.kde.kdesu"),
+        QStringLiteral(" org.kde.polkit-kde-authentication-agent-1"),
+    };
+    return agents.contains(w->windowClass());
+}
+
+static bool slides(KWin::EffectWindow *w)
+{
+    KWin::SurfaceInterface *surface = w->surface();
+    return surface && surface->slideOnShowHide();
+}
+
+static bool overlay(KWin::EffectWindow *w)
+{
+    return w->isPopupWindow() || w->isTooltip() || w->isNotification() || w->isCriticalNotification() || w->isOnScreenDisplay()
+        || w->isInputMethod() || w->isOutline() || w->isLockScreen() || w->isDNDIcon() || w->isAppletPopup() || (w->isX11Client() && !w->isManaged());
+}
+
+static bool layered(Motion::Kind kind)
+{
+    switch (kind) {
+    case Motion::Kind::PopupIn:
+    case Motion::Kind::PopupOut:
+    case Motion::Kind::TooltipIn:
+    case Motion::Kind::TooltipOut:
+    case Motion::Kind::DialogIn:
+    case Motion::Kind::DialogOut:
+    case Motion::Kind::NoteIn:
+    case Motion::Kind::NoteOut:
+    case Motion::Kind::PanelIn:
+    case Motion::Kind::PanelOut:
+    case Motion::Kind::BackdropIn:
+    case Motion::Kind::BackdropOut:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static void forceBackdrop(KWin::EffectWindow *w, bool force)
+{
+    const QVariant value = force ? QVariant(true) : QVariant();
+    w->setData(KWin::WindowForceBlurRole, value);
+    w->setData(KWin::WindowForceBackgroundContrastRole, value);
+}
+
 static QRectF shown(const Motion &motion)
 {
     return QRectF(motion.origin + motion.crop.topLeft() * motion.scale, motion.crop.size() * motion.scale);
@@ -301,7 +376,10 @@ LaunchEffect::LaunchEffect()
     connect(KWin::effects, &KWin::EffectsHandler::windowDataChanged, this, &LaunchEffect::windowDataChanged);
     connect(KWin::effects, &KWin::EffectsHandler::screenLockingChanged, this, &LaunchEffect::screenLockingChanged);
     connect(KWin::effects, &KWin::EffectsHandler::windowActivated, this, &LaunchEffect::rememberIcons);
+    connect(KWin::effects, &KWin::EffectsHandler::showingDesktopChanged, this, &LaunchEffect::showingDesktopChanged);
     connect(KWin::effects, &KWin::EffectsHandler::windowDeleted, this, [this](KWin::EffectWindow *w) {
+        m_dims.remove(w);
+        m_hidden.remove(w);
         m_icons.remove(w);
         m_shapes.remove(w);
         m_armed.remove(w);
@@ -389,7 +467,14 @@ bool LaunchEffect::moving() const
 
 bool LaunchEffect::isActive() const
 {
-    return moving() || !m_covers.empty();
+    return moving() || !m_covers.empty() || !m_dims.empty();
+}
+
+bool LaunchEffect::dimsMoving() const
+{
+    return std::any_of(m_dims.begin(), m_dims.end(), [](const Dim &dim) {
+        return !dim.started || dim.value != dim.to;
+    });
 }
 
 void LaunchEffect::loadCover()
@@ -868,6 +953,7 @@ void LaunchEffect::saveFrames() const
 void LaunchEffect::watch(KWin::EffectWindow *w)
 {
     connect(w, &KWin::EffectWindow::minimizedChanged, this, &LaunchEffect::minimizedChanged, Qt::UniqueConnection);
+    connect(w, &KWin::EffectWindow::windowModalityChanged, this, &LaunchEffect::modalityChanged, Qt::UniqueConnection);
     connect(w, &KWin::EffectWindow::windowFinishUserMovedResized, this, &LaunchEffect::learnLast, Qt::UniqueConnection);
     if (m_shapes.contains(w) || !w->window()) {
         return;
@@ -1121,6 +1207,9 @@ void LaunchEffect::release(KWin::EffectWindow *w, const Motion &motion)
     if (motion.elevated) {
         KWin::effects->setElevatedWindow(w, false);
     }
+    if (layered(motion.kind) && !w->isDeleted()) {
+        forceBackdrop(w, false);
+    }
     unredirect(w);
 }
 
@@ -1129,6 +1218,11 @@ Motion &LaunchEffect::begin(KWin::EffectWindow *w, Motion::Kind kind)
     Motion &motion = m_motions[w];
     if (motion.elevated) {
         KWin::effects->setElevatedWindow(w, false);
+    }
+    if (layered(kind)) {
+        forceBackdrop(w, true);
+    } else if (layered(motion.kind) && !w->isDeleted()) {
+        forceBackdrop(w, false);
     }
     motion = Motion();
     motion.kind = kind;
@@ -1160,6 +1254,279 @@ void LaunchEffect::startSprings(KWin::EffectWindow *w, Motion &motion)
     motion.grow.start(0, 1, 0, 500, 0.99, 1.0 / std::max<qreal>(1, from.height()));
 }
 
+Surface LaunchEffect::surfaceOf(KWin::EffectWindow *w) const
+{
+    if (w->isOutline() || w->isLockScreen() || w->isDesktop() || w->isDock() || w->isDNDIcon()
+        || w->windowClass().startsWith(QLatin1String("ksplashqml "))) {
+        return Surface::Window;
+    }
+    if (w->windowClass() == QLatin1String("ksmserver-logout-greeter ksmserver-logout-greeter")) {
+        return Surface::Backdrop;
+    }
+    if (w->isInputMethod()) {
+        return Surface::Panel;
+    }
+    if (w->isTooltip()) {
+        return Surface::Tooltip;
+    }
+    if (w->isNotification()) {
+        return Surface::Note;
+    }
+    if (w->isCriticalNotification() || w->isOnScreenDisplay() || w->isSplash() || w->isToolbar()) {
+        return Surface::Skip;
+    }
+    if (w->isAppletPopup()) {
+        return slides(w) ? Surface::Popup : Surface::Skip;
+    }
+    if (w->isPopupWindow()) {
+        if (w->isPopupMenu() || w->isDropdownMenu() || w->isComboBox() || (w->window() && w->window()->hasPopupGrab())
+            || w->frameGeometry().height() > kTooltipTallest) {
+            return Surface::Popup;
+        }
+        return Surface::Tooltip;
+    }
+    if (w->isX11Client() && !w->isManaged()) {
+        return w->isUtility() ? Surface::Skip : Surface::Tooltip;
+    }
+    if ((w->isDialog() || w->isModal() || authAgent(w)) && animates(w)) {
+        return Surface::Dialog;
+    }
+    return Surface::Window;
+}
+
+bool LaunchEffect::surfaceAdded(KWin::EffectWindow *w)
+{
+    const Surface surface = surfaceOf(w);
+    if (surface == Surface::Window) {
+        return false;
+    }
+    if (surface == Surface::Skip || !m_shader || KWin::effects->activeFullScreenEffect() || !w->isVisible()) {
+        return true;
+    }
+    m_speed = KWin::effects->animationTimeFactor();
+    if (m_speed <= 0) {
+        return true;
+    }
+    const void *grab = w->data(KWin::WindowAddedGrabRole).value<void *>();
+    if (grab && grab != this) {
+        return true;
+    }
+    w->setData(KWin::WindowAddedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
+    KWin::effects->makeOpenGLContextCurrent();
+    const QRectF frame = w->frameGeometry();
+    switch (surface) {
+    case Surface::Popup: {
+        Motion &motion = begin(w, Motion::Kind::PopupIn);
+        const QPointF cursor = KWin::effects->cursorPos();
+        const QPointF centre(std::clamp(cursor.x(), frame.left(), std::max(frame.left(), frame.right())),
+                             std::clamp(cursor.y(), frame.top(), std::max(frame.top(), frame.bottom())));
+        motion.epicenter = centred(centre - frame.topLeft(), kEpicenter);
+        break;
+    }
+    case Surface::Tooltip:
+        begin(w, Motion::Kind::TooltipIn);
+        break;
+    case Surface::Dialog:
+        begin(w, Motion::Kind::DialogIn);
+        break;
+    case Surface::Note: {
+        Motion &motion = begin(w, Motion::Kind::NoteIn);
+        const QRectF screen = KWin::effects->clientArea(KWin::ScreenArea, w);
+        motion.offset = -(frame.top() - screen.top()) - kNoteAbove;
+        break;
+    }
+    case Surface::Panel:
+        begin(w, Motion::Kind::PanelIn);
+        break;
+    case Surface::Backdrop:
+        begin(w, Motion::Kind::BackdropIn);
+        break;
+    default:
+        break;
+    }
+    return true;
+}
+
+bool LaunchEffect::surfaceClosed(KWin::EffectWindow *w)
+{
+    const Surface surface = surfaceOf(w);
+    if (surface == Surface::Window) {
+        return false;
+    }
+    const void *grab = w->data(KWin::WindowClosedGrabRole).value<void *>();
+    m_speed = KWin::effects->animationTimeFactor();
+    const bool usable = surface != Surface::Skip && (!grab || grab == this) && m_shader && m_speed > 0
+        && !KWin::effects->activeFullScreenEffect() && w->isVisible() && !w->skipsCloseAnimation();
+    const auto it = m_motions.find(w);
+    if (!usable) {
+        if (it != m_motions.end() && (!grab || grab == this)) {
+            KWin::effects->makeOpenGLContextCurrent();
+            release(w, it->second);
+            m_motions.erase(it);
+        }
+        return true;
+    }
+    bool held = false;
+    QPointF heldOrigin;
+    QRectF heldCrop;
+    qreal heldAlpha = 1;
+    if (it != m_motions.end() && !it->second.done && it->second.started) {
+        held = true;
+        heldOrigin = it->second.origin;
+        heldCrop = it->second.crop;
+        heldAlpha = it->second.windowAlpha;
+    }
+    w->setData(KWin::WindowClosedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
+    KWin::effects->makeOpenGLContextCurrent();
+    Motion::Kind kind = Motion::Kind::TooltipOut;
+    switch (surface) {
+    case Surface::Popup:
+        kind = Motion::Kind::PopupOut;
+        break;
+    case Surface::Dialog:
+        kind = Motion::Kind::DialogOut;
+        break;
+    case Surface::Note:
+        kind = Motion::Kind::NoteOut;
+        break;
+    case Surface::Panel:
+        kind = Motion::Kind::PanelOut;
+        break;
+    case Surface::Backdrop:
+        kind = Motion::Kind::BackdropOut;
+        break;
+    default:
+        break;
+    }
+    Motion &motion = begin(w, kind);
+    motion.deletedRef = KWin::EffectWindowDeletedRef(w);
+    motion.held = held;
+    motion.heldOrigin = heldOrigin;
+    motion.heldCrop = heldCrop;
+    motion.heldAlpha = heldAlpha;
+    if (kind == Motion::Kind::NoteOut) {
+        const QRectF screen = KWin::effects->clientArea(KWin::ScreenArea, w);
+        motion.offset = -(motion.frame.top() - screen.top()) - kNoteAbove;
+    }
+    return true;
+}
+
+void LaunchEffect::showingDesktopChanged(bool showing)
+{
+    m_speed = KWin::effects->animationTimeFactor();
+    if (!m_shader || m_speed <= 0 || KWin::effects->activeFullScreenEffect() || KWin::effects->isScreenLocked()) {
+        return;
+    }
+    const QSet<KWin::EffectWindow *> hidden = std::exchange(m_hidden, {});
+    KWin::effects->makeOpenGLContextCurrent();
+    const auto windows = KWin::effects->stackingOrder();
+    for (KWin::EffectWindow *w : windows) {
+        if (w->isDeleted() || w->isMinimized() || !w->isOnCurrentDesktop() || !w->isOnCurrentActivity() || !animates(w)) {
+            continue;
+        }
+        if (showing != w->isHiddenByShowDesktop() || (!showing && !hidden.contains(w))) {
+            continue;
+        }
+        const Surface surface = surfaceOf(w);
+        if (surface != Surface::Window && surface != Surface::Dialog) {
+            continue;
+        }
+        if (const auto it = m_motions.find(w); it != m_motions.end() && it->second.kind == Motion::Kind::Resize) {
+            release(w, it->second);
+            m_motions.erase(it);
+        }
+        if (showing) {
+            m_hidden.insert(w);
+        }
+        const QRectF icon = iconOf(w);
+        const bool home = surface == Surface::Window && !w->isDialog() && !w->transientFor() && icon.isValid() && !icon.isEmpty();
+        if (!home) {
+            const bool dialog = surface == Surface::Dialog;
+            Motion &motion = begin(w, showing ? (dialog ? Motion::Kind::DialogOut : Motion::Kind::Disappear) : (dialog ? Motion::Kind::DialogIn : Motion::Kind::Appear));
+            if (showing) {
+                motion.visibleRef = KWin::EffectWindowVisibleRef(w, KWin::EffectWindow::PAINT_DISABLED);
+            }
+            continue;
+        }
+        Motion &motion = begin(w, showing ? Motion::Kind::Hide : Motion::Kind::Restore);
+        if (docked(w)) {
+            motion.icon = circle(icon);
+            loadArt(w, motion, false);
+        } else {
+            const QRectF work = KWin::effects->clientArea(KWin::MaximizeArea, w);
+            motion.icon = centred(QPointF(work.center().x(), work.bottom()), std::min(icon.width(), icon.height()));
+            motion.floating = false;
+        }
+        if (showing) {
+            motion.visibleRef = KWin::EffectWindowVisibleRef(w, KWin::EffectWindow::PAINT_DISABLED);
+            motion.startRadius = windowRadius(w);
+            startSprings(w, motion);
+        }
+    }
+    KWin::effects->addRepaintFull();
+}
+
+void LaunchEffect::modalityChanged(KWin::EffectWindow *)
+{
+    updateDims();
+}
+
+void LaunchEffect::updateDims(KWin::EffectWindow *closing)
+{
+    QSet<KWin::EffectWindow *> dimmed;
+    KWin::EffectWindow *agent = nullptr;
+    const auto windows = KWin::effects->stackingOrder();
+    for (KWin::EffectWindow *w : windows) {
+        if (w == closing || w->isDeleted() || w->isMinimized() || !w->isVisible()) {
+            continue;
+        }
+        if (authAgent(w)) {
+            agent = w;
+            continue;
+        }
+        if (w->isModal()) {
+            const auto mains = w->mainWindows();
+            for (KWin::EffectWindow *main : mains) {
+                if (main && main != closing && !main->isDeleted()) {
+                    dimmed.insert(main);
+                }
+            }
+        }
+    }
+    if (agent) {
+        for (KWin::EffectWindow *w : windows) {
+            if (w == agent || w == closing || w->isDeleted() || overlay(w) || w->transientFor() == agent) {
+                continue;
+            }
+            dimmed.insert(w);
+        }
+    }
+    m_speed = KWin::effects->animationTimeFactor();
+    bool changed = false;
+    for (KWin::EffectWindow *w : std::as_const(dimmed)) {
+        Dim &dim = m_dims[w];
+        if (dim.to != 1) {
+            dim.from = dim.value;
+            dim.to = 1;
+            dim.duration = kDimIn;
+            dim.started = false;
+            changed = true;
+        }
+    }
+    for (auto it = m_dims.begin(); it != m_dims.end(); ++it) {
+        if (!dimmed.contains(it.key()) && it->to != 0) {
+            it->from = it->value;
+            it->to = 0;
+            it->duration = kDimOut;
+            it->started = false;
+            changed = true;
+        }
+    }
+    if (changed) {
+        KWin::effects->addRepaintFull();
+    }
+}
+
 void LaunchEffect::windowAdded(KWin::EffectWindow *w)
 {
     if (!m_covers.empty() && (w->windowClass().startsWith(QLatin1String("ksplashqml ")) || w->isNormalWindow() || w->isDesktop() || w->isDock() || w->isLockScreen())) {
@@ -1175,6 +1542,10 @@ void LaunchEffect::windowAdded(KWin::EffectWindow *w)
     }
     watch(w);
     learnOpened(w);
+    updateDims();
+    if (surfaceAdded(w)) {
+        return;
+    }
     if (!m_shader || KWin::effects->activeFullScreenEffect() || !animates(w) || !w->isVisible()) {
         return;
     }
@@ -1233,6 +1604,10 @@ void LaunchEffect::windowClosed(KWin::EffectWindow *w)
         w->setData(KWin::WindowClosedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
         return;
     }
+    updateDims(w);
+    if (surfaceClosed(w)) {
+        return;
+    }
     learnLast(w);
     const void *grab = w->data(KWin::WindowClosedGrabRole).value<void *>();
     if (grab && grab != this) {
@@ -1269,6 +1644,7 @@ void LaunchEffect::windowClosed(KWin::EffectWindow *w)
 
 void LaunchEffect::minimizedChanged(KWin::EffectWindow *w)
 {
+    updateDims();
     learnLast(w);
     m_speed = KWin::effects->animationTimeFactor();
     const QRectF icon = iconOf(w);
@@ -1451,6 +1827,21 @@ void LaunchEffect::prePaintScreen(KWin::ScreenPrePaintData &data, std::chrono::m
         motion.elapsed = (presentTime - motion.start).count() / speed;
         step(w, motion);
     }
+    for (auto it = m_dims.begin(); it != m_dims.end();) {
+        Dim &dim = it.value();
+        if (!dim.started) {
+            dim.started = true;
+            dim.start = presentTime;
+        }
+        const qreal p = progress((presentTime - dim.start).count() / speed, 0, dim.duration);
+        dim.value = p >= 1 ? dim.to : lerp(dim.from, dim.to, p);
+        if (p >= 1 && dim.to <= 0) {
+            it.key()->addRepaintFull();
+            it = m_dims.erase(it);
+        } else {
+            ++it;
+        }
+    }
 
     if (m_coverLeaving) {
         if (!m_coverStarted) {
@@ -1529,7 +1920,7 @@ void LaunchEffect::postPaintScreen()
         dropCover();
         finished = true;
     }
-    if (finished || moving()) {
+    if (finished || moving() || dimsMoving()) {
         KWin::effects->addRepaintFull();
     }
     KWin::effects->postPaintScreen();
@@ -1546,6 +1937,19 @@ void LaunchEffect::prePaintWindow(KWin::EffectWindow *w, KWin::WindowPrePaintDat
 
 void LaunchEffect::paintWindow(const KWin::RenderTarget &renderTarget, const KWin::RenderViewport &viewport, KWin::EffectWindow *w, int mask, QRegion region, KWin::WindowPaintData &data)
 {
+    if (const auto dim = m_dims.constFind(w); dim != m_dims.constEnd() && dim->value > 0) {
+        data.multiplyBrightness(std::pow(1 - kDimAmount * dim->value, 2.2));
+    }
+    if (const auto it = m_motions.find(w); it != m_motions.end() && layered(it->second.kind)) {
+        const Motion &motion = it->second;
+        const QPointF offset = motion.origin - w->pos();
+        data.translate(offset.x(), offset.y());
+        data.multiplyOpacity(motion.windowAlpha);
+        const QRectF frame = w->frameGeometry().translated(offset);
+        QRegion visible = QRegion(w->expandedGeometry().translated(offset).toAlignedRect()) - QRegion(frame.toRect());
+        visible += QRectF(frame.topLeft() + motion.crop.topLeft(), motion.crop.size()).toAlignedRect();
+        region = region == KWin::infiniteRegion() ? visible : region & visible;
+    }
     KWin::effects->paintWindow(renderTarget, viewport, w, mask, region, data);
     if (w == m_anchor) {
         drawGhosts(renderTarget, viewport);
@@ -1561,6 +1965,9 @@ void LaunchEffect::apply(KWin::EffectWindow *w, int, KWin::WindowPaintData &data
     const Motion &motion = it->second;
     data.setXScale(data.xScale() * motion.scale);
     data.setYScale(data.yScale() * motion.scale);
+    if (layered(motion.kind)) {
+        return;
+    }
     data.setXTranslation(data.xTranslation() + motion.origin.x() - w->x());
     data.setYTranslation(data.yTranslation() + motion.origin.y() - w->y());
 }
@@ -1576,7 +1983,8 @@ void LaunchEffect::setUniforms(const Motion &motion, const QSizeF &textureSize, 
     m_shader->setUniform("radius", float(std::max<qreal>(0, radius)));
     m_shader->setUniform("feather", float(1.0 / std::max(0.01, motion.scale * deviceScale)));
     m_shader->setUniform("shadow", float(motion.shadow));
-    m_shader->setUniform("windowAlpha", float(motion.windowAlpha));
+    const bool backdrop = motion.kind == Motion::Kind::BackdropIn || motion.kind == Motion::Kind::BackdropOut;
+    m_shader->setUniform("windowAlpha", backdrop ? float(1 / std::max<qreal>(motion.windowAlpha, 1.0 / 255)) : layered(motion.kind) ? 1.0f : float(motion.windowAlpha));
     m_shader->setUniform("layerAlpha", float(motion.layerAlpha));
     m_shader->setUniform("layerOver", motion.layerOver ? 1.0f : 0.0f);
     m_shader->setUniform("fill", QVector4D(motion.fill.redF() * fillAlpha, motion.fill.greenF() * fillAlpha, motion.fill.blueF() * fillAlpha, fillAlpha));
@@ -1698,7 +2106,32 @@ void LaunchEffect::step(KWin::EffectWindow *w, Motion &motion)
         break;
     case Motion::Kind::Close:
     case Motion::Kind::Minimize:
+    case Motion::Kind::Hide:
         stepClose(motion);
+        break;
+    case Motion::Kind::PopupIn:
+    case Motion::Kind::PopupOut:
+        stepPopup(w, motion);
+        break;
+    case Motion::Kind::TooltipIn:
+    case Motion::Kind::TooltipOut:
+        stepFade(w, motion);
+        break;
+    case Motion::Kind::DialogIn:
+    case Motion::Kind::DialogOut:
+        stepDialog(w, motion);
+        break;
+    case Motion::Kind::NoteIn:
+    case Motion::Kind::NoteOut:
+        stepNote(w, motion);
+        break;
+    case Motion::Kind::PanelIn:
+    case Motion::Kind::PanelOut:
+        stepPanel(w, motion);
+        break;
+    case Motion::Kind::BackdropIn:
+    case Motion::Kind::BackdropOut:
+        stepBackdrop(w, motion);
         break;
     case Motion::Kind::Appear:
         stepAppear(w, motion);
@@ -1961,6 +2394,128 @@ void LaunchEffect::stepResize(KWin::EffectWindow *w, Motion &motion)
     motion.layerAlpha = 1 - accelerateDecelerate(progress(e, kVeilExitDelay, kVeilExitDuration));
     motion.shadow = e < 0 ? 0 : progress(e, 0, kShadowFade);
     motion.done = e >= std::max({kVeilIconFade, kVeilExitDelay + kVeilExitDuration, kShadowFade});
+}
+
+void LaunchEffect::stepPopup(KWin::EffectWindow *w, Motion &motion)
+{
+    const bool entering = motion.kind == Motion::Kind::PopupIn;
+    const QRectF frame = entering ? w->frameGeometry() : motion.frame;
+    motion.scale = 1;
+    motion.radius = 0;
+    motion.layerAlpha = 0;
+    if (!entering) {
+        const qreal p = accelerateDecelerate(progress(motion.elapsed, 0, kPopupExitDuration));
+        const QRectF full(QPointF(0, 0), frame.size());
+        motion.origin = motion.held ? motion.heldOrigin : frame.topLeft();
+        motion.crop = motion.held ? motion.heldCrop : full;
+        motion.shadow = motion.held && !full.isEmpty() ? std::clamp<qreal>(motion.crop.width() * motion.crop.height() / (full.width() * full.height()), 0, 1) : 1;
+        motion.windowAlpha = motion.heldAlpha * (1 - p);
+        motion.done = motion.elapsed >= kPopupExitDuration;
+        return;
+    }
+    const qreal f = progress(motion.elapsed, 0, kPopupDuration);
+    const qreal ix = Curves::linearOutSlowIn().at(f);
+    const qreal iy = Curves::fastOutSlowIn().at(f);
+    const QRectF &epicenter = motion.epicenter;
+    const QPointF shift((epicenter.center().x() - frame.width() / 2) * (1 - ix), (epicenter.center().y() - frame.height() / 2) * (1 - iy));
+    const qreal left = lerp(epicenter.left(), 0, ix);
+    const qreal top = lerp(epicenter.top(), 0, iy);
+    const qreal right = lerp(epicenter.right(), frame.width(), ix);
+    const qreal bottom = lerp(epicenter.bottom(), frame.height(), iy);
+    motion.origin = frame.topLeft() + shift;
+    motion.crop = QRectF(left - shift.x(), top - shift.y(), right - left, bottom - top);
+    motion.shadow = ix * iy;
+    motion.windowAlpha = lerp(kPopupAlphaFrom, 1, accelerateDecelerate(progress(motion.elapsed, 0, kPopupAlphaDuration)));
+    motion.done = motion.elapsed >= kPopupDuration;
+}
+
+void LaunchEffect::stepFade(KWin::EffectWindow *w, Motion &motion)
+{
+    const bool entering = motion.kind == Motion::Kind::TooltipIn;
+    const QRectF frame = entering ? w->frameGeometry() : motion.frame;
+    const qreal p = progress(motion.elapsed, 0, kTooltipDuration);
+    motion.scale = 1;
+    motion.origin = frame.topLeft();
+    motion.crop = QRectF(QPointF(0, 0), frame.size());
+    motion.radius = 0;
+    motion.shadow = 1;
+    motion.layerAlpha = 0;
+    motion.windowAlpha = entering ? decelerateQuad(p) : motion.heldAlpha * (1 - accelerateQuad(p));
+    motion.done = motion.elapsed >= kTooltipDuration;
+}
+
+void LaunchEffect::stepDialog(KWin::EffectWindow *w, Motion &motion)
+{
+    const bool entering = motion.kind == Motion::Kind::DialogIn;
+    const QRectF frame = entering ? w->frameGeometry() : motion.frame;
+    motion.scale = 1;
+    motion.crop = QRectF(QPointF(0, 0), frame.size());
+    motion.radius = 0;
+    motion.shadow = 1;
+    motion.layerAlpha = 0;
+    if (entering) {
+        const qreal q = Curves::standard().at(progress(motion.elapsed, 0, kDialogInDuration));
+        motion.origin = QPointF(frame.left(), frame.top() + kDialogFrom * (1 - q));
+        motion.windowAlpha = q;
+        motion.done = motion.elapsed >= kDialogInDuration;
+        return;
+    }
+    const qreal q = Curves::standardAccelerate().at(progress(motion.elapsed, 0, kDialogOutDuration));
+    motion.origin = QPointF(frame.left(), frame.top() + kDialogTo * q);
+    motion.windowAlpha = motion.heldAlpha * (1 - q);
+    motion.done = motion.elapsed >= kDialogOutDuration;
+}
+
+void LaunchEffect::stepNote(KWin::EffectWindow *w, Motion &motion)
+{
+    const bool entering = motion.kind == Motion::Kind::NoteIn;
+    const QRectF frame = entering ? w->frameGeometry() : motion.frame;
+    const qreal f = progress(motion.elapsed, 0, kNoteDuration);
+    const qreal reveal = entering ? Curves::fastOutSlowIn().at(f) : Curves::fastOutSlowInReverse().at(1 - f);
+    const qreal moved = entering ? 1 - reveal : Curves::fastOutSlowInReverse().at(f);
+    motion.scale = 1;
+    motion.origin = QPointF(frame.left(), frame.top() + motion.offset * moved);
+    motion.crop = QRectF(0, 0, frame.width(), frame.height() * reveal);
+    motion.radius = 0;
+    motion.shadow = reveal;
+    motion.windowAlpha = 1;
+    motion.layerAlpha = 0;
+    motion.done = motion.elapsed >= kNoteDuration;
+}
+
+void LaunchEffect::stepPanel(KWin::EffectWindow *w, Motion &motion)
+{
+    const bool entering = motion.kind == Motion::Kind::PanelIn;
+    const QRectF frame = entering ? w->frameGeometry() : motion.frame;
+    const qreal f = progress(motion.elapsed, 0, kPanelDuration);
+    const qreal out = Curves::fastOutLinearIn().at(f);
+    motion.scale = 1;
+    motion.origin = QPointF(frame.left(), frame.top() + frame.height() * (entering ? 1 - Curves::linearOutSlowIn().at(f) : out));
+    motion.crop = QRectF(QPointF(0, 0), frame.size());
+    motion.radius = 0;
+    motion.shadow = 1;
+    motion.layerAlpha = 0;
+    motion.windowAlpha = entering ? std::min<qreal>(1, 2 * f) : 1 - out;
+    motion.done = motion.elapsed >= kPanelDuration;
+}
+
+void LaunchEffect::stepBackdrop(KWin::EffectWindow *w, Motion &motion)
+{
+    const bool entering = motion.kind == Motion::Kind::BackdropIn;
+    const QRectF frame = entering ? w->frameGeometry() : motion.frame;
+    motion.scale = 1;
+    motion.origin = frame.topLeft();
+    motion.crop = QRectF(QPointF(0, 0), frame.size());
+    motion.radius = 0;
+    motion.shadow = 1;
+    motion.layerAlpha = 0;
+    if (entering) {
+        motion.windowAlpha = Curves::standard().at(progress(motion.elapsed, 0, kBackdropIn));
+        motion.done = motion.elapsed >= kBackdropIn;
+        return;
+    }
+    motion.windowAlpha = motion.heldAlpha * (1 - Curves::standardAccelerate().at(progress(motion.elapsed, 0, kBackdropOut)));
+    motion.done = motion.elapsed >= kBackdropOut;
 }
 
 }

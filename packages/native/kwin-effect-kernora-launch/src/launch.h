@@ -14,6 +14,7 @@
 #include <QImage>
 #include <QList>
 #include <QPoint>
+#include <QSet>
 #include <QTimer>
 
 #include <chrono>
@@ -45,6 +46,19 @@ struct Motion
         Unlock,
         Splash,
         Resize,
+        Hide,
+        PopupIn,
+        PopupOut,
+        TooltipIn,
+        TooltipOut,
+        DialogIn,
+        DialogOut,
+        NoteIn,
+        NoteOut,
+        PanelIn,
+        PanelOut,
+        BackdropIn,
+        BackdropOut,
     };
 
     Kind kind = Kind::Appear;
@@ -96,6 +110,33 @@ struct Motion
 
     QRectF from;
     QRectF veil;
+    QRectF epicenter;
+    qreal offset = 0;
+    bool held = false;
+    QPointF heldOrigin;
+    QRectF heldCrop;
+    qreal heldAlpha = 1;
+};
+
+struct Dim
+{
+    qreal value = 0;
+    qreal from = 0;
+    qreal to = 0;
+    qreal duration = 0;
+    bool started = false;
+    std::chrono::milliseconds start{0};
+};
+
+enum class Surface {
+    Window,
+    Popup,
+    Tooltip,
+    Dialog,
+    Note,
+    Panel,
+    Backdrop,
+    Skip,
 };
 
 struct FrameMemory
@@ -169,6 +210,13 @@ protected:
 private:
     void windowAdded(KWin::EffectWindow *w);
     void windowClosed(KWin::EffectWindow *w);
+    Surface surfaceOf(KWin::EffectWindow *w) const;
+    bool surfaceAdded(KWin::EffectWindow *w);
+    bool surfaceClosed(KWin::EffectWindow *w);
+    void showingDesktopChanged(bool showing);
+    void updateDims(KWin::EffectWindow *closing = nullptr);
+    void modalityChanged(KWin::EffectWindow *w);
+    bool dimsMoving() const;
     void windowDataChanged(KWin::EffectWindow *w, int role);
     void minimizedChanged(KWin::EffectWindow *w);
     void screenLockingChanged(bool locked);
@@ -224,6 +272,12 @@ private:
     void stepLock(KWin::EffectWindow *w, Motion &motion);
     void stepUnlock(KWin::EffectWindow *w, Motion &motion);
     void stepResize(KWin::EffectWindow *w, Motion &motion);
+    void stepPopup(KWin::EffectWindow *w, Motion &motion);
+    void stepFade(KWin::EffectWindow *w, Motion &motion);
+    void stepDialog(KWin::EffectWindow *w, Motion &motion);
+    void stepNote(KWin::EffectWindow *w, Motion &motion);
+    void stepPanel(KWin::EffectWindow *w, Motion &motion);
+    void stepBackdrop(KWin::EffectWindow *w, Motion &motion);
     void handOver(Motion &motion, const QRectF &frame) const;
 
     std::unique_ptr<KWin::GLShader> m_shader;
@@ -234,6 +288,8 @@ private:
     QHash<QString, FrameMemory> m_frames;
     QHash<KWin::EffectWindow *, Shape> m_shapes;
     QHash<KWin::EffectWindow *, Armed> m_armed;
+    QHash<KWin::EffectWindow *, Dim> m_dims;
+    QSet<KWin::EffectWindow *> m_hidden;
     QList<KWin::EffectWindow *> m_reshaped;
     QTimer m_shapeTimer;
     QTimer m_iconTimer;

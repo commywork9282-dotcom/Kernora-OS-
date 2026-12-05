@@ -2271,6 +2271,10 @@ grep -Fq 'easing.bezierCurve: M3.easingStandardAccelerate' "$package_root/data/l
   && grep -Fq 'onFinished: root.cancelRequested()' "$package_root/data/look-and-feel/org.kernora.desktop/contents/logout/Logout.qml" \
   && grep -Fxq 'maximizeEnabled=false' "$package_root/data/xdg-kwinrc/kwinrc" \
   || fail "the power menu does not leave like on Android 17"
+for effect in startupfeedback frozenapp highlightwindow screenedge fadingpopups slidingpopups morphingpopups dialogparent dimscreen windowaperture fullscreen shakecursor; do
+  grep -Fxq "${effect}Enabled=false" "$package_root/data/xdg-kwinrc/kwinrc" \
+    || fail "KDE's $effect effect is still on"
+done
 outline_qml="$package_root/data/kwin-outline/outline.qml"
 grep -Fxq 'QmlPath=kwin/outline/kernora/outline.qml' "$package_root/data/xdg-kwinrc/kwinrc" \
   && grep -Fxq 'data/kwin-outline/outline.qml usr/share/kwin/outline/kernora' "$package_root/debian/kernora-desktop.install" \
@@ -2378,11 +2382,13 @@ grep -Fq 'color: M3.inverseOnSurface' "$package_root/data/style/org.kernora.desk
   && grep -Fq 'color: M3.inverseSurface' "$package_root/data/style/org.kernora.desktop/ToolTip.qml" \
   || fail "tooltip text does not match the tooltip background"
 ! grep -Fq 'sourceComponent: busyIndicator' "$package_root/data/taskmanager/Task.qml" \
-  && grep -Fq 'running: model.IsStartup && Kirigami.Units.longDuration > 1' "$package_root/data/taskmanager/Task.qml" \
-  && grep -Fq 'NumberAnimation { target: icon; property: "scale"; to: 0.82;' "$package_root/data/taskmanager/Task.qml" \
+  && ! grep -Fq 'running: model.IsStartup' "$package_root/data/taskmanager/Task.qml" \
+  && ! grep -Fq 'Easing.InOutSine' "$package_root/data/taskmanager/Task.qml" \
+  && ! grep -Fq 'Easing.OutQuad' "$package_root/data/taskmanager/Task.qml" \
+  && [ "$(grep -Fc 'duration: Math.max(1, Math.round(500 * M3.motionScale))' "$package_root/data/taskmanager/Task.qml")" = 2 ] \
   && grep -Fxq 'data/taskmanager/Task.qml usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui' "$package_root/debian/kernora-desktop.install" \
   && grep -Fxq 'Files: data/taskmanager/Task.qml' "$package_root/debian/copyright" \
-  || fail "starting apps still get KDE's spinner on their dock icon"
+  || fail "dock icons still pulse or move the KDE way"
 grep -Fq 'i18nd("kernora-ui", "Unpin from panel")' "$package_root/data/taskmanager/ContextMenu.qml" \
   && ! grep -Fq 'internalAction("configure")' "$package_root/data/taskmanager/ContextMenu.qml" \
   && ! grep -Fq 'Task Manager' "$package_root/data/taskmanager/ContextMenu.qml" \
@@ -2429,6 +2435,7 @@ grep -Fq 'readonly property bool ready: pending && bouncer.settled' "$greeter_qm
   || fail "the login screen does not sign in from the settled password shapes"
 ! grep -Fq 'NumberAnimation on opacity' "$package_root/data/look-and-feel/org.kernora.desktop/contents/splash/Splash.qml" \
   && grep -Fxq 'loginEnabled=false' "$package_root/data/xdg-kwinrc/kwinrc" \
+  && grep -Fxq 'logoutEnabled=false' "$package_root/data/xdg-kwinrc/kwinrc" \
   || fail "the splash after login fades in from black"
 grep -Fq 'watchedService: "org.kde.KSplash"' "$package_root/data/folderview/FolderView.qml" \
   && grep -Fq 'value: main.homeScale * spring.pageScale * (0.88 + 0.12 * main.loginReveal)' "$package_root/data/folderview/FolderView.qml" \

@@ -10,7 +10,8 @@ kernora-apps (1.1.101) UNRELEASED; urgency=medium
     glyph on a plain round or square plate, or the icon's outline with
     its white parts cut out.
   * What's new tells about the new password screen and the Android 17
-    animations for unlocking, signing in and windows.
+    animations for unlocking, signing in, windows, menus, dialogs and
+    notifications.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
 

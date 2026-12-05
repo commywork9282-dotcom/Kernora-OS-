@@ -38,10 +38,22 @@ QmlPath=kwin/outline/kernora/outline.qml
 BlurBackground=true
 
 [Plugins]
+dialogparentEnabled=false
+dimscreenEnabled=false
+fadingpopupsEnabled=false
+frozenappEnabled=false
+fullscreenEnabled=false
+highlightwindowEnabled=false
 kernoralaunchEnabled=true
 loginEnabled=false
+logoutEnabled=false
 maximizeEnabled=false
+morphingpopupsEnabled=false
 overviewEnabled=false
 scaleEnabled=false
+screenedgeEnabled=false
+shakecursorEnabled=false
+slidingpopupsEnabled=false
 squashEnabled=false
 startupfeedbackEnabled=false
+windowapertureEnabled=false

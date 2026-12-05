@@ -32,11 +32,18 @@ const Curve &splashIcon();
 const Curve &splashMask();
 const Curve &alphaOut();
 const Curve &touchResponse();
+const Curve &standard();
+const Curve &linearOutSlowIn();
+const Curve &fastOutSlowIn();
+const Curve &fastOutLinearIn();
+const Curve &fastOutSlowInReverse();
 }
 
 qreal accelerate(qreal t);
 qreal decelerate(qreal t);
 qreal accelerateDecelerate(qreal t);
+qreal accelerateQuad(qreal t);
+qreal decelerateQuad(qreal t);
 qreal progress(qreal elapsed, qreal delay, qreal duration);
 qreal lerp(qreal from, qreal to, qreal t);
 

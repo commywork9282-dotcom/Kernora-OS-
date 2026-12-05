@@ -105,6 +105,36 @@ const Curve &touchResponse()
     return curve;
 }
 
+const Curve &standard()
+{
+    static const Curve curve = Curve::bezier(0.2, 0, 0, 1);
+    return curve;
+}
+
+const Curve &linearOutSlowIn()
+{
+    static const Curve curve = Curve::bezier(0, 0, 0.2, 1);
+    return curve;
+}
+
+const Curve &fastOutSlowIn()
+{
+    static const Curve curve = Curve::bezier(0.4, 0, 0.2, 1);
+    return curve;
+}
+
+const Curve &fastOutLinearIn()
+{
+    static const Curve curve = Curve::bezier(0.4, 0, 1, 1);
+    return curve;
+}
+
+const Curve &fastOutSlowInReverse()
+{
+    static const Curve curve = Curve::bezier(0.8, 0, 0.6, 1);
+    return curve;
+}
+
 }
 
 qreal accelerate(qreal t)
@@ -124,6 +154,18 @@ qreal accelerateDecelerate(qreal t)
 {
     t = std::clamp(t, 0.0, 1.0);
     return std::cos((t + 1) * M_PI) / 2 + 0.5;
+}
+
+qreal accelerateQuad(qreal t)
+{
+    t = std::clamp(t, 0.0, 1.0);
+    return t * t;
+}
+
+qreal decelerateQuad(qreal t)
+{
+    t = std::clamp(t, 0.0, 1.0);
+    return 1 - (1 - t) * (1 - t);
 }
 
 qreal progress(qreal elapsed, qreal delay, qreal duration)

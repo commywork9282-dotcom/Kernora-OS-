@@ -8,6 +8,7 @@ import QtQuick
 import QtQuick.Templates as T
 
 import org.kde.kirigami as Kirigami
+import org.kernora.m3
 
 T.SwipeDelegate {
     id: swipeDelegate
@@ -27,8 +28,9 @@ T.SwipeDelegate {
     swipe.onCompleted: dismissRequested()
     swipe.transition: Transition {
         NumberAnimation {
-            duration: Kirigami.Units.longDuration
-            easing.type: Easing.InQuad
+            duration: Math.round(200 * M3.motionScale)
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: [0.4, 0, 1, 1, 1, 1]
         }
     }
     opacity: 1 - Math.abs(swipe.position)

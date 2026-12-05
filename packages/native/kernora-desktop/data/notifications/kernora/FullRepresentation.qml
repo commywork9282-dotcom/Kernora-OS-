@@ -478,7 +478,9 @@ PlasmaExtras.Representation {
                     target: transl
                     properties: "y"
                     to: 0
-                    duration: Kirigami.Units.longDuration
+                    duration: Math.round(360 * M3.motionScale)
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
                 }
 
                 ListView.onAdd: appearAnim.restart();
@@ -491,16 +493,33 @@ PlasmaExtras.Representation {
                     oldListCount = list.count;
                 }
 
-                SequentialAnimation {
+                property real reveal: 1
+                clip: reveal < 1
+
+                ParallelAnimation {
                     id: appearAnim
-                    PropertyAction { target: delegate; property: "opacity"; value: 0 }
-                    PauseAnimation { duration: Kirigami.Units.longDuration}
+                    PropertyAction { target: delegate; property: "opacity"; value: 1 }
                     NumberAnimation {
                         target: delegate
-                        property: "opacity"
+                        property: "reveal"
                         from: 0
                         to: 1
-                        duration: Kirigami.Units.longDuration
+                        duration: Math.round(464 * M3.motionScale)
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                    }
+                    SequentialAnimation {
+                        PropertyAction { target: delegateLoader; property: "opacity"; value: 0 }
+                        PauseAnimation { duration: Math.round(255 * M3.motionScale) }
+                        NumberAnimation {
+                            target: delegateLoader
+                            property: "opacity"
+                            from: 0
+                            to: 1
+                            duration: Math.round(209 * M3.motionScale)
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                        }
                     }
                 }
 
@@ -513,6 +532,7 @@ PlasmaExtras.Representation {
                 leftPadding: 16
                 rightPadding: 12
                 background: Rectangle {
+                    height: delegate.height * delegate.reveal
                     color: M3.surfaceContainerHigh
                     topLeftRadius: delegate.index === 0 ? delegate.outerRadius : delegate.innerRadius
                     topRightRadius: topLeftRadius
@@ -524,6 +544,10 @@ PlasmaExtras.Representation {
 
                 contentItem: Loader {
                     id: delegateLoader
+
+                    transform: Translate {
+                        y: -(1 - delegate.reveal) * delegate.height
+                    }
 
                     sourceComponent: {
                         if (model.isGroup) {

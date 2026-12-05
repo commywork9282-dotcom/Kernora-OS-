@@ -56,6 +56,22 @@ grep -Fq 'static constexpr qreal kResizeDuration = 300;' "$package_root/src/laun
 [ "$(grep -c 'if (w->isOutline()) {' "$package_root/src/launch.cpp")" = 2 ] \
   || fail "the snap zone highlight gets a second fade from fading popups"
 
+grep -Fq 'static constexpr qreal kPopupDuration = 250;' "$package_root/src/launch.cpp" \
+  && grep -Fq 'static constexpr qreal kEpicenter = 48;' "$package_root/src/launch.cpp" \
+  && grep -Fq 'static constexpr qreal kTooltipDuration = 150;' "$package_root/src/launch.cpp" \
+  && grep -Fq 'static constexpr qreal kDialogInDuration = 220;' "$package_root/src/launch.cpp" \
+  && grep -Fq 'static constexpr qreal kDialogOutDuration = 150;' "$package_root/src/launch.cpp" \
+  && grep -Fq 'static constexpr qreal kDimAmount = 0.6;' "$package_root/src/launch.cpp" \
+  && grep -Fq 'static constexpr qreal kNoteDuration = 400;' "$package_root/src/launch.cpp" \
+  && grep -Fq 'return surface && surface->slideOnShowHide();' "$package_root/src/launch.cpp" \
+  && grep -Fq 'data.multiplyBrightness(std::pow(1 - kDimAmount * dim->value, 2.2));' "$package_root/src/launch.cpp" \
+  && grep -Fq 'w->setData(KWin::WindowForceBlurRole, value);' "$package_root/src/launch.cpp" \
+  && grep -Fq 'static constexpr qreal kTooltipTallest = 72;' "$package_root/src/launch.cpp" \
+  && grep -Fq 'static constexpr qreal kBackdropIn = 220;' "$package_root/src/launch.cpp" \
+  && grep -Fq 'w->windowClass() == QLatin1String("ksmserver-logout-greeter ksmserver-logout-greeter")' "$package_root/src/launch.cpp" \
+  && grep -Fq '&KWin::EffectsHandler::showingDesktopChanged, this, &LaunchEffect::showingDesktopChanged' "$package_root/src/launch.cpp" \
+  || fail "menus, tooltips, dialogs, notifications and show desktop do not move like on Android 17"
+
 python3 -I - "$package_root/src/metadata.json" <<'PY' || fail "effect metadata is wrong"
 import json, sys
 meta = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -74,7 +90,7 @@ config = configparser.ConfigParser(interpolation=None, strict=False)
 config.optionxform = str
 config.read(sys.argv[1])
 plugins = config["Plugins"]
-expected = {"kernoralaunchEnabled": "true", "loginEnabled": "false", "maximizeEnabled": "false", "scaleEnabled": "false", "squashEnabled": "false"}
+expected = {"kernoralaunchEnabled": "true", "loginEnabled": "false", "maximizeEnabled": "false", "scaleEnabled": "false", "squashEnabled": "false", "fadingpopupsEnabled": "false", "slidingpopupsEnabled": "false", "morphingpopupsEnabled": "false", "dialogparentEnabled": "false", "dimscreenEnabled": "false", "windowapertureEnabled": "false", "fullscreenEnabled": "false"}
 for key, value in expected.items():
     if plugins.get(key) != value:
         raise SystemExit(key)

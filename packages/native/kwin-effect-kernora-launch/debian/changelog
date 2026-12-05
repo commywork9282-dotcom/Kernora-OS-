@@ -15,6 +15,19 @@ kwin-effect-kernora-launch (1.0.2) UNRELEASED; urgency=medium
   * The snap zone highlight is animated only by itself, so it vanishes at
     once when the window is dropped into the zone, like on Android 17,
     instead of slowly fading with the popup effect.
+  * Menus open like on Android 17: they grow out of the corner next to the
+    pointer while fading in, and fade out when they close. This covers app
+    menus too, including LibreWolf's.
+  * Tooltips fade in and out quickly like Android 17 tooltips.
+  * Dialogs rise slightly into place while fading in, and the window behind
+    them darkens the same way Android 17 dims an app under a dialog.
+  * Notification pop-ups slide down from above and unroll like Android 17
+    heads-up notifications, and keep their blurred background while moving.
+  * The on-screen keyboard slides up from the bottom of the screen.
+  * Show desktop sends the windows into their dock icons and brings them back
+    out, like going home on Android 17.
+  * The blurred background of the power menu fades in and out together with
+    the menu instead of popping up at once.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
 
