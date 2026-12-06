@@ -2407,11 +2407,23 @@ grep -Fq 'sourceComponent: TaskHoverHint' "$package_root/data/taskmanager/Task.q
   && grep -Fq 'color: M3.surfaceContainer' "$package_root/data/taskmanager/TaskHoverHint.qml" \
   && grep -Fxq 'data/taskmanager/TaskHoverHint.qml usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui' "$package_root/debian/kernora-desktop.install" \
   || fail "hovering a taskbar icon still opens the KDE card instead of the Android 17 name hint"
-grep -Fq 'i18nd("kernora-ui", "Unpin from panel")' "$package_root/data/taskmanager/ContextMenu.qml" \
+grep -Fq 'i18nd("kernora-ui", "Remove from taskbar")' "$package_root/data/taskmanager/ContextMenu.qml" \
+  && grep -Fq 'i18nd("kernora-ui", "Manage Windows")' "$package_root/data/taskmanager/ContextMenu.qml" \
+  && grep -Fq 'popup.openShortcuts(proxy, anchor, systemItems(), deepItems())' "$package_root/data/taskmanager/ContextMenu.qml" \
   && ! grep -Fq 'internalAction("configure")' "$package_root/data/taskmanager/ContextMenu.qml" \
   && ! grep -Fq 'Task Manager' "$package_root/data/taskmanager/ContextMenu.qml" \
   && grep -Fxq 'data/taskmanager/ContextMenu.qml usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui' "$package_root/debian/kernora-desktop.install" \
-  || fail "the task icon menu still talks about the KDE task manager"
+  || fail "the task icon menu is not the Android 17 taskbar menu"
+grep -Fq 'Qt.createComponent("ManageWindows.qml")' "$package_root/data/taskmanager/Task.qml" \
+  && grep -Fq 'readonly property real cellWidth: 204 * dp' "$package_root/data/taskmanager/ManageWindows.qml" \
+  && grep -Fq 'radius: 26 * root.dp' "$package_root/data/taskmanager/ManageWindows.qml" \
+  && grep -Fq 'TaskManager.ScreencastingRequest' "$package_root/data/taskmanager/ManageWindows.qml" \
+  && grep -Fxq 'data/taskmanager/ManageWindows.qml usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui' "$package_root/debian/kernora-desktop.install" \
+  && grep -Fxq 'Files: data/taskmanager/ManageWindows.qml' "$package_root/debian/copyright" \
+  || fail "Manage Windows on the taskbar is not the Android 17 window card"
+grep -Fq 'Qt.openUrlExternally("appstream://" + id)' "$package_root/data/shell/launcher/contents/ui/main.qml" \
+  && grep -Fxq 'x-scheme-handler/appstream=org.kernora.store.desktop;' "$package_root/data/xdg-mimeapps/mimeapps.list" \
+  || fail "App info can open the Store behind other windows"
 grep -Fq 'delegate: WidgetCard {' "$package_root/data/explorer/WidgetExplorer.qml" \
   && grep -Fq 'sourceComponent: card.kernora ? kernoraPreview : otherPreview' "$package_root/data/explorer/WidgetCard.qml" \
   && grep -Fq 'cp data/explorer/*.qml data/explorer/*.js' "$package_root/debian/rules" \

@@ -1,6 +1,7 @@
 [Default Applications]
 x-scheme-handler/http=librewolf.desktop;
 x-scheme-handler/https=librewolf.desktop;
+x-scheme-handler/appstream=org.kernora.store.desktop;
 text/html=librewolf.desktop;
 application/xhtml+xml=librewolf.desktop;
 application/pdf=librewolf.desktop;

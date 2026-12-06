@@ -144,7 +144,7 @@ PlasmoidItem {
         if (id.startsWith("waydroid.")) {
             runDetached("kernora-settings android");
         } else if (id.length > 0) {
-            runDetached("kernora-store " + quoted("appstream:" + id));
+            Qt.openUrlExternally("appstream://" + id);
         }
     }
 

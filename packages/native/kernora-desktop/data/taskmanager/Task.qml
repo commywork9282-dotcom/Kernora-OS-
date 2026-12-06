@@ -61,6 +61,7 @@ PlasmaCore.ToolTipArea {
     property int previousChildCount: 0
     property alias labelText: label.text
     property QtObject contextMenu: null
+    readonly property Item iconItem: paintedIcon
     readonly property bool smartLauncherEnabled: !inPopup && !model.IsStartup
     property QtObject smartLauncherItem: null
 
@@ -348,6 +349,18 @@ PlasmaCore.ToolTipArea {
         task.hideImmediately();
         contextMenu = tasksRoot.createContextMenu(task, modelIndex(), args);
         contextMenu.show();
+    }
+
+    function activateFromMenu(modifiers: int): void {
+        task.prepareLaunch();
+        TaskTools.activateTask(modelIndex(), model, modifiers, task, Plasmoid, tasksRoot, effectWatcher.registered);
+    }
+
+    function showManageWindows(): void {
+        const component = Qt.createComponent("ManageWindows.qml");
+        const carousel = component.createObject(task, { backend: backend, visualParent: task });
+        component.destroy();
+        carousel?.show();
     }
 
     function updateAudioStreams(args: var): void {

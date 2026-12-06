@@ -100,6 +100,19 @@ kernora-desktop (1.4.93) UNRELEASED; urgency=medium
     instead of the KDE card with the window title, picture and close
     button. It appears at once, hides as soon as the pointer leaves or the
     icon is pressed, and never covers an open menu.
+  * Right-clicking a taskbar icon opens the Android 17 taskbar menu instead
+    of the KDE one: the app's own shortcuts on top, then Add to taskbar or
+    Remove from taskbar, App info, New window, Manage windows and Close,
+    with the same look and open and close animation as the long-press menu
+    on the home screen.
+  * Manage windows shows every window of the app as live pictures in a
+    rounded card above the taskbar, like on Android 17: up to three in a
+    row, two rows before it scrolls, minimized windows included. Clicking
+    a picture brings that window to the front, a click outside or Esc
+    closes the card.
+  * App info from the taskbar, the apps menu or the home screen brings the
+    Store to the front with the app's page even when the Store is already
+    open behind other windows, and appstream links open in the Store.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
 

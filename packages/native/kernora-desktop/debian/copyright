@@ -141,6 +141,14 @@ Comment: The long-press shortcut popup, its placement, arrow, animations and
  the press, hold and pre-drag behaviour are ported from Launcher3
  (ArrowPopup, PopupContainer, CheckLongPressHelper and DragView).
 
+Files: data/taskmanager/ManageWindows.qml
+Copyright: 2024 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The Manage windows card, its sizes, placement and animations are
+ ported from Launcher3 ManageWindowsTaskbarShortcut and WM Shell
+ ManageWindowsViewContainer.
+
 Files: data/folderview/SpringLoaded.qml
 Copyright: 2021-2026 The Android Open Source Project
            2026 Kernora Developers
