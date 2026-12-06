@@ -16,6 +16,8 @@ KWinComponents.SceneEffect {
     id: effect
 
     property QtObject splitStart: null
+    property var used: ({})
+    property int uses: 0
 
     function toggle(): void {
         effect.visible = !effect.visible;
@@ -32,6 +34,19 @@ KWinComponents.SceneEffect {
     onVisibleChanged: {
         if (!visible) {
             splitStart = null;
+        }
+    }
+
+    Connections {
+        target: KWinComponents.Workspace
+        function onWindowActivated(window) {
+            if (window) {
+                effect.uses += 1;
+                effect.used[String(window.internalId)] = effect.uses;
+            }
+        }
+        function onWindowRemoved(window) {
+            delete effect.used[String(window.internalId)];
         }
     }
 
@@ -71,6 +86,8 @@ KWinComponents.SceneEffect {
 
         focus: true
         Component.onCompleted: {
+            sortByUse();
+            cards.model = visual;
             const start = effect.splitStart;
             if (start && (!start.output || start.output === targetScreen)) {
                 effect.splitStart = null;
@@ -104,6 +121,28 @@ KWinComponents.SceneEffect {
                 KWinComponents.Workspace.activeWindow = window;
             }
             exit.start();
+        }
+
+        function sortByUse(): void {
+            const g = visual.items;
+            const rank = i => {
+                const w = g.get(i).model.window;
+                return w ? [effect.used[String(w.internalId)] || 0, w.stackingOrder] : [0, 0];
+            };
+            for (let i = 1; i < g.count; ++i) {
+                const r = rank(i);
+                let j = i;
+                while (j > 0) {
+                    const q = rank(j - 1);
+                    if (q[0] < r[0] || (q[0] === r[0] && q[1] <= r[1])) {
+                        break;
+                    }
+                    --j;
+                }
+                if (j !== i) {
+                    g.move(i, j, 1);
+                }
+            }
         }
 
         function closeMenu(): void {
@@ -1908,8 +1947,6 @@ KWinComponents.SceneEffect {
                     }
                 }
             }
-
-            model: visual
 
             header: Item {
                 id: head

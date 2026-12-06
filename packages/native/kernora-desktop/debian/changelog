@@ -82,6 +82,10 @@ kernora-desktop (1.4.93) UNRELEASED; urgency=medium
     past the oldest card, you scroll to it like to another card, it fades
     in only at the very end while Screenshot and Select fade out, and the
     arrow keys and Enter reach it too.
+  * Recents lines the apps up in the order you used them, like on a Pixel:
+    the app you used last sits on the right in the middle when Recents
+    opens, and the older ones go to the left, instead of the order the
+    windows were opened in.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
 
