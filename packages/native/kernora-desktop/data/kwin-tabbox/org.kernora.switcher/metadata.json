@@ -6,11 +6,11 @@
                 "Name": "Kernora Developers"
             }
         ],
-        "Description": "Material 3 window cards, as Kernora shows recent apps",
-        "Description[ru]": "Карточки окон в стиле Material 3, как недавние приложения Kernora",
+        "Description": "Recent apps strip, as Android 17 shows it on Alt+Tab",
+        "Description[ru]": "Полоса недавних приложений, как в Android 17 по Alt+Tab",
         "Icon": "preferences-system-windows-switcher-thumbnail-grid",
         "Id": "org.kernora.switcher",
-        "License": "GPL-2.0-or-later",
+        "License": "Apache-2.0",
         "Name": "Kernora",
         "Name[ru]": "Kernora"
     },

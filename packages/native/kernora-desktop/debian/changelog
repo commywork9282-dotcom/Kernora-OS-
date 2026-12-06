@@ -90,6 +90,11 @@ kernora-desktop (1.4.93) UNRELEASED; urgency=medium
     around the card or Clear all picked with the arrow keys, like on a
     Pixel with Android 17. Delete closes the picked card and the outline
     moves to the next one.
+  * Alt+Tab shows recent apps like the Android 17 keyboard switcher on a
+    Pixel: a strip across the top of the screen with window pictures and
+    app icons, no titles, the picked app in an outline. It only shows up
+    when Alt is held a little longer, so a quick Alt+Tab just switches.
+    The "nothing here" text in Recents now reads like on Android too.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
 

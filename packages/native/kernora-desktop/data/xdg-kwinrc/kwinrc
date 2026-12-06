@@ -7,9 +7,13 @@ ButtonsOnLeft=M
 ButtonsOnRight=IAX
 
 [TabBox]
+DelayTime=0
+HighlightWindows=false
 LayoutName=org.kernora.switcher
 
 [TabBoxAlternative]
+DelayTime=0
+HighlightWindows=false
 LayoutName=org.kernora.switcher
 
 [Round-Corners]

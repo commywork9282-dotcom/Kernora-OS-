@@ -367,7 +367,7 @@ msgid "Close window"
 msgstr "Закрыть окно"
 
 msgid "No recent items"
-msgstr "Нет недавних приложений"
+msgstr "Здесь пока ничего нет."
 
 msgid "Recents"
 msgstr "Недавние"
@@ -483,3 +483,6 @@ msgstr "Восстановить"
 
 msgid "Resize"
 msgstr "Изменить размер"
+
+msgid "Recent apps"
+msgstr "Недавние приложения"

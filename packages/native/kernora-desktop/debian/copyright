@@ -116,6 +116,15 @@ Comment: The snap zone highlight, its 28dp corners, primaryFixed fill and
  stroke, 1.5% grow-in and timings are ported from AOSP WindowManager Shell
  (DesktopModeVisualIndicator and VisualIndicatorViewContainer).
 
+Files: data/kwin-tabbox/org.kernora.switcher/*
+Copyright: 2023-2025 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The Alt+Tab strip, card sizes, focus and hover outlines, open and
+ close motion and scroll rules are ported from Launcher3
+ (KeyboardQuickSwitchView, KeyboardQuickSwitchTaskView, BorderAnimator)
+ and the ViscousFluid curve of android.widget.Scroller.
+
 Files: data/shell/m3/MBouncer.qml data/shell/m3/MShapeEcho.qml data/shell/m3/bouncershapes.js
 Copyright: 2023-2025 The Android Open Source Project
            2026 Kernora Developers
