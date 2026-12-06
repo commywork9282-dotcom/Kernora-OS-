@@ -68,6 +68,16 @@ kernora-desktop (1.4.93) UNRELEASED; urgency=medium
     left edge, and the app name chip flies away with its card.
   * Cards in Recents are titled with the app's name like on a Pixel, the
     same one the window header shows (Магазин, not the window title Store).
+  * Swiping a card up in Recents feels like on a Pixel: the card follows
+    the pointer with a soft pull, the cards next to it shrink back a little,
+    a flick throws it off the top, and a short drag springs it back.
+  * Recents scrolls like on a Pixel with Android 17: the mouse wheel and
+    the arrow keys move one card at a time with the Pixel page motion, the
+    arrows wrap around at the ends, a two-finger swipe on the touchpad
+    drags the cards and flings them with the Android scroll physics, and
+    pulling past the first or last card stretches it and springs back.
+    Dragging with the mouse no longer scrolls, and a click while the cards
+    are moving stops them instead of opening a window.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
 
