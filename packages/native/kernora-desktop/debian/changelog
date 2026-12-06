@@ -63,6 +63,9 @@ kernora-desktop (1.4.93) UNRELEASED; urgency=medium
     cards close the gap, and a hint at the bottom asks for the second app
     with Cancel next to it. The first app takes the right half and the
     picked one the left half; Cancel leaves Recents.
+  * Closing a card in Recents or picking one for split screen slides the
+    next card into the middle like on a Pixel instead of leaving it off the
+    left edge, and the app name chip flies away with its card.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
 

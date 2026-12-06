@@ -121,6 +121,7 @@ KWinComponents.SceneEffect {
             for (let i = 0; i < visual.items.count; ++i) {
                 const entry = visual.items.get(i);
                 if (entry.model.window === window) {
+                    cards.holdRange();
                     entry.inShown = false;
                     break;
                 }
@@ -310,6 +311,7 @@ KWinComponents.SceneEffect {
                 function dismiss(): void {
                     menuOpen = false;
                     closing = true;
+                    cards.holdRange();
                     flyAway.start();
                 }
 
@@ -466,7 +468,8 @@ KWinComponents.SceneEffect {
                 Item {
                     id: chipArea
                     x: 8
-                    y: 8
+                    y: 8 + body.y
+                    opacity: body.opacity
                     width: chip.width
                     height: chip.height + (card.menuOpen ? 2 + menuBox.height : 0)
 
@@ -608,7 +611,7 @@ KWinComponents.SceneEffect {
             spacing: 16
             opacity: scene.shown
             scale: 0.92 + 0.08 * scene.shown
-            highlightRangeMode: ListView.StrictlyEnforceRange
+            highlightRangeMode: rangeHeld || gapClose.running ? ListView.NoHighlightRange : ListView.StrictlyEnforceRange
             readonly property real currentWidth: currentItem ? currentItem.width : scene.cardWidth
             preferredHighlightBegin: (width - currentWidth) / 2
             preferredHighlightEnd: (width + currentWidth) / 2
@@ -617,6 +620,76 @@ KWinComponents.SceneEffect {
             keyNavigationEnabled: true
             cacheBuffer: 2000
             interactive: !scene.menuCard
+
+            property int seenCount: 0
+            property real seenX: 0
+            property bool rangeHeld: false
+
+            function holdRange(): void {
+                rangeHeld = true;
+                rangeRelease.restart();
+            }
+
+            Timer {
+                id: rangeRelease
+                interval: 2000
+                onTriggered: cards.rangeHeld = false
+            }
+
+            onContentXChanged: {
+                if (count === seenCount) {
+                    seenX = contentX;
+                }
+            }
+            onCountChanged: {
+                const removed = count < seenCount;
+                const from = seenX;
+                seenCount = count;
+                if (removed && count > 0 && !scene.leaving) {
+                    closeGap(from);
+                }
+                seenX = contentX;
+            }
+
+            function closeGap(from: real): void {
+                const index = Math.max(0, Math.min(currentIndex, count - 1));
+                const item = itemAtIndex(index);
+                if (!item) {
+                    return;
+                }
+                let left = 0;
+                for (let i = 0; i < index; ++i) {
+                    const before = itemAtIndex(i);
+                    left += (before ? before.width : scene.cardWidth) + spacing;
+                }
+                const to = left - (width - item.width) / 2;
+                gapClose.stop();
+                contentX = from;
+                gapHold.from = from;
+                gapHold.to = from;
+                gapScroll.from = from;
+                gapScroll.to = to;
+                gapClose.start();
+                rangeHeld = false;
+            }
+
+            SequentialAnimation {
+                id: gapClose
+                NumberAnimation {
+                    id: gapHold
+                    target: cards
+                    property: "contentX"
+                    duration: scene.ms(67)
+                }
+                NumberAnimation {
+                    id: gapScroll
+                    target: cards
+                    property: "contentX"
+                    duration: scene.ms(500)
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.05, 0, 0.133333, 0.06, 0.166666, 0.4, 0.208333, 0.82, 0.25, 1, 1, 1]
+                }
+            }
 
             removeDisplaced: Transition {
                 SequentialAnimation {
