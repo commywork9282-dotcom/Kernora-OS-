@@ -16,6 +16,8 @@ kernora-apps (1.1.101) UNRELEASED; urgency=medium
     Material 1 and Material 2 keep their title bars.
   * Apps that only ever have one window say so in their launchers, so the
     window header menu offers no New window for them.
+  * What's new tells about Recents, Alt+Tab and the taskbar working like
+    Android 17.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
 

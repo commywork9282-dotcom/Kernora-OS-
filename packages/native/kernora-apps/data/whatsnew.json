@@ -57,6 +57,39 @@
           "en": "The old KDE animations are gone. Menus grow out of the corner by the pointer, tooltips fade, dialogs rise into place and dim the window behind them, notifications slide down and unroll, and show desktop sends windows into the dock. The little app icon next to the pointer while an app starts is gone too.",
           "ru": "Старые анимации KDE убраны. Меню вырастают из угла возле курсора, подсказки плавно появляются, диалоги поднимаются на место и затемняют окно за собой, уведомления выезжают сверху и раскрываются, а «Показать рабочий стол» убирает окна в док. Маленький значок приложения возле курсора при запуске тоже больше не появляется."
         }
+      },
+      {
+        "icon": "view-app-grid",
+        "title": {
+          "en": "Recents like Android 17",
+          "ru": "Недавние как в Android 17"
+        },
+        "text": {
+          "en": "Recents puts the app you used last in the middle and the older ones to the left. The mouse wheel, the arrow keys and a two-finger swipe on the touchpad move through the cards like on a Pixel, and Clear all waits past the oldest card. Swipe a card up to close it. Split screen asks for the second app with a hint at the bottom, and the card under the pointer gets an outline.",
+          "ru": "В «Недавних» приложение, которым вы пользовались последним, стоит в центре, а более старые слева. Колесо мыши, стрелки и свайп двумя пальцами по тачпаду листают карточки как на Pixel, а «Очистить всё» ждёт после самой старой карточки. Смахните карточку вверх, чтобы закрыть её. Разделённый экран просит выбрать второе приложение подсказкой внизу, а карточка под курсором обводится рамкой."
+        }
+      },
+      {
+        "icon": "preferences-system-windows",
+        "title": {
+          "en": "Alt+Tab like on a Pixel",
+          "ru": "Alt+Tab как на Pixel"
+        },
+        "text": {
+          "en": "Hold Alt and press Tab to see your recent apps in a strip at the top of the screen, like the Android 17 keyboard switcher: window pictures with app icons, the picked one in an outline. A quick Alt+Tab just switches to the last app.",
+          "ru": "Зажмите Alt и нажмите Tab, чтобы увидеть недавние приложения полосой вверху экрана, как в переключателе Android 17: картинки окон со значками приложений, выбранное обведено рамкой. Быстрое нажатие Alt+Tab просто переключает на прошлое приложение."
+        }
+      },
+      {
+        "icon": "preferences-desktop",
+        "title": {
+          "en": "Taskbar like Android 17",
+          "ru": "Панель задач как в Android 17"
+        },
+        "text": {
+          "en": "Point at an app on the taskbar and only its name shows up in a small bubble. Right-click it for the Android 17 menu: the app's shortcuts, Add to taskbar or Remove from taskbar, App info, New window, Manage windows and Close. Manage windows shows all the app's windows as live pictures, click one to bring it to the front. App info now always opens the app's page in the Store in front of everything.",
+          "ru": "Наведите указатель на приложение на панели задач, и появится только его название в маленьком облачке. Правый клик открывает меню как в Android 17: ярлыки приложения, закрепить или открепить от панели, «О приложении», новое окно, управление окнами и закрыть. «Управление окнами» показывает все окна приложения живыми картинками, нажмите на нужное, и оно выйдет вперёд. «О приложении» теперь всегда открывает страницу приложения в Магазине поверх всех окон."
+        }
       }
     ]
   },
