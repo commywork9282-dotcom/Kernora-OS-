@@ -1,0 +1,4 @@
+Version=6
+
+Id=kernora_window_header
+Script=kernora-window-header.sh,sh

@@ -111,6 +111,10 @@ grep -Fxq 'Package: kwin-effect-kernora-launch' "$packages" \
   || fail "kwin-effect-kernora-launch is not indexed"
 grep -Fxq 'Package: kwin-effect-kernora-launch' "$sources" \
   || fail "kwin-effect-kernora-launch source is not indexed"
+grep -Fxq 'Package: kwin-decoration-kernora' "$packages" \
+  || fail "kwin-decoration-kernora is not indexed"
+grep -Fxq 'Package: kwin-decoration-kernora' "$sources" \
+  || fail "kwin-decoration-kernora source is not indexed"
 grep -Fxq "Origin: $DIST_NAME" "$release" || fail "wrong archive origin"
 grep -Fxq "Codename: $DIST_CODENAME" "$release" || fail "wrong archive codename"
 

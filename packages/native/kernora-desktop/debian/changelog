@@ -48,6 +48,14 @@ kernora-desktop (1.4.93) UNRELEASED; urgency=medium
     asks for the password with the Android message.
   * The shake of a lock screen shortcut tapped too briefly uses the
     Android 17 timing.
+  * Window title bars look like the app header of desktop windows on
+    Android 17: the app icon, its name and a menu arrow on the left,
+    minimize, maximize and close on the right, in the Pixel's sizes, icons
+    and colours. Updated systems move to it on the next sign-in; Material 1
+    and Material 2 keep their old title bars.
+  * The colour schemes carry the Android 17 header colours: the secondary
+    container in light mode and a raised surface in dark mode, a quieter
+    tone for windows that are not in focus.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
 

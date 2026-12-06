@@ -12,6 +12,8 @@ kernora-apps (1.1.101) UNRELEASED; urgency=medium
   * What's new tells about the new password screen and the Android 17
     animations for unlocking, signing in, windows, menus, dialogs and
     notifications.
+  * Settings, Appearance: Material 3 uses the Android 17 window header,
+    Material 1 and Material 2 keep their title bars.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
 

@@ -140,8 +140,9 @@ into it.
 - `packages/native/`: Kernora's own packages (`kernora-base`,
   `kernora-archive`, `kernora-desktop`, `kernora-apps`,
   `kernora-quickshare`, `kernora-wallpapers`), plus `fonts-google-sans`,
-  `kwin-effect-rounded-corners` and `kwin-effect-kernora-launch` (the Pixel
-  app open and close animation)
+  `kwin-effect-rounded-corners`, `kwin-effect-kernora-launch` (the Pixel
+  app open and close animation) and `kwin-decoration-kernora` (window title
+  bars like the Android 17 app header)
 - `packages/derived/`: patched Debian packages (`base-files`, Calamares,
   `polkit-kde-agent-1` and `qtermwidget`)
 - `configs/`: upstream pins, the live image and the system identity

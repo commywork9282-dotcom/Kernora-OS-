@@ -14,7 +14,7 @@ name=kernora
 cursorTheme=kernora_cursors
 
 [kwinrc][org.kde.kdecoration2]
-library=org.kde.kwin.aurorae
+library=org.kernora.decoration
 theme=__aurorae__svg__kernora
 BorderSize=None
 BorderSizeAuto=false

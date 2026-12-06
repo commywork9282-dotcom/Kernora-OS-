@@ -1,0 +1,9 @@
+kwin-decoration-kernora (1.0.0) UNRELEASED; urgency=medium
+
+  * Window title bars like the app header of desktop windows on Android 17:
+    the app chip with the app icon, its name and a menu arrow on the left,
+    minimize, maximize and close on the right, in the Pixel's colours,
+    sizes and icons.
+  * Hovering over maximize draws the Pixel's progress ring around it.
+
+ -- Kernora Developers <developers@kernora.invalid>  Sat, 05 Dec 2026 23:00:00 +0000

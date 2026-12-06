@@ -40,6 +40,8 @@ required_paths=(
   packages/native/kwin-effect-rounded-corners/debian/changelog
   packages/native/kwin-effect-kernora-launch/debian/control
   packages/native/kwin-effect-kernora-launch/debian/changelog
+  packages/native/kwin-decoration-kernora/debian/control
+  packages/native/kwin-decoration-kernora/debian/changelog
   packages/native/kernora-apps/CMakeLists.txt
   packages/native/kernora-desktop/data/ui/qmldir
   configs/live/kernora-live-language
@@ -76,6 +78,8 @@ required_paths=(
   scripts/build-kwin-effect-rounded-corners-binary
   scripts/build-kwin-effect-kernora-launch-source
   scripts/build-kwin-effect-kernora-launch-binary
+  scripts/build-kwin-decoration-kernora-source
+  scripts/build-kwin-decoration-kernora-binary
   scripts/create-archive-key
   scripts/publish-updates
   tests/test-publish-updates.sh
@@ -102,6 +106,8 @@ required_paths=(
   tests/test-kwin-effect-rounded-corners-binary.sh
   tests/test-kwin-effect-kernora-launch-source.sh
   tests/test-kwin-effect-kernora-launch-binary.sh
+  tests/test-kwin-decoration-kernora-source.sh
+  tests/test-kwin-decoration-kernora-binary.sh
   tests/test-kernora-desktop-source.sh
   tests/test-kernora-desktop-binary.sh
   tests/test-local-archive.sh

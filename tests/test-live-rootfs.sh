@@ -180,6 +180,10 @@ fc-match -s -f '%{family[0]}\n' 'Google Sans Flex:lang=ru' | head -2 | grep -Fxq
   || fail "kwin-effect-rounded-corners 0.11.0+kernora1 is not installed"
 [[ "$(dpkg-query -W -f='${Version}' kwin-effect-kernora-launch)" == "1.0.1" ]] \
   || fail "kwin-effect-kernora-launch 1.0.1 is not installed"
+[[ "$(dpkg-query -W -f='${Version}' kwin-decoration-kernora)" == "1.0.0" ]] \
+  || fail "kwin-decoration-kernora 1.0.0 is not installed"
+[[ -s /usr/lib/x86_64-linux-gnu/qt6/plugins/org.kde.kdecoration3/org.kernora.decoration.so ]] \
+  || fail "the Kernora window header plugin is missing"
 for package in flatpak appstream; do
   [[ "$(dpkg-query -W -f='${Status}' "$package")" == 'install ok installed' ]] || fail "Store dependency missing: $package"
 done

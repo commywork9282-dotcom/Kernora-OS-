@@ -1,0 +1,27 @@
+Source: kwin-decoration-kernora
+Section: kde
+Priority: optional
+Maintainer: Kernora Developers <developers@kernora.invalid>
+Standards-Version: 4.7.4
+Build-Depends: debhelper-compat (= 13),
+ cmake,
+ extra-cmake-modules,
+ libkdecorations3-dev (>= 4:6.3),
+ libkf6config-dev,
+ libkf6coreaddons-dev,
+ pkgconf,
+ qt6-base-dev,
+ qt6-declarative-dev
+Rules-Requires-Root: no
+
+Package: kwin-decoration-kernora
+Architecture: any
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+ kwin-common (>= 4:6.3.6)
+Description: Window title bars like on a Pixel
+ Kernora's window decoration for KWin. Every window gets the app header of
+ Android 17 desktop windows: the app chip with its icon, name and a menu
+ arrow on the left, and minimize, maximize and close on the right, in the
+ colours and sizes of the Pixel.

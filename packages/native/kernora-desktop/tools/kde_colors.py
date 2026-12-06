@@ -142,19 +142,28 @@ def render(
         )
     )
     sections.append(("KDE", {"contrast": "4"}))
-    sections.append(
-        (
-            "WM",
-            {
-                "activeBackground": kde(roles, "surfaceContainer"),
-                "activeBlend": kde(roles, "surfaceContainer"),
-                "activeForeground": kde(roles, "onSurface"),
-                "inactiveBackground": kde(roles, "surface"),
-                "inactiveBlend": kde(roles, "surface"),
-                "inactiveForeground": kde(roles, "onSurfaceVariant"),
-            },
-        )
-    )
+    if design.GENERATION == "md3":
+        header = "surfaceContainerHigh" if dark else "secondaryContainer"
+        header_inactive = "surfaceDim" if dark else "surfaceContainerLow"
+        header_ink = "onSurface" if dark else "onSecondaryContainer"
+        wm = {
+            "activeBackground": kde(roles, header),
+            "activeBlend": kde(roles, header),
+            "activeForeground": kde(roles, header_ink),
+            "inactiveBackground": kde(roles, header_inactive),
+            "inactiveBlend": kde(roles, header_inactive),
+            "inactiveForeground": kde(roles, header_ink),
+        }
+    else:
+        wm = {
+            "activeBackground": kde(roles, "surfaceContainer"),
+            "activeBlend": kde(roles, "surfaceContainer"),
+            "activeForeground": kde(roles, "onSurface"),
+            "inactiveBackground": kde(roles, "surface"),
+            "inactiveBlend": kde(roles, "surface"),
+            "inactiveForeground": kde(roles, "onSurfaceVariant"),
+        }
+    sections.append(("WM", wm))
 
     lines = [
         f"# {name}: generated from the Kernora Material 3 palette.",

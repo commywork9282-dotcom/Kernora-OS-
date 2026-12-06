@@ -34,6 +34,8 @@ corners_version=$(dpkg-parsechangelog \
   -l"$PROJECT_ROOT/packages/native/kwin-effect-rounded-corners/debian/changelog" -S Version)
 launch_version=$(dpkg-parsechangelog \
   -l"$PROJECT_ROOT/packages/native/kwin-effect-kernora-launch/debian/changelog" -S Version)
+decoration_version=$(dpkg-parsechangelog \
+  -l"$PROJECT_ROOT/packages/native/kwin-decoration-kernora/debian/changelog" -S Version)
 calamares_version=$(dpkg-parsechangelog \
   -l"$PROJECT_ROOT/packages/derived/calamares/changelog" -S Version)
 source_dir="$PROJECT_ROOT/_build/source-packages"
@@ -61,6 +63,7 @@ wallpapers_pool="$archive_root/pool/main/k/kernora-wallpapers"
 fonts_pool="$archive_root/pool/main/f/fonts-google-sans"
 corners_pool="$archive_root/pool/main/k/kwin-effect-rounded-corners"
 launch_pool="$archive_root/pool/main/k/kwin-effect-kernora-launch"
+decoration_pool="$archive_root/pool/main/k/kwin-decoration-kernora"
 calamares_pool="$archive_root/pool/main/c/calamares"
 binary_index="$archive_root/dists/$DIST_CODENAME/main/binary-$BASE_ARCH"
 source_index="$archive_root/dists/$DIST_CODENAME/main/source"
@@ -72,7 +75,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "$pool" "$meta_pool" "$archive_package_pool" "$desktop_pool" "$apps_pool" "$quickshare_pool" "$wallpapers_pool" "$fonts_pool" "$corners_pool" "$launch_pool" "$calamares_pool" \
+mkdir -p "$pool" "$meta_pool" "$archive_package_pool" "$desktop_pool" "$apps_pool" "$quickshare_pool" "$wallpapers_pool" "$fonts_pool" "$corners_pool" "$launch_pool" "$decoration_pool" "$calamares_pool" \
   "$binary_index" "$source_index"
 for artifact in \
   "$source_dir/base-files_${package_version}.dsc" \
@@ -144,6 +147,13 @@ for artifact in \
   "$binary_dir/kwin-effect-kernora-launch_${launch_version}_${BASE_ARCH}.deb"; do
   [[ -s "$artifact" ]] || die "missing archive input: $artifact"
   install -m 0644 "$artifact" "$launch_pool/"
+done
+for artifact in \
+  "$source_dir/kwin-decoration-kernora_${decoration_version}.dsc" \
+  "$source_dir/kwin-decoration-kernora_${decoration_version}.tar.xz" \
+  "$binary_dir/kwin-decoration-kernora_${decoration_version}_${BASE_ARCH}.deb"; do
+  [[ -s "$artifact" ]] || die "missing archive input: $artifact"
+  install -m 0644 "$artifact" "$decoration_pool/"
 done
 for artifact in \
   "$source_dir/calamares_${calamares_version}.dsc" \

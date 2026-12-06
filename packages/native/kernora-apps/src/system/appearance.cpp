@@ -28,6 +28,7 @@
 #include <KConfig>
 #include <KConfigGroup>
 #include <KLocalizedString>
+#include <KPluginMetaData>
 #include <KSharedConfig>
 
 #include <algorithm>
@@ -670,6 +671,9 @@ void Appearance::applyPrepared(const QString &requestedColour, const QString &re
 
     auto kwin = KSharedConfig::openConfig(QStringLiteral("kwinrc"));
     KConfigGroup decoration(kwin, QStringLiteral("org.kde.kdecoration2"));
+    const bool pixelHeader = generation == QLatin1String("md3")
+        && KPluginMetaData::findPluginById(QStringLiteral("org.kde.kdecoration3"), QStringLiteral("org.kernora.decoration")).isValid();
+    decoration.writeEntry("library", pixelHeader ? QStringLiteral("org.kernora.decoration") : QStringLiteral("org.kde.kwin.aurorae"), KConfig::Notify);
     decoration.writeEntry("theme", QString(QStringLiteral("__aurorae__svg__kernora") + lower + (enable ? QString() : QStringLiteral("-light"))),
                           KConfig::Notify);
     KConfigGroup corners(kwin, QStringLiteral("Round-Corners"));

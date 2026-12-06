@@ -1,0 +1,18 @@
+{
+    "KPlugin": {
+        "Description": "Window title bars like on a Pixel",
+        "Description[ru]": "Заголовки окон как на Pixel",
+        "EnabledByDefault": true,
+        "Id": "org.kernora.decoration",
+        "License": "GPL-3.0-or-later",
+        "Name": "Kernora",
+        "ServiceTypes": [
+            "org.kde.kdecoration3"
+        ]
+    },
+    "org.kde.kdecoration3": {
+        "blur": false,
+        "kcmodule": false,
+        "recommendedBorderSize": "None"
+    }
+}

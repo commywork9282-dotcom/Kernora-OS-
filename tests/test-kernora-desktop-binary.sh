@@ -223,7 +223,7 @@ grep -Fq 'pragma Singleton' \
   || fail "Qt Quick style carries no design-token singleton"
 for field in fonts-roboto-unhinted plasma-workspace qt-style-kvantum kwin-common libcap2-bin \
   qml6-module-org-kde-desktop qml6-module-qtquick-shapes kernora-wallpapers fonts-google-sans kwin-effect-rounded-corners \
-  kwin-effect-kernora-launch; do
+  kwin-effect-kernora-launch kwin-decoration-kernora; do
   dpkg-deb --field "$desktop_deb" Depends | grep -Fq "$field" \
     || fail "desktop package does not depend on $field"
 done

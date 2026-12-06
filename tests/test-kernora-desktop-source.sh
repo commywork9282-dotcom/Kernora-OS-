@@ -2138,6 +2138,18 @@ grep -Fxq 'widgetStyle=kvantum-dark' "$defaults" \
   || fail "look-and-feel does not select the Kvantum widget style"
 grep -Fxq 'theme=__aurorae__svg__kernora' "$defaults" \
   || fail "look-and-feel does not select the Kernora window decoration"
+grep -Fxq 'library=org.kernora.decoration' "$defaults" \
+  && grep -Fxq 'library=org.kernora.decoration' "$data_root/xdg-kwinrc/kwinrc" \
+  && grep -Fq 'kwin-decoration-kernora (>= 1.0.0)' "$package_root/debian/control" \
+  || fail "windows do not default to the Android app header"
+grep -Fq 'data/kconf_update/kernora-window-header.sh usr/share/kconf_update' "$package_root/debian/kernora-desktop.install" \
+  && grep -Fq 'data/kconf_update/kernora-window-header.upd usr/share/kconf_update' "$package_root/debian/kernora-desktop.install" \
+  && grep -Fq 'md1|md2) library=org.kde.kwin.aurorae' "$package_root/data/kconf_update/kernora-window-header.sh" \
+  && grep -Fq 'org.kernora.decoration.so' "$package_root/data/kconf_update/kernora-window-header.sh" \
+  || fail "updated systems do not move to the Android app header"
+grep -Fq 'header = "surfaceContainerHigh" if dark else "secondaryContainer"' "$tools_root/kde_colors.py" \
+  && grep -Fq 'header_inactive = "surfaceDim" if dark else "surfaceContainerLow"' "$tools_root/kde_colors.py" \
+  || fail "the window header does not use the Android header colours"
 grep -Fxq 'theme=Kernora' "$data_root/kvantum/kvantum.kvconfig" \
   || fail "Kvantum does not default to the Kernora theme"
 grep -Fq '"widgetStyle=kvantum-dark"' "$tools_root/gen-kdeglobals" \

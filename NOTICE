@@ -32,6 +32,10 @@ others, under their licences:
   * packages/native/kwin-effect-rounded-corners/ is KDE Rounded Corners by
     Matin Lotfaliei and Robert Metsäranta, under GPL-3.0 (some files
     GPL-2.0-or-later), packaged unchanged with Kernora's debian/ directory.
+  * packages/native/kwin-decoration-kernora/ is Kernora's own KWin window
+    decoration, under GPL-3.0-or-later. Its sizes, colours, timings and the
+    icon shapes follow the desktop app header in AOSP (Apache License 2.0);
+    the icon paths in src/decoration.cpp are copied from AOSP.
   * packages/native/kwin-effect-kernora-launch/ is Kernora's own KWin effect,
     under GPL-3.0-or-later. Its timings and springs follow the Pixel launcher
     in AOSP (Apache License 2.0); no AOSP code is copied into it.

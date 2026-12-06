@@ -37,6 +37,17 @@
         }
       },
       {
+        "icon": "preferences-system-windows",
+        "title": {
+          "en": "Window title bars like Android 17",
+          "ru": "Заголовки окон как в Android 17"
+        },
+        "text": {
+          "en": "Windows now have the Android 17 app header: the app icon and name on the left, minimize, maximize and close on the right, in your colours. Hold the pointer over maximize and a ring fills around it, like on a Pixel.",
+          "ru": "У окон теперь заголовок как у приложений в Android 17: слева значок и название приложения, справа свернуть, развернуть и закрыть, в ваших цветах. Задержите указатель на кнопке развернуть, и вокруг неё заполнится кольцо, как на Pixel."
+        }
+      },
+      {
         "icon": "preferences-desktop-effects",
         "title": {
           "en": "Menus, dialogs and pop-ups move like Android 17",
