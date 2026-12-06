@@ -2401,6 +2401,12 @@ grep -Fq 'color: M3.inverseOnSurface' "$package_root/data/style/org.kernora.desk
   && grep -Fxq 'data/taskmanager/Task.qml usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui' "$package_root/debian/kernora-desktop.install" \
   && grep -Fxq 'Files: data/taskmanager/Task.qml' "$package_root/debian/copyright" \
   || fail "dock icons still pulse or move the KDE way"
+grep -Fq 'sourceComponent: TaskHoverHint' "$package_root/data/taskmanager/Task.qml" \
+  && grep -Fq 'tasksRoot.toolTipOpenedByClick === task || task.toolTipOpen' "$package_root/data/taskmanager/Task.qml" \
+  && grep -Fq 'duration: 15' "$package_root/data/taskmanager/TaskHoverHint.qml" \
+  && grep -Fq 'color: M3.surfaceContainer' "$package_root/data/taskmanager/TaskHoverHint.qml" \
+  && grep -Fxq 'data/taskmanager/TaskHoverHint.qml usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui' "$package_root/debian/kernora-desktop.install" \
+  || fail "hovering a taskbar icon still opens the KDE card instead of the Android 17 name hint"
 grep -Fq 'i18nd("kernora-ui", "Unpin from panel")' "$package_root/data/taskmanager/ContextMenu.qml" \
   && ! grep -Fq 'internalAction("configure")' "$package_root/data/taskmanager/ContextMenu.qml" \
   && ! grep -Fq 'Task Manager' "$package_root/data/taskmanager/ContextMenu.qml" \

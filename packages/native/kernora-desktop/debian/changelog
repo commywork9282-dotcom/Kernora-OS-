@@ -95,6 +95,11 @@ kernora-desktop (1.4.93) UNRELEASED; urgency=medium
     app icons, no titles, the picked app in an outline. It only shows up
     when Alt is held a little longer, so a quick Alt+Tab just switches.
     The "nothing here" text in Recents now reads like on Android too.
+  * Hovering a taskbar icon shows only the app name in a small rounded
+    hint with an arrow pointing at the icon, like the Android 17 taskbar,
+    instead of the KDE card with the window title, picture and close
+    button. It appears at once, hides as soon as the pointer leaves or the
+    icon is pressed, and never covers an open menu.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
 

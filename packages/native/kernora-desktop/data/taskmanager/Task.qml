@@ -73,11 +73,17 @@ PlasmaCore.ToolTipArea {
     readonly property bool playingAudio: hasAudioStream && audioStreams.some(item => !item.corked)
     readonly property bool muted: hasAudioStream && audioStreams.every(item => item.muted)
 
+    readonly property string hintText: model.AppName || model.display || ""
+    readonly property bool hintShown: !inPopup && containsMouse && !toolTipOpen && !leftTapHandler.pressed
+        && !dragHandler.active && !moveAnim.running && !tasksRoot.groupDialog
+        && task.contextMenu?.status !== PlasmaExtras.Menu.Open && hintText !== ""
+
     readonly property bool highlighted: (inPopup && activeFocus) || (!inPopup && containsMouse)
         || (task.contextMenu && task.contextMenu.status === PlasmaExtras.Menu.Open)
         || (!!tasksRoot.groupDialog && tasksRoot.groupDialog.visualParent === task)
 
     active: !inPopup && !tasksRoot.groupDialog && task.contextMenu?.status !== PlasmaExtras.Menu.Open
+        && (tasksRoot.toolTipOpenedByClick === task || task.toolTipOpen)
     interactive: model.IsWindow || mainItem.playerData
     location: Plasmoid.location
     mainItem: !Plasmoid.configuration.showToolTips || !model.IsWindow ? pinnedAppToolTipDelegate : openWindowToolTipDelegate
@@ -490,6 +496,16 @@ PlasmaCore.ToolTipArea {
             }
 
             backend.cancelHighlightWindows();
+        }
+    }
+
+    Loader {
+        active: task.hintShown
+        sourceComponent: TaskHoverHint {
+            text: task.hintText
+            target: backend.globalRect(task)
+            area: Qt.rect(task.Screen.virtualX, task.Screen.virtualY, task.Screen.width, task.Screen.height)
+            edge: Plasmoid.location
         }
     }
 
