@@ -86,6 +86,10 @@ kernora-desktop (1.4.93) UNRELEASED; urgency=medium
     the app you used last sits on the right in the middle when Recents
     opens, and the older ones go to the left, instead of the order the
     windows were opened in.
+  * Recents draws an outline around the card under the mouse pointer and
+    around the card or Clear all picked with the arrow keys, like on a
+    Pixel with Android 17. Delete closes the picked card and the outline
+    moves to the next one.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
 

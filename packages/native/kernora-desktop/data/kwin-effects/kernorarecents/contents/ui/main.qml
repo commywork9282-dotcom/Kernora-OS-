@@ -50,6 +50,59 @@ KWinComponents.SceneEffect {
         }
     }
 
+    component Ring: Rectangle {
+        id: ring
+
+        property bool lit: false
+        property real gap: 2
+        property real stroke: 3
+        property real corner: 30
+        property real raw: 0
+        readonly property real progress: curve(raw)
+        readonly property real line: stroke * progress
+
+        function curve(u: real): real {
+            if (u <= 0 || u >= 1) {
+                return Math.min(Math.max(u, 0), 1);
+            }
+            let t = u;
+            for (let i = 0; i < 8; ++i) {
+                const x = 3 * (1 - t) * (1 - t) * t * 0.05 + 3 * (1 - t) * t * t * 0.1 + t * t * t - u;
+                const d = 3 * (1 - t) * (1 - t) * 0.05 + 6 * (1 - t) * t * 0.05 + 3 * t * t * 0.9;
+                if (Math.abs(x) < 1e-5 || d < 1e-6) {
+                    break;
+                }
+                t = Math.min(Math.max(t - x / d, 0), 1);
+            }
+            return 3 * (1 - t) * (1 - t) * t * 0.7 + 3 * (1 - t) * t * t + t * t * t;
+        }
+
+        function fadeTo(on: bool): void {
+            fade.stop();
+            fade.to = on ? 1 : 0;
+            fade.duration = Math.max(1, Math.round((on ? 300 : 133) * M3.motionScale));
+            fade.start();
+        }
+
+        onLitChanged: fadeTo(lit)
+        Component.onCompleted: if (lit) fadeTo(true)
+
+        anchors.fill: parent
+        anchors.margins: -(gap + line)
+        radius: corner + line
+        color: "transparent"
+        border.width: line
+        opacity: progress
+        visible: progress > 0
+
+        NumberAnimation {
+            id: fade
+            target: ring
+            property: "raw"
+            easing.type: Easing.InOutSine
+        }
+    }
+
     delegate: Item {
         id: scene
 
@@ -78,6 +131,10 @@ KWinComponents.SceneEffect {
         property var edgeRight: ({ state: 0, distance: 0, pull: 0, velocity: 0 })
         property real overShift: 0
         property bool atClear: false
+        readonly property bool borders: shown === 1 && !leaving && !splitFirst && !menuCard
+        property bool keyFocus: false
+        property bool focusClear: false
+        property QtObject focusWindow: null
         readonly property real clearWidth: clearMeasure.implicitWidth + 32
         readonly property real clearAlpha: cards.headerItem && cards.headerItem.visible ? cards.headerItem.alpha : 0
         readonly property var spline: buildSpline()
@@ -595,6 +652,9 @@ KWinComponents.SceneEffect {
             if (target) {
                 cards.contentX = target.x - place;
                 cards.currentIndex = plan.current;
+                if (keyFocus && !focusClear && (!focusWindow || focusWindow === window)) {
+                    focusWindow = target.window;
+                }
             }
             cards.seenCount = cards.count;
             cards.seenX = cards.contentX;
@@ -1010,7 +1070,23 @@ KWinComponents.SceneEffect {
             }
             const low = hasClear() ? -1 : 0;
             const m = cards.count - low;
-            snapTo(((page() - low + step) % m + m) % m + low, 550);
+            const to = ((page() - low + step) % m + m) % m + low;
+            snapTo(to, 550);
+            keyFocus = true;
+            focusClear = to < 0;
+            focusWindow = to < 0 ? null : shownGroup.get(to).model.window;
+        }
+
+        function focusedCard(): Item {
+            if (keyFocus && focusWindow) {
+                for (let i = 0; i < cards.count; ++i) {
+                    const item = cards.itemAtIndex(i);
+                    if (item && item.window === focusWindow) {
+                        return item;
+                    }
+                }
+            }
+            return null;
         }
 
         function wheel(event): void {
@@ -1398,15 +1474,21 @@ KWinComponents.SceneEffect {
         Keys.onRightPressed: keyStep(1)
         Keys.onReturnPressed: {
             finishScroll();
-            if (atClear) {
+            const focused = focusedCard();
+            if (keyFocus ? focusClear : atClear) {
                 dismissAll();
-            } else if (cards.currentItem) {
+            } else if (focused) {
+                focused.open();
+            } else if (cards.currentItem && !atClear) {
                 cards.currentItem.open();
             }
         }
         Keys.onDeletePressed: {
             finishScroll();
-            if (!atClear && cards.currentItem) {
+            const focused = focusedCard();
+            if (focused) {
+                focused.dismiss();
+            } else if (!atClear && !focusClear && cards.currentItem) {
                 cards.currentItem.dismiss();
             }
         }
@@ -1551,6 +1633,15 @@ KWinComponents.SceneEffect {
                     y: card.lift
                     width: parent.width
                     height: parent.height
+
+                    Ring {
+                        border.color: M3.outline
+                        lit: scene.borders && scene.keyFocus && !scene.focusClear && scene.focusWindow === card.window && !card.closing
+                    }
+                    Ring {
+                        border.color: M3.primary
+                        lit: scene.borders && cardHover.hovered && !drag.pressed && !scene.pad && !card.closing
+                    }
 
                     Item {
                         id: picture
@@ -1968,6 +2059,12 @@ KWinComponents.SceneEffect {
                     color: scene.pill
                     opacity: head.alpha
 
+                    Ring {
+                        stroke: 5
+                        corner: 24
+                        border.color: M3.outline
+                        lit: scene.borders && scene.keyFocus && scene.focusClear
+                    }
                     MText {
                         anchors.centerIn: parent
                         role: "labelLargeEmphasized"
