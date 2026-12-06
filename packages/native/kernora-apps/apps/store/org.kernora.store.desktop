@@ -8,6 +8,7 @@ Comment=Find, install and update apps
 Comment[ru]=Поиск, установка и обновление приложений
 Icon=org.kernora.store
 Exec=kernora-store %U
+SingleMainWindow=true
 MimeType=application/vnd.debian.binary-package;application/vnd.flatpak.ref;x-scheme-handler/appstream;
 Categories=Qt;System;PackageManager;
 Keywords=store;apps;install;software;flatpak;flathub;deb;package;магазин;приложения;программы;установить;

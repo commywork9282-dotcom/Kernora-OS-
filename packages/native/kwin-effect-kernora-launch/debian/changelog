@@ -28,6 +28,8 @@ kwin-effect-kernora-launch (1.0.2) UNRELEASED; urgency=medium
     out, like going home on Android 17.
   * The blurred background of the power menu fades in and out together with
     the menu instead of popping up at once.
+  * Window header menus that animate themselves are left alone instead of
+    also getting the menu animation.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
 

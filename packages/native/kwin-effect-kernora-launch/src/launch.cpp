@@ -34,6 +34,7 @@
 #include <QSet>
 #include <QStandardPaths>
 #include <QUrl>
+#include <QWindow>
 #include <QVector2D>
 #include <QVector4D>
 
@@ -1256,6 +1257,9 @@ void LaunchEffect::startSprings(KWin::EffectWindow *w, Motion &motion)
 
 Surface LaunchEffect::surfaceOf(KWin::EffectWindow *w) const
 {
+    if (const QWindow *internal = w->internalWindow(); internal && internal->property("kernoraOwnMotion").toBool()) {
+        return Surface::Skip;
+    }
     if (w->isOutline() || w->isLockScreen() || w->isDesktop() || w->isDock() || w->isDNDIcon()
         || w->windowClass().startsWith(QLatin1String("ksplashqml "))) {
         return Surface::Window;

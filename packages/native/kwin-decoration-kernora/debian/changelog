@@ -5,5 +5,14 @@ kwin-decoration-kernora (1.0.0) UNRELEASED; urgency=medium
     minimize, maximize and close on the right, in the Pixel's colours,
     sizes and icons.
   * Hovering over maximize draws the Pixel's progress ring around it.
+  * Clicking the app chip opens the handle menu of Android 17: the chip
+    grows into the app pill with its icon and name, with buttons for
+    fullscreen, split screen and desktop windowing below it, and New window
+    and Manage windows for apps that can open more than one window.
+  * Fullscreen in the handle menu fills the screen but keeps the header with
+    its exit button, the status bar and the taskbar, like the fullscreen
+    header of Android 17 on desktop.
+  * Manage windows shows the app's windows as previews like on a Pixel and
+    brings the picked one to the front.
 
  -- Kernora Developers <developers@kernora.invalid>  Sat, 05 Dec 2026 23:00:00 +0000

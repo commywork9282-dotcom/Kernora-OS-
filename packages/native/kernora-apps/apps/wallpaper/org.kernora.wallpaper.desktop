@@ -4,6 +4,7 @@ Name=Wallpaper & style
 Name[ru]=Обои и стиль
 Icon=org.kernora.wallpaper
 Exec=/usr/bin/kernora-wallpaper %u
+SingleMainWindow=true
 Categories=Qt;Settings;DesktopSettings;
 Keywords=wallpaper;style;colors;clock;lock screen;theme;обои;стиль;цвета;часы;тема;
 NoDisplay=true

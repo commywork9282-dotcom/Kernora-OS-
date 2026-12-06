@@ -12,22 +12,36 @@ include(KDEInstallDirs)
 include(KDECMakeSettings)
 include(KDECompilerSettings NO_POLICY_SCOPE)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui DBus)
-find_package(KF6 REQUIRED COMPONENTS Config CoreAddons)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui DBus Qml Quick)
+find_package(KF6 REQUIRED COMPONENTS Config CoreAddons I18n Service)
 find_package(KDecoration3 REQUIRED)
 
 kcoreaddons_add_plugin(org.kernora.decoration
     SOURCES
         src/main.cpp
         src/decoration.cpp
+        src/handlemenu.cpp
         src/vectorpath.cpp
     INSTALL_NAMESPACE "${KDECORATION_PLUGIN_DIR}"
+)
+
+qt_add_resources(org.kernora.decoration "qml"
+    PREFIX "/org/kernora/decoration"
+    BASE src/qml
+    FILES
+        src/qml/HandleMenu.qml
+        src/qml/ManageWindows.qml
+        src/qml/Marquee.qml
 )
 
 target_link_libraries(org.kernora.decoration
     KDecoration3::KDecoration
     KF6::ConfigCore
     KF6::CoreAddons
+    KF6::I18nQml
+    KF6::Service
     Qt6::DBus
     Qt6::Gui
+    Qt6::Qml
+    Qt6::Quick
 )

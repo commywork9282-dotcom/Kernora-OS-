@@ -56,6 +56,8 @@ kernora-desktop (1.4.93) UNRELEASED; urgency=medium
   * The colour schemes carry the Android 17 header colours: the secondary
     container in light mode and a raised surface in dark mode, a quieter
     tone for windows that are not in focus.
+  * Russian names for New window and Manage windows in the window header
+    menu.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
 

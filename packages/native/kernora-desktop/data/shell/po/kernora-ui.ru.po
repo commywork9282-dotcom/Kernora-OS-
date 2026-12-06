@@ -465,3 +465,9 @@ msgstr "Вы уже вводили этот пароль. Попробуйте �
 
 msgid "Sign in"
 msgstr "Войти"
+
+msgid "New Window"
+msgstr "Новое окно"
+
+msgid "Manage Windows"
+msgstr "Управление окнами"

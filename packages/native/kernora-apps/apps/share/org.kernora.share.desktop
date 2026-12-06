@@ -8,6 +8,7 @@ Comment=Send and receive files with phones and computers nearby
 Comment[ru]=Отправка и приём файлов с телефонов и компьютеров поблизости
 Icon=org.kernora.quickshare
 Exec=kernora-share %F
+SingleMainWindow=true
 Categories=Qt;Utility;
 Keywords=quick share;nearby;android;phone;send;receive;отправить;получить;телефон;
 StartupNotify=true

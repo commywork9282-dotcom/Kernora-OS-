@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later AND Apache-2.0
 
 #include "decoration.h"
+#include "handlemenu.h"
 #include "vectorpath.h"
 
 #include <KDecoration3/DecoratedWindow>
@@ -408,7 +409,11 @@ void Button::paintChip(QPainter *painter)
         tint.setAlpha(isPressed() ? PressedAlpha : HoverAlpha);
         fillRounded(painter, roundedInset(box, 0, ChipInsetVertical), tint);
     }
-    const QColor fg = d->foreground();
+    QColor fg = d->foreground();
+    fg.setAlphaF(fg.alphaF() * d->chipOpacity());
+    if (fg.alpha() == 0) {
+        return;
+    }
     qreal x = box.left() + ChipIconStart;
     const QRectF iconBox(x, box.top() + (box.height() - IconSize) / 2, IconSize, IconSize);
     const QIcon appIcon = d->window()->icon();
@@ -599,6 +604,20 @@ QString Decoration::appName() const
     return m_shownName;
 }
 
+QString Decoration::fullName() const
+{
+    return m_name;
+}
+
+qreal Decoration::chipOpacity() const
+{
+    if (!m_menu || !m_menu->isOpen()) {
+        return 1;
+    }
+    const qreal p = m_menu->progress();
+    return p < 0.1 ? 1 - p / 0.1 : 0;
+}
+
 bool Decoration::showsName() const
 {
     return m_showsName && !m_shownName.isEmpty();
@@ -620,6 +639,17 @@ bool Decoration::throttled()
 
 void Decoration::openHandleMenu(const QRectF &chip)
 {
+    if (!m_menu) {
+        m_menu = std::make_unique<HandleMenu>(this);
+        connect(m_menu.get(), &HandleMenu::progressChanged, this, [this] {
+            if (m_chip) {
+                m_chip->update();
+            }
+        });
+    }
+    if (m_menu->open()) {
+        return;
+    }
     requestShowWindowMenu(QRect(chip.left(), chip.bottom(), 0, 0));
 }
 

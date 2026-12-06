@@ -6,6 +6,7 @@ GenericName=Screen capture
 GenericName[ru]=Снимок экрана
 Icon=org.kernora.screenshot
 Exec=/usr/bin/kernora-screenshot %u
+SingleMainWindow=true
 MimeType=x-scheme-handler/kernora-screenshot;
 Categories=Qt;Utility;Graphics;
 Keywords=screenshot;capture;print;снимок;скриншот;экран;

@@ -9,6 +9,8 @@ Build-Depends: debhelper-compat (= 13),
  libkdecorations3-dev (>= 4:6.3),
  libkf6config-dev,
  libkf6coreaddons-dev,
+ libkf6i18n-dev,
+ libkf6service-dev,
  pkgconf,
  qt6-base-dev,
  qt6-declarative-dev
@@ -19,7 +21,12 @@ Architecture: any
 Depends:
  ${shlibs:Depends},
  ${misc:Depends},
- kwin-common (>= 4:6.3.6)
+ kwin-common (>= 4:6.3.6),
+ kde-cli-tools,
+ qml6-module-org-kde-kirigami,
+ qml6-module-qtquick-effects,
+ qml6-module-qtquick-shapes,
+ qml6-module-qtquick-window
 Description: Window title bars like on a Pixel
  Kernora's window decoration for KWin. Every window gets the app header of
  Android 17 desktop windows: the app chip with its icon, name and a menu

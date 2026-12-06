@@ -22,6 +22,7 @@ namespace Kernora
 {
 
 class Decoration;
+class HandleMenu;
 
 class HeaderColours : public QObject
 {
@@ -86,7 +87,9 @@ public:
     QColor baseForeground() const;
     QFont nameFont() const;
     QString appName() const;
+    QString fullName() const;
     bool showsName() const;
+    qreal chipOpacity() const;
     qreal nameWidth() const;
     bool throttled();
     void openHandleMenu(const QRectF &chip);
@@ -112,6 +115,7 @@ private:
     qreal m_nameWidth = 0;
     bool m_showsName = true;
     QElapsedTimer m_lastClick;
+    std::unique_ptr<HandleMenu> m_menu;
 };
 
 }

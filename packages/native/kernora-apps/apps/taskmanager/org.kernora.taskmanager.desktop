@@ -8,6 +8,7 @@ Comment=See what's running and how busy the computer is
 Comment[ru]=Что запущено и насколько загружен компьютер
 Icon=org.kernora.taskmanager
 Exec=kernora-taskmanager
+SingleMainWindow=true
 Categories=Qt;System;Monitor;
 Keywords=task manager;processes;cpu;memory;ram;gpu;disk;network;performance;system monitor;диспетчер задач;процессы;процессор;память;видеокарта;диск;сеть;производительность;
 StartupNotify=true
