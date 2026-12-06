@@ -11,8 +11,6 @@
 #include <KConfigGroup>
 #include <KDesktopFile>
 
-#include <QDBusConnection>
-#include <QDBusMessage>
 #include <QDirIterator>
 #include <QFontDatabase>
 #include <QFontMetricsF>
@@ -73,8 +71,6 @@ const QString RestorePath = QStringLiteral(
     "L160,800Q160,800 160,800Q160,800 160,800L720,800L720,880L160,880ZM320,160L320,160Q320,160 320,160Q320,160 320,160"
     "L320,640Q320,640 320,640Q320,640 320,640L320,640Q320,640 320,640Q320,640 320,640L320,160Q320,160 320,160Q320,160 320,160Z");
 const QString ChevronPath = QStringLiteral("M 8 11.375 L 2 5.375 L 3.4 3.975 L 8 8.575 L 12.6 3.975 L 14 5.375 L 8 11.375 Z");
-
-const QString LayoutMenuShortcut = QStringLiteral("Kernora Window Layout Menu");
 
 const QPainterPath &icon(const QString &data)
 {
@@ -318,6 +314,9 @@ Button::Button(KDecoration3::DecorationButtonType type, Decoration *decoration)
     connect(this, &KDecoration3::DecorationButton::pressedChanged, this, [this](bool pressed) {
         if (pressed && this->type() == KDecoration3::DecorationButtonType::Maximize) {
             stopHover();
+            if (Decoration *d = owner()) {
+                d->closeLayoutMenu();
+            }
         }
         update();
     });
@@ -365,7 +364,10 @@ void Button::hoverChanged(bool hovered)
     }
     stopHover();
     Decoration *d = owner();
-    if (hovered && d && d->window()->isActive() && isEnabled()) {
+    if (d) {
+        d->maximizeHovered(hovered);
+    }
+    if (hovered && d && d->window()->isActive() && isEnabled() && !d->layoutMenuOpen()) {
         m_hoverAlpha = 0;
         m_hover.start();
     }
@@ -637,7 +639,7 @@ bool Decoration::throttled()
     return false;
 }
 
-void Decoration::openHandleMenu(const QRectF &chip)
+HandleMenu *Decoration::menu()
 {
     if (!m_menu) {
         m_menu = std::make_unique<HandleMenu>(this);
@@ -647,7 +649,12 @@ void Decoration::openHandleMenu(const QRectF &chip)
             }
         });
     }
-    if (m_menu->open()) {
+    return m_menu.get();
+}
+
+void Decoration::openHandleMenu(const QRectF &chip)
+{
+    if (menu()->open()) {
         return;
     }
     requestShowWindowMenu(QRect(chip.left(), chip.bottom(), 0, 0));
@@ -655,14 +662,32 @@ void Decoration::openHandleMenu(const QRectF &chip)
 
 void Decoration::openLayoutMenu()
 {
-    QDBusMessage message = QDBusMessage::createMethodCall(QStringLiteral("org.kde.kglobalaccel"),
-                                                          QStringLiteral("/component/kwin"),
-                                                          QStringLiteral("org.kde.kglobalaccel.Component"),
-                                                          QStringLiteral("invokeShortcut"));
-    message.setArguments({LayoutMenuShortcut});
-    QTimer::singleShot(0, this, [message] {
-        QDBusConnection::sessionBus().send(message);
-    });
+    if (!m_maximize || !window()->isActive()) {
+        return;
+    }
+    HandleMenu *layout = menu();
+    if (layout->openLayout(m_maximize->geometry())) {
+        layout->setButtonHovered(m_maximize->isHovered());
+    }
+}
+
+void Decoration::closeLayoutMenu()
+{
+    if (m_menu) {
+        m_menu->closeLayout();
+    }
+}
+
+bool Decoration::layoutMenuOpen() const
+{
+    return m_menu && m_menu->layoutOpen();
+}
+
+void Decoration::maximizeHovered(bool hovered)
+{
+    if (m_menu) {
+        m_menu->setButtonHovered(hovered);
+    }
 }
 
 void Decoration::updateName()

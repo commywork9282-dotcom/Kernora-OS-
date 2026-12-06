@@ -7,8 +7,11 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QRectF>
+#include <QTimer>
 #include <QVariantList>
 
+#include <map>
 #include <memory>
 
 class QQmlComponent;
@@ -32,8 +35,7 @@ public:
 
 private:
     std::unique_ptr<QQmlEngine> m_engine;
-    std::unique_ptr<QQmlComponent> m_menu;
-    std::unique_ptr<QQmlComponent> m_manage;
+    std::map<QString, std::unique_ptr<QQmlComponent>> m_components;
 };
 
 class HandleMenu : public QObject
@@ -51,12 +53,19 @@ public:
     bool isOpen() const;
     qreal progress() const;
 
+    bool openLayout(const QRectF &button);
+    void closeLayout();
+    bool layoutOpen() const;
+    void setButtonHovered(bool hovered);
+
     Q_INVOKABLE void setProgress(qreal progress);
     Q_INVOKABLE void finish();
     Q_INVOKABLE void openNewWindow();
     Q_INVOKABLE void manageWindows(const QVariantList &windows);
     Q_INVOKABLE void finishManage();
     Q_INVOKABLE void setMaximized(bool maximized);
+    Q_INVOKABLE void finishLayout();
+    Q_INVOKABLE void setLayoutHovered(bool hovered);
 
 Q_SIGNALS:
     void progressChanged();
@@ -65,11 +74,17 @@ private:
     KService::Ptr service() const;
     bool newWindowAllowed(const KService::Ptr &service) const;
     static void drop(QPointer<QQuickWindow> &window);
+    bool ensureEngine();
+    void updateLayoutTimer();
 
     QPointer<Decoration> m_decoration;
     std::shared_ptr<MenuEngine> m_engine;
     QPointer<QQuickWindow> m_window;
     QPointer<QQuickWindow> m_manage;
+    QPointer<QQuickWindow> m_layout;
+    QTimer m_layoutTimer;
+    bool m_layoutHovered = false;
+    bool m_buttonHovered = false;
     qreal m_progress = 0;
 };
 

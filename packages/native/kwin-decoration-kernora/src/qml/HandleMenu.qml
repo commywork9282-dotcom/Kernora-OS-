@@ -4,7 +4,6 @@
 
 import QtQuick
 import QtQuick.Window
-import QtQuick.Shapes
 import org.kde.kirigami as Kirigami
 import org.kde.kwin as KWin
 import org.kernora.m3
@@ -39,9 +38,6 @@ Window {
     readonly property bool manageWindows: newWindow && siblings.length >= 2
     readonly property font labelFont: Qt.font({ family: M3.typeface, pixelSize: 14, weight: 500 })
 
-    readonly property string fullscreenPath: "M3.333,15H16.667V5H3.333V15ZM18.333,15C18.333,15.917 17.583,16.667 16.667,16.667H3.333C2.417,16.667 1.667,15.917 1.667,15V5C1.667,4.083 2.417,3.333 3.333,3.333H16.667C17.583,3.333 18.333,4.083 18.333,5V15ZM5,6.667H15V13.333H5V6.667Z"
-    readonly property string splitPath: "M17.333,15H4V5H17.333V15ZM17.333,16.667C18.25,16.667 19,15.917 19,15V5C19,4.083 18.25,3.333 17.333,3.333H4C3.083,3.333 2.333,4.083 2.333,5V15C2.333,15.917 3.083,16.667 4,16.667H17.333ZM9.833,6.667H5.667V13.333H9.833V6.667ZM11.5,6.667H15.667V13.333H11.5V6.667Z"
-    readonly property string desktopPath: "M16.667,15H3.333V5H16.667V15ZM16.667,16.667C17.583,16.667 18.333,15.917 18.333,15V5C18.333,4.083 17.583,3.333 16.667,3.333H3.333C2.417,3.333 1.667,4.083 1.667,5V15C1.667,15.917 2.417,16.667 3.333,16.667H16.667ZM15,6.667H9.167V8.333H13.333V10H15V6.667ZM5,9.167H12.5V13.333H5V9.167Z"
     readonly property string newWindowPath: "M15 16V14H13V12.5H15V10.5H16.5V12.5H18.5V14H16.5V16H15ZM3.5 17C3.09722 17 2.74306 16.8542 2.4375 16.5625C2.14583 16.2569 2 15.9028 2 15.5V4.5C2 4.08333 2.14583 3.72917 2.4375 3.4375C2.74306 3.14583 3.09722 3 3.5 3H14.5C14.9167 3 15.2708 3.14583 15.5625 3.4375C15.8542 3.72917 16 4.08333 16 4.5V9H14.5V7H3.5V15.5H13.625V17H3.5ZM3.5 5.5H14.5V4.5H3.5V5.5ZM3.5 5.5V4.5V5.5Z"
     readonly property string manageWindowsPath: "M160,880Q127,880 103.5,856.5Q80,833 80,800L80,440Q80,407 103.5,383.5Q127,360 160,360L240,360L240,160Q240,127 263.5,103.5Q287,80 320,80L800,80Q833,80 856.5,103.5Q880,127 880,160L880,520Q880,553 856.5,576.5Q833,600 800,600L720,600L720,800Q720,833 696.5,856.5Q673,880 640,880L160,880ZM160,800L640,800Q640,800 640,800Q640,800 640,800L640,520L160,520L160,800Q160,800 160,800Q160,800 160,800ZM720,520L800,520Q800,520 800,520Q800,520 800,520L800,240L320,240L320,360L640,360Q673,360 696.5,383.5Q720,407 720,440L720,520Z"
     readonly property string collapsePath: "M 8 11.375 L 2 5.375 L 3.4 3.975 L 8 8.575 L 12.6 3.975 L 14 5.375 L 8 11.375 Z"
@@ -168,59 +164,6 @@ Window {
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.AllButtons
-        }
-    }
-
-    component Glyph: Shape {
-        id: glyph
-        property string path
-        property real viewWidth: 20
-        property real viewHeight: 20
-        property color tint
-        preferredRendererType: Shape.CurveRenderer
-        ShapePath {
-            fillColor: glyph.tint
-            strokeColor: "transparent"
-            fillRule: ShapePath.OddEvenFill
-            scale: Qt.size(glyph.width / glyph.viewWidth, glyph.height / glyph.viewHeight)
-            PathSvg { path: glyph.path }
-        }
-    }
-
-    component WindowingButton: Item {
-        id: button
-        property string path
-        property real viewWidth: 20
-        property bool selected: false
-        property real insetLeft: 2
-        property real insetRight: 2
-        signal activated
-        width: 48
-        height: 48
-        y: 2
-        Rectangle {
-            x: button.insetLeft
-            y: 2
-            width: parent.width - button.insetLeft - button.insetRight
-            height: parent.height - 4
-            radius: 24
-            color: M3.withAlpha(root.ink, area.containsMouse ? 0.11 : area.pressed ? 0.15 : 0)
-        }
-        Glyph {
-            x: 14
-            width: 20
-            height: 20 * 20 / button.viewWidth
-            anchors.verticalCenter: parent.verticalCenter
-            path: button.path
-            viewWidth: button.viewWidth
-            tint: area.pressed ? root.ink : button.selected ? M3.primary : root.ink
-        }
-        MouseArea {
-            id: area
-            anchors.fill: parent
-            enabled: button.enabled
-            hoverEnabled: true
-            onClicked: button.activated()
         }
     }
 
@@ -371,52 +314,16 @@ Window {
             opacity: root.pillsAlpha
             lift: root.pillsAlpha
 
-            Item {
+            WindowingPill {
                 anchors.fill: parent
                 opacity: root.itemsAlpha
-
-                WindowingButton {
-                    x: 18.5
-                    insetLeft: 4
-                    insetRight: 0
-                    path: root.fullscreenPath
-                    selected: root.maximized
-                    enabled: !root.maximized && root.maximizable
-                    onActivated: root.act(() => {
-                        if (root.client && root.split) {
-                            root.client.tile = null;
-                        }
-                        root.controller.setMaximized(true);
-                    })
-                }
-                WindowingButton {
-                    x: 85
-                    path: root.splitPath
-                    viewWidth: 21
-                    selected: root.split && !root.maximized
-                    enabled: !selected
-                    onActivated: root.act(() => {
-                        if (root.client) {
-                            KWin.Workspace.activeWindow = root.client;
-                            KWin.Workspace.slotWindowQuickTileRight();
-                        }
-                    })
-                }
-                WindowingButton {
-                    x: 151.5
-                    insetLeft: 0
-                    insetRight: 4
-                    path: root.desktopPath
-                    selected: !root.split && !root.maximized
-                    enabled: !selected
-                    onActivated: root.act(() => {
-                        if (root.maximized) {
-                            root.controller.setMaximized(false);
-                        } else if (root.client) {
-                            root.client.tile = null;
-                        }
-                    })
-                }
+                client: root.client
+                controller: root.controller
+                maximized: root.maximized
+                maximizable: root.maximizable
+                split: root.split
+                ink: root.ink
+                onActivated: action => root.act(action)
             }
         }
 

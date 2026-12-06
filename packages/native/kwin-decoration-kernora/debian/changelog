@@ -14,5 +14,9 @@ kwin-decoration-kernora (1.0.0) UNRELEASED; urgency=medium
     header of Android 17 on desktop.
   * Manage windows shows the app's windows as previews like on a Pixel and
     brings the picked one to the front.
+  * Keeping the pointer on maximize until the ring fills opens the layout
+    menu of Android 17: maximize or restore, snap to the left or right half,
+    and the fullscreen, split screen and desktop buttons. It closes as soon
+    as the pointer leaves it and the button.
 
  -- Kernora Developers <developers@kernora.invalid>  Sat, 05 Dec 2026 23:00:00 +0000

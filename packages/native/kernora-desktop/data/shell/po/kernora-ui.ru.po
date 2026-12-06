@@ -471,3 +471,12 @@ msgstr "Новое окно"
 
 msgid "Manage Windows"
 msgstr "Управление окнами"
+
+msgid "Maximize"
+msgstr "Развернуть"
+
+msgid "Restore"
+msgstr "Восстановить"
+
+msgid "Resize"
+msgstr "Изменить размер"

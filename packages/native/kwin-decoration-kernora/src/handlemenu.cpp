@@ -83,8 +83,7 @@ MenuEngine::MenuEngine()
 
 MenuEngine::~MenuEngine()
 {
-    m_manage.reset();
-    m_menu.reset();
+    m_components.clear();
     m_engine.reset();
 }
 
@@ -101,7 +100,7 @@ std::shared_ptr<MenuEngine> MenuEngine::shared()
 
 QQmlComponent *MenuEngine::component(const QString &name)
 {
-    std::unique_ptr<QQmlComponent> &slot = name == QLatin1String("ManageWindows") ? m_manage : m_menu;
+    std::unique_ptr<QQmlComponent> &slot = m_components[name];
     if (!slot) {
         slot = std::make_unique<QQmlComponent>(m_engine.get(), QUrl(Prefix + name + QStringLiteral(".qml")), QQmlComponent::PreferSynchronous);
     }
@@ -115,10 +114,15 @@ QQmlComponent *MenuEngine::component(const QString &name)
 HandleMenu::HandleMenu(Decoration *decoration)
     : m_decoration(decoration)
 {
+    m_layoutTimer.setSingleShot(true);
+    m_layoutTimer.setInterval(150);
+    connect(&m_layoutTimer, &QTimer::timeout, this, &HandleMenu::closeLayout);
 }
 
 HandleMenu::~HandleMenu()
 {
+    m_layoutTimer.stop();
+    drop(m_layout);
     drop(m_manage);
     drop(m_window);
     if (m_engine) {
@@ -149,8 +153,9 @@ bool HandleMenu::open()
     if (m_window || m_manage) {
         return true;
     }
-    if (!m_engine) {
-        m_engine = MenuEngine::shared();
+    closeLayout();
+    if (!ensureEngine()) {
+        return false;
     }
     QQmlComponent *component = m_engine->component(QStringLiteral("HandleMenu"));
     if (!component) {
@@ -223,6 +228,97 @@ void HandleMenu::setMaximized(bool maximized)
         return;
     }
     m_decoration->requestToggleMaximization(Qt::LeftButton);
+}
+
+bool HandleMenu::ensureEngine()
+{
+    if (!m_engine) {
+        m_engine = MenuEngine::shared();
+    }
+    return bool(m_engine);
+}
+
+bool HandleMenu::openLayout(const QRectF &button)
+{
+    if (!m_decoration || m_window || m_manage) {
+        return false;
+    }
+    if (m_layout) {
+        return true;
+    }
+    QObject *client = m_decoration->parent();
+    if (!supported(client) || !ensureEngine()) {
+        return false;
+    }
+    QQmlComponent *component = m_engine->component(QStringLiteral("LayoutMenu"));
+    if (!component) {
+        return false;
+    }
+    const QVariantMap properties{
+        {QStringLiteral("client"), QVariant::fromValue(client)},
+        {QStringLiteral("controller"), QVariant::fromValue<QObject *>(this)},
+        {QStringLiteral("maximized"), m_decoration->window()->isMaximized()},
+        {QStringLiteral("maximizable"), m_decoration->window()->isMaximizeable()},
+        {QStringLiteral("resizable"), m_decoration->window()->isResizeable()},
+        {QStringLiteral("frame"), client->property("frameGeometry").toRectF()},
+        {QStringLiteral("button"), button},
+    };
+    QObject *object = component->createWithInitialProperties(properties);
+    auto *window = qobject_cast<QQuickWindow *>(object);
+    if (!window) {
+        delete object;
+        return false;
+    }
+    window->setProperty("kernoraOwnMotion", true);
+    window->setMask(window->property("inputRect").toRectF().toAlignedRect());
+    m_layout = window;
+    m_layoutHovered = false;
+    QMetaObject::invokeMethod(window, "open");
+    updateLayoutTimer();
+    return true;
+}
+
+void HandleMenu::closeLayout()
+{
+    m_layoutTimer.stop();
+    if (m_layout) {
+        QMetaObject::invokeMethod(m_layout, "dismiss");
+    }
+}
+
+bool HandleMenu::layoutOpen() const
+{
+    return m_layout;
+}
+
+void HandleMenu::finishLayout()
+{
+    m_layoutTimer.stop();
+    m_layoutHovered = false;
+    drop(m_layout);
+}
+
+void HandleMenu::setLayoutHovered(bool hovered)
+{
+    m_layoutHovered = hovered;
+    updateLayoutTimer();
+}
+
+void HandleMenu::setButtonHovered(bool hovered)
+{
+    m_buttonHovered = hovered;
+    updateLayoutTimer();
+}
+
+void HandleMenu::updateLayoutTimer()
+{
+    if (!m_layout || m_layoutHovered || m_buttonHovered) {
+        m_layoutTimer.stop();
+        return;
+    }
+    if (!m_layoutTimer.isActive()) {
+        m_layoutTimer.start();
+    }
 }
 
 void HandleMenu::drop(QPointer<QQuickWindow> &window)
@@ -298,11 +394,8 @@ void HandleMenu::manageWindows(const QVariantList &windows)
         return;
     }
     QObject *client = m_decoration->parent();
-    if (!supported(client)) {
+    if (!supported(client) || !ensureEngine()) {
         return;
-    }
-    if (!m_engine) {
-        m_engine = MenuEngine::shared();
     }
     QQmlComponent *component = m_engine->component(QStringLiteral("ManageWindows"));
     if (!component) {

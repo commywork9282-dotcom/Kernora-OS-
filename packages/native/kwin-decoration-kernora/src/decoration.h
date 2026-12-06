@@ -94,6 +94,9 @@ public:
     bool throttled();
     void openHandleMenu(const QRectF &chip);
     void openLayoutMenu();
+    void closeLayoutMenu();
+    bool layoutMenuOpen() const;
+    void maximizeHovered(bool hovered);
 
 public Q_SLOTS:
     bool init() override;
@@ -102,6 +105,7 @@ private:
     void updateLayout();
     void updateName();
     bool dark() const;
+    HandleMenu *menu();
 
     std::shared_ptr<HeaderColours> m_colours;
     QList<QPointer<Button>> m_buttons;
