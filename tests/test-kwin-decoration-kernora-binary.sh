@@ -23,6 +23,9 @@ trap 'find "$temporary_root" -depth -delete' EXIT
 dpkg-deb --extract "$deb" "$temporary_root/root"
 plugin=$(find "$temporary_root/root/usr/lib" -path '*/org.kde.kdecoration3/org.kernora.decoration.so' -print -quit)
 [[ -n "$plugin" && -s "$plugin" ]] || fail "the decoration plugin is missing"
+names=$(find "$temporary_root/root/usr/lib" -path '*/qt6/qml/org/kernora/windows/libkernorawindowsplugin.so' -print -quit)
+[[ -n "$names" && -s "$names" ]] || fail "the org.kernora.windows QML plugin is missing"
+[[ -s "$(dirname -- "$names")/qmldir" ]] || fail "the org.kernora.windows qmldir is missing"
 [[ -s "$temporary_root/root/usr/share/doc/kwin-decoration-kernora/copyright" ]] || fail "copyright is missing"
 
 printf 'kwin-decoration-kernora binary test: OK\n'

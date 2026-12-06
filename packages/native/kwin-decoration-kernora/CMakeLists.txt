@@ -19,6 +19,7 @@ find_package(KDecoration3 REQUIRED)
 kcoreaddons_add_plugin(org.kernora.decoration
     SOURCES
         src/main.cpp
+        src/appname.cpp
         src/decoration.cpp
         src/handlemenu.cpp
         src/vectorpath.cpp
@@ -48,3 +49,18 @@ target_link_libraries(org.kernora.decoration
     Qt6::Qml
     Qt6::Quick
 )
+
+add_library(kernorawindowsplugin MODULE
+    src/windowsplugin.cpp
+    src/appname.cpp
+)
+
+target_link_libraries(kernorawindowsplugin
+    KF6::ConfigCore
+    Qt6::Qml
+)
+
+set_target_properties(kernorawindowsplugin PROPERTIES PREFIX "lib")
+
+install(TARGETS kernorawindowsplugin DESTINATION ${KDE_INSTALL_QMLDIR}/org/kernora/windows)
+install(FILES src/qmldir DESTINATION ${KDE_INSTALL_QMLDIR}/org/kernora/windows)

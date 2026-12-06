@@ -66,6 +66,8 @@ kernora-desktop (1.4.93) UNRELEASED; urgency=medium
   * Closing a card in Recents or picking one for split screen slides the
     next card into the middle like on a Pixel instead of leaving it off the
     left edge, and the app name chip flies away with its card.
+  * Cards in Recents are titled with the app's name like on a Pixel, the
+    same one the window header shows (Магазин, not the window title Store).
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
 

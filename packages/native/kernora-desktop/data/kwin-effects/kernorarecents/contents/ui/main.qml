@@ -10,6 +10,7 @@ import QtQml.Models
 import org.kde.kwin as KWinComponents
 import org.kde.kirigami as Kirigami
 import org.kernora.m3
+import org.kernora.windows
 
 KWinComponents.SceneEffect {
     id: effect
@@ -297,10 +298,9 @@ KWinComponents.SceneEffect {
 
                 required property QtObject window
                 required property int index
-                readonly property string appName: {
-                    const parts = (card.window.caption || "").split(" — ");
-                    return parts[parts.length - 1] || card.window.resourceClass || "";
-                }
+                readonly property string appName: card.window
+                    ? AppNames.name(card.window.resourceName, card.window.resourceClass, card.window.desktopFileName, card.window.caption)
+                    : ""
                 property bool closing: false
                 property bool menuOpen: false
 
