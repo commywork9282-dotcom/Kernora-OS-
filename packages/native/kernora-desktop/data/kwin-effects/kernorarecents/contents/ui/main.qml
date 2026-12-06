@@ -6,6 +6,7 @@
 
 import QtQuick
 import QtQuick.Effects
+import QtQml.Models
 import org.kde.kwin as KWinComponents
 import org.kde.kirigami as Kirigami
 import org.kernora.m3
@@ -13,8 +14,24 @@ import org.kernora.m3
 KWinComponents.SceneEffect {
     id: effect
 
+    property QtObject splitStart: null
+
     function toggle(): void {
         effect.visible = !effect.visible;
+    }
+
+    function splitWith(window): void {
+        if (!window || effect.visible) {
+            return;
+        }
+        effect.splitStart = window;
+        effect.visible = true;
+    }
+
+    onVisibleChanged: {
+        if (!visible) {
+            splitStart = null;
+        }
     }
 
     delegate: Item {
@@ -32,6 +49,13 @@ KWinComponents.SceneEffect {
 
         focus: true
         Component.onCompleted: {
+            const start = effect.splitStart;
+            if (start && (!start.output || start.output === targetScreen)) {
+                effect.splitStart = null;
+                const frame = start.frameGeometry;
+                const area = targetScreen.geometry;
+                startSplit(start, Qt.rect(frame.x - area.x, frame.y - area.y, frame.width, frame.height));
+            }
             shown = 1;
             cards.positionViewAtEnd();
             cards.currentIndex = cards.count - 1;
@@ -83,19 +107,72 @@ KWinComponents.SceneEffect {
             leave(window);
         }
 
-        function startSplit(window): void {
+        function ms(value: real): int {
+            return Math.max(1, Math.round(value * M3.motionScale));
+        }
+
+        function startSplit(window, from: rect): void {
+            if (leaving || splitFirst) {
+                return;
+            }
             closeMenu();
+            staged.from = from;
             splitFirst = window;
+            for (let i = 0; i < visual.items.count; ++i) {
+                const entry = visual.items.get(i);
+                if (entry.model.window === window) {
+                    entry.inShown = false;
+                    break;
+                }
+            }
+            splitEnter.restart();
+        }
+
+        function inHalf(window, right: bool): bool {
+            const tile = window.tile;
+            if (!tile) {
+                return false;
+            }
+            const part = tile.relativeGeometry;
+            return Math.abs(part.x - (right ? 0.5 : 0)) < 0.01 && Math.abs(part.y) < 0.01
+                && Math.abs(part.width - 0.5) < 0.01 && Math.abs(part.height - 1) < 0.01;
         }
 
         function finishSplit(second): void {
-            const first = splitFirst;
-            splitFirst = null;
-            KWinComponents.Workspace.activeWindow = first;
-            KWinComponents.Workspace.slotWindowQuickTileLeft();
-            KWinComponents.Workspace.activeWindow = second;
-            KWinComponents.Workspace.slotWindowQuickTileRight();
+            if (leaving || !splitFirst || second === splitFirst) {
+                return;
+            }
+            if (!inHalf(splitFirst, true)) {
+                KWinComponents.Workspace.activeWindow = splitFirst;
+                KWinComponents.Workspace.slotWindowQuickTileRight();
+            }
+            if (!inHalf(second, false)) {
+                KWinComponents.Workspace.activeWindow = second;
+                KWinComponents.Workspace.slotWindowQuickTileLeft();
+            }
             leave(second);
+        }
+
+        function cancelSplit(): void {
+            if (leaving || !splitFirst) {
+                return;
+            }
+            splitAway.restart();
+            leave(null);
+        }
+
+        function openStaged(): void {
+            if (leaving || !splitFirst) {
+                return;
+            }
+            leave(splitFirst);
+        }
+
+        function bounceHint(): void {
+            if (boing.running || hintBounce.running) {
+                return;
+            }
+            boing.start();
         }
 
         function screenshot(card): void {
@@ -140,7 +217,7 @@ KWinComponents.SceneEffect {
             if (menuCard) {
                 closeMenu();
             } else if (splitFirst) {
-                splitFirst = null;
+                cancelSplit();
             } else {
                 leave(null);
             }
@@ -185,7 +262,9 @@ KWinComponents.SceneEffect {
             onTapped: {
                 if (scene.menuCard) {
                     scene.closeMenu();
-                } else if (!scene.splitFirst) {
+                } else if (scene.splitFirst) {
+                    scene.bounceHint();
+                } else {
                     scene.leave(null);
                 }
             }
@@ -195,26 +274,8 @@ KWinComponents.SceneEffect {
             id: stack
         }
 
-        ListView {
-            id: cards
-            x: 0
-            y: scene.cardTop
-            width: parent.width
-            height: scene.cardHeight
-            orientation: ListView.Horizontal
-            spacing: 16
-            opacity: scene.shown
-            scale: 0.92 + 0.08 * scene.shown
-            highlightRangeMode: ListView.StrictlyEnforceRange
-            readonly property real currentWidth: currentItem ? currentItem.width : scene.cardWidth
-            preferredHighlightBegin: (width - currentWidth) / 2
-            preferredHighlightEnd: (width + currentWidth) / 2
-            highlightMoveDuration: Math.max(1, Math.round(300 * M3.motionScale))
-            boundsBehavior: Flickable.StopAtBounds
-            keyNavigationEnabled: true
-            cacheBuffer: 2000
-            interactive: !scene.menuCard
-
+        DelegateModel {
+            id: visual
             model: KWinComponents.WindowFilterModel {
                 activity: KWinComponents.Workspace.currentActivity
                 windowModel: stack
@@ -224,56 +285,11 @@ KWinComponents.SceneEffect {
                     & ~KWinComponents.WindowFilterModel.Notification
                     & ~KWinComponents.WindowFilterModel.CriticalNotification
             }
-
-            header: Item {
-                width: Math.max(clearAll.width + 32, (cards.width - scene.cardWidth) / 2)
-                height: cards.height
-                visible: cards.count > 0 && !scene.splitFirst
-
-                Rectangle {
-                    id: clearAll
-                    anchors.right: parent.right
-                    anchors.rightMargin: 16
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: clearLabel.implicitWidth + 32
-                    height: 48
-                    radius: 24
-                    color: scene.pill
-
-                    MText {
-                        id: clearLabel
-                        anchors.centerIn: parent
-                        role: "labelLarge"
-                        color: M3.surfaceContent
-                        text: i18nd("kernora-ui", "Clear all")
-                    }
-                    MStateLayer {
-                        radius: parent.radius
-                        color: M3.surfaceContent
-                        hovered: clearMouse.containsMouse
-                        pressed: clearMouse.pressed
-                        pressPoint: Qt.point(clearMouse.mouseX, clearMouse.mouseY)
-                    }
-                    MouseArea {
-                        id: clearMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: {
-                            for (let i = cards.count - 1; i >= 0; --i) {
-                                const item = cards.itemAtIndex(i);
-                                if (item) {
-                                    item.dismiss();
-                                }
-                            }
-                            scene.leave(null);
-                        }
-                    }
-                }
+            groups: DelegateModelGroup {
+                name: "shown"
+                includeByDefault: true
             }
-            footer: Item {
-                width: Math.max(0, (cards.width - scene.cardWidth) / 2)
-                height: cards.height
-            }
+            filterOnGroup: "shown"
 
             delegate: Item {
                 id: card
@@ -284,7 +300,6 @@ KWinComponents.SceneEffect {
                     const parts = (card.window.caption || "").split(" — ");
                     return parts[parts.length - 1] || card.window.resourceClass || "";
                 }
-                readonly property bool splitSource: scene.splitFirst === card.window
                 property bool closing: false
                 property bool menuOpen: false
 
@@ -300,9 +315,7 @@ KWinComponents.SceneEffect {
 
                 function open(): void {
                     if (scene.splitFirst) {
-                        if (!splitSource) {
-                            scene.finishSplit(card.window);
-                        }
+                        scene.finishSplit(card.window);
                         return;
                     }
                     scene.leave(card.window);
@@ -318,7 +331,7 @@ KWinComponents.SceneEffect {
                         return;
                     }
                     scene.closeMenu();
-                    cards.currentIndex = card.index;
+                    cards.currentIndex = card.DelegateModel.shownIndex;
                     menuOpen = true;
                     scene.menuCard = card;
                 }
@@ -326,7 +339,7 @@ KWinComponents.SceneEffect {
                 readonly property var menuItems: {
                     const items = [
                         { icon: "kernora-app-info", text: i18nd("kernora-ui", "App info"), run: () => { Qt.openUrlExternally("kernora-settings:apps"); scene.leave(null); } },
-                        { icon: "osd-sbs-left", text: i18nd("kernora-ui", "Split screen"), run: () => scene.startSplit(card.window) },
+                        { icon: "osd-sbs-left", text: i18nd("kernora-ui", "Split screen"), run: () => scene.startSplit(card.window, card.mapToItem(scene, 0, 0, card.width, card.height)) },
                         { icon: "pin", text: card.window.keepAbove ? i18nd("kernora-ui", "Unpin") : i18nd("kernora-ui", "Pin"), run: () => { card.window.keepAbove = !card.window.keepAbove; scene.closeMenu(); } }
                     ];
                     if (scene.isLarge(card.window)) {
@@ -351,7 +364,7 @@ KWinComponents.SceneEffect {
                     id: body
                     width: parent.width
                     height: parent.height
-                    opacity: (card.splitSource ? 0.35 : 1) * (1 - Math.min(1, Math.max(0, -y) / (scene.cardHeight * 0.6)))
+                    opacity: 1 - Math.min(1, Math.max(0, -y) / (scene.cardHeight * 0.6))
 
                     Behavior on y {
                         enabled: !drag.active && !card.closing
@@ -456,7 +469,6 @@ KWinComponents.SceneEffect {
                     y: 8
                     width: chip.width
                     height: chip.height + (card.menuOpen ? 2 + menuBox.height : 0)
-                    visible: !card.splitSource
 
                     Rectangle {
                         id: chip
@@ -509,6 +521,7 @@ KWinComponents.SceneEffect {
                         MouseArea {
                             id: chipMouse
                             anchors.fill: parent
+                            enabled: !scene.splitFirst
                             hoverEnabled: true
                             onClicked: card.toggleMenu()
                         }
@@ -583,6 +596,91 @@ KWinComponents.SceneEffect {
                     }
                 }
             }
+        }
+
+        ListView {
+            id: cards
+            x: 0
+            y: scene.cardTop
+            width: parent.width
+            height: scene.cardHeight
+            orientation: ListView.Horizontal
+            spacing: 16
+            opacity: scene.shown
+            scale: 0.92 + 0.08 * scene.shown
+            highlightRangeMode: ListView.StrictlyEnforceRange
+            readonly property real currentWidth: currentItem ? currentItem.width : scene.cardWidth
+            preferredHighlightBegin: (width - currentWidth) / 2
+            preferredHighlightEnd: (width + currentWidth) / 2
+            highlightMoveDuration: Math.max(1, Math.round(300 * M3.motionScale))
+            boundsBehavior: Flickable.StopAtBounds
+            keyNavigationEnabled: true
+            cacheBuffer: 2000
+            interactive: !scene.menuCard
+
+            removeDisplaced: Transition {
+                SequentialAnimation {
+                    PauseAnimation { duration: scene.ms(67) }
+                    NumberAnimation {
+                        property: "x"
+                        duration: scene.ms(500)
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: [0.05, 0, 0.133333, 0.06, 0.166666, 0.4, 0.208333, 0.82, 0.25, 1, 1, 1]
+                    }
+                }
+            }
+
+            model: visual
+
+            header: Item {
+                width: Math.max(clearAll.width + 32, (cards.width - scene.cardWidth) / 2)
+                height: cards.height
+                visible: cards.count > 0 && !scene.splitFirst
+
+                Rectangle {
+                    id: clearAll
+                    anchors.right: parent.right
+                    anchors.rightMargin: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: clearLabel.implicitWidth + 32
+                    height: 48
+                    radius: 24
+                    color: scene.pill
+
+                    MText {
+                        id: clearLabel
+                        anchors.centerIn: parent
+                        role: "labelLarge"
+                        color: M3.surfaceContent
+                        text: i18nd("kernora-ui", "Clear all")
+                    }
+                    MStateLayer {
+                        radius: parent.radius
+                        color: M3.surfaceContent
+                        hovered: clearMouse.containsMouse
+                        pressed: clearMouse.pressed
+                        pressPoint: Qt.point(clearMouse.mouseX, clearMouse.mouseY)
+                    }
+                    MouseArea {
+                        id: clearMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            for (let i = cards.count - 1; i >= 0; --i) {
+                                const item = cards.itemAtIndex(i);
+                                if (item) {
+                                    item.dismiss();
+                                }
+                            }
+                            scene.leave(null);
+                        }
+                    }
+                }
+            }
+            footer: Item {
+                width: Math.max(0, (cards.width - scene.cardWidth) / 2)
+                height: cards.height
+            }
 
             WheelHandler {
                 enabled: !scene.menuCard
@@ -599,46 +697,11 @@ KWinComponents.SceneEffect {
 
         MText {
             anchors.centerIn: parent
-            visible: cards.count === 0
+            visible: cards.count === 0 && !scene.splitFirst
             role: "titleMedium"
             color: M3.surfaceContent
             opacity: scene.shown
             text: i18nd("kernora-ui", "No recent items")
-        }
-
-        Rectangle {
-            id: splitHint
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: Math.max(16, cards.y - height - 24)
-            visible: !!scene.splitFirst
-            width: splitRow.implicitWidth + 48
-            height: 48
-            radius: 24
-            color: M3.surfaceBright
-
-            Row {
-                id: splitRow
-                anchors.centerIn: parent
-                spacing: 16
-                MText {
-                    anchors.verticalCenter: parent.verticalCenter
-                    role: "bodyLarge"
-                    color: M3.surfaceContent
-                    text: i18nd("kernora-ui", "Tap another app to use split screen")
-                }
-                MText {
-                    anchors.verticalCenter: parent.verticalCenter
-                    role: "labelLarge"
-                    color: M3.primary
-                    text: i18nd("kernora-ui", "Cancel")
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -8
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: scene.splitFirst = null
-                    }
-                }
-            }
         }
 
         Row {
@@ -695,6 +758,210 @@ KWinComponents.SceneEffect {
                 }
             }
         }
+
+        ParallelAnimation {
+            id: splitEnter
+            NumberAnimation { target: staged; property: "travel"; from: 0; to: 1; duration: scene.ms(417) }
+            NumberAnimation { target: staged; property: "fade"; from: 0; to: 1; duration: scene.ms(133) }
+            SequentialAnimation {
+                PropertyAction { target: staged; property: "iconAlpha"; value: 0 }
+                PauseAnimation { duration: scene.ms(167) }
+                NumberAnimation { target: staged; property: "iconAlpha"; to: 1; duration: scene.ms(83) }
+            }
+            SequentialAnimation {
+                PropertyAction { target: hint; property: "alpha"; value: 0 }
+                PauseAnimation { duration: scene.ms(167) }
+                NumberAnimation { target: hint; property: "alpha"; to: 1; duration: scene.ms(83) }
+            }
+            SequentialAnimation {
+                PropertyAction { target: hint; property: "textAlpha"; value: 0 }
+                PauseAnimation { duration: scene.ms(217) }
+                NumberAnimation { target: hint; property: "textAlpha"; to: 1; duration: scene.ms(83) }
+            }
+            SequentialAnimation {
+                PropertyAction { target: hint; property: "unfold"; value: 0.1 }
+                PauseAnimation { duration: scene.ms(167) }
+                NumberAnimation {
+                    target: hint
+                    property: "unfold"
+                    to: 1
+                    duration: scene.ms(333)
+                    easing.type: Easing.Bezier
+                    easing.bezierCurve: M3.easingEmphasizedDecelerate
+                }
+            }
+        }
+
+        NumberAnimation {
+            id: splitAway
+            target: staged
+            property: "away"
+            to: 1
+            duration: scene.ms(200)
+            easing.type: Easing.Bezier
+            easing.bezierCurve: M3.easingEmphasizedAccelerate
+        }
+
+        Item {
+            id: staged
+
+            property rect from: Qt.rect(0, 0, 0, 0)
+            property real travel: 0
+            property real fade: 0
+            property real iconAlpha: 0
+            property real away: 0
+            readonly property real inset: 16
+            readonly property real strip: 72
+            readonly property rect to: Qt.rect(scene.width - strip, inset,
+                                               Math.round(scene.width / 2 * (scene.height - 2 * inset) / Math.max(1, scene.height)),
+                                               scene.height - 2 * inset)
+            readonly property real eased: 1 - Math.pow(1 - travel, 4)
+            readonly property real centreX: from.x + from.width / 2 + (to.x + to.width / 2 - from.x - from.width / 2) * eased
+            readonly property real centreY: from.y + from.height / 2 + (to.y + to.height / 2 - from.y - from.height / 2) * eased
+            readonly property real onScreen: Math.min(scene.width, x + width) - x
+
+            z: 5
+            visible: !!scene.splitFirst
+            width: from.width + (to.width - from.width) * eased
+            height: from.height + (to.height - from.height) * eased
+            x: centreX - width / 2 + away * strip
+            y: centreY - height / 2
+            opacity: scene.leaving ? scene.shown : 1
+
+            Rectangle {
+                anchors.fill: parent
+                radius: 28
+                color: M3.surfaceContainer
+                opacity: staged.fade
+            }
+            Item {
+                anchors.fill: parent
+                opacity: 1 - staged.fade
+                visible: opacity > 0
+                layer.enabled: visible
+                layer.effect: MultiEffect {
+                    maskEnabled: true
+                    maskSource: stagedShape
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1.0
+                }
+                KWinComponents.WindowThumbnail {
+                    anchors.fill: parent
+                    wId: scene.splitFirst ? scene.splitFirst.internalId : ""
+                }
+            }
+            Rectangle {
+                id: stagedShape
+                anchors.fill: parent
+                radius: 28
+                visible: false
+                layer.enabled: true
+            }
+            Kirigami.Icon {
+                x: Math.round(staged.onScreen / 2 - width / 2)
+                y: Math.round(staged.height / 2 - height / 2)
+                width: 44
+                height: 44
+                source: scene.splitFirst ? scene.splitFirst.icon : ""
+                opacity: staged.iconAlpha
+            }
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.AllButtons
+                onClicked: scene.openStaged()
+            }
+        }
+
+        MSpring {
+            id: hintBounce
+            dampingRatio: 0.5
+            response: 2 * Math.PI / Math.sqrt(200)
+        }
+
+        SequentialAnimation {
+            id: boing
+            NumberAnimation {
+                target: hintBounce
+                property: "value"
+                from: 0
+                to: -20
+                duration: scene.ms(250)
+                easing.type: Easing.Bezier
+                easing.bezierCurve: M3.easingStandard
+            }
+            ScriptAction { script: hintBounce.animateTo(0, 0) }
+        }
+
+        Kirigami.ShadowedRectangle {
+            id: hint
+
+            property real alpha: 0
+            property real textAlpha: 0
+            property real unfold: 0.1
+
+            z: 5
+            visible: !!scene.splitFirst
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: Math.round(cards.y + cards.height + 24 + (48 - height) / 2)
+            width: hintRow.implicitWidth + 48
+            height: hintRow.implicitHeight + 24
+            radius: 22
+            color: M3.accent1_100
+            shadow.size: 2
+            shadow.yOffset: 1
+            shadow.color: Qt.rgba(0, 0, 0, 0.2)
+            opacity: alpha * (scene.leaving ? scene.shown : 1)
+            transform: [
+                Scale {
+                    origin.y: hint.height
+                    yScale: hint.unfold
+                },
+                Translate {
+                    y: hintBounce.value
+                }
+            ]
+
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.AllButtons
+            }
+
+            Row {
+                id: hintRow
+                anchors.centerIn: parent
+                spacing: 8
+                opacity: hint.textAlpha
+
+                MText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    role: "bodyMedium"
+                    color: M3.accent1_800
+                    text: i18nd("kernora-ui", "Choose another app to use split screen")
+                }
+                MText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    role: "bodyMedium"
+                    font: Qt.font({ family: M3.bodyMedium.family, pixelSize: M3.bodyMedium.pixelSize, weight: Font.Bold })
+                    color: M3.accent1_800
+                    text: i18nd("kernora-ui", "Cancel")
+
+                    MouseArea {
+                        anchors.centerIn: parent
+                        width: Math.max(48, parent.width + 16)
+                        height: 48
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: scene.cancelSplit()
+                    }
+                }
+            }
+        }
+    }
+
+    KWinComponents.ShortcutHandler {
+        name: "Kernora Recents Split"
+        text: i18nd("kernora-ui", "Split screen with another app")
+        sequence: ""
+        onActivated: effect.splitWith(KWinComponents.Workspace.activeWindow)
     }
 
     KWinComponents.ShortcutHandler {

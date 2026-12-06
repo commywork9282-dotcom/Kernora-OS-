@@ -11,6 +11,10 @@
 #include <KShell>
 
 #include <QCoreApplication>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QDebug>
 #include <QProcess>
 #include <QQmlComponent>
@@ -386,6 +390,23 @@ void HandleMenu::openNewWindow()
         return;
     }
     QProcess::startDetached(QStringLiteral("kstart"), {QStringLiteral("--application"), id});
+}
+
+void HandleMenu::splitSelect()
+{
+    QDBusMessage check = QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), QStringLiteral("/Effects"),
+                                                        QStringLiteral("org.kde.kwin.Effects"), QStringLiteral("isEffectLoaded"));
+    check.setArguments({QStringLiteral("kernorarecents")});
+    auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(check), QCoreApplication::instance());
+    connect(watcher, &QDBusPendingCallWatcher::finished, watcher, [](QDBusPendingCallWatcher *call) {
+        call->deleteLater();
+        const QDBusPendingReply<bool> reply = *call;
+        const bool recents = reply.isValid() && reply.value();
+        QDBusMessage invoke = QDBusMessage::createMethodCall(QStringLiteral("org.kde.kglobalaccel"), QStringLiteral("/component/kwin"),
+                                                             QStringLiteral("org.kde.kglobalaccel.Component"), QStringLiteral("invokeShortcut"));
+        invoke.setArguments({recents ? QStringLiteral("Kernora Recents Split") : QStringLiteral("Window Quick Tile Right")});
+        QDBusConnection::sessionBus().send(invoke);
+    });
 }
 
 void HandleMenu::manageWindows(const QVariantList &windows)

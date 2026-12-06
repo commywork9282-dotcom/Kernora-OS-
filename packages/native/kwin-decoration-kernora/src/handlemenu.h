@@ -66,6 +66,7 @@ public:
     Q_INVOKABLE void setMaximized(bool maximized);
     Q_INVOKABLE void finishLayout();
     Q_INVOKABLE void setLayoutHovered(bool hovered);
+    Q_INVOKABLE void splitSelect();
 
 Q_SIGNALS:
     void progressChanged();

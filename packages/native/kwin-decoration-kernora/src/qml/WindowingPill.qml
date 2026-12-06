@@ -84,7 +84,7 @@ Item {
         onActivated: pill.activated(() => {
             if (pill.client) {
                 KWin.Workspace.activeWindow = pill.client;
-                KWin.Workspace.slotWindowQuickTileRight();
+                pill.controller.splitSelect();
             }
         })
     }

@@ -12,7 +12,7 @@ include(KDEInstallDirs)
 include(KDECMakeSettings)
 include(KDECompilerSettings NO_POLICY_SCOPE)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick)
+find_package(Qt6 REQUIRED COMPONENTS Core DBus Gui Qml Quick)
 find_package(KF6 REQUIRED COMPONENTS Config CoreAddons I18n Service)
 find_package(KDecoration3 REQUIRED)
 
@@ -43,6 +43,7 @@ target_link_libraries(org.kernora.decoration
     KF6::CoreAddons
     KF6::I18nQml
     KF6::Service
+    Qt6::DBus
     Qt6::Gui
     Qt6::Qml
     Qt6::Quick

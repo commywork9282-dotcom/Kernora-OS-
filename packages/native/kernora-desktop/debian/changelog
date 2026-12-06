@@ -58,6 +58,11 @@ kernora-desktop (1.4.93) UNRELEASED; urgency=medium
     tone for windows that are not in focus.
   * Russian names for New window and Manage windows in the window header
     menu.
+  * Split screen in Recents works like on a Pixel with Android 17: the
+    first app slides to the right edge as a strip with its icon, the other
+    cards close the gap, and a hint at the bottom asks for the second app
+    with Cancel next to it. The first app takes the right half and the
+    picked one the left half; Cancel leaves Recents.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
 

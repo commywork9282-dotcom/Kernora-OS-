@@ -390,8 +390,11 @@ msgstr "Произвольное окно"
 msgid "Select"
 msgstr "Выбрать"
 
-msgid "Tap another app to use split screen"
-msgstr "Для разделения экрана выберите другое приложение."
+msgid "Choose another app to use split screen"
+msgstr "Чтобы использовать разделенный экран, выберите другое приложение."
+
+msgid "Split screen with another app"
+msgstr "Разделить экран с другим приложением"
 
 msgid "Touch & hold shortcut"
 msgstr "Нажмите и удерживайте ярлык"
