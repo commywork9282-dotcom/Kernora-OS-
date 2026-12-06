@@ -78,6 +78,10 @@ kernora-desktop (1.4.93) UNRELEASED; urgency=medium
     pulling past the first or last card stretches it and springs back.
     Dragging with the mouse no longer scrolls, and a click while the cards
     are moving stops them instead of opening a window.
+  * Clear all in Recents works like on a Pixel with Android 17: it sits
+    past the oldest card, you scroll to it like to another card, it fades
+    in only at the very end while Screenshot and Select fade out, and the
+    arrow keys and Enter reach it too.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
 

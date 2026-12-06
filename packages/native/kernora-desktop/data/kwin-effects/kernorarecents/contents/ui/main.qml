@@ -62,6 +62,9 @@ KWinComponents.SceneEffect {
         property var edgeLeft: ({ state: 0, distance: 0, pull: 0, velocity: 0 })
         property var edgeRight: ({ state: 0, distance: 0, pull: 0, velocity: 0 })
         property real overShift: 0
+        property bool atClear: false
+        readonly property real clearWidth: clearMeasure.implicitWidth + 32
+        readonly property real clearAlpha: cards.headerItem && cards.headerItem.visible ? cards.headerItem.alpha : 0
         readonly property var spline: buildSpline()
         readonly property real physical: 9.80665 * 39.37 * 160 * 0.84
         readonly property real decelerationRate: Math.log(0.78) / Math.log(0.9)
@@ -390,14 +393,14 @@ KWinComponents.SceneEffect {
                 return null;
             }
             const c = Math.max(0, Math.min(cards.currentIndex, n - 1));
-            const next = k !== c ? c : (k > 0 ? k - 1 : 1);
+            const next = atClear ? (k < n - 1 ? k + 1 : k - 1) : k !== c ? c : (k > 0 ? k - 1 : 1);
             const target = cards.itemAtIndex(next);
             if (!target) {
                 return null;
             }
             const gap = card.width + cards.spacing;
             const moved = (i, item) => i < k ? item.x : item.x - gap;
-            const contentX = moved(next, target) + target.width / 2 - cards.width / 2;
+            const contentX = atClear ? cards.contentX : moved(next, target) + target.width / 2 - cards.width / 2;
             const list = neighbours(card);
             for (const m of list) {
                 const i = k + m.side * m.distance;
@@ -616,6 +619,7 @@ KWinComponents.SceneEffect {
             }
             finishScroll();
             closeMenu();
+            atClear = false;
             staged.from = from;
             splitFirst = window;
             for (let i = 0; i < visual.items.count; ++i) {
@@ -790,12 +794,31 @@ KWinComponents.SceneEffect {
             return list;
         }
 
+        function hasClear(): bool {
+            return cards.count > 0 && !splitFirst;
+        }
+
+        function clearStop(list): real {
+            return list[0] - widthAt(0) / 2 + cardWidth / 2 - cards.spacing - clearWidth;
+        }
+
+        function stopAt(i: int, list): real {
+            return i < 0 ? clearStop(list) : list[i];
+        }
+
+        function lowStop(list): real {
+            return hasClear() ? clearStop(list) : list[0];
+        }
+
         function nearest(pos: real, list): int {
             let best = list.length - 1;
             for (let j = list.length - 2; j >= 0; --j) {
                 if (Math.abs(list[j] - pos) < Math.abs(list[best] - pos)) {
                     best = j;
                 }
+            }
+            if (hasClear() && Math.abs(clearStop(list) - pos) < Math.abs(list[best] - pos)) {
+                best = -1;
             }
             return best;
         }
@@ -811,6 +834,7 @@ KWinComponents.SceneEffect {
         }
 
         function settleIndex(i: int): void {
+            atClear = i < 0 && hasClear();
             if (i >= 0 && i < cards.count) {
                 cards.currentIndex = i;
             }
@@ -842,7 +866,7 @@ KWinComponents.SceneEffect {
             } else if (g) {
                 const list = stopList();
                 const i = nearest(cards.contentX, list);
-                cards.contentX = list[i];
+                cards.contentX = stopAt(i, list);
                 settleIndex(i);
             }
         }
@@ -905,8 +929,12 @@ KWinComponents.SceneEffect {
             holdScroll();
             nextIndex = index;
             const list = stopList();
-            scroller = { fling: false, start: cards.contentX, to: list[index], duration: duration, total: duration, elapsed: 0 };
+            scroller = { fling: false, start: cards.contentX, to: stopAt(index, list), duration: duration, total: duration, elapsed: 0 };
             scrollFrames.start();
+        }
+
+        function page(): int {
+            return atClear ? -1 : cards.currentIndex;
         }
 
         function wheelPage(amount: real, now: real): void {
@@ -920,9 +948,9 @@ KWinComponents.SceneEffect {
             }
             const forward = wheelRest > 0;
             wheelRest = wheelRest % 15;
-            const from = scroller ? nextIndex : cards.currentIndex;
+            const from = scroller ? nextIndex : page();
             const to = from + (forward ? -1 : 1);
-            if (to < 0 || to > cards.count - 1) {
+            if (to < (hasClear() ? -1 : 0) || to > cards.count - 1) {
                 return;
             }
             snapTo(to, 550);
@@ -936,10 +964,14 @@ KWinComponents.SceneEffect {
                 const s = scroller;
                 scroller = null;
                 cards.contentX = s.to;
-                cards.currentIndex = nextIndex;
+                atClear = nextIndex < 0 && hasClear();
+                if (nextIndex >= 0) {
+                    cards.currentIndex = nextIndex;
+                }
             }
-            const n = cards.count;
-            snapTo(((cards.currentIndex + step) % n + n) % n, 550);
+            const low = hasClear() ? -1 : 0;
+            const m = cards.count - low;
+            snapTo(((page() - low + step) % m + m) % m + low, 550);
         }
 
         function wheel(event): void {
@@ -1167,7 +1199,7 @@ KWinComponents.SceneEffect {
             }
             delta -= consumed;
             if (delta !== 0) {
-                const min = g.stops[0];
+                const min = lowStop(g.stops);
                 const max = g.stops[g.stops.length - 1];
                 const pulled = cards.contentX + delta;
                 cards.contentX = Math.max(min, Math.min(max, pulled));
@@ -1243,7 +1275,7 @@ KWinComponents.SceneEffect {
                 if (g.caught) {
                     cards.contentX = g.caught.to;
                 }
-                settleIndex(g.caught ? nextIndex : cards.currentIndex);
+                settleIndex(g.caught ? nextIndex : page());
                 updateShift();
                 return;
             }
@@ -1252,7 +1284,7 @@ KWinComponents.SceneEffect {
             const passedSlop = g.total > 16;
             const isFling = passedSlop && Math.abs(velocity) > 500;
             const velocityLeft = velocity > 0;
-            const min = list[0];
+            const min = lowStop(list);
             const max = list[list.length - 1];
             const initial = cards.contentX;
             if ((initial >= max && (velocityLeft || !isFling)) || (initial <= min && (!velocityLeft || !isFling))) {
@@ -1262,7 +1294,7 @@ KWinComponents.SceneEffect {
                 const s = fling(initial, -velocity, min, max);
                 nextIndex = nearest(s.to, list);
                 if (s.to > min && s.to < max) {
-                    s.to = list[nextIndex];
+                    s.to = stopAt(nextIndex, list);
                     s.distance = s.to - s.start;
                     const extra = 270 - s.duration;
                     if (extra > 0) {
@@ -1327,13 +1359,15 @@ KWinComponents.SceneEffect {
         Keys.onRightPressed: keyStep(1)
         Keys.onReturnPressed: {
             finishScroll();
-            if (cards.currentItem) {
+            if (atClear) {
+                dismissAll();
+            } else if (cards.currentItem) {
                 cards.currentItem.open();
             }
         }
         Keys.onDeletePressed: {
             finishScroll();
-            if (cards.currentItem) {
+            if (!atClear && cards.currentItem) {
                 cards.currentItem.dismiss();
             }
         }
@@ -1761,7 +1795,7 @@ KWinComponents.SceneEffect {
             spacing: 16
             opacity: scene.shown
             scale: (0.92 + 0.08 * scene.shown) * scene.dismissScale
-            highlightRangeMode: rangeHeld || scrollHeld || gapClose.running ? ListView.NoHighlightRange : ListView.StrictlyEnforceRange
+            highlightRangeMode: rangeHeld || scrollHeld || scene.atClear || gapClose.running ? ListView.NoHighlightRange : ListView.StrictlyEnforceRange
             readonly property real currentWidth: currentItem ? currentItem.width : scene.cardWidth
             preferredHighlightBegin: (width - currentWidth) / 2
             preferredHighlightEnd: (width + currentWidth) / 2
@@ -1800,6 +1834,9 @@ KWinComponents.SceneEffect {
             onCountChanged: {
                 if (snapping) {
                     seenCount = count;
+                    if (count === 0) {
+                        scene.atClear = false;
+                    }
                     return;
                 }
                 if (scene.scroller || scene.pad) {
@@ -1810,6 +1847,9 @@ KWinComponents.SceneEffect {
                 const removed = count < seenCount;
                 const from = seenX;
                 seenCount = count;
+                if (removed || count === 0) {
+                    scene.atClear = false;
+                }
                 if (removed && count > 0 && !scene.leaving) {
                     closeGap(from);
                 }
@@ -1872,25 +1912,28 @@ KWinComponents.SceneEffect {
             model: visual
 
             header: Item {
-                width: Math.max(clearAll.width + 32, (cards.width - scene.cardWidth) / 2)
+                id: head
+                width: cards.width / 2 + scene.clearWidth + cards.spacing
                 height: cards.height
                 visible: cards.count > 0 && !scene.splitFirst
-                transform: Translate { x: cards.headerShift }
+                readonly property real side: (cards.width - scene.cardWidth) / 2
+                readonly property real away: cards.contentX - (x + width - cards.spacing - scene.clearWidth - side)
+                readonly property real alpha: Math.min(Math.max((cards.spacing - away) / cards.spacing, 0), 1)
+                transform: Translate { x: cards.headerShift + Math.min(Math.max(head.away, 0), scene.clearWidth) - head.side / 2 }
 
                 Rectangle {
                     id: clearAll
-                    anchors.right: parent.right
-                    anchors.rightMargin: 16
+                    x: head.width - cards.spacing - width
                     anchors.verticalCenter: parent.verticalCenter
-                    width: clearLabel.implicitWidth + 32
+                    width: scene.clearWidth
                     height: 48
                     radius: 24
                     color: scene.pill
+                    opacity: head.alpha
 
                     MText {
-                        id: clearLabel
                         anchors.centerIn: parent
-                        role: "labelLarge"
+                        role: "labelLargeEmphasized"
                         color: M3.surfaceContent
                         text: i18nd("kernora-ui", "Clear all")
                     }
@@ -1904,8 +1947,13 @@ KWinComponents.SceneEffect {
                     MouseArea {
                         id: clearMouse
                         anchors.fill: parent
+                        enabled: clearAll.opacity >= 1
                         hoverEnabled: true
-                        onClicked: scene.dismissAll()
+                        property bool caught: false
+                        onPressed: caught = scene.catchScroll()
+                        onReleased: if (caught) scene.padRelease(Date.now())
+                        onCanceled: if (caught) scene.padRelease(Date.now())
+                        onClicked: if (!caught) scene.dismissAll()
                     }
                 }
             }
@@ -1924,18 +1972,25 @@ KWinComponents.SceneEffect {
             text: i18nd("kernora-ui", "No recent items")
         }
 
+        MText {
+            id: clearMeasure
+            visible: false
+            role: "labelLargeEmphasized"
+            text: i18nd("kernora-ui", "Clear all")
+        }
+
         Row {
             id: actions
             anchors.horizontalCenter: parent.horizontalCenter
             y: cards.y + cards.height + 24
             spacing: 16
             visible: cards.count > 0 && !scene.splitFirst
-            opacity: scene.shown
+            opacity: scene.shown * (1 - scene.clearAlpha)
 
             Repeater {
                 model: [
-                    { icon: "kernora-recents-screenshot", text: i18nd("kernora-ui", "Screenshot"), run: () => { scene.finishScroll(); if (cards.currentItem) scene.screenshot(cards.currentItem); } },
-                    { icon: "kernora-recents-select", text: i18nd("kernora-ui", "Select"), run: () => { scene.finishScroll(); if (cards.currentItem) scene.select(cards.currentItem); } }
+                    { icon: "kernora-recents-screenshot", text: i18nd("kernora-ui", "Screenshot"), run: () => { scene.finishScroll(); if (!scene.atClear && cards.currentItem) scene.screenshot(cards.currentItem); } },
+                    { icon: "kernora-recents-select", text: i18nd("kernora-ui", "Select"), run: () => { scene.finishScroll(); if (!scene.atClear && cards.currentItem) scene.select(cards.currentItem); } }
                 ]
                 delegate: Rectangle {
                     id: action
@@ -1957,7 +2012,7 @@ KWinComponents.SceneEffect {
                         }
                         MText {
                             anchors.verticalCenter: parent.verticalCenter
-                            role: "labelLarge"
+                            role: "labelLargeEmphasized"
                             color: M3.surfaceContent
                             text: action.modelData.text
                         }
