@@ -14,6 +14,7 @@
 #include <QList>
 #include <QPainterPath>
 #include <QPointer>
+#include <QTimer>
 #include <QVariantAnimation>
 
 #include <memory>
@@ -59,6 +60,10 @@ public:
 
     void paint(QPainter *painter, const QRectF &repaintArea) override;
 
+protected:
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+
 private:
     Decoration *owner() const;
     void hoverChanged(bool hovered);
@@ -67,6 +72,8 @@ private:
     void paintControl(QPainter *painter);
 
     QVariantAnimation m_hover;
+    QTimer m_longPress;
+    bool m_longPressed = false;
     bool m_ring = false;
     qreal m_ringProgress = 0;
     qreal m_hoverAlpha = 1;

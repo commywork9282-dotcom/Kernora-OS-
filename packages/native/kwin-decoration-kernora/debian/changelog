@@ -18,5 +18,7 @@ kwin-decoration-kernora (1.0.0) UNRELEASED; urgency=medium
     menu of Android 17: maximize or restore, snap to the left or right half,
     and the fullscreen, split screen and desktop buttons. It closes as soon
     as the pointer leaves it and the button.
+  * Holding the maximize button down opens the layout menu too, like a long
+    press on a Pixel, and letting go then does not maximize the window.
 
  -- Kernora Developers <developers@kernora.invalid>  Sat, 05 Dec 2026 23:00:00 +0000

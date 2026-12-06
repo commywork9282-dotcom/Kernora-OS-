@@ -15,6 +15,7 @@
 #include <QFontDatabase>
 #include <QFontMetricsF>
 #include <QHash>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QStandardPaths>
 #include <QTimer>
@@ -50,6 +51,7 @@ constexpr qreal RingRadius = 15;
 constexpr qreal RingThickness = 2;
 constexpr int BackgroundFadeMs = 50;
 constexpr int LayoutMenuDelayMs = 350;
+constexpr int LongPressMs = 400;
 constexpr int ClickDelayMs = 500;
 constexpr int LightUnfocusedAlpha = 166;
 constexpr int DarkUnfocusedAlpha = 140;
@@ -321,6 +323,16 @@ Button::Button(KDecoration3::DecorationButtonType type, Decoration *decoration)
         update();
     });
     if (type == KDecoration3::DecorationButtonType::Maximize) {
+        m_longPress.setSingleShot(true);
+        m_longPress.setInterval(LongPressMs);
+        connect(&m_longPress, &QTimer::timeout, this, [this] {
+            Decoration *d = owner();
+            if (!d || !isPressed()) {
+                return;
+            }
+            m_longPressed = true;
+            d->openLayoutMenu();
+        });
         m_hover.setStartValue(0.0);
         m_hover.setEndValue(qreal(BackgroundFadeMs + LayoutMenuDelayMs));
         m_hover.setDuration(BackgroundFadeMs + LayoutMenuDelayMs);
@@ -346,6 +358,30 @@ Button::Button(KDecoration3::DecorationButtonType type, Decoration *decoration)
             }
         });
     }
+}
+
+void Button::mousePressEvent(QMouseEvent *event)
+{
+    KDecoration3::DecorationButton::mousePressEvent(event);
+    if (type() != KDecoration3::DecorationButtonType::Maximize || event->button() != Qt::LeftButton || !isPressed()) {
+        return;
+    }
+    m_longPressed = false;
+    m_longPress.start();
+}
+
+void Button::mouseReleaseEvent(QMouseEvent *event)
+{
+    m_longPress.stop();
+    if (!m_longPressed || event->button() != Qt::LeftButton) {
+        KDecoration3::DecorationButton::mouseReleaseEvent(event);
+        return;
+    }
+    m_longPressed = false;
+    QMouseEvent outside(event->type(), QPointF(-100000, -100000), event->globalPosition(), event->button(), event->buttons(),
+                        event->modifiers(), event->pointingDevice());
+    KDecoration3::DecorationButton::mouseReleaseEvent(&outside);
+    event->setAccepted(outside.isAccepted());
 }
 
 Decoration *Button::owner() const
