@@ -18,9 +18,23 @@ KWinComponents.SceneEffect {
     property QtObject splitStart: null
     property var used: ({})
     property int uses: 0
+    property int exiting: 0
+
+    signal backRequested()
 
     function toggle(): void {
-        effect.visible = !effect.visible;
+        if (effect.visible) {
+            effect.backRequested();
+        } else {
+            effect.visible = true;
+        }
+    }
+
+    function exited(): void {
+        effect.exiting = Math.max(0, effect.exiting - 1);
+        if (effect.exiting === 0) {
+            effect.visible = false;
+        }
     }
 
     function splitWith(window): void {
@@ -34,6 +48,7 @@ KWinComponents.SceneEffect {
     onVisibleChanged: {
         if (!visible) {
             splitStart = null;
+            exiting = 0;
         }
     }
 
@@ -113,6 +128,19 @@ KWinComponents.SceneEffect {
         readonly property color pill: M3.dark ? M3.withAlpha(M3.surfaceContainerHighest, 0.72) : M3.withAlpha("#ffffff", 0.62)
         property real shown: 0
         property bool leaving: false
+        property QtObject launch: null
+        property rect launchFrom: Qt.rect(0, 0, 1, 1)
+        property real travel: 0
+        property QtObject startWindow: null
+        property real launchEdge: 12
+        readonly property rect launchTo: launch ? frameRect(launch) : Qt.rect(0, 0, 1, 1)
+        readonly property real launchX: launchFrom.x + (launchTo.x - launchFrom.x) * travel
+        readonly property real launchY: launchFrom.y + (launchTo.y - launchFrom.y) * travel
+        readonly property real launchKx: launch ? (launchFrom.width + (launchTo.width - launchFrom.width) * travel) / launchFrom.width : 1
+        readonly property real launchKy: launch ? (launchFrom.height + (launchTo.height - launchFrom.height) * travel) / launchFrom.height : 1
+        readonly property real launchSharp: launch ? Math.max(1, launchTo.width / launchFrom.width, launchTo.height / launchFrom.height) : 1
+        readonly property real launchCorner: 28 + (launchEdge - 28) * travel
+        readonly property real launchRest: launch ? Math.max(0, 1 - travel * 2) : 1
         property QtObject splitFirst: null
         property Item menuCard: null
         property real dismissScale: 1
@@ -143,6 +171,7 @@ KWinComponents.SceneEffect {
 
         focus: true
         Component.onCompleted: {
+            startWindow = KWinComponents.Workspace.activeWindow;
             sortByUse();
             cards.model = visual;
             const start = effect.splitStart;
@@ -156,6 +185,7 @@ KWinComponents.SceneEffect {
             cards.positionViewAtEnd();
             cards.currentIndex = cards.count - 1;
             forceActiveFocus();
+            Qt.callLater(scene.enterFromWindow);
         }
         Behavior on shown {
             NumberAnimation {
@@ -174,10 +204,90 @@ KWinComponents.SceneEffect {
             }
             freezeScroll();
             leaving = true;
+            enter.stop();
+            launch = null;
+            travel = 0;
+            if (window && !splitFirst) {
+                startLaunch(window);
+            }
             if (window) {
                 KWinComponents.Workspace.activeWindow = window;
             }
+            ++effect.exiting;
             exit.start();
+        }
+
+        function back(): void {
+            if (leaving) {
+                return;
+            }
+            if (menuCard) {
+                closeMenu();
+            }
+            if (splitFirst) {
+                cancelSplit();
+                return;
+            }
+            const card = startWindow && !startWindow.minimized ? cardFor(startWindow) : null;
+            if (card) {
+                const r = card.mapToItem(scene, 0, 0, card.width, card.height);
+                if (r.x >= -1 && r.x + r.width <= scene.width + 1) {
+                    leave(startWindow);
+                    return;
+                }
+            }
+            leave(null);
+        }
+
+        function frameRect(window): rect {
+            const f = window.frameGeometry;
+            const area = targetScreen.geometry;
+            return Qt.rect(f.x - area.x, f.y - area.y, f.width, f.height);
+        }
+
+        function cardFor(window): Item {
+            for (let i = 0; i < cards.count; ++i) {
+                const item = cards.itemAtIndex(i);
+                if (item && item.window === window && !item.closing) {
+                    return item;
+                }
+            }
+            return null;
+        }
+
+        function startLaunch(window): bool {
+            if (window.output !== targetScreen) {
+                return false;
+            }
+            const card = cardFor(window);
+            if (!card) {
+                return false;
+            }
+            const area = KWinComponents.Workspace.clientArea(KWinComponents.Workspace.MaximizeArea, window);
+            const frame = window.frameGeometry;
+            const filled = frame.x <= area.x + 1 && frame.y <= area.y + 1
+                && frame.x + frame.width >= area.x + area.width - 1
+                && frame.y + frame.height >= area.y + area.height - 1;
+            launchEdge = window.fullScreen || filled ? 0 : 12;
+            launch = window;
+            launchFrom = card.frameIn(scene);
+            if (launchFrom.width < 1 || launchFrom.height < 1) {
+                launch = null;
+                return false;
+            }
+            return true;
+        }
+
+        function enterFromWindow(): void {
+            const window = startWindow;
+            if (leaving || !window || window.minimized || splitFirst) {
+                return;
+            }
+            if (!startLaunch(window)) {
+                return;
+            }
+            travel = 1;
+            enter.start();
         }
 
         function sortByUse(): void {
@@ -1450,24 +1560,54 @@ KWinComponents.SceneEffect {
 
         SequentialAnimation {
             id: exit
+            readonly property int span: Math.max(1, Math.round((scene.launch ? 336 : 200) * M3.motionScale))
+            readonly property var curve: scene.launch ? [0.3, 0, 0.1, 1, 1, 1] : M3.easingEmphasizedAccelerate
+            ParallelAnimation {
+                NumberAnimation {
+                    target: scene
+                    property: "shown"
+                    to: 0
+                    duration: exit.span
+                    easing.type: Easing.Bezier
+                    easing.bezierCurve: exit.curve
+                }
+                NumberAnimation {
+                    target: scene
+                    property: "travel"
+                    to: scene.launch ? 1 : 0
+                    duration: exit.span
+                    easing.type: Easing.Bezier
+                    easing.bezierCurve: exit.curve
+                }
+            }
+            ScriptAction { script: effect.exited() }
+        }
+
+        SequentialAnimation {
+            id: enter
             NumberAnimation {
                 target: scene
-                property: "shown"
+                property: "travel"
                 to: 0
-                duration: Math.max(1, Math.round(200 * M3.motionScale))
+                duration: Math.max(1, Math.round(350 * M3.motionScale))
                 easing.type: Easing.Bezier
-                easing.bezierCurve: M3.easingEmphasizedAccelerate
+                easing.bezierCurve: M3.easingEmphasizedDecelerate
             }
-            ScriptAction { script: effect.visible = false }
+            ScriptAction { script: scene.launch = null }
+        }
+
+        Connections {
+            target: effect
+            function onBackRequested() {
+                scene.back();
+            }
         }
 
         Keys.onEscapePressed: {
             if (menuCard) {
                 closeMenu();
-            } else if (splitFirst) {
-                cancelSplit();
             } else {
-                leave(null);
+                back();
             }
         }
         Keys.onLeftPressed: keyStep(-1)
@@ -1514,6 +1654,33 @@ KWinComponents.SceneEffect {
             anchors.fill: parent
             color: M3.dark ? "#000000" : "#ffffff"
             opacity: 0.5 * scene.shown
+        }
+        Item {
+            anchors.fill: parent
+            clip: true
+            opacity: scene.launch ? Math.max(0, scene.travel * 2 - 1) : 1 - scene.shown
+            visible: opacity > 0
+            layer.enabled: opacity < 1
+
+            Repeater {
+                model: KWinComponents.WindowFilterModel {
+                    activity: KWinComponents.Workspace.currentActivity
+                    desktop: KWinComponents.Workspace.currentDesktop
+                    screenName: scene.targetScreen.name
+                    windowModel: stack
+                    minimizedWindows: false
+                }
+                delegate: KWinComponents.WindowThumbnail {
+                    required property QtObject window
+                    wId: window.internalId
+                    x: window.x - scene.targetScreen.geometry.x
+                    y: window.y - scene.targetScreen.geometry.y
+                    width: window.width
+                    height: window.height
+                    z: window.stackingOrder
+                    visible: !window.hidden && !window.desktopWindow && window !== scene.launch
+                }
+            }
         }
 
         TapHandler {
@@ -1580,10 +1747,22 @@ KWinComponents.SceneEffect {
                 property real lift: 0
                 property real shift: 0
 
+                readonly property bool launching: scene.launch !== null && scene.launch === card.window
+                readonly property real sharp: launching ? scene.launchSharp : 1
+
                 width: scene.cardWidthFor(card.window)
                 height: scene.cardHeight
-                z: menuOpen ? 10 : (lift < 0 ? 1 : 0)
+                z: launching ? 20 : (menuOpen ? 10 : (lift < 0 ? 1 : 0))
+                opacity: launching ? 1 : scene.launchRest
                 transform: Translate { x: card.shift }
+
+                function frameIn(target: Item): rect {
+                    const f = card.window.frameGeometry;
+                    const k = Math.min(width / Math.max(1, f.width), height / Math.max(1, f.height));
+                    const w = f.width * k;
+                    const h = f.height * k;
+                    return body.mapToItem(target, (width - w) / 2, (height - h) / 2, w, h);
+                }
 
                 function dismiss(): void {
                     scene.dismissCard(card);
@@ -1645,7 +1824,10 @@ KWinComponents.SceneEffect {
 
                     Item {
                         id: picture
-                        anchors.fill: parent
+                        width: parent.width * card.sharp
+                        height: parent.height * card.sharp
+                        scale: 1 / card.sharp
+                        transformOrigin: Item.TopLeft
                         layer.enabled: true
                         layer.effect: MultiEffect {
                             maskEnabled: true
@@ -1676,8 +1858,9 @@ KWinComponents.SceneEffect {
                     }
                     Rectangle {
                         id: shape
-                        anchors.fill: parent
-                        radius: 28
+                        width: picture.width
+                        height: picture.height
+                        radius: card.launching ? scene.launchCorner * card.sharp / scene.launchKx : 28
                         visible: false
                         layer.enabled: true
                     }
@@ -1691,7 +1874,7 @@ KWinComponents.SceneEffect {
                         height: 24
                         radius: 12
                         color: M3.primary
-                        visible: cardHover.hovered && !card.closing && !card.menuOpen && !scene.splitFirst
+                        visible: cardHover.hovered && !card.closing && !card.menuOpen && !scene.splitFirst && !scene.leaving && !scene.launch
                         MIcon {
                             anchors.centerIn: parent
                             size: 16
@@ -1784,6 +1967,7 @@ KWinComponents.SceneEffect {
                     id: chipArea
                     x: 8
                     y: 8 + body.y
+                    opacity: scene.launchRest
                     width: chip.width
                     height: chip.height + (card.menuOpen ? 2 + menuBox.height : 0)
 
@@ -1923,8 +2107,8 @@ KWinComponents.SceneEffect {
             height: scene.cardHeight
             orientation: ListView.Horizontal
             spacing: 16
-            opacity: scene.shown
-            scale: (0.92 + 0.08 * scene.shown) * scene.dismissScale
+            opacity: scene.launch ? 1 : scene.shown
+            scale: (scene.launch ? 1 : 0.92 + 0.08 * scene.shown) * scene.dismissScale
             highlightRangeMode: rangeHeld || scrollHeld || scene.atClear || gapClose.running ? ListView.NoHighlightRange : ListView.StrictlyEnforceRange
             readonly property real currentWidth: currentItem ? currentItem.width : scene.cardWidth
             preferredHighlightBegin: (width - currentWidth) / 2
@@ -1936,7 +2120,17 @@ KWinComponents.SceneEffect {
             displayMarginBeginning: width
             displayMarginEnd: width
             interactive: false
-            transform: Translate { x: scene.overShift }
+            transform: [
+                Translate { x: scene.overShift },
+                Scale {
+                    xScale: scene.launchKx
+                    yScale: scene.launchKy
+                },
+                Translate {
+                    x: scene.launch ? scene.launchX - cards.x - (scene.launchFrom.x - cards.x) * scene.launchKx : 0
+                    y: scene.launch ? scene.launchY - cards.y - (scene.launchFrom.y - cards.y) * scene.launchKy : 0
+                }
+            ]
 
             property int seenCount: 0
             property real seenX: 0
@@ -2044,6 +2238,7 @@ KWinComponents.SceneEffect {
                 width: cards.width / 2 + scene.clearWidth + cards.spacing
                 height: cards.height
                 visible: cards.count > 0 && !scene.splitFirst
+                opacity: scene.launchRest
                 readonly property real side: (cards.width - scene.cardWidth) / 2
                 readonly property real away: cards.contentX - (x + width - cards.spacing - scene.clearWidth - side)
                 readonly property real alpha: Math.min(Math.max((cards.spacing - away) / cards.spacing, 0), 1)

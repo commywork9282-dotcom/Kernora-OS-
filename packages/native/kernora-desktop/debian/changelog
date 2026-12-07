@@ -113,6 +113,11 @@ kernora-desktop (1.4.93) UNRELEASED; urgency=medium
   * App info from the taskbar, the apps menu or the home screen brings the
     Store to the front with the app's page even when the Store is already
     open behind other windows, and appstream links open in the Store.
+  * Opening Recents shrinks the window you were in into its card, and
+    picking a card, Esc or Meta+W grows that card back into its window,
+    like on a Pixel with Android 17. The other windows fade in behind it,
+    so the empty desktop no longer flashes, and maximized windows end with
+    square corners.
 
  -- Kernora Developers <developers@kernora.invalid>  Fri, 04 Dec 2026 12:00:00 -0800
 
