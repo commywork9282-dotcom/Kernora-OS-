@@ -65,8 +65,8 @@
           "ru": "Недавние как в Android 17"
         },
         "text": {
-          "en": "Recents puts the app you used last in the middle and the older ones to the left. The mouse wheel, the arrow keys and a two-finger swipe on the touchpad move through the cards like on a Pixel, and Clear all waits past the oldest card. Swipe a card up to close it. Split screen asks for the second app with a hint at the bottom, and the card under the pointer gets an outline.",
-          "ru": "В «Недавних» приложение, которым вы пользовались последним, стоит в центре, а более старые слева. Колесо мыши, стрелки и свайп двумя пальцами по тачпаду листают карточки как на Pixel, а «Очистить всё» ждёт после самой старой карточки. Смахните карточку вверх, чтобы закрыть её. Разделённый экран просит выбрать второе приложение подсказкой внизу, а карточка под курсором обводится рамкой."
+          "en": "Opening Recents shrinks your window into its card, and picking a card grows it back into the window. Recents puts the app you used last in the middle and the older ones to the left. The mouse wheel, the arrow keys and a two-finger swipe on the touchpad move through the cards like on a Pixel, and Clear all waits past the oldest card. Swipe a card up to close it. Split screen asks for the second app with a hint at the bottom, and the card under the pointer gets an outline.",
+          "ru": "При открытии «Недавних» окно уменьшается в свою карточку, а выбранная карточка вырастает обратно в окно. В «Недавних» приложение, которым вы пользовались последним, стоит в центре, а более старые слева. Колесо мыши, стрелки и свайп двумя пальцами по тачпаду листают карточки как на Pixel, а «Очистить всё» ждёт после самой старой карточки. Смахните карточку вверх, чтобы закрыть её. Разделённый экран просит выбрать второе приложение подсказкой внизу, а карточка под курсором обводится рамкой."
         }
       },
       {
