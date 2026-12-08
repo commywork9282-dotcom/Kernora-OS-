@@ -17,6 +17,7 @@ import org.kde.plasma.private.notifications as NotificationsApplet
 import ".."
 import "global"
 import "delegates" as Delegates
+import "components" as Components
 
 NotificationsApplet.NotificationWindow {
     id: notificationPopup
@@ -87,6 +88,11 @@ NotificationsApplet.NotificationWindow {
             }
         }
 
+        HoverHandler {
+            id: windowHover
+            margin: notificationPopup.topPadding
+        }
+
         Timer {
             id: dragActivationTimer
             interval: 250
@@ -108,14 +114,17 @@ NotificationsApplet.NotificationWindow {
             TapHandler {
                 id: tapHandler
                 acceptedButtons: {
-                    let buttons = Qt.MiddleButton;
+                    let buttons = Qt.MiddleButton | Qt.RightButton;
                     if (hasDefaultAction) {
                         buttons |= Qt.LeftButton;
                     }
                     return buttons;
                 }
-                onTapped: (_eventPoint, button) => {
-                    if (button === Qt.MiddleButton) {
+                onTapped: (eventPoint, button) => {
+                    if (button === Qt.RightButton) {
+                        const pos = notificationItem.mapFromItem(draggableDelegate, eventPoint.position.x, eventPoint.position.y);
+                        notificationItem.openMenu(pos.x, pos.y);
+                    } else if (button === Qt.MiddleButton) {
                         if (notificationItem.modelInterface.closable) {
                             notificationItem.modelInterface.closeClicked();
                         }
@@ -135,7 +144,7 @@ NotificationsApplet.NotificationWindow {
                     if (!notificationPopup.visible) {
                         return false;
                     }
-                    if (focusListener.containsMouse) {
+                    if (focusListener.containsMouse || windowHover.hovered || dismissButton.hovered) {
                         return false;
                     }
                     if (interval <= 0) {
@@ -198,6 +207,15 @@ NotificationsApplet.NotificationWindow {
                     }
                 }
             }
+        }
+
+        Components.DismissButton {
+            id: dismissButton
+            x: focusListener.width + notificationPopup.rightPadding - width
+            y: -notificationPopup.topPadding
+            shown: windowHover.hovered
+            visible: opacity > 0 && notificationItem.modelInterface.closable
+            onClicked: notificationItem.modelInterface.closeClicked()
         }
     }
 }

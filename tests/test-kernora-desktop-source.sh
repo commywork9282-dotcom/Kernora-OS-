@@ -1796,13 +1796,30 @@ grep -Fq 'readonly property bool bar: Plasmoid.location === PlasmaCore.Types.Top
   && grep -Fq 'msgid "Silent"' "$package_root/data/shell/po/kernora-notifications.ru.po" \
   || fail "the status bar's notification panel does not look like Googlebook"
 notif_root="$data_root/notifications/kernora"
-grep -Fq 'readonly property bool shadeOpen: plasmoidItem ? plasmoidItem.expanded : false' "$notif_root/global/Globals.qml" \
+grep -Fq 'DelegateCard {' "$notif_root/delegates/DelegatePopup.qml" \
+  && grep -Fq 'headsUp: true' "$notif_root/delegates/DelegatePopup.qml" \
+  && grep -Fq 'readonly property real collapsedTopWidth: width - 56 - (hasImage ? 100 : 44)' "$notif_root/delegates/DelegateCard.qml" \
+  && grep -Fq 'readonly property bool showNumber: number > 1' "$notif_root/components/ExpandButton.qml" \
+  && grep -Fq 'number >= 100 ? "99+" : String(number)' "$notif_root/components/ExpandButton.qml" \
+  && grep -Fq 'return i18nd("kernora-notifications", "now");' "$notif_root/components/TopLine.qml" \
+  && grep -Fq 'text: "\u2022"' "$notif_root/components/TopLine.qml" \
+  && grep -Fq 'for (let i = 0; i < actionNames.length && list.length < 3; ++i) {' "$notif_root/components/ActionContainer.qml" \
+  && grep -Fq 'color: M3.primary' "$notif_root/components/ActionContainer.qml" \
+  && grep -Fq 'Components.DismissButton {' "$notif_root/NotificationPopup.qml" \
+  && grep -Fq 'Components.DismissButton {' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'number: model.groupChildrenCount' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'expanded: delegate.position === 0' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'NotificationManager.Notifications.IsInGroupRole' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'for (let child = end - 1; child >= row; --child) {' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'readonly property bool shadeOpen: plasmoidItem ? plasmoidItem.expanded : false' "$notif_root/global/Globals.qml" \
   && grep -Fq 'popup.visible = visible && !globals.shadeOpen;' "$notif_root/global/Globals.qml" \
   && grep -Fq 'modelInterface.dismissClicked();' "$notif_root/global/Globals.qml" \
   && grep -Fq 'Layout.maximumWidth: implicitWidth' "$notif_root/components/JobItem.qml" \
   && grep -Fq 'visible: !!modelInterface.jobDetails?.hasDetails' "$notif_root/components/JobItem.qml" \
   && grep -Fq 'msgstr "Открыть папку"' "$package_root/data/shell/po/kernora-notifications.ru.po" \
-  || fail "notification pop-ups stay under the open shade or job cards break"
+  && grep -Fq 'msgstr "Настройки уведомлений"' "$package_root/data/shell/po/kernora-notifications.ru.po" \
+  && grep -Fq 'Files: data/notifications/kernora/components/TopLine.qml' "$package_root/debian/copyright" \
+  || fail "notifications do not look like Android 17"
 grep -Fq 'ctx.arc(cx, cy, r, start, start + span, false);' "$notif_root/CompactRepresentation.qml" \
   && grep -Fq 'readonly property color arcColor: root.expanded ? compactRoot.ink : M3.primary' "$notif_root/CompactRepresentation.qml" \
   && grep -Fq 'anchors.fill: container' "$notif_root/CompactRepresentation.qml" \

@@ -24,19 +24,8 @@ Loader {
             return jobComponent;
         } else if (modelInterface.urls.length > 0) {
             return thumbnailComponent
-        } else if (modelInterface.actionNames.length > 0 || modelInterface.hasReplyAction) {
-            return actionComponent;
         }
         return null;
-    }
-
-    Component {
-        id: actionComponent
-        ActionContainer {
-            id: actionContainer
-            Layout.fillWidth: true
-            modelInterface: footerLoader.modelInterface
-        }
     }
 
     Component {

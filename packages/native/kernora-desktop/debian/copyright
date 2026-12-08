@@ -133,6 +133,16 @@ Comment: The password screen layout, its messages and motion and the typed
  character shapes are ported from AOSP SystemUI (the bouncer, PinInputDisplay,
  PinShapeNonHintingView, bouncer_shape_1 to 6 and bouncer_shape_delete).
 
+Files: data/notifications/kernora/components/TopLine.qml data/notifications/kernora/components/ExpandButton.qml data/notifications/kernora/components/DismissButton.qml
+Copyright: 2025 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The notification top line, relative time format, expand button with
+ its counter, and the hover close button with their sizes and colours are
+ ported from the AOSP 2025 notification templates (NotificationHeaderView,
+ NotificationTopLineView, NotificationExpandButton, DateTimeView and the
+ notification_2025 dimensions).
+
 Files: data/shell/m3/MShortcutPopup.qml data/shell/launcher/contents/ui/DrawerTile.qml
 Copyright: 2016 The Android Open Source Project
            2026 Kernora Developers

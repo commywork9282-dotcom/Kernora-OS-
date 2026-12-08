@@ -121,6 +121,7 @@ ColumnLayout {
             id: actionContainer
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignTop
+            indent: -16
             modelInterface: thumbnailArea.modelInterface
             visible: (modelInterface.actionNames || []).length > 0 || modelInterface.hasReplyAction
         }

@@ -10,7 +10,7 @@ import QtQuick.Layouts
 
 import "../components" as Components
 
-RowLayout {
+Item {
     id: baseDelegate
 
     Layout.fillWidth: true
@@ -20,12 +20,12 @@ RowLayout {
     property Components.Body body
     property Components.Icon icon
     property Item footer
+    property bool cardMenuOpen: false
     readonly property bool menuOpen: Boolean(body?.menuOpen)
                                      || Boolean(footer?.menuOpen)
+                                     || cardMenuOpen
     readonly property bool dragging: Boolean(icon?.dragging) || Boolean(footer?.dragging)
     readonly property bool hasBodyText: modelInterface.body.length > 0
-
-    spacing: 16
 
     Accessible.role: Accessible.NoRole
     Accessible.name: modelInterface.summary

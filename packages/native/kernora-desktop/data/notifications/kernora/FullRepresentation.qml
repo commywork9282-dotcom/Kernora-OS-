@@ -6,6 +6,7 @@
 
 import QtQuick
 import QtQuick.Layouts
+import QtQml.Models
 
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
@@ -286,7 +287,6 @@ PlasmaExtras.Representation {
             id: list
             width: scrollView.availableWidth
             focus: true
-            model: root.expanded ? historyModel : null
             currentIndex: -1
 
             topMargin: 4
@@ -296,14 +296,14 @@ PlasmaExtras.Representation {
             KeyNavigation.up: dndButton
 
             Keys.onDeletePressed: {
-                var idx = historyModel.index(currentIndex, 0);
+                var idx = historyModel.index(shadeModel.rowAt(currentIndex), 0);
                 if (historyModel.data(idx, NotificationManager.Notifications.ClosableRole)) {
                     historyModel.close(idx);
                 }
             }
             Keys.onEnterPressed: event => { Keys.returnPressed(event) }
             Keys.onReturnPressed: {
-                var idx = historyModel.index(currentIndex, 0);
+                var idx = historyModel.index(shadeModel.rowAt(currentIndex), 0);
                 if (historyModel.data(idx, NotificationManager.Notifications.HasDefaultActionRole)) {
                     historyModel.invokeDefaultAction(idx);
                     return;
@@ -316,8 +316,8 @@ PlasmaExtras.Representation {
                 }
 
             }
-            Keys.onLeftPressed: setGroupExpanded(currentIndex, LayoutMirroring.enabled)
-            Keys.onRightPressed: setGroupExpanded(currentIndex, !LayoutMirroring.enabled)
+            Keys.onLeftPressed: setGroupExpanded(shadeModel.rowAt(currentIndex), LayoutMirroring.enabled)
+            Keys.onRightPressed: setGroupExpanded(shadeModel.rowAt(currentIndex), !LayoutMirroring.enabled)
 
             Keys.onPressed: event => {
                 switch (event.key) {
@@ -339,9 +339,9 @@ PlasmaExtras.Representation {
 
                 if (!persistentRowIdx || !persistentRowIdx.valid) {
                     if (persistentGroupIdx && persistentGroupIdx.valid) {
-                        list.positionViewAtIndex(persistentGroupIdx.row, ListView.Contain);
+                        list.positionViewAtIndex(shadeModel.positionOf(persistentGroupIdx.row), ListView.Contain);
                         if (list.currentIndex > -1) {
-                            list.currentIndex = persistentGroupIdx.row;
+                            list.currentIndex = shadeModel.positionOf(persistentGroupIdx.row);
                         }
                     }
                 }
@@ -407,6 +407,18 @@ PlasmaExtras.Representation {
                             id: silentHover
                         }
 
+                        TapHandler {
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onTapped: (eventPoint, button) => {
+                                if (button === Qt.RightButton) {
+                                    const pos = silentDelegate.mapFromItem(silentCard, eventPoint.position.x, eventPoint.position.y);
+                                    silentDelegate.openMenu(pos.x, pos.y);
+                                } else if (silentCard.model.hasDefaultAction) {
+                                    silentModel.invokeDefaultAction(silentModel.index(silentCard.index, 0));
+                                }
+                            }
+                        }
+
                         Delegates.DelegateHistory {
                             id: silentDelegate
                             anchors {
@@ -414,7 +426,7 @@ PlasmaExtras.Representation {
                                 right: parent.right
                                 top: parent.top
                                 leftMargin: 16
-                                rightMargin: 12
+                                rightMargin: 16
                                 topMargin: 16
                             }
                             modelInterface: Components.ModelInterface {
@@ -436,273 +448,392 @@ PlasmaExtras.Representation {
                                 actionNames: silentCard.model.actionNames || []
                                 actionLabels: silentCard.model.actionLabels || []
 
+                                onBodyClicked: {
+                                    if (silentCard.model.hasDefaultAction) {
+                                        silentModel.invokeDefaultAction(silentModel.index(silentCard.index, 0));
+                                    }
+                                }
                                 onCloseClicked: silentModel.close(silentModel.index(silentCard.index, 0))
                                 onConfigureClicked: silentModel.configure(silentModel.index(silentCard.index, 0))
                                 onActionInvoked: actionName => silentModel.invokeAction(silentModel.index(silentCard.index, 0), actionName)
                                 onOpenUrl: url => Qt.openUrlExternally(url)
                             }
                         }
+
+                        Components.DismissButton {
+                            x: parent.width - width
+                            shown: silentHover.hovered
+                            visible: opacity > 0 && Boolean(silentCard.model.closable)
+                            onClicked: silentModel.close(silentModel.index(silentCard.index, 0))
+                        }
                     }
                 }
             }
 
-            delegate: DraggableDelegate {
-                id: delegate
-                width: ListView.view.width
-                opacity: 0
+            model: DelegateModel {
+                id: shadeModel
 
-                required property int index
-                required property var model
+                property bool ordering: false
 
-                HoverHandler {
-                    id: cardHover
+                model: root.expanded ? historyModel : null
+
+                function rowAt(position) {
+                    return position >= 0 && position < items.count ? items.get(position).model.index : -1;
                 }
 
-                property real oldY: -1
-                property int oldListCount: -1
-                onYChanged: {
-                    if (oldY < 0 || oldListCount === list.count) {
-                        oldY = y;
+                function positionOf(row) {
+                    for (let i = 0; i < items.count; ++i) {
+                        if (items.get(i).model.index === row) {
+                            return i;
+                        }
+                    }
+                    return -1;
+                }
+
+                function order() {
+                    if (ordering || items.count !== historyModel.count) {
                         return;
                     }
-                    traslAnim.from = oldY - y;
-                    traslAnim.restart()
-                    oldY = y;
-                    oldListCount = list.count;
-                }
-                transform: Translate {
-                    id: transl
-                }
-                NumberAnimation {
-                    id: traslAnim
-                    target: transl
-                    properties: "y"
-                    to: 0
-                    duration: Math.round(360 * M3.motionScale)
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
-                }
-
-                ListView.onAdd: appearAnim.restart();
-                Component.onCompleted: {
-                    Qt.callLater(() => {
-                        if (!appearAnim.running) {
-                            opacity = 1;
+                    ordering = true;
+                    const rows = [];
+                    let row = 0;
+                    while (row < items.count) {
+                        if (!historyModel.data(historyModel.index(row, 0), NotificationManager.Notifications.IsInGroupRole)) {
+                            rows.push(row++);
+                            continue;
                         }
-                    });
-                    oldListCount = list.count;
-                }
-
-                property real reveal: 1
-                clip: reveal < 1
-
-                ParallelAnimation {
-                    id: appearAnim
-                    PropertyAction { target: delegate; property: "opacity"; value: 1 }
-                    NumberAnimation {
-                        target: delegate
-                        property: "reveal"
-                        from: 0
-                        to: 1
-                        duration: Math.round(464 * M3.motionScale)
-                        easing.type: Easing.BezierSpline
-                        easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                        let end = row;
+                        while (end < items.count && historyModel.data(historyModel.index(end, 0), NotificationManager.Notifications.IsInGroupRole)) {
+                            ++end;
+                        }
+                        for (let child = end - 1; child >= row; --child) {
+                            rows.push(child);
+                        }
+                        row = end;
                     }
-                    SequentialAnimation {
-                        PropertyAction { target: delegateLoader; property: "opacity"; value: 0 }
-                        PauseAnimation { duration: Math.round(255 * M3.motionScale) }
-                        NumberAnimation {
-                            target: delegateLoader
-                            property: "opacity"
-                            from: 0
-                            to: 1
-                            duration: Math.round(209 * M3.motionScale)
-                            easing.type: Easing.BezierSpline
-                            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                    for (let position = 0; position < rows.length; ++position) {
+                        let current = position;
+                        while (current < items.count && items.get(current).model.index !== rows[position]) {
+                            ++current;
                         }
+                        if (current < items.count && current !== position) {
+                            items.move(current, position, 1);
+                        }
+                    }
+                    ordering = false;
+                }
+
+                readonly property Connections orderWatcher: Connections {
+                    target: shadeModel.items
+                    function onChanged() {
+                        shadeModel.order();
                     }
                 }
 
-                draggable: !model.isGroup && model.type != NotificationManager.Notifications.JobType
+                delegate: DraggableDelegate {
+                    id: delegate
+                    width: ListView.view.width
+                    opacity: 0
 
-                readonly property real outerRadius: M3.cornerCard
-                readonly property real innerRadius: M3.cornerCardInner
-                topPadding: 16
-                bottomPadding: model.isGroup ? 8 : 16
-                leftPadding: 16
-                rightPadding: 12
-                background: Rectangle {
-                    height: delegate.height * delegate.reveal
-                    color: M3.surfaceContainerHigh
-                    topLeftRadius: delegate.index === 0 ? delegate.outerRadius : delegate.innerRadius
-                    topRightRadius: topLeftRadius
-                    bottomLeftRadius: delegate.index === list.count - 1 ? delegate.outerRadius : delegate.innerRadius
-                    bottomRightRadius: bottomLeftRadius
-                }
+                    required property int index
+                    required property var model
+                    readonly property int position: DelegateModel.itemsIndex
 
-                onDismissRequested: historyModel.close(historyModel.index(index, 0));
-
-                contentItem: Loader {
-                    id: delegateLoader
-
-                    transform: Translate {
-                        y: -(1 - delegate.reveal) * delegate.height
+                    HoverHandler {
+                        id: cardHover
                     }
 
-                    sourceComponent: {
-                        if (model.isGroup) {
-                            return groupDelegate;
-                        } else if (model.isInGroup) {
-                            return notificationGroupedDelegate;
-                        } else {
-                            return notificationDelegate;
-                        }
-                    }
-
-                    readonly property Components.ModelInterface modelInterface: Components.ModelInterface {
-                        notificationType: model.type
-
-                        inGroup: model.isInGroup
-                        inHistory: true
-                        revealButtons: !fullRep.bar || cardHover.hovered
-
-                        applicationName: model.applicationName
-                        applicationIconSource: model.applicationIconName
-                        originName: model.originName || ""
-
-                        time: model.updated || model.created
-
-                        configurable: !inGroup && model.configurable
-
-                        dismissable: model.type === NotificationManager.Notifications.JobType
-                            && model.jobState !== NotificationManager.Notifications.JobStateStopped
-                            && model.dismissed
-                            && notificationSettings.permanentJobPopups
-                        dismissed: model.dismissed || false
-                        closable: model.closable
-
-                        summary: model.summary
-                        body: model.body || ""
-                        icon: model.image || model.iconName
-                        iconName: model.iconName || ""
-
-                        urls: model.urls || []
-
-                        jobState: model.jobState || 0
-                        percentage: model.percentage || 0
-                        jobError: model.jobError || 0
-                        suspendable: !!model.suspendable
-                        killable: !!model.killable
-                        jobDetails: model.jobDetails || null
-
-                        configureActionLabel: model.configureActionLabel || ""
-
-                        actionNames: {
-                            let names = [... (model.actionNames || [])];
-                            if (delegateLoader.addDefaultAction) {
-                                names.unshift("default");
-                            }
-                            return names;
-                        }
-                        actionLabels: {
-                            let labels = [... (model.actionLabels || [])];
-                            if (delegateLoader.addDefaultAction) {
-                                labels.unshift(model.defaultActionLabel);
-                            }
-                            return labels;
-                        }
-
-                        onCloseClicked: delegate.close()
-
-                        onDismissClicked: {
-                            model.dismissed = false;
-                            root.closePlasmoid();
-                        }
-                        onConfigureClicked: historyModel.configure(historyModel.index(index, 0))
-
-                        onActionInvoked: {
-                            if (actionName === "default") {
-                                historyModel.invokeDefaultAction(historyModel.index(index, 0));
-                            } else {
-                                historyModel.invokeAction(historyModel.index(index, 0), actionName);
-                            }
-
-                            delegateLoader.expire();
-                        }
-                        onOpenUrl: {
-                            Qt.openUrlExternally(url);
-                            delegateLoader.expire();
-                        }
-                        onFileActionInvoked: {
-                            if (action.objectName === "movetotrash" || action.objectName === "deletefile") {
-                                delegate.close();
-                            } else {
+                    TapHandler {
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onTapped: (eventPoint, button) => {
+                            const card = delegateLoader.item;
+                            if (button === Qt.RightButton) {
+                                if (card && card.openMenu) {
+                                    const pos = card.mapFromItem(delegate, eventPoint.position.x, eventPoint.position.y);
+                                    card.openMenu(pos.x, pos.y);
+                                }
+                            } else if (model.isGroup) {
+                                list.setGroupExpanded(delegate.index, !model.isGroupExpanded);
+                            } else if (model.hasDefaultAction) {
+                                historyModel.invokeDefaultAction(historyModel.index(delegate.index, 0));
                                 delegateLoader.expire();
                             }
                         }
-
-                        onSuspendJobClicked: historyModel.suspendJob(historyModel.index(index, 0))
-                        onResumeJobClicked: historyModel.resumeJob(historyModel.index(index, 0))
-                        onKillJobClicked: historyModel.killJob(historyModel.index(index, 0))
                     }
 
-                    readonly property bool addDefaultAction: (model.hasDefaultAction
-                                                            && model.defaultActionLabel
-                                                            && (model.actionLabels || []).indexOf(model.defaultActionLabel) === -1) ? true : false
-                    function expire() {
-                        if (model.resident) {
-                            model.expired = true;
-                        } else {
-                            historyModel.expire(historyModel.index(index, 0));
-                        }
-                    }
-
-                    Component {
-                        id: groupDelegate
-                        Components.NotificationHeader {
-                            showIcon: true
-                            modelInterface {
-                                applicationName: model.applicationName
-                                applicationIconSource: model.applicationIconName
-                                originName: model.originName || ""
-
-                                configurable: model.configurable
-                                closable: model.closable
-                                revealButtons: delegateLoader.modelInterface.revealButtons
-
-                                onCloseClicked: historyModel.close(historyModel.index(index, 0));
-                                onConfigureClicked: historyModel.configure(historyModel.index(index, 0))
+                    Components.DismissButton {
+                        x: delegate.width - width
+                        shown: cardHover.hovered
+                        visible: opacity > 0 && Boolean(delegate.model.isGroup || delegate.model.closable)
+                        onClicked: {
+                            if (delegate.model.isGroup) {
+                                historyModel.close(historyModel.index(delegate.index, 0));
+                            } else {
+                                delegate.close();
                             }
-                            closeButtonTooltip: i18n("Close Group")
                         }
                     }
-                    Component {
-                        id: notificationDelegate
-                        Delegates.DelegateHistory {
-                            Layout.fillWidth: true
-                            modelInterface: delegateLoader.modelInterface
-                        }
-                    }
-                    Component {
-                        id: notificationGroupedDelegate
-                        ColumnLayout {
-                            spacing: Kirigami.Units.smallSpacing
 
-                            Delegates.DelegateHistoryGrouped {
-                                Layout.fillWidth: true
+                    property real oldY: -1
+                    property int oldListCount: -1
+                    onYChanged: {
+                        if (oldY < 0 || oldListCount === list.count) {
+                            oldY = y;
+                            return;
+                        }
+                        traslAnim.from = oldY - y;
+                        traslAnim.restart()
+                        oldY = y;
+                        oldListCount = list.count;
+                    }
+                    transform: Translate {
+                        id: transl
+                    }
+                    NumberAnimation {
+                        id: traslAnim
+                        target: transl
+                        properties: "y"
+                        to: 0
+                        duration: Math.round(360 * M3.motionScale)
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                    }
+
+                    ListView.onAdd: appearAnim.restart();
+                    Component.onCompleted: {
+                        Qt.callLater(() => {
+                            if (!appearAnim.running) {
+                                opacity = 1;
+                            }
+                        });
+                        oldListCount = list.count;
+                    }
+
+                    property real reveal: 1
+                    clip: reveal < 1
+
+                    ParallelAnimation {
+                        id: appearAnim
+                        PropertyAction { target: delegate; property: "opacity"; value: 1 }
+                        NumberAnimation {
+                            target: delegate
+                            property: "reveal"
+                            from: 0
+                            to: 1
+                            duration: Math.round(464 * M3.motionScale)
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                        }
+                        SequentialAnimation {
+                            PropertyAction { target: delegateLoader; property: "opacity"; value: 0 }
+                            PauseAnimation { duration: Math.round(255 * M3.motionScale) }
+                            NumberAnimation {
+                                target: delegateLoader
+                                property: "opacity"
+                                from: 0
+                                to: 1
+                                duration: Math.round(209 * M3.motionScale)
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                            }
+                        }
+                    }
+
+                    draggable: !model.isGroup && model.type != NotificationManager.Notifications.JobType
+
+                    readonly property real outerRadius: M3.cornerCard
+                    readonly property real innerRadius: M3.cornerCardInner
+                    topPadding: 16
+                    bottomPadding: 16
+                    leftPadding: 16
+                    rightPadding: 16
+                    background: Rectangle {
+                        height: delegate.height * delegate.reveal
+                        color: M3.surfaceContainerHigh
+                        topLeftRadius: delegate.position === 0 ? delegate.outerRadius : delegate.innerRadius
+                        topRightRadius: topLeftRadius
+                        bottomLeftRadius: delegate.position === list.count - 1 ? delegate.outerRadius : delegate.innerRadius
+                        bottomRightRadius: bottomLeftRadius
+                    }
+
+                    onDismissRequested: historyModel.close(historyModel.index(index, 0));
+
+                    contentItem: Loader {
+                        id: delegateLoader
+
+                        transform: Translate {
+                            y: -(1 - delegate.reveal) * delegate.height
+                        }
+
+                        sourceComponent: {
+                            if (model.isGroup) {
+                                return groupDelegate;
+                            } else if (model.isInGroup) {
+                                return notificationGroupedDelegate;
+                            } else {
+                                return notificationDelegate;
+                            }
+                        }
+
+                        readonly property Components.ModelInterface modelInterface: Components.ModelInterface {
+                            notificationType: model.type
+
+                            inGroup: model.isInGroup
+                            inHistory: true
+                            revealButtons: !fullRep.bar || cardHover.hovered
+
+                            applicationName: model.applicationName
+                            applicationIconSource: model.applicationIconName
+                            originName: model.originName || ""
+
+                            time: model.updated || model.created
+
+                            configurable: !inGroup && model.configurable
+
+                            dismissable: model.type === NotificationManager.Notifications.JobType
+                                && model.jobState !== NotificationManager.Notifications.JobStateStopped
+                                && model.dismissed
+                                && notificationSettings.permanentJobPopups
+                            dismissed: model.dismissed || false
+                            closable: model.closable
+
+                            summary: model.summary
+                            body: model.body || ""
+                            icon: model.image || model.iconName
+                            iconName: model.iconName || ""
+
+                            urls: model.urls || []
+
+                            jobState: model.jobState || 0
+                            percentage: model.percentage || 0
+                            jobError: model.jobError || 0
+                            suspendable: !!model.suspendable
+                            killable: !!model.killable
+                            jobDetails: model.jobDetails || null
+
+                            configureActionLabel: model.configureActionLabel || ""
+
+                            actionNames: model.actionNames || []
+                            actionLabels: model.actionLabels || []
+                            hasDefaultAction: model.hasDefaultAction || false
+
+                            onCloseClicked: delegate.close()
+
+                            onBodyClicked: {
+                                if (model.hasDefaultAction) {
+                                    historyModel.invokeDefaultAction(historyModel.index(index, 0));
+                                    delegateLoader.expire();
+                                }
+                            }
+
+                            onDismissClicked: {
+                                model.dismissed = false;
+                                root.closePlasmoid();
+                            }
+                            onConfigureClicked: historyModel.configure(historyModel.index(index, 0))
+
+                            onActionInvoked: {
+                                if (actionName === "default") {
+                                    historyModel.invokeDefaultAction(historyModel.index(index, 0));
+                                } else {
+                                    historyModel.invokeAction(historyModel.index(index, 0), actionName);
+                                }
+
+                                delegateLoader.expire();
+                            }
+                            onOpenUrl: {
+                                Qt.openUrlExternally(url);
+                                delegateLoader.expire();
+                            }
+                            onFileActionInvoked: {
+                                if (action.objectName === "movetotrash" || action.objectName === "deletefile") {
+                                    delegate.close();
+                                } else {
+                                    delegateLoader.expire();
+                                }
+                            }
+
+                            onSuspendJobClicked: historyModel.suspendJob(historyModel.index(index, 0))
+                            onResumeJobClicked: historyModel.resumeJob(historyModel.index(index, 0))
+                            onKillJobClicked: historyModel.killJob(historyModel.index(index, 0))
+                        }
+
+                        function expire() {
+                            if (model.resident) {
+                                model.expired = true;
+                            } else {
+                                historyModel.expire(historyModel.index(index, 0));
+                            }
+                        }
+
+                        Component {
+                            id: groupDelegate
+                            Item {
+                                implicitHeight: 40
+
+                                Components.AppBadge {
+                                    id: groupBadge
+                                    modelInterface: groupHeaderInterface
+                                }
+
+                                Components.TopLine {
+                                    x: 56
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width - 56 - (groupExpand.visible ? groupExpand.width + 18 : 0)
+                                    header: true
+                                    modelInterface: groupHeaderInterface
+                                }
+
+                                Components.ExpandButton {
+                                    id: groupExpand
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    number: model.groupChildrenCount || 0
+                                    expanded: model.isGroupExpanded
+                                    onClicked: list.setGroupExpanded(delegate.index, !model.isGroupExpanded)
+                                }
+
+                                function openMenu(x, y) {
+                                    if (!model.configurable) {
+                                        return false;
+                                    }
+                                    groupMenu.open(x, y);
+                                    return true;
+                                }
+
+                                PlasmaExtras.Menu {
+                                    id: groupMenu
+                                    visualParent: groupBadge
+                                    PlasmaExtras.MenuItem {
+                                        icon: "configure"
+                                        text: i18nd("kernora-notifications", "Notification settings")
+                                        onClicked: historyModel.configure(historyModel.index(delegate.index, 0))
+                                    }
+                                }
+
+                                Components.ModelInterface {
+                                    id: groupHeaderInterface
+                                    inHistory: true
+                                    applicationName: model.applicationName
+                                    applicationIconSource: model.applicationIconName
+                                    originName: model.originName || ""
+                                    time: model.updated || model.created
+                                    configurable: model.configurable
+                                    closable: model.closable
+                                }
+                            }
+                        }
+                        Component {
+                            id: notificationDelegate
+                            Delegates.DelegateHistory {
                                 modelInterface: delegateLoader.modelInterface
+                                expanded: delegate.position === 0
                             }
-
-                            MButton {
-                                Layout.leftMargin: 16
-                                variant: "text"
-                                icon: model.isGroupExpanded ? "arrow-up" : "arrow-down"
-                                text: model.isGroupExpanded ? i18n("Show Fewer")
-                                                            : i18nc("Expand to show n more notifications",
-                                                                    "Show %1 More", (model.groupChildrenCount - model.expandedGroupChildrenCount))
-                                visible: (model.groupChildrenCount > model.expandedGroupChildrenCount || model.isGroupExpanded)
-                                    && delegate.ListView.nextSection !== delegate.ListView.section
-                                onClicked: list.setGroupExpanded(model.index, !model.isGroupExpanded)
+                        }
+                        Component {
+                            id: notificationGroupedDelegate
+                            Delegates.DelegateHistoryGrouped {
+                                modelInterface: delegateLoader.modelInterface
                             }
                         }
                     }

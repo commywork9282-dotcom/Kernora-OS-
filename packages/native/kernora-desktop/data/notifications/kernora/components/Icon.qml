@@ -26,7 +26,7 @@ Item {
     Picture {
         id: picture
         anchors.fill: parent
-        radius: M3.cornerImage
+        radius: 5
         visible: !iconItem.jobIconShown
         source: iconItem.modelInterface.icon
     }

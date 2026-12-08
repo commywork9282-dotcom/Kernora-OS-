@@ -21,5 +21,32 @@ msgstr "Беззвучные"
 msgid "You're all caught up"
 msgstr "Вы всё просмотрели"
 
+msgid "now"
+msgstr "Сейчас"
+
+msgid "%1m"
+msgstr "%1 мин."
+
+msgid "%1h"
+msgstr "%1 ч."
+
+msgid "%1d"
+msgstr "%1 дн."
+
+msgid "%1y"
+msgstr "%1 г."
+
+msgid "Expand"
+msgstr "Развернуть"
+
+msgid "Collapse"
+msgstr "Скрыть"
+
+msgid "Dismiss"
+msgstr "Закрыть"
+
+msgid "Notification settings"
+msgstr "Настройки уведомлений"
+
 msgid "Open folder"
 msgstr "Открыть папку"
