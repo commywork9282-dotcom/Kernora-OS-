@@ -16,10 +16,10 @@ msgid "No notifications"
 msgstr "Нет уведомлений"
 
 msgid "Silent"
-msgstr "Беззвучные"
+msgstr "Без звука"
 
 msgid "You're all caught up"
-msgstr "Вы всё просмотрели"
+msgstr "Вы прочитали все уведомления"
 
 msgid "now"
 msgstr "Сейчас"
@@ -50,3 +50,9 @@ msgstr "Настройки уведомлений"
 
 msgid "Open folder"
 msgstr "Открыть папку"
+
+msgid "Notification history"
+msgstr "История уведомлений"
+
+msgid "Clear all notifications."
+msgstr "Удалить все уведомления"

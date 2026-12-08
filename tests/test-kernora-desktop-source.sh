@@ -1820,6 +1820,14 @@ grep -Fq 'DelegateCard {' "$notif_root/delegates/DelegatePopup.qml" \
   && grep -Fq 'msgstr "Настройки уведомлений"' "$package_root/data/shell/po/kernora-notifications.ru.po" \
   && grep -Fq 'Files: data/notifications/kernora/components/TopLine.qml' "$package_root/debian/copyright" \
   || fail "notifications do not look like Android 17"
+grep -Fq 'Components.FooterButton {' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'easing.bezierCurve: clearAllButton.shown ? [0.4, 0, 1, 1, 1, 1] : [0, 0, 0.8, 1, 1, 1]' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'onTapped: fullRep.openNotificationHistory()' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'path: fullRep.trophyPath' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'color: M3.surfaceContainerHigh' "$notif_root/components/FooterButton.qml" \
+  && grep -Fq 'msgstr "Вы прочитали все уведомления"' "$package_root/data/shell/po/kernora-notifications.ru.po" \
+  && grep -Fq 'Files: data/notifications/kernora/components/AospGlyph.qml' "$package_root/debian/copyright" \
+  || fail "the notification shade footer and empty state are not like Android 17"
 grep -Fq 'ctx.arc(cx, cy, r, start, start + span, false);' "$notif_root/CompactRepresentation.qml" \
   && grep -Fq 'readonly property color arcColor: root.expanded ? compactRoot.ink : M3.primary' "$notif_root/CompactRepresentation.qml" \
   && grep -Fq 'anchors.fill: container' "$notif_root/CompactRepresentation.qml" \

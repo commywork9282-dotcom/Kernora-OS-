@@ -33,7 +33,7 @@ PlasmaExtras.Representation {
 
     readonly property bool bar: Plasmoid.location === PlasmaCore.Types.TopEdge
     readonly property int fittedHeight: (header ? header.implicitHeight : 0)
-        + (list.count > 0 || silentModel.count > 0 ? list.contentHeight + 8 : 200)
+        + (list.count > 0 || silentModel.count > 0 ? list.contentHeight + 8 : (emptyLoader.item ? emptyLoader.item.implicitHeight : 136) + 8)
         + (footer ? footer.implicitHeight : 0)
     readonly property int dndMorningHour: 6
     readonly property int dndEveningHour: 20
@@ -63,7 +63,7 @@ PlasmaExtras.Representation {
     }
 
     header: Item {
-        implicitHeight: fullRep.bar ? 12 : 64
+        implicitHeight: fullRep.bar ? 0 : 64
 
         RowLayout {
             visible: !fullRep.bar
@@ -167,108 +167,73 @@ PlasmaExtras.Representation {
         }
     }
 
-    footer: Item {
-        implicitHeight: footerRow.visible ? footerRow.implicitHeight + 24 : 12
+    readonly property string historyPath: "M480,840Q342,840 239.5,748.5Q137,657 122,520L204,520Q218,624 296.5,692Q375,760 480,760Q597,760 678.5,678.5Q760,597 760,480Q760,363 678.5,281.5Q597,200 480,200Q411,200 351,232Q291,264 250,320L360,320L360,400L120,400L120,160L200,160L200,254Q251,190 324.5,155Q398,120 480,120Q555,120 620.5,148.5Q686,177 734.5,225.5Q783,274 811.5,339.5Q840,405 840,480Q840,555 811.5,620.5Q783,686 734.5,734.5Q686,783 620.5,811.5Q555,840 480,840ZM592,648L440,496L440,280L520,280L520,464L648,592L592,648Z"
+    readonly property string settingsPath: "M480,864q-30,0 -51,-21t-21,-51h144q0,30 -21,51t-51,21ZM192,744v-72h48v-240q0,-88 55.5,-155T439,196q-5,17 -7,34t-2,34q0,59 23.5,109.5T517,461q40,37 92,56t111,14v141h48v72L192,744ZM664,456 L652,400q-14,-5 -26.5,-11.5T602,372l-55,17 -32,-55 41,-40q-3,-14 -3,-29t3,-29l-41,-39 32,-56 54,16q11,-11 24,-18t27,-11l13,-56h64l13,56q14,5 27.5,11.5T793,157l54,-15 32,55 -40,38q3,14 2.5,29.5T838,294l41,39 -32,55 -55,-16q-11,10 -23.5,16.5T742,400l-14,56h-64ZM697,336q30,0 51,-21t21,-51q0,-30 -21,-51t-51,-21q-30,0 -51,21t-21,51q0,30 21,51t51,21Z"
+    readonly property string trophyPath: "M280,840L280,760L440,760L440,636Q391,625 352.5,594.5Q314,564 296,518Q221,509 170.5,452.5Q120,396 120,320L120,280Q120,247 143.5,223.5Q167,200 200,200L280,200L280,120L680,120L680,200L760,200Q793,200 816.5,223.5Q840,247 840,280L840,320Q840,396 789.5,452.5Q739,509 664,518Q646,564 607.5,594.5Q569,625 520,636L520,760L680,760L680,840L280,840ZM280,432L280,280L200,280L200,320Q200,358 222,388.5Q244,419 280,432ZM680,432Q716,419 738,388.5Q760,358 760,320L760,280L680,280L680,432Z"
 
-        GridLayout {
-            id: footerRow
+    function openNotificationSettings(): void {
+        KCMUtils.KCMLauncher.openSystemSettings("kcm_notifications");
+        root.expanded = false;
+    }
+
+    function openNotificationHistory(): void {
+        openNotificationSettings();
+    }
+
+    footer: Item {
+        implicitHeight: 8 + footerButtons.implicitHeight + 4
+
+        Item {
+            id: footerButtons
             anchors {
                 left: parent.left
                 right: parent.right
-                verticalCenter: parent.verticalCenter
-                leftMargin: fullRep.bar ? 12 : 24
-                rightMargin: fullRep.bar ? 12 : 16
+                top: parent.top
+                topMargin: 8
+                leftMargin: 4
+                rightMargin: 4
             }
-            columns: fullRep.bar ? 1 : 3
-            columnSpacing: 12
-            rowSpacing: 12
-            visible: fullRep.bar || dndStatus.text !== "" || root.clearHistoryAction.visible
+            implicitHeight: 48
 
-            MText {
-                id: dndStatus
-                Layout.fillWidth: true
-                role: "bodySmall"
-                color: M3.surfaceVariantContent
-                wrapMode: Text.WordWrap
-                maximumLineCount: 3
-            text: {
-                if (!Globals.inhibited) {
-                    return "";
+            Components.FooterButton {
+                id: historyButton
+                anchors.left: parent.left
+                path: fullRep.historyPath
+                description: i18nd("kernora-notifications", "Notification history")
+                onClicked: fullRep.openNotificationHistory()
+            }
+
+            Components.FooterButton {
+                id: clearAllButton
+                readonly property bool shown: root.clearHistoryAction.visible
+                anchors {
+                    left: historyButton.right
+                    right: settingsButton.left
+                    leftMargin: 8
+                    rightMargin: 8
                 }
-
-                var inhibitedUntil = notificationSettings.notificationsInhibitedUntil;
-                var inhibitedUntilTime = inhibitedUntil.getTime();
-                var inhibitedByApp = notificationSettings.notificationsInhibitedByApplication;
-                var inhibitedByMirroredScreens = notificationSettings.inhibitNotificationsWhenScreensMirrored
-                                                    && notificationSettings.screensMirrored;
-                var dateNow = Date.now();
-
-                var sections = [];
-
-                if (!isNaN(inhibitedUntilTime) && inhibitedUntilTime - dateNow > 0 &&
-                    inhibitedUntilTime - dateNow < 100 * 24 * 60 * 60 * 1000 ) {
-                    const endTime = KCoreAddons.Format.formatRelativeDateTime(inhibitedUntil, Locale.ShortFormat);
-                    const lowercaseEndTime = endTime[0] + endTime.slice(1);
-                    sections.push(i18nc("Do not disturb until date", "Automatically ends: %1", lowercaseEndTime));
-                }
-
-                if (inhibitedByApp) {
-                    var inhibitionAppNames = notificationSettings.notificationInhibitionApplications;
-                    var inhibitionAppReasons = notificationSettings.notificationInhibitionReasons;
-
-                    for (var i = 0, length = inhibitionAppNames.length; i < length; ++i) {
-                        var name = inhibitionAppNames[i];
-                        var reason = inhibitionAppReasons[i];
-
-                        if (reason) {
-                            sections.push(i18nc("Do not disturb until app has finished (reason)", "While %1 is active (%2)", name, reason));
-                        } else {
-                            sections.push(i18nc("Do not disturb until app has finished", "While %1 is active", name));
-                        }
+                text: i18nd("kernora-notifications", "Clear all")
+                description: i18nd("kernora-notifications", "Clear all notifications.")
+                opacity: shown ? 1 : 0
+                visible: opacity > 0
+                enabled: shown
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: Math.round(360 * M3.motionScale)
+                        easing.type: Easing.Bezier
+                        easing.bezierCurve: clearAllButton.shown ? [0.4, 0, 1, 1, 1, 1] : [0, 0, 0.8, 1, 1, 1]
                     }
                 }
-
-                if (inhibitedByMirroredScreens) {
-                    sections.push(i18nc("Do not disturb because external mirrored screens connected", "Screens are mirrored"))
-                }
-
-                return sections.join(" · ");
-            }
-                visible: text !== ""
-                Layout.leftMargin: fullRep.bar ? 12 : 0
+                onClicked: root.clearHistoryAction.trigger()
             }
 
-            Item {
-                visible: !fullRep.bar
-                Layout.fillWidth: dndStatus.text === ""
-            }
-
-            RowLayout {
-                Layout.fillWidth: fullRep.bar
-                spacing: 8
-
-                MButton {
-                    id: clearAllButton
-                    Layout.fillWidth: fullRep.bar
-                    variant: "tonal"
-                    icon: fullRep.bar ? "" : "edit-clear-history"
-                    text: i18nd("kernora-notifications", "Clear all")
-                    visible: root.clearHistoryAction.visible
-                    onClicked: root.clearHistoryAction.trigger()
-                }
-
-                Item {
-                    Layout.fillWidth: true
-                    visible: fullRep.bar && !clearAllButton.visible
-                }
-
-                MIconButton {
-                    variant: "tonal"
-                    icon: "configure"
-                    text: i18nd("plasma_applet_org.kde.plasma.notifications", "Configure")
-                    visible: fullRep.bar && KConfig.KAuthorized.authorizeControlModule("kcm_notifications")
-                    onClicked: KCMUtils.KCMLauncher.openSystemSettings("kcm_notifications")
-                }
+            Components.FooterButton {
+                id: settingsButton
+                anchors.right: parent.right
+                path: fullRep.settingsPath
+                description: i18nd("kernora-notifications", "Notification settings")
+                visible: KConfig.KAuthorized.authorizeControlModule("kcm_notifications")
+                onClicked: fullRep.openNotificationSettings()
             }
         }
     }
@@ -277,8 +242,8 @@ PlasmaExtras.Representation {
         id: scrollView
         anchors {
             fill: parent
-            leftMargin: 12
-            rightMargin: 12
+            leftMargin: 4
+            rightMargin: 4
         }
         background: null
         focus: true
@@ -841,8 +806,10 @@ PlasmaExtras.Representation {
             }
 
             Loader {
-                anchors.centerIn: parent
-                width: parent.width - 48
+                id: emptyLoader
+                x: 0
+                y: 0
+                width: list.width
 
                 active: list.count === 0 && !(fullRep.bar && silentModel.count > 0)
                 visible: active
@@ -854,26 +821,45 @@ PlasmaExtras.Representation {
             Component {
                 id: noUnreadMessage
 
-                Column {
-                    anchors.centerIn: parent
-                    width: parent.width
-                    spacing: 12
+                Item {
+                    implicitHeight: emptyColumn.implicitHeight + 64
 
-                    MIcon {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        size: 32
-                        source: "kernora-emoji-activities"
-                        color: M3.surfaceContent
+                    Accessible.role: Accessible.Button
+                    Accessible.name: emptyText.text
+                    Accessible.onPressAction: fullRep.openNotificationHistory()
+
+                    Column {
+                        id: emptyColumn
+                        anchors {
+                            left: parent.left
+                            right: parent.right
+                            verticalCenter: parent.verticalCenter
+                            leftMargin: 16
+                            rightMargin: 16
+                        }
+                        spacing: 16
+
+                        Components.AospGlyph {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            size: 32
+                            path: fullRep.trophyPath
+                            color: M3.surfaceContent
+                        }
+
+                        MText {
+                            id: emptyText
+                            width: parent.width
+                            role: "titleMediumEmphasized"
+                            horizontalAlignment: Text.AlignHCenter
+                            text: i18nd("kernora-notifications", "You're all caught up")
+                            color: M3.surfaceContent
+                            wrapMode: Text.Wrap
+                            elide: Text.ElideNone
+                        }
                     }
 
-                    MText {
-                        width: parent.width
-                        role: "bodyLarge"
-                        horizontalAlignment: Text.AlignHCenter
-                        text: i18nd("kernora-notifications", "You're all caught up")
-                        color: M3.surfaceContent
-                        wrapMode: Text.Wrap
-                        elide: Text.ElideNone
+                    TapHandler {
+                        onTapped: fullRep.openNotificationHistory()
                     }
                 }
             }

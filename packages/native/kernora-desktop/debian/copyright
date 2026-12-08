@@ -143,6 +143,15 @@ Comment: The notification top line, relative time format, expand button with
  NotificationTopLineView, NotificationExpandButton, DateTimeView and the
  notification_2025 dimensions).
 
+Files: data/notifications/kernora/components/AospGlyph.qml data/notifications/kernora/components/FooterButton.qml
+Copyright: 2024-2026 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The shade footer (history, clear all and settings buttons), the
+ empty shade trophy and their vector paths, sizes, colours and fade timings
+ are ported from AOSP SystemUI (notification_2025_footer, notif_footer_btn_*,
+ empty_shade_view, ic_trophy, FooterView and EmptyShadeView).
+
 Files: data/shell/m3/MShortcutPopup.qml data/shell/launcher/contents/ui/DrawerTile.qml
 Copyright: 2016 The Android Open Source Project
            2026 Kernora Developers
