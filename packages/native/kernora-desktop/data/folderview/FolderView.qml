@@ -35,6 +35,14 @@ FocusScope {
     property QtObject model: dir
     property Item rubberBand: null
 
+    KernoraSystem.ConfigEntry {
+        id: iconShape
+        file: "kernorarc"
+        group: "Icons"
+        key: "shape"
+        defaultValue: "circle"
+    }
+
     UI.LaunchHint {
         id: launchHint
     }
@@ -146,7 +154,7 @@ FocusScope {
     Binding {
         target: main.homeView ? root.appletsLayout : null
         property: "scale"
-        value: main.homeScale * spring.pageScale * (0.88 + 0.12 * main.loginReveal)
+        value: main.homeScale * spring.pageScale * groupFolder.workspaceScale * (0.88 + 0.12 * main.loginReveal)
         when: target !== null
     }
 
@@ -252,9 +260,13 @@ FocusScope {
         const app = info ? Boolean(info.app || info.group) : url.endsWith(".desktop");
         const removal = info && info.app && info.uninstall ? info.uninstall : null;
         const icon = item.iconArea;
+        const press = listener.mapToItem(spring, x, y);
+        const spot = icon.parent.mapToItem(item, icon.x, icon.y);
         const mapped = icon.mapToItem(spring, 0, 0, icon.width, icon.height);
-        const iconRect = Qt.rect(mapped.x + (mapped.width - icon.width) / 2, mapped.y + (mapped.height - icon.height) / 2,
-                                 icon.width, icon.height);
+        const iconRect = url.endsWith(".desktop")
+            ? Qt.rect(press.x + Math.floor(item.x + spot.x) - x, press.y + Math.floor(item.y + spot.y) - y, icon.width, icon.height)
+            : Qt.rect(mapped.x + (mapped.width - icon.width) / 2, mapped.y + (mapped.height - icon.height) / 2,
+                      icon.width, icon.height);
         root.appletsLayout.transform = [springShift];
         main.springItem = item;
         main.springHidden = false;
@@ -264,7 +276,14 @@ FocusScope {
                      app ? i18ndc("kernora-ui", "drop target that takes a widget off the home screen", "Remove") : i18nd("kernora-ui", "Move to trash"),
                      app ? "window-close" : "user-trash",
                      app ? i18nd("kernora-ui", "Item removed.") : i18nd("kernora-ui", "Item moved to trash."),
-                     icon.source, iconRect, listener.mapToItem(spring, x, y), removal !== null);
+                     icon.source, iconRect, press, removal !== null);
+        if (item.groupItem) {
+            icon.grabToImage(result => {
+                if (spring.url === url) {
+                    spring.iconSource = result.image;
+                }
+            });
+        }
     }
 
     function springCell(x: real, y: real): var {
@@ -302,7 +321,53 @@ FocusScope {
             return;
         }
         const point = root.fullRepresentationItem.mapToItem(main, event.x, event.y);
-        spring.mark(main.springCell(point.x, point.y));
+        const target = main.groupTarget(point.x, point.y);
+        groupCreate.follow(target);
+        groupCreate.hover(target ? main.springImage(point.x, point.y) : null, spring.iconSource);
+        spring.mark(target ? null : main.springCell(point.x, point.y));
+    }
+
+    function springImage(x: real, y: real): rect {
+        const cursor = main.mapToItem(spring, x, y);
+        return spring.mapToItem(gridView.contentItem, cursor.x + spring.grab.x, cursor.y + spring.grab.y,
+                                spring.iconSize.width, spring.iconSize.height);
+    }
+
+    function isGroup(item: Item): bool {
+        const url = item && !item.blank && !item.isDir ? String(item.itemUrl || "") : "";
+        return url.endsWith(".desktop") && Boolean(KernoraSystem.AppGroups.group(url).file);
+    }
+
+    function openGroup(item: Item): bool {
+        if (!main.homeView || !main.isGroup(item)) {
+            return false;
+        }
+        dir.clearSelection();
+        return groupFolder.open(item);
+    }
+
+    function groupTarget(x: real, y: real): Item {
+        if (!main.keepsLaunchers || !spring.armed || !String(spring.url).endsWith(".desktop")
+                || gridView.effectiveLayoutDirection === Qt.RightToLeft) {
+            return null;
+        }
+        const cursor = main.mapToItem(spring, x, y);
+        const centre = spring.mapToItem(gridView.contentItem, cursor.x + spring.grab.x + spring.iconSize.width / 2,
+                                        cursor.y + spring.grab.y + spring.iconSize.height / 2);
+        const item = gridView.itemAt(centre.x, centre.y);
+        if (!item || item.blank || item.isDir || item === main.springItem || !item.iconArea) {
+            return null;
+        }
+        const url = String(item.itemUrl || "");
+        if (!url.endsWith(".desktop") || url === String(spring.url)) {
+            return null;
+        }
+        const icon = item.iconArea;
+        const middle = icon.mapToItem(gridView.contentItem, icon.width / 2, icon.height / 2);
+        const reorder = Math.min(middle.x - item.x, item.x + item.width - middle.x,
+                                 middle.y - item.y, item.y + item.height - middle.y);
+        const radius = (reorder + 0.92 * gridView.iconSize / 2) / 2;
+        return Math.hypot(centre.x - middle.x, centre.y - middle.y) <= radius ? item : null;
     }
 
     function askUninstall(url: string): void {
@@ -419,9 +484,11 @@ FocusScope {
         function onDragLeave(event): void {
             pickerDrop.cancel();
             spring.mark(null);
+            groupCreate.cancel();
         }
         function onDrop(event): void {
             spring.mark(null);
+            groupCreate.cancel();
             if (main.pickerDragging && pickerDrop.active) {
                 main.dropCell = pickerDrop.finish();
             }
@@ -901,7 +968,31 @@ FocusScope {
         return true;
     }
 
+    function springGroupDrop(event, pos): bool {
+        const item = groupCreate.target;
+        if (!spring.armed || !item) {
+            return false;
+        }
+        const targetUrl = String(item.itemUrl || "");
+        const urls = event.mimeData && event.mimeData.urls ? Array.from(event.mimeData.urls).map(String) : [];
+        const fresh = !main.isGroup(item);
+        if (urls.length === 0 || !urls.every(url => url.endsWith(".desktop")) || urls.includes(targetUrl)
+                || !KernoraSystem.AppGroups.drop(targetUrl, urls)) {
+            groupCreate.cancel();
+            return true;
+        }
+        const total = (KernoraSystem.AppGroups.group(targetUrl).apps || []).length;
+        const from = main.springImage(pos.x, pos.y);
+        main.springHidden = true;
+        springReveal.restart();
+        groupCreate.land(item, spring.iconSource, from, fresh, Math.max(2, total));
+        return true;
+    }
+
     function drop(target, event, pos) {
+        if (main.springGroupDrop(event, pos)) {
+            return;
+        }
         var dropPos = mapToItem(gridView.contentItem, pos.x, pos.y);
         var dropIndex = gridView.indexAt(dropPos.x, dropPos.y);
         var dragPos = mapToItem(gridView.contentItem, listener.dragX, listener.dragY);
@@ -909,6 +1000,10 @@ FocusScope {
 
         if (listener.dragX === -1 || dragIndex !== dropIndex) {
             var row = dropItemAt(dropPos);
+            if (row !== -1 && spring.armed && main.keepsLaunchers && String(spring.url).endsWith(".desktop")
+                    && String(gridView.itemAt(dropPos.x, dropPos.y).itemUrl || "").endsWith(".desktop")) {
+                return;
+            }
             if (row !== -1 && main.groupDrop(gridView.itemAt(dropPos.x, dropPos.y), event.mimeData)) {
                 return;
             }
@@ -1069,6 +1164,9 @@ FocusScope {
 
     function openHomeItem(url: string): void {
         const delegate = main.selectHomeItem(url);
+        if (delegate && main.openGroup(delegate)) {
+            return;
+        }
         if (delegate) {
             main.prepareLaunch(url, delegate.iconArea);
             dir.run(positioner.map(delegate.index));
@@ -1358,6 +1456,29 @@ FocusScope {
         AppToast {
             id: appToast
         }
+    }
+
+    GroupFolder {
+        id: groupFolder
+        parent: root
+        anchors.fill: parent
+        z: 1001
+        page: main.homeView ? root.appletsLayout : null
+        bounds: main.homeRect
+        iconSize: gridView.iconSize
+        shape: String(iconShape.value)
+        hint: launchHint
+        onClosed: {
+            if (main.homeView) {
+                scrollArea.forceActiveFocus();
+            }
+        }
+    }
+
+    GroupCreate {
+        id: groupCreate
+        layer: main.homeView ? gridView.contentItem : null
+        shape: String(iconShape.value)
     }
 
     property var dragInsets: ({})
@@ -1756,6 +1877,16 @@ FocusScope {
 
             if (!(pos.x <= hoveredItem.actionsOverlay.width && pos.y <= hoveredItem.actionsOverlay.height)) {
 
+                if (mouse.button === Qt.LeftButton && main.homeView && main.isGroup(hoveredItem)) {
+                    const group = hoveredItem;
+                    doubleClickInProgress = false;
+                    doubleClickTimer.stop();
+                    renameByLabelClickInitiated = false;
+                    previouslySelectedItemIndex = -1;
+                    hoveredItem = null;
+                    main.openGroup(group);
+                    return;
+                }
 
                 renameByLabelClickInitiated = (pos.x > hoveredItem.labelArea.x
                     && pos.x <= hoveredItem.labelArea.x + hoveredItem.labelArea.width
@@ -2156,9 +2287,54 @@ FocusScope {
                 }
 
                 delegate: FolderItemDelegate {
+                    id: cell
+
                     readonly property string itemUrl: model.blank ? "" : String(model.url)
+                    readonly property var itemIcon: model.blank ? null : model.decoration
+                    property var groupApps: []
+                    property int groupHidden: -1
+                    property bool groupLanding: false
+                    readonly property bool groupItem: groupApps.length > 0
+
+                    function readGroup(): void {
+                        const url = cell.itemUrl;
+                        const data = url.endsWith(".desktop") ? KernoraSystem.AppGroups.group(url) : null;
+                        const list = data && data.file && data.apps ? data.apps : [];
+                        cell.groupApps = list.map(app => String(app.icon || ""));
+                    }
+
                     width: gridView.cellWidth
                     height: gridView.cellHeight
+
+                    onItemUrlChanged: cell.readGroup()
+                    onItemIconChanged: cell.readGroup()
+                    Component.onCompleted: cell.readGroup()
+
+                    Binding {
+                        target: cell.iconArea
+                        property: "source"
+                        value: ""
+                        when: cell.groupItem && cell.iconArea !== null
+                        restoreMode: Binding.RestoreBinding
+                    }
+
+                    Binding {
+                        target: cell.frame ? cell.frame.iconShadow : null
+                        property: "visible"
+                        value: false
+                        when: cell.groupItem || cell.groupLanding
+                        restoreMode: Binding.RestoreBindingOrValue
+                    }
+
+                    GroupIcon {
+                        parent: cell.iconArea
+                        width: parent ? parent.width : 0
+                        height: parent ? parent.height : 0
+                        visible: cell.groupItem && parent !== null
+                        apps: cell.groupApps
+                        shape: String(iconShape.value)
+                        hidden: cell.groupHidden
+                    }
                 }
 
                 onContentXChanged: {
@@ -2391,6 +2567,8 @@ FocusScope {
                     if (currentIndex !== -1 && dir.hasSelection()) {
                         if (root.useListViewMode && currentItem.isDir) {
                             doCd(positioner.map(currentIndex));
+                        } else if (currentItem && main.openGroup(currentItem)) {
+                            return;
                         } else {
                             if (currentItem) {
                                 main.prepareLaunch(currentItem.itemUrl, currentItem.iconArea);
