@@ -181,6 +181,14 @@ Comment: The shade swipe to dismiss, the magnetic pull of the neighbouring
  NotificationSwipeHelper, MagneticNotificationRowManagerImpl,
  NotificationTargetsHelper and Roundable).
 
+Files: data/notifications/kernora/PhysicsMove.qml
+Copyright: 2025-2026 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The spring that moves notifications into their new places, its
+ stiffness, damping, single overshoot guard and end thresholds are ported from
+ AOSP SystemUI (PhysicsPropertyAnimator) and androidx SpringAnimation.
+
 Files: data/notifications/kernora/components/NotificationGuts.qml data/notifications/kernora/components/GutsButton.qml
 Copyright: 2017-2026 The Android Open Source Project
            2026 Kernora Developers

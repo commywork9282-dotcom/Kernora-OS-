@@ -1807,7 +1807,7 @@ grep -Fq 'DelegateCard {' "$notif_root/delegates/DelegatePopup.qml" \
   && grep -Fq 'color: M3.primary' "$notif_root/components/ActionContainer.qml" \
   && grep -Fq 'Components.DismissButton {' "$notif_root/HeadsUpCard.qml" \
   && grep -Fq 'Components.DismissButton {' "$notif_root/FullRepresentation.qml" \
-  && grep -Fq 'number: model.groupChildrenCount' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'number: delegate.groupCount' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'expanded: delegate.position === 0' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'NotificationManager.Notifications.IsInGroupRole' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'blocks.sort((a, b) => (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || newer(a, b));' "$notif_root/FullRepresentation.qml" \
@@ -1853,6 +1853,16 @@ grep -Fq 'readonly property var translationMultipliers: [0.04, 0.12, 0.5, 0.12, 
   && grep -Fq 'grabPermissions: PointerHandler.CanTakeOverFromAnything' "$notif_root/DraggableDelegate.qml" \
   && grep -Fq 'Files: data/notifications/kernora/MagneticSwipe.qml data/notifications/kernora/DraggableDelegate.qml' "$package_root/debian/copyright" \
   || fail "notifications do not swipe away with magnetic neighbours like Android 17"
+grep -Fq 'readonly property real stiffness: 380' "$notif_root/PhysicsMove.qml" \
+  && grep -Fq 'property real damping: 0.68' "$notif_root/PhysicsMove.qml" \
+  && grep -Fq 'function avoidOverlaps(): void {' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'readonly property real heightLag: heightMove.value' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'id: disappearAnim' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'z: pinned ? 0.5 : leaving ? 0.25 : (model.isGroup && gutsShown ? 2 : 1)' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'height: leaving ? -list.spacing : implicitHeight * fold * grow' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'yMove.shift(Math.max(0, oldY) - y);' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'Files: data/notifications/kernora/PhysicsMove.qml' "$package_root/debian/copyright" \
+  || fail "notifications do not move on Android 17 springs or leave the shade like Android 17"
 grep -Fq 'role: "titleSmallEmphasized"' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'topPadding: list.count > 0 ? 2 + 16 : 0' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'onClicked: fullRep.clearAll(true)' "$notif_root/FullRepresentation.qml" \

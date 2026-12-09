@@ -34,7 +34,7 @@ PlasmaExtras.Representation {
 
     readonly property bool bar: Plasmoid.location === PlasmaCore.Types.TopEdge
     readonly property int fittedHeight: (header ? header.implicitHeight : 0)
-        + (list.count > 0 || root.silentRows > 0 ? list.contentHeight + 8 : (emptyLoader.item ? emptyLoader.item.implicitHeight : 136) + 8)
+        + (list.count > 0 || root.silentRows > 0 ? list.contentHeight + list.heightLag + 8 : (emptyLoader.item ? emptyLoader.item.implicitHeight : 136) + 8)
         + (footer ? footer.implicitHeight : 0)
     readonly property int dndMorningHour: 6
     readonly property int dndEveningHour: 20
@@ -493,10 +493,197 @@ PlasmaExtras.Representation {
                     contentShift.restart();
                 }
             }
+            readonly property real heightLag: heightMove.value
+            property Item dissolveCard: null
+            property Item dissolveTail: null
+            property real dissolveAt: 0
+            property real dissolveTop: 0
+            property real dissolveSpan: 0
+            property real dissolveTopRadius: 0
+            property real dissolveProgress: 0
+            function kickOverlaps(): void {
+                if (!overlapFrame.running) {
+                    overlapFrame.start();
+                }
+            }
+            function avoidOverlaps(): void {
+                const rows = [];
+                for (const c of contentItem.children) {
+                    if (c.stackIndex !== undefined && c.visible && c.pinned !== true) {
+                        rows.push(c);
+                    }
+                }
+                rows.sort((a, b) => a.stackIndex - b.stackIndex || Number(b.stackTransient) - Number(a.stackTransient));
+                let minClip = -1e9;
+                let lastTransient = null;
+                let transientClip = -1e9;
+                let moving = false;
+                for (const c of rows) {
+                    const top = c.visualTop;
+                    c.overlapTop = Math.round(Math.max(minClip - top, 0));
+                    if (lastTransient !== null) {
+                        lastTransient.overlapBottom = Math.round(Math.max(transientClip - top, 0));
+                    }
+                    if (c.stackTransient) {
+                        lastTransient = c;
+                        transientClip = Math.max(minClip, top + c.stackHeight + spacing);
+                    } else {
+                        minClip = Math.max(minClip, top + c.stackHeight + spacing);
+                        lastTransient = null;
+                        c.overlapBottom = 0;
+                    }
+                    if (c.stackMoving) {
+                        moving = true;
+                    }
+                }
+                if (lastTransient !== null) {
+                    lastTransient.overlapBottom = 0;
+                }
+                let boxClip = 1e9;
+                for (const c of rows) {
+                    if (c.isGhost === true) {
+                        boxClip = c.visualTop + c.stackHeight - c.overlapBottom;
+                    }
+                }
+                for (const c of contentItem.children) {
+                    if (c.pinned === true) {
+                        c.overlapTop = 0;
+                        c.overlapBottom = Math.round(Math.max(0, c.visualTop + c.stackHeight - boxClip));
+                    }
+                }
+                if (!moving) {
+                    overlapFrame.stop();
+                }
+            }
+            FrameAnimation {
+                id: overlapFrame
+            }
+            Connections {
+                target: list.Window.window
+                enabled: overlapFrame.running
+                function onAfterAnimating() {
+                    list.avoidOverlaps();
+                }
+            }
+            property real lastContentHeight: 0
+            onContentHeightChanged: {
+                const delta = contentHeight - lastContentHeight;
+                lastContentHeight = contentHeight;
+                if (Math.abs(delta) > 0.5 && !fullRep.opening && Date.now() - rowsChangedAt < 120) {
+                    heightMove.shift(-delta);
+                }
+            }
             Component.onCompleted: contentItem.transform = [contentLift]
+
+            PhysicsMove {
+                id: heightMove
+            }
 
             Translate {
                 id: contentLift
+            }
+
+            NumberAnimation {
+                id: dissolveAnim
+                target: list
+                property: "dissolveProgress"
+                from: 0
+                to: 1
+                duration: Math.round(464 * M3.motionScale)
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+            }
+
+            Component {
+                id: headerGhost
+                Rectangle {
+                    id: ghost
+                    property real full: 0
+                    property real topRadius: 0
+                    property real bottomRadius: 0
+                    property int count: 0
+                    property bool open: false
+                    property alias applicationName: ghostInterface.applicationName
+                    property alias applicationIconSource: ghostInterface.applicationIconSource
+                    property alias iconName: ghostInterface.iconName
+                    property alias originName: ghostInterface.originName
+                    property alias time: ghostInterface.time
+                    readonly property real shift: list.dissolveSpan * list.dissolveProgress
+                    property int stackIndex: 0
+                    readonly property bool isGhost: true
+                    readonly property bool stackTransient: true
+                    readonly property bool stackMoving: true
+                    property real baseY: 0
+                    readonly property real visualTop: baseY
+                    readonly property real stackHeight: Math.max(0, list.dissolveSpan - shift)
+                    property real overlapTop: 0
+                    property real overlapBottom: 0
+                    Component.onCompleted: {
+                        baseY = y;
+                        y = Qt.binding(() => ghost.baseY + ghost.overlapTop);
+                        list.kickOverlaps();
+                    }
+                    z: 0.5
+                    height: Math.max(0, Math.min(full - shift, stackHeight - overlapBottom) - overlapTop)
+                    visible: stackHeight > 0
+                    clip: true
+                    color: M3.surfaceContainerHigh
+                    topLeftRadius: topRadius
+                    topRightRadius: topRadius
+                    bottomLeftRadius: bottomRadius
+                    bottomRightRadius: bottomRadius
+
+                    Item {
+                        id: ghostContent
+                        x: 16
+                        y: 16 - ghost.shift - ghost.overlapTop
+                        width: ghost.width - 32
+                        height: 40
+
+                        Components.AppBadge {
+                            modelInterface: ghostInterface
+                        }
+
+                        Components.TopLine {
+                            x: 56
+                            y: 20 - height / 2
+                            width: parent.width - 56 - ghostExpand.width - 18
+                            header: true
+                            modelInterface: ghostInterface
+                        }
+
+                        Components.ExpandButton {
+                            id: ghostExpand
+                            anchors.right: parent.right
+                            y: 20 - height / 2
+                            number: ghost.count
+                            expanded: ghost.open
+                        }
+
+                        Components.ModelInterface {
+                            id: ghostInterface
+                            inHistory: true
+                        }
+                    }
+
+                    SequentialAnimation {
+                        running: true
+                        NumberAnimation {
+                            target: ghostContent
+                            property: "opacity"
+                            to: 0
+                            duration: Math.round(209 * M3.motionScale)
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                        }
+                        PauseAnimation {
+                            duration: Math.round(255 * M3.motionScale)
+                        }
+                        ScriptAction {
+                            script: ghost.destroy()
+                        }
+                    }
+                }
             }
 
             NumberAnimation {
@@ -1045,15 +1232,18 @@ PlasmaExtras.Representation {
                     readonly property bool headsUpLayout: handoff && !Globals.headsUp.handoffSettled
                     readonly property bool folded: {
                         list.count;
-                        return model.isInGroup && list.gutsGroupRow >= 0
+                        return Boolean(model.isInGroup) && list.gutsGroupRow >= 0
                             && historyModel.groupIndex(historyModel.index(index, 0)).row === list.gutsGroupRow;
                     }
                     readonly property real fold: folded ? list.gutsGroupFold : 1
-                    z: model.isGroup && gutsShown ? 2 : 1
+                    z: pinned ? 0.5 : leaving ? 0.25 : (model.isGroup && gutsShown ? 2 : 1)
                     readonly property bool lastInList: position === list.count - 1
                         || Boolean(model.isGroup && gutsShown && list.groupEnd(position) === list.count - 1)
                     property real grow: 1
-                    height: implicitHeight * fold * grow
+                    property bool rollUp: false
+                    property bool leaving: false
+                    property real leave: 1
+                    height: leaving ? -list.spacing : implicitHeight * fold * grow
                     visible: (!handoff || Globals.headsUp.handoffLanded) && fold > 0
 
                     HoverHandler {
@@ -1101,15 +1291,86 @@ PlasmaExtras.Representation {
 
                     property real oldY: -1
                     property int oldListCount: -1
+                    property bool unrolling: false
+                    property bool pinned: false
+                    property int stackIndex: -1
+                    readonly property bool stackTransient: ListView.delayRemove
+                    readonly property bool stackMoving: yMove.running || appearAnim.running || ListView.delayRemove
+                    readonly property real visualTop: y + transl.y
+                    readonly property real appearShift: leaving || pinned ? 0 : -(1 - reveal) * height
+                    readonly property real stackHeight: pinned ? height : stackTransient ? implicitHeight * fold : height * reveal + appearShift
+                    property real overlapTop: 0
+                    property real overlapBottom: 0
+                    readonly property real drawShift: leaving ? -(1 - leave) * stackHeight : appearShift
+                    readonly property real drawTop: drawShift + overlapTop
+                    readonly property real clipBottom: leaving ? drawShift + Math.min(leave * stackHeight, stackHeight - overlapBottom)
+                                                               : drawShift + Math.min(height * reveal, height - overlapBottom)
+                    readonly property bool overlapClipped: overlapTop > 0 || overlapBottom > 0 || leaving || reveal < 1
+                    property real pinY: 0
+                    property Item pinAfter: null
+                    readonly property real pinShifted: pinY - list.dissolveSpan * list.dissolveProgress
+                    readonly property real pinTop: Math.max(list.dissolveTop, pinShifted)
+                    readonly property bool boxClipped: pinned && pinShifted < list.dissolveTop
+                    Binding {
+                        target: delegate
+                        property: "y"
+                        value: delegate.pinAfter ? delegate.pinAfter.y + delegate.pinAfter.height - delegate.height : 0
+                        when: delegate.pinned && delegate.pinAfter !== null
+                        restoreMode: Binding.RestoreNone
+                    }
+                    Binding {
+                        target: transl
+                        property: "y"
+                        value: delegate.pinTop - delegate.y
+                        when: delegate.pinned
+                        restoreMode: Binding.RestoreNone
+                    }
+                    Binding {
+                        target: delegate
+                        property: "grow"
+                        value: Math.max(0, Math.min(1, (delegate.pinShifted + delegate.implicitHeight - delegate.pinTop) / Math.max(1, delegate.implicitHeight)))
+                        when: delegate.pinned
+                        restoreMode: Binding.RestoreNone
+                    }
+                    property int convertFrom: -1
+                    property var convertShot: null
                     onYChanged: {
-                        if (oldY < 0 || oldListCount === list.count) {
+                        if (unrolling || pinned) {
+                            oldY = y;
+                            oldListCount = list.count;
+                            return;
+                        }
+                        if (oldListCount === list.count) {
                             oldY = y;
                             return;
                         }
-                        traslAnim.from = oldY - y;
-                        traslAnim.restart()
+                        yMove.shift(Math.max(0, oldY) - y);
                         oldY = y;
                         oldListCount = list.count;
+                    }
+                    onPositionChanged: {
+                        if (position >= 0) {
+                            stackIndex = position;
+                        }
+                        if (convertFrom < 0 || position === convertFrom || convertShot === null) {
+                            return;
+                        }
+                        headerGhost.createObject(list.contentItem, Object.assign({ stackIndex: convertFrom }, convertShot));
+                        list.dissolveTop = convertShot.y;
+                        list.dissolveSpan = convertShot.full;
+                        list.dissolveTopRadius = convertShot.topRadius;
+                        list.dissolveProgress = 0;
+                        dissolveAnim.restart();
+                        list.dissolveCard = delegate;
+                        list.dissolveTail = delegate;
+                        list.dissolveAt = Date.now();
+                        convertFrom = -1;
+                        convertShot = null;
+                        swapAnim.stop();
+                        shownAsGroup = groupRow;
+                        yMove.snap();
+                        appearAnim.restart();
+                        unrolling = true;
                     }
                     readonly property bool clearable: Boolean(model.isGroup || model.closable)
                     property real clearProgress: 0
@@ -1144,19 +1405,15 @@ PlasmaExtras.Representation {
                     transform: [
                         Translate {
                             id: transl
+                            y: yMove.value
                         },
                         Translate {
                             x: delegate.clearProgress * (delegate.width + 4) + delegate.swipeX
                         }
                     ]
-                    NumberAnimation {
-                        id: traslAnim
-                        target: transl
-                        properties: "y"
-                        to: 0
-                        duration: Math.round(360 * M3.motionScale)
-                        easing.type: Easing.BezierSpline
-                        easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                    PhysicsMove {
+                        id: yMove
+                        onRunningChanged: if (running) list.kickOverlaps()
                     }
 
                     ListView.onAdd: {
@@ -1177,6 +1434,144 @@ PlasmaExtras.Representation {
                             groupAnim.from = grow;
                             groupAnim.to = 0;
                             groupAnim.restart();
+                        } else if (root.expanded && !fullRep.opening && !fullRep.clearing && clearProgress === 0
+                                   && !swiping && swipeFade > 0.99 && opacity > 0 && grow > 0) {
+                            ListView.delayRemove = true;
+                            appearAnim.stop();
+                            list.kickOverlaps();
+                            if (list.dissolveTail !== null && list.dissolveCard !== delegate && Date.now() - list.dissolveAt < 250) {
+                                pinY = y + transl.y;
+                                yMove.stop();
+                                pinAfter = list.dissolveTail;
+                                list.dissolveTail = delegate;
+                                list.dissolveSpan = Math.max(list.dissolveSpan, pinY + height - list.dissolveTop);
+                                rollUp = true;
+                                pinned = true;
+                                pinFade.restart();
+                            } else {
+                                leaving = true;
+                                disappearAnim.restart();
+                            }
+                        }
+                    }
+                    readonly property bool groupRow: Boolean(model.isGroup)
+                    property bool shownAsGroup: groupRow
+                    property int groupCount: 0
+                    property bool groupOpen: false
+                    Binding {
+                        target: delegate
+                        property: "groupCount"
+                        value: delegate.model.groupChildrenCount || 0
+                        when: delegate.groupRow
+                        restoreMode: Binding.RestoreNone
+                    }
+                    Binding {
+                        target: delegate
+                        property: "groupOpen"
+                        value: Boolean(delegate.model.isGroupExpanded)
+                        when: delegate.groupRow
+                        restoreMode: Binding.RestoreNone
+                    }
+                    onGroupRowChanged: {
+                        if (!groupRow && root.expanded && !fullRep.opening && !fullRep.clearing && opacity > 0 && M3.motionScale > 0) {
+                            convertFrom = position;
+                            convertShot = {
+                                x: x,
+                                y: y + transl.y,
+                                width: width,
+                                full: height,
+                                topRadius: background.topLeftRadius,
+                                bottomRadius: background.bottomLeftRadius,
+                                count: groupCount,
+                                open: groupOpen,
+                                applicationName: model.applicationName || "",
+                                applicationIconSource: model.applicationIconName,
+                                iconName: model.iconName || "",
+                                originName: model.originName || "",
+                                time: model.updated || model.created
+                            };
+                            Qt.callLater(() => {
+                                delegate.convertFrom = -1;
+                                delegate.convertShot = null;
+                            });
+                        }
+                        if (root.expanded && !fullRep.opening && !fullRep.clearing && opacity > 0) {
+                            appearAnim.stop();
+                            swapAnim.restart();
+                        } else {
+                            swapAnim.stop();
+                            shownAsGroup = groupRow;
+                            contentAppear = 1;
+                        }
+                    }
+
+                    SequentialAnimation {
+                        id: swapAnim
+                        NumberAnimation {
+                            target: delegate
+                            property: "contentAppear"
+                            to: 0
+                            duration: Math.round(209 * M3.motionScale)
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                        }
+                        ScriptAction {
+                            script: delegate.shownAsGroup = delegate.groupRow
+                        }
+                        PauseAnimation {
+                            duration: Math.round(46 * M3.motionScale)
+                        }
+                        NumberAnimation {
+                            target: delegate
+                            property: "contentAppear"
+                            to: 1
+                            duration: Math.round(209 * M3.motionScale)
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                        }
+                    }
+
+                    SequentialAnimation {
+                        id: pinFade
+                        NumberAnimation {
+                            target: delegate
+                            property: "contentAppear"
+                            to: 0
+                            duration: Math.round(209 * M3.motionScale)
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                        }
+                        PauseAnimation {
+                            duration: Math.round(255 * M3.motionScale)
+                        }
+                        ScriptAction {
+                            script: delegate.ListView.delayRemove = false
+                        }
+                    }
+
+                    SequentialAnimation {
+                        id: disappearAnim
+                        ParallelAnimation {
+                            NumberAnimation {
+                                target: delegate
+                                property: "leave"
+                                from: 1
+                                to: 0
+                                duration: Math.round(464 * M3.motionScale)
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                            }
+                            NumberAnimation {
+                                target: delegate
+                                property: "contentAppear"
+                                to: 0
+                                duration: Math.round(139 * M3.motionScale)
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                            }
+                        }
+                        ScriptAction {
+                            script: delegate.ListView.delayRemove = false
                         }
                     }
                     Component.onCompleted: {
@@ -1190,6 +1585,10 @@ PlasmaExtras.Representation {
                             }
                         });
                         oldListCount = list.count;
+                        shownAsGroup = groupRow;
+                        stackIndex = position;
+                        baseTop = wantTop;
+                        baseBottom = wantBottom;
                     }
 
                     SequentialAnimation {
@@ -1227,10 +1626,12 @@ PlasmaExtras.Representation {
                     }
 
                     property real reveal: 1
-                    clip: reveal < 1 || fold < 1 || grow < 1 || (!model.isGroup && (gutsShown || (delegateLoader.item !== null && delegateLoader.item.morphing === true)))
+                    clip: fold < 1 || grow < 1 || (!model.isGroup && (gutsShown || (delegateLoader.item !== null && delegateLoader.item.morphing === true)))
 
                     ParallelAnimation {
                         id: appearAnim
+                        onStarted: list.kickOverlaps()
+                        onStopped: delegate.unrolling = false
                         PropertyAction { target: delegate; property: "opacity"; value: 1 }
                         NumberAnimation {
                             target: delegate
@@ -1260,272 +1661,313 @@ PlasmaExtras.Representation {
 
                     readonly property real outerRadius: M3.cornerCard
                     readonly property real innerRadius: M3.cornerCardInner
+                    readonly property real wantTop: position === 0 ? outerRadius : innerRadius
+                    readonly property real wantBottom: lastInList ? outerRadius : innerRadius
+                    property real baseTop: wantTop
+                    property real baseBottom: wantBottom
+                    onWantTopChanged: if (position >= 0) baseTop = wantTop
+                    onWantBottomChanged: if (position >= 0) baseBottom = wantBottom
+                    Behavior on baseTop {
+                        enabled: root.expanded && !fullRep.opening
+                        NumberAnimation {
+                            duration: Math.round(200 * M3.motionScale)
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                        }
+                    }
+                    Behavior on baseBottom {
+                        enabled: root.expanded && !fullRep.opening
+                        NumberAnimation {
+                            duration: Math.round(200 * M3.motionScale)
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                        }
+                    }
                     topPadding: 16
                     bottomPadding: 16
                     leftPadding: 16
                     rightPadding: 16
                     background: Rectangle {
-                        height: delegate.height * delegate.reveal
+                        y: delegate.drawTop
+                        height: Math.max(0, delegate.clipBottom - delegate.drawTop)
                         color: M3.surfaceContainerHigh
-                        topLeftRadius: Math.max(delegate.position === 0 ? delegate.outerRadius : delegate.innerRadius, delegate.swipeTop * delegate.outerRadius)
+                        topLeftRadius: Math.max(delegate.boxClipped ? list.dissolveTopRadius : delegate.baseTop, delegate.swipeTop * delegate.outerRadius)
                         topRightRadius: topLeftRadius
-                        bottomLeftRadius: Math.max(delegate.lastInList ? delegate.outerRadius : delegate.innerRadius, delegate.swipeBottom * delegate.outerRadius)
+                        bottomLeftRadius: Math.max(delegate.baseBottom, delegate.swipeBottom * delegate.outerRadius)
                         bottomRightRadius: bottomLeftRadius
                     }
 
                     onDismissRequested: historyModel.close(historyModel.index(index, 0));
 
-                    contentItem: Loader {
-                        id: delegateLoader
+                    contentItem: Item {
+                        implicitWidth: delegateLoader.implicitWidth
+                        implicitHeight: delegateLoader.implicitHeight
 
-                        opacity: delegate.contentAppear * delegate.swipeFade * (1 - Math.min(1, delegate.clearProgress * (delegate.width + 4) / Math.max(1, delegate.width) / 0.6))
+                        Item {
+                            id: overlapClip
+                            x: -delegate.leftPadding
+                            y: delegate.overlapClipped ? delegate.drawTop - delegate.topPadding : -delegate.topPadding
+                            width: delegate.width
+                            height: delegate.overlapClipped ? Math.max(0, delegate.clipBottom - delegate.drawTop) : delegate.height
+                            clip: delegate.overlapClipped
 
-                        transform: Translate {
-                            y: -(1 - delegate.reveal) * delegate.height
-                        }
+                            Loader {
+                                id: delegateLoader
+                                x: delegate.leftPadding
+                                y: -overlapClip.y
+                                width: delegate.availableWidth
+                                height: delegate.leaving ? implicitHeight : delegate.availableHeight
 
-                        sourceComponent: {
-                            if (model.isGroup) {
-                                return groupDelegate;
-                            } else if (model.isInGroup) {
-                                return notificationGroupedDelegate;
-                            } else {
-                                return notificationDelegate;
-                            }
-                        }
+                                opacity: delegate.contentAppear * delegate.swipeFade * (1 - Math.min(1, delegate.clearProgress * (delegate.width + 4) / Math.max(1, delegate.width) / 0.6))
 
-                        readonly property Components.ModelInterface modelInterface: Components.ModelInterface {
-                            notificationType: model.type
-
-                            inGroup: model.isInGroup
-                            inHistory: true
-                            revealButtons: !fullRep.bar || cardHover.hovered
-
-                            applicationName: model.applicationName
-                            applicationIconSource: model.applicationIconName
-                            desktopEntry: model.desktopEntry || ""
-                            notifyRcName: model.notifyRcName || ""
-                            originName: model.originName || ""
-
-                            time: model.updated || model.created
-
-                            configurable: !inGroup && model.configurable
-
-                            dismissable: model.type === NotificationManager.Notifications.JobType
-                                && model.jobState !== NotificationManager.Notifications.JobStateStopped
-                                && model.dismissed
-                                && notificationSettings.permanentJobPopups
-                            dismissed: model.dismissed || false
-                            closable: model.closable
-
-                            summary: model.summary
-                            body: model.body || ""
-                            icon: model.image || model.iconName
-                            iconName: model.iconName || ""
-                            category: model.category || ""
-
-                            urls: model.urls || []
-
-                            jobState: model.jobState || 0
-                            percentage: model.percentage || 0
-                            jobError: model.jobError || 0
-                            suspendable: !!model.suspendable
-                            killable: !!model.killable
-                            jobDetails: model.jobDetails || null
-
-                            configureActionLabel: model.configureActionLabel || ""
-
-                            actionNames: model.actionNames || []
-                            actionLabels: model.actionLabels || []
-                            hasDefaultAction: model.hasDefaultAction || false
-
-                            hasReplyAction: model.hasReplyAction || false
-                            replyActionLabel: model.replyActionLabel || ""
-                            replyPlaceholderText: model.replyPlaceholderText || ""
-                            replySubmitButtonText: model.replySubmitButtonText || ""
-                            replySubmitButtonIconName: model.replySubmitButtonIconName || ""
-
-                            onReplied: text => {
-                                const behavior = model.resident ? NotificationManager.Notifications.None : NotificationManager.Notifications.Close;
-                                historyModel.reply(historyModel.index(index, 0), text, behavior);
-                            }
-
-                            onCloseClicked: delegate.close()
-
-                            onBodyClicked: {
-                                if (model.hasDefaultAction) {
-                                    historyModel.invokeDefaultAction(historyModel.index(index, 0));
-                                    delegateLoader.expire();
-                                }
-                            }
-
-                            onDismissClicked: {
-                                model.dismissed = false;
-                                root.closePlasmoid();
-                            }
-                            onConfigureClicked: Globals.configureApp(model.desktopEntry || "", model.notifyRcName || "")
-
-                            onActionInvoked: {
-                                if (actionName === "default") {
-                                    historyModel.invokeDefaultAction(historyModel.index(index, 0));
-                                } else {
-                                    historyModel.invokeAction(historyModel.index(index, 0), actionName);
+                                transform: Translate {
+                                    y: -(delegate.rollUp ? delegate.implicitHeight * delegate.fold - delegate.height : 0) + delegate.drawShift
                                 }
 
-                                delegateLoader.expire();
-                            }
-                            onOpenUrl: {
-                                Qt.openUrlExternally(url);
-                                delegateLoader.expire();
-                            }
-                            onFileActionInvoked: {
-                                if (action.objectName === "movetotrash" || action.objectName === "deletefile") {
-                                    delegate.close();
-                                } else {
-                                    delegateLoader.expire();
-                                }
-                            }
-
-                            onSuspendJobClicked: historyModel.suspendJob(historyModel.index(index, 0))
-                            onResumeJobClicked: historyModel.resumeJob(historyModel.index(index, 0))
-                            onKillJobClicked: historyModel.killJob(historyModel.index(index, 0))
-                        }
-
-                        function expire() {
-                            if (model.resident) {
-                                model.expired = true;
-                            } else {
-                                historyModel.expire(historyModel.index(index, 0));
-                            }
-                        }
-
-                        Component {
-                            id: groupDelegate
-                            Item {
-                                id: groupHeader
-
-                                readonly property bool gutsOpen: groupGuts.open
-                                readonly property bool gutsShown: groupGuts.shown
-                                readonly property bool morphing: Math.abs(implicitHeight - targetHeight) > 0.5
-                                readonly property real targetHeight: groupGuts.open ? groupGuts.implicitHeight - 32 : 40
-                                property bool morphReady: false
-
-                                implicitHeight: targetHeight
-
-                                onGutsOpenChanged: {
-                                    if (gutsOpen) {
-                                        list.foldGroup(delegate.position, delegate.index);
-                                    } else if (list.gutsGroupRow === delegate.index) {
-                                        list.gutsGroupFold = 1;
-                                    }
-                                }
-                                onGutsShownChanged: {
-                                    if (!gutsShown && list.gutsGroupRow === delegate.index) {
-                                        list.gutsGroupRow = -1;
-                                    }
-                                }
-                                Component.onDestruction: {
-                                    if (list.gutsGroupRow === delegate.index) {
-                                        list.gutsGroupRow = -1;
+                                sourceComponent: {
+                                    if (delegate.shownAsGroup) {
+                                        return groupDelegate;
+                                    } else if (model.isInGroup) {
+                                        return notificationGroupedDelegate;
+                                    } else {
+                                        return notificationDelegate;
                                     }
                                 }
 
-                                Behavior on implicitHeight {
-                                    enabled: groupHeader.morphReady
-                                    NumberAnimation {
-                                        duration: Math.round(360 * M3.motionScale)
-                                        easing.type: Easing.BezierSpline
-                                        easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
-                                    }
-                                }
+                                readonly property Components.ModelInterface modelInterface: Components.ModelInterface {
+                                    notificationType: model.type
 
-                                Timer {
-                                    interval: 64
-                                    running: true
-                                    onTriggered: groupHeader.morphReady = true
-                                }
-
-                                Components.AppBadge {
-                                    id: groupBadge
-                                    modelInterface: groupHeaderInterface
-                                }
-
-                                Components.TopLine {
-                                    x: 56
-                                    y: 20 - height / 2
-                                    width: parent.width - 56 - (groupExpand.visible ? groupExpand.width + 18 : 0)
-                                    header: true
-                                    modelInterface: groupHeaderInterface
-                                }
-
-                                Components.ExpandButton {
-                                    id: groupExpand
-                                    anchors.right: parent.right
-                                    y: 20 - height / 2
-                                    number: model.groupChildrenCount || 0
-                                    expanded: model.isGroupExpanded
-                                    onClicked: list.setGroupExpanded(delegate.index, !model.isGroupExpanded)
-                                }
-
-                                function openMenu(x, y) {
-                                    groupGuts.show(x + 16, y + 16);
-                                    return true;
-                                }
-
-                                Components.ModelInterface {
-                                    id: groupHeaderInterface
+                                    inGroup: model.isInGroup
                                     inHistory: true
+                                    revealButtons: !fullRep.bar || cardHover.hovered
+
                                     applicationName: model.applicationName
                                     applicationIconSource: model.applicationIconName
                                     desktopEntry: model.desktopEntry || ""
                                     notifyRcName: model.notifyRcName || ""
                                     originName: model.originName || ""
-                                    iconName: model.iconName || ""
-                                    time: model.updated || model.created
-                                    configurable: model.configurable
-                                    closable: true
 
-                                    onCloseClicked: historyModel.close(historyModel.index(delegate.index, 0))
+                                    time: model.updated || model.created
+
+                                    configurable: !inGroup && model.configurable
+
+                                    dismissable: model.type === NotificationManager.Notifications.JobType
+                                        && model.jobState !== NotificationManager.Notifications.JobStateStopped
+                                        && model.dismissed
+                                        && notificationSettings.permanentJobPopups
+                                    dismissed: model.dismissed || false
+                                    closable: model.closable
+
+                                    summary: model.summary
+                                    body: model.body || ""
+                                    icon: model.image || model.iconName
+                                    iconName: model.iconName || ""
+                                    category: model.category || ""
+
+                                    urls: model.urls || []
+
+                                    jobState: model.jobState || 0
+                                    percentage: model.percentage || 0
+                                    jobError: model.jobError || 0
+                                    suspendable: !!model.suspendable
+                                    killable: !!model.killable
+                                    jobDetails: model.jobDetails || null
+
+                                    configureActionLabel: model.configureActionLabel || ""
+
+                                    actionNames: model.actionNames || []
+                                    actionLabels: model.actionLabels || []
+                                    hasDefaultAction: model.hasDefaultAction || false
+
+                                    hasReplyAction: model.hasReplyAction || false
+                                    replyActionLabel: model.replyActionLabel || ""
+                                    replyPlaceholderText: model.replyPlaceholderText || ""
+                                    replySubmitButtonText: model.replySubmitButtonText || ""
+                                    replySubmitButtonIconName: model.replySubmitButtonIconName || ""
+
+                                    onReplied: text => {
+                                        const behavior = model.resident ? NotificationManager.Notifications.None : NotificationManager.Notifications.Close;
+                                        historyModel.reply(historyModel.index(index, 0), text, behavior);
+                                    }
+
+                                    onCloseClicked: delegate.close()
+
+                                    onBodyClicked: {
+                                        if (model.hasDefaultAction) {
+                                            historyModel.invokeDefaultAction(historyModel.index(index, 0));
+                                            delegateLoader.expire();
+                                        }
+                                    }
+
+                                    onDismissClicked: {
+                                        model.dismissed = false;
+                                        root.closePlasmoid();
+                                    }
                                     onConfigureClicked: Globals.configureApp(model.desktopEntry || "", model.notifyRcName || "")
+
+                                    onActionInvoked: {
+                                        if (actionName === "default") {
+                                            historyModel.invokeDefaultAction(historyModel.index(index, 0));
+                                        } else {
+                                            historyModel.invokeAction(historyModel.index(index, 0), actionName);
+                                        }
+
+                                        delegateLoader.expire();
+                                    }
+                                    onOpenUrl: {
+                                        Qt.openUrlExternally(url);
+                                        delegateLoader.expire();
+                                    }
+                                    onFileActionInvoked: {
+                                        if (action.objectName === "movetotrash" || action.objectName === "deletefile") {
+                                            delegate.close();
+                                        } else {
+                                            delegateLoader.expire();
+                                        }
+                                    }
+
+                                    onSuspendJobClicked: historyModel.suspendJob(historyModel.index(index, 0))
+                                    onResumeJobClicked: historyModel.resumeJob(historyModel.index(index, 0))
+                                    onKillJobClicked: historyModel.killJob(historyModel.index(index, 0))
                                 }
 
-                                Item {
-                                    x: -16
-                                    y: -16
-                                    z: 10
-                                    width: groupHeader.width + 32
-                                    height: delegate.height + (list.gutsGroupRow === delegate.index ? list.gutsGroupGaps + list.gutsGroupChildren * list.gutsGroupFold : 0)
-                                    clip: groupGuts.shown
-
-                                    Components.NotificationGuts {
-                                        id: groupGuts
-                                        width: parent.width
-                                        cover: parent.height
-                                        topRadius: delegate.position === 0 ? delegate.outerRadius : delegate.innerRadius
-                                        bottomRadius: delegate.lastInList ? delegate.outerRadius : delegate.innerRadius
-                                        modelInterface: groupHeaderInterface
+                                function expire() {
+                                    if (model.resident) {
+                                        model.expired = true;
+                                    } else {
+                                        historyModel.expire(historyModel.index(index, 0));
                                     }
                                 }
-                            }
-                        }
-                        Component {
-                            id: notificationDelegate
-                            Delegates.DelegateHistory {
-                                modelInterface: delegateLoader.modelInterface
-                                gutsTopRadius: delegate.position === 0 ? delegate.outerRadius : delegate.innerRadius
-                                gutsBottomRadius: delegate.position === list.count - 1 ? delegate.outerRadius : delegate.innerRadius
-                                headsUp: delegate.headsUpLayout
-                                expanded: delegate.position === 0 && !delegate.headsUpLayout
-                            }
-                        }
-                        Component {
-                            id: notificationGroupedDelegate
-                            Delegates.DelegateHistoryGrouped {
-                                modelInterface: delegateLoader.modelInterface
-                                gutsTopRadius: delegate.position === 0 ? delegate.outerRadius : delegate.innerRadius
-                                gutsBottomRadius: delegate.position === list.count - 1 ? delegate.outerRadius : delegate.innerRadius
-                                headsUp: delegate.headsUpLayout
-                                showIcon: delegate.headsUpLayout
+
+                                Component {
+                                    id: groupDelegate
+                                    Item {
+                                        id: groupHeader
+
+                                        readonly property bool gutsOpen: groupGuts.open
+                                        readonly property bool gutsShown: groupGuts.shown
+                                        readonly property bool morphing: Math.abs(implicitHeight - targetHeight) > 0.5
+                                        readonly property real targetHeight: groupGuts.open ? groupGuts.implicitHeight - 32 : 40
+                                        property bool morphReady: false
+
+                                        implicitHeight: targetHeight
+
+                                        onGutsOpenChanged: {
+                                            if (gutsOpen) {
+                                                list.foldGroup(delegate.position, delegate.index);
+                                            } else if (list.gutsGroupRow === delegate.index) {
+                                                list.gutsGroupFold = 1;
+                                            }
+                                        }
+                                        onGutsShownChanged: {
+                                            if (!gutsShown && list.gutsGroupRow === delegate.index) {
+                                                list.gutsGroupRow = -1;
+                                            }
+                                        }
+                                        Component.onDestruction: {
+                                            if (list.gutsGroupRow === delegate.index) {
+                                                list.gutsGroupRow = -1;
+                                            }
+                                        }
+
+                                        Behavior on implicitHeight {
+                                            enabled: groupHeader.morphReady
+                                            NumberAnimation {
+                                                duration: Math.round(360 * M3.motionScale)
+                                                easing.type: Easing.BezierSpline
+                                                easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                                            }
+                                        }
+
+                                        Timer {
+                                            interval: 64
+                                            running: true
+                                            onTriggered: groupHeader.morphReady = true
+                                        }
+
+                                        Components.AppBadge {
+                                            id: groupBadge
+                                            modelInterface: groupHeaderInterface
+                                        }
+
+                                        Components.TopLine {
+                                            x: 56
+                                            y: 20 - height / 2
+                                            width: parent.width - 56 - (groupExpand.visible ? groupExpand.width + 18 : 0)
+                                            header: true
+                                            modelInterface: groupHeaderInterface
+                                        }
+
+                                        Components.ExpandButton {
+                                            id: groupExpand
+                                            anchors.right: parent.right
+                                            y: 20 - height / 2
+                                            number: delegate.groupCount
+                                            expanded: delegate.groupOpen
+                                            onClicked: list.setGroupExpanded(delegate.index, !model.isGroupExpanded)
+                                        }
+
+                                        function openMenu(x, y) {
+                                            groupGuts.show(x + 16, y + 16);
+                                            return true;
+                                        }
+
+                                        Components.ModelInterface {
+                                            id: groupHeaderInterface
+                                            inHistory: true
+                                            applicationName: model.applicationName
+                                            applicationIconSource: model.applicationIconName
+                                            desktopEntry: model.desktopEntry || ""
+                                            notifyRcName: model.notifyRcName || ""
+                                            originName: model.originName || ""
+                                            iconName: model.iconName || ""
+                                            time: model.updated || model.created
+                                            configurable: model.configurable
+                                            closable: true
+
+                                            onCloseClicked: historyModel.close(historyModel.index(delegate.index, 0))
+                                            onConfigureClicked: Globals.configureApp(model.desktopEntry || "", model.notifyRcName || "")
+                                        }
+
+                                        Item {
+                                            x: -16
+                                            y: -16
+                                            z: 10
+                                            width: groupHeader.width + 32
+                                            height: delegate.height + (list.gutsGroupRow === delegate.index ? list.gutsGroupGaps + list.gutsGroupChildren * list.gutsGroupFold : 0)
+                                            clip: groupGuts.shown
+
+                                            Components.NotificationGuts {
+                                                id: groupGuts
+                                                width: parent.width
+                                                cover: parent.height
+                                                topRadius: delegate.position === 0 ? delegate.outerRadius : delegate.innerRadius
+                                                bottomRadius: delegate.lastInList ? delegate.outerRadius : delegate.innerRadius
+                                                modelInterface: groupHeaderInterface
+                                            }
+                                        }
+                                    }
+                                }
+                                Component {
+                                    id: notificationDelegate
+                                    Delegates.DelegateHistory {
+                                        modelInterface: delegateLoader.modelInterface
+                                        gutsTopRadius: delegate.position === 0 ? delegate.outerRadius : delegate.innerRadius
+                                        gutsBottomRadius: delegate.position === list.count - 1 ? delegate.outerRadius : delegate.innerRadius
+                                        headsUp: delegate.headsUpLayout
+                                        expanded: delegate.position === 0 && !delegate.headsUpLayout
+                                    }
+                                }
+                                Component {
+                                    id: notificationGroupedDelegate
+                                    Delegates.DelegateHistoryGrouped {
+                                        modelInterface: delegateLoader.modelInterface
+                                        gutsTopRadius: delegate.position === 0 ? delegate.outerRadius : delegate.innerRadius
+                                        gutsBottomRadius: delegate.position === list.count - 1 ? delegate.outerRadius : delegate.innerRadius
+                                        headsUp: delegate.headsUpLayout
+                                        showIcon: delegate.headsUpLayout
+                                    }
+                                }
                             }
                         }
                     }
