@@ -152,6 +152,15 @@ Comment: The shade footer (history, clear all and settings buttons), the
  are ported from AOSP SystemUI (notification_2025_footer, notif_footer_btn_*,
  empty_shade_view, ic_trophy, FooterView and EmptyShadeView).
 
+Files: data/notifications/kernora/components/ConversationIcon.qml
+Copyright: 2020-2026 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The conversation avatar, its letter and silhouette fallback with the
+ name based colour shift, and the app badge with its ring are ported from the
+ AOSP conversation template (ConversationLayout, PeopleHelper,
+ ContrastColorUtil and messaging_user).
+
 Files: data/notifications/kernora/HeadsUpCard.qml data/notifications/kernora/HeadsUpWindow.qml
 Copyright: 2014-2026 The Android Open Source Project
            2026 Kernora Developers

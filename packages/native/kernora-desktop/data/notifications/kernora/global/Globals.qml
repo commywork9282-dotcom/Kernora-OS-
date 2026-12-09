@@ -303,6 +303,7 @@ QtObject {
                 accessibleDescription: model.accessibleDescription
                 icon: model.image || model.iconName
                 iconName: model.iconName || ""
+                category: model.category || ""
                 hasDefaultAction: model.hasDefaultAction || entry.fallbackAction
                 bodyCursorShape: entry.modelInterface.hasDefaultAction ? Qt.PointingHandCursor : 0
 

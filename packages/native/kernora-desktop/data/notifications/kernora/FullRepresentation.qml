@@ -683,6 +683,7 @@ PlasmaExtras.Representation {
                                 body: silentCard.model.body || ""
                                 icon: silentCard.model.image || silentCard.model.iconName
                                 iconName: silentCard.model.iconName || ""
+                                category: silentCard.model.category || ""
                                 urls: silentCard.model.urls || []
                                 configureActionLabel: silentCard.model.configureActionLabel || ""
                                 actionNames: silentCard.model.actionNames || []
@@ -951,6 +952,7 @@ PlasmaExtras.Representation {
                             body: model.body || ""
                             icon: model.image || model.iconName
                             iconName: model.iconName || ""
+                            category: model.category || ""
 
                             urls: model.urls || []
 
@@ -1079,6 +1081,7 @@ PlasmaExtras.Representation {
                                     applicationIconSource: model.applicationIconName
                                     desktopEntry: model.desktopEntry || ""
                                     originName: model.originName || ""
+                                    iconName: model.iconName || ""
                                     time: model.updated || model.created
                                     configurable: model.configurable
                                     closable: model.closable

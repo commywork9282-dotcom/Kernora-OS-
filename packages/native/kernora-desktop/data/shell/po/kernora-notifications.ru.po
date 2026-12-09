@@ -25,7 +25,7 @@ msgid "You're all caught up"
 msgstr "Вы прочитали все уведомления"
 
 msgid "now"
-msgstr "Сейчас"
+msgstr "сейчас"
 
 msgid "%1m"
 msgstr "%1 мин."

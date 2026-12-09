@@ -22,6 +22,7 @@ BaseDelegate {
     property bool expanded: false
     property bool morphReady: false
 
+    readonly property bool conversation: modelInterface.conversation
     readonly property bool isJob: modelInterface.notificationType === NotificationManager.Notifications.JobType
     readonly property bool hasUrls: (modelInterface.urls || []).length > 0
     readonly property bool hasTitle: summary.text !== ""
@@ -39,7 +40,7 @@ BaseDelegate {
 
     readonly property real baseHeight: hasBodyText ? 44 : 40
     readonly property real expandedContentBottom: hasBodyText ? bodyBox.y + bodyBox.height
-                                                              : hasTitle ? summary.y + summary.height : 16
+                                                              : hasTitle && !conversation ? summary.y + summary.height : 16
     readonly property real contentBottom: effectiveExpanded ? expandedContentBottom : (hasBodyText ? 44 : 20)
     readonly property real footerY: contentBottom + 12
     readonly property real actionsY: effectiveExpanded ? expandedContentBottom : baseHeight - 4
@@ -106,10 +107,18 @@ BaseDelegate {
 
     Components.AppBadge {
         id: badge
-        opacity: card.showIcon ? 1 : 0
+        opacity: card.showIcon && !card.conversation ? 1 : 0
         visible: opacity > 0
         MorphFade on opacity {}
         modelInterface: card.modelInterface
+    }
+
+    Loader {
+        active: card.conversation
+        visible: active
+        sourceComponent: Components.ConversationIcon {
+            modelInterface: card.modelInterface
+        }
     }
 
     Components.TopLine {
@@ -151,7 +160,8 @@ BaseDelegate {
         opacity: card.effectiveExpanded ? 1 : 0
         visible: opacity > 0
         MorphFade on opacity {}
-        header: true
+        header: !card.conversation
+        withApp: card.conversation
         modelInterface: card.modelInterface
         title: summary.text
     }
@@ -163,7 +173,7 @@ BaseDelegate {
         width: card.width - 56 - (card.hasImage ? 100 : 0)
         maximumLineCount: 2
         opacity: card.effectiveExpanded ? 1 : 0
-        visible: opacity > 0 && text !== ""
+        visible: opacity > 0 && text !== "" && !card.conversation
         MorphFade on opacity {}
         modelInterface: card.modelInterface
     }
@@ -171,7 +181,7 @@ BaseDelegate {
     Item {
         id: bodyBox
         x: 56
-        y: card.hasTitle ? summary.y + summary.implicitHeight + 8 : 22
+        y: card.hasTitle && !card.conversation ? summary.y + summary.implicitHeight + 8 : 22
         width: card.width - 56
         height: card.modelInterface.maximumLineCount > 0
                 ? Math.min(bodyLabel.implicitHeight, 20 * card.modelInterface.maximumLineCount)
@@ -195,7 +205,7 @@ BaseDelegate {
         x: card.width - 84
         y: -4
         modelInterface: card.modelInterface
-        suppressed: card.showIcon && badge.showsPicture
+        suppressed: card.conversation || (card.showIcon && badge.showsPicture)
     }
 
     Components.ExpandButton {

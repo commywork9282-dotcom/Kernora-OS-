@@ -39,6 +39,9 @@ QtObject {
     property string accessibleDescription
     property var icon
     property string iconName
+    property string category
+    readonly property bool conversation: category === "im" || category.startsWith("im.")
+        || (hasReplyAction && !!icon && (typeof icon !== "string" || icon.startsWith("/") || icon.startsWith("file:")))
     property var urls: []
     property int urgency: NotificationManager.Notifications.NormalUrgency
 

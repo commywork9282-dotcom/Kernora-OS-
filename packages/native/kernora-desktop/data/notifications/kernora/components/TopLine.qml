@@ -19,13 +19,14 @@ RowLayout {
     property ModelInterface modelInterface
     property string title
     property bool header: false
+    property bool withApp: false
 
     readonly property bool titleTruncated: titleLabel.truncated
     readonly property string timeText: remainingText() || shortTime
     property string shortTime: ""
 
     readonly property string leadText: header ? modelInterface.applicationName : (title || modelInterface.applicationName)
-    readonly property var parts: [modelInterface.originName, timeText].filter(part => part && part.length > 0)
+    readonly property var parts: [withApp && title ? modelInterface.applicationName : "", modelInterface.originName, timeText].filter(part => part && part.length > 0)
 
     spacing: 0
 
