@@ -6,6 +6,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import org.kde.kirigami as Kirigami
 import org.kde.notificationmanager as NotificationManager
 import org.kernora.system
 import org.kernora.bartint
@@ -113,14 +114,18 @@ Item {
                 const value = role => feed.data(index, role);
                 const app = String(value(NotificationManager.Notifications.DesktopEntryRole)
                     || value(NotificationManager.Notifications.ApplicationNameRole) || "");
+                const service = String(value(NotificationManager.Notifications.NotifyRcNameRole) || "");
+                const entry = String(value(NotificationManager.Notifications.DesktopEntryRole) || "");
+                const appIcon = String(value(NotificationManager.Notifications.ApplicationIconNameRole) || "");
+                const iconName = String(value(NotificationManager.Notifications.IconNameRole) || "");
+                const pixel = entry.length === 0 || PixelGlyphs.isSystem(service) ? PixelGlyphs.find(iconName, service, appIcon) : "";
                 const updated = value(NotificationManager.Notifications.UpdatedRole);
                 const created = value(NotificationManager.Notifications.CreatedRole);
                 const time = updated instanceof Date && !isNaN(updated.getTime()) ? updated.getTime()
                     : created instanceof Date && !isNaN(created.getTime()) ? created.getTime() : 0;
                 rows.push({
                     key: app ? "app:" + app : "id:" + value(NotificationManager.Notifications.IdRole),
-                    icon: String(value(NotificationManager.Notifications.ApplicationIconNameRole)
-                        || value(NotificationManager.Notifications.IconNameRole) || ""),
+                    icon: pixel || appIcon || iconName,
                     critical: value(NotificationManager.Notifications.UrgencyRole) === NotificationManager.Notifications.CriticalUrgency,
                     time: time,
                     order: i
@@ -439,15 +444,17 @@ Item {
                 id: art
 
                 property bool fallback: false
+                readonly property bool pixel: slot.icon.startsWith(PixelGlyphs.base)
+                readonly property bool own: !art.pixel && !art.fallback && slot.icon.length > 0
 
                 x: (slot.width - width) / 2
                 y: Math.round((slot.height - height) / 2)
                 width: root.glyph
                 height: root.glyph
                 scale: slot.appear
-                visible: slot.appear > 0
+                visible: slot.appear > 0 && art.own
                 color: root.tint
-                source: art.fallback || !slot.icon ? "notification-inactive" : slot.icon
+                source: art.own ? slot.icon : ""
                 onStatusChanged: {
                     const current = art.source;
                     if (!art.fallback && slot.icon && current === slot.icon && art.status === AppGlyph.Missing) {
@@ -460,6 +467,19 @@ Item {
                         art.fallback = false;
                     }
                 }
+            }
+
+            Kirigami.Icon {
+                x: (slot.width - width) / 2
+                y: Math.round((slot.height - height) / 2)
+                width: root.glyph
+                height: root.glyph
+                scale: slot.appear
+                visible: slot.appear > 0 && !art.own
+                roundToIconSize: false
+                isMask: true
+                color: root.tint
+                source: art.pixel ? slot.icon : PixelGlyphs.bell
             }
 
             Rectangle {

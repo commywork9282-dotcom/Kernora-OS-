@@ -7,7 +7,6 @@ import QtQuick
 import QtQuick.Layouts
 
 import org.kde.kirigami as Kirigami
-import org.kde.notificationmanager as NotificationManager
 
 import org.kernora.m3
 
@@ -17,7 +16,6 @@ Item {
     property ModelInterface modelInterface
     property QtObject appIcon: null
 
-    readonly property bool critical: modelInterface.urgency === NotificationManager.Notifications.CriticalUrgency
     readonly property string iconName: {
         const icon = modelInterface.iconName;
         if (icon.length === 0 || icon.startsWith("/") || icon.includes(":")) {
@@ -25,9 +23,11 @@ Item {
         }
         return icon;
     }
-    readonly property bool resolving: appIcon !== null && !appIcon.ready
-    readonly property bool headless: appIcon !== null ? appIcon.headless : !themeIcon.valid
-    readonly property bool showsAppIcon: appIcon !== null && appIcon.valid
+    readonly property bool system: PixelGlyphs.isSystem(modelInterface.notifyRcName)
+    readonly property string pixelGlyph: PixelGlyphs.find(modelInterface.iconName, modelInterface.notifyRcName, String(modelInterface.applicationIconSource || ""))
+    readonly property bool resolving: !system && appIcon !== null && !appIcon.ready
+    readonly property bool headless: system || (appIcon !== null ? appIcon.headless : !themeIcon.valid)
+    readonly property bool showsAppIcon: !system && appIcon !== null && appIcon.valid
     readonly property bool showsThemeIcon: !resolving && !headless && !showsAppIcon && themeIcon.valid
     readonly property bool showsPicture: !resolving && headless && iconName.length === 0 && picture.valid
     readonly property bool showsGlyph: !resolving && !showsAppIcon && !showsThemeIcon && !showsPicture
@@ -55,14 +55,26 @@ Item {
         anchors.fill: parent
         radius: width / 2
         visible: badge.showsGlyph
-        color: badge.critical ? M3.error : M3.primary
+        color: M3.primary
+
+        Kirigami.Icon {
+            id: glyph
+            anchors.centerIn: parent
+            width: 24
+            height: 24
+            isMask: true
+            visible: valid
+            source: badge.pixelGlyph || badge.iconName || badge.modelInterface.applicationIconSource || PixelGlyphs.bell
+            color: M3.surfaceContainerHigh
+        }
 
         Kirigami.Icon {
             anchors.centerIn: parent
             width: 24
             height: 24
             isMask: true
-            source: badge.iconName || badge.modelInterface.applicationIconSource || "notifications"
+            visible: !glyph.valid
+            source: PixelGlyphs.bell
             color: M3.surfaceContainerHigh
         }
     }
@@ -71,6 +83,7 @@ Item {
         try {
             const icon = Qt.createQmlObject("import org.kernora.shell\nNotificationAppIcon { anchors.fill: parent }", badge, "NotificationAppIcon");
             icon.desktopEntry = Qt.binding(() => badge.modelInterface ? badge.modelInterface.desktopEntry : "");
+            icon.visible = Qt.binding(() => !badge.system);
             appIcon = icon;
         } catch (error) {
             appIcon = null;

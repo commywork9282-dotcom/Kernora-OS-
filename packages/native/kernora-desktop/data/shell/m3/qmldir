@@ -25,3 +25,4 @@ MClockDate MClockDate.qml
 singleton MClockStyle MClockStyle.qml
 MShortcutPopup MShortcutPopup.qml
 MBouncer MBouncer.qml
+singleton PixelGlyphs PixelGlyphs.qml

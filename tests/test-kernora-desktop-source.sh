@@ -1875,11 +1875,35 @@ grep -Fq 'role: "titleSmallEmphasized"' "$notif_root/FullRepresentation.qml" \
   && grep -Fxq 'data/xdg-plasmanotifyrc/plasmanotifyrc usr/share/kernora/xdg' "$package_root/debian/kernora-desktop.install" \
   || fail "the silent section and notification order are not like Android 17"
 grep -Fq 'NotificationAppIcon { anchors.fill: parent }' "$notif_root/components/AppBadge.qml" \
-  && grep -Fq 'color: badge.critical ? M3.error : M3.primary' "$notif_root/components/AppBadge.qml" \
+  && grep -Fxq '        color: M3.primary' "$notif_root/components/AppBadge.qml" \
+  && ! grep -Fq 'M3.error' "$notif_root/components/AppBadge.qml" \
   && grep -Fq 'color: M3.surfaceContainerHigh' "$notif_root/components/AppBadge.qml" \
   && grep -Fq 'desktopEntry: model.desktopEntry || ""' "$notif_root/global/Globals.qml" \
   && grep -Fq 'desktopEntry: silentCard.model.desktopEntry || ""' "$notif_root/FullRepresentation.qml" \
   || fail "notification icons are not like Android 17: app icons for apps, a primary circle for system services"
+glyphs="$package_root/data/notification-glyphs"
+for glyph in ic_power_saver.svg ic_usb_48dp.svg ic_sd_card_48dp.svg stat_notify_disk_full.png ic_system_update.svg \
+  stat_notify_wifi_in_range.svg stat_sys_vpn_ic.svg stat_sys_data_bluetooth.png ic_lock_locked.svg ic_accessibility_24dp.svg \
+  ic_print.svg stat_sys_warning.png stat_notify_error.png ic_info.svg ic_volume_media.svg stat_notify_chat.png \
+  ic_settings_24dp.svg ic_notifications.svg ic_timer_white_24dp.png ic_alarm_white_24dp.png ic_stopwatch_white_24dp.png; do
+  [ -s "$glyphs/$glyph" ] && grep -Fq "$glyph" "$package_root/data/shell/m3/PixelGlyphs.qml" \
+    || fail "the Pixel notification glyph $glyph is missing"
+done
+grep -Fxq 'singleton PixelGlyphs PixelGlyphs.qml' "$package_root/data/shell/m3/qmldir" \
+  && grep -Fq 'readonly property string base: "file:///usr/share/kernora/notification-glyphs/"' "$package_root/data/shell/m3/PixelGlyphs.qml" \
+  && grep -Fxq 'data/notification-glyphs/* usr/share/kernora/notification-glyphs' "$package_root/debian/kernora-desktop.install" \
+  && grep -Fxq 'Files: data/notification-glyphs/*' "$package_root/debian/copyright" \
+  && grep -Fq '"powerdevil": "ic_power_saver.svg"' "$package_root/data/shell/m3/PixelGlyphs.qml" \
+  && grep -Fq '"kernora-updates": "ic_system_update.svg"' "$package_root/data/shell/m3/PixelGlyphs.qml" \
+  && grep -Fq 'readonly property var system: ["kernora-updates", "kernora-devices", "kernora-clock"]' "$package_root/data/shell/m3/PixelGlyphs.qml" \
+  && grep -Fq 'source: badge.pixelGlyph || badge.iconName || badge.modelInterface.applicationIconSource || PixelGlyphs.bell' "$notif_root/components/AppBadge.qml" \
+  && grep -Fq 'icon.visible = Qt.binding(() => !badge.system);' "$notif_root/components/AppBadge.qml" \
+  && grep -Fq 'notifyRcName: model.notifyRcName || "",' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'const pixel = entry.length === 0 || PixelGlyphs.isSystem(service) ? PixelGlyphs.find(iconName, service, appIcon) : "";' "$package_root/data/shell/datetime/contents/ui/NotificationIcons.qml" \
+  && grep -Fq 'source: art.pixel ? slot.icon : PixelGlyphs.bell' "$package_root/data/shell/datetime/contents/ui/NotificationIcons.qml" \
+  && ! grep -Fq '"notification-inactive" : slot.icon' "$package_root/data/shell/datetime/contents/ui/NotificationIcons.qml" \
+  && ! grep -Fq 'M3.error' "$notif_root/components/ConversationIcon.qml" \
+  || fail "system notification icons are not the ones Pixel shows"
 grep -Fq 'ctx.arc(cx, cy, r, start, start + span, false);' "$notif_root/CompactRepresentation.qml" \
   && grep -Fq 'readonly property color arcColor: root.expanded ? compactRoot.ink : M3.primary' "$notif_root/CompactRepresentation.qml" \
   && grep -Fq 'anchors.fill: container' "$notif_root/CompactRepresentation.qml" \

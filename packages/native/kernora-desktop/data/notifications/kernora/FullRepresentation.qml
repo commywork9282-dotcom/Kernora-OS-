@@ -606,6 +606,8 @@ PlasmaExtras.Representation {
                     property alias applicationName: ghostInterface.applicationName
                     property alias applicationIconSource: ghostInterface.applicationIconSource
                     property alias iconName: ghostInterface.iconName
+                    property alias desktopEntry: ghostInterface.desktopEntry
+                    property alias notifyRcName: ghostInterface.notifyRcName
                     property alias originName: ghostInterface.originName
                     property alias time: ghostInterface.time
                     readonly property real shift: list.dissolveSpan * list.dissolveProgress
@@ -1487,6 +1489,8 @@ PlasmaExtras.Representation {
                                 applicationName: model.applicationName || "",
                                 applicationIconSource: model.applicationIconName,
                                 iconName: model.iconName || "",
+                                desktopEntry: model.desktopEntry || "",
+                                notifyRcName: model.notifyRcName || "",
                                 originName: model.originName || "",
                                 time: model.updated || model.created
                             };

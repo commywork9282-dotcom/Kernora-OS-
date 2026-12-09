@@ -208,6 +208,19 @@ Comment: The "All app notifications" sheet behind Turn off, its layout, dim
  ChannelEditorDialogController, ChannelEditorListView, input_method_enter
  and input_method_exit).
 
+Files: data/notification-glyphs/*
+Copyright: 2014-2026 The Android Open Source Project
+License: Apache-2.0
+Comment: Notification small icons as shipped on Pixel with Android 17
+ (framework-res, SystemUI and DeskClock drawables: ic_power_saver,
+ ic_usb_48dp, ic_sd_card_48dp, stat_notify_disk_full, ic_system_update,
+ stat_notify_wifi_in_range, stat_sys_vpn_ic, stat_sys_data_bluetooth,
+ ic_lock_locked, ic_accessibility_24dp, ic_print, stat_sys_warning,
+ stat_notify_error, ic_info, ic_volume_media, stat_notify_chat,
+ ic_settings_24dp, ic_notifications, ic_timer_white_24dp,
+ ic_alarm_white_24dp and ic_stopwatch_white_24dp). Vector drawables are
+ converted to SVG, bitmaps are the xxhdpi files.
+
 Files: data/shell/m3/MShortcutPopup.qml data/shell/launcher/contents/ui/DrawerTile.qml
 Copyright: 2016 The Android Open Source Project
            2026 Kernora Developers

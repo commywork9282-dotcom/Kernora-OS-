@@ -8,7 +8,6 @@ import QtQuick
 import QtQuick.Shapes
 
 import org.kde.kirigami as Kirigami
-import org.kde.notificationmanager as NotificationManager
 
 import org.kernora.m3
 
@@ -30,7 +29,6 @@ Item {
         const first = String.fromCodePoint(code);
         return /^[0-9]$/.test(first) || /[!@#$%&*()_+=|<>?{}\[\]~-]/.test(first) ? "" : first;
     }
-    readonly property bool critical: modelInterface && modelInterface.urgency === NotificationManager.Notifications.CriticalUrgency
     readonly property string iconName: {
         const icon = modelInterface ? modelInterface.iconName : "";
         return icon.length === 0 || icon.startsWith("/") || icon.includes(":") ? "" : icon;
@@ -184,14 +182,27 @@ Item {
             height: 16
             radius: width / 2
             visible: !root.showsAppIcon && !root.showsThemeIcon
-            color: root.critical ? M3.error : M3.primary
+            color: M3.primary
+
+            Kirigami.Icon {
+                id: glyph
+                anchors.centerIn: parent
+                width: 12
+                height: 12
+                isMask: true
+                visible: valid
+                source: (root.modelInterface ? PixelGlyphs.find(root.modelInterface.iconName, root.modelInterface.notifyRcName, String(root.modelInterface.applicationIconSource || "")) : "")
+                    || root.iconName || (root.modelInterface ? root.modelInterface.applicationIconSource : "") || PixelGlyphs.bell
+                color: root.ringColor
+            }
 
             Kirigami.Icon {
                 anchors.centerIn: parent
                 width: 12
                 height: 12
                 isMask: true
-                source: root.iconName || (root.modelInterface ? root.modelInterface.applicationIconSource : "") || "notifications"
+                visible: !glyph.valid
+                source: PixelGlyphs.bell
                 color: root.ringColor
             }
         }
