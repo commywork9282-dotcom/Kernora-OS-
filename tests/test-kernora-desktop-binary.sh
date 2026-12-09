@@ -402,7 +402,9 @@ for path in \
   "$notifications/main.qml" \
   "$notifications/kernora/global/Globals.qml" \
   "$notifications/kernora/global/qmldir" \
-  "$notifications/kernora/NotificationPopup.qml" \
+  "$notifications/kernora/HeadsUpWindow.qml" \
+  "$notifications/kernora/HeadsUpCard.qml" \
+  "$notifications/kernora/HeadsUpEntry.qml" \
   "$notifications/kernora/FullRepresentation.qml" \
   "$notifications/kernora/CompactRepresentation.qml" \
   "$notifications/kernora/delegates/DelegatePopup.qml" \

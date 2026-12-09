@@ -7,6 +7,7 @@ target_sources(kernorashell PRIVATE
     appletsettings.cpp appletsettings.h
     notificationappicon.cpp notificationappicon.h
     windowblur.cpp windowblur.h
+    windowinputmask.cpp windowinputmask.h
 )
 
 target_link_libraries(kernorashell PRIVATE

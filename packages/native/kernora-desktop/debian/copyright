@@ -152,6 +152,16 @@ Comment: The shade footer (history, clear all and settings buttons), the
  are ported from AOSP SystemUI (notification_2025_footer, notif_footer_btn_*,
  empty_shade_view, ic_trophy, FooterView and EmptyShadeView).
 
+Files: data/notifications/kernora/HeadsUpCard.qml data/notifications/kernora/HeadsUpWindow.qml
+Copyright: 2014-2026 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The heads-up notification placement, its appear and disappear
+ motion, timeouts, stacking, swipe and the move of a pulled heads-up into
+ its place in the shade are ported from AOSP SystemUI (HeadsUpManager,
+ AvalancheController, StackStateAnimator, ActivatableNotificationView,
+ ExpandableNotificationRow and the heads_up dimensions).
+
 Files: data/shell/m3/MShortcutPopup.qml data/shell/launcher/contents/ui/DrawerTile.qml
 Copyright: 2016 The Android Open Source Project
            2026 Kernora Developers

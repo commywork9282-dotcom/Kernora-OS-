@@ -56,11 +56,41 @@ PlasmaExtras.Representation {
     Connections {
         target: root
         function onExpandedChanged() {
+            fullRep.opening = true;
             if (root.expanded) {
+                Globals.headsUp.shadeLocator = fullRep.locate;
                 list.positionViewAtBeginning();
                 list.currentIndex = -1;
+                openingTimer.restart();
             }
         }
+    }
+
+    property bool opening: true
+
+    Timer {
+        id: openingTimer
+        interval: 300
+        onTriggered: fullRep.opening = false
+    }
+
+    Component.onCompleted: Globals.headsUp.shadeLocator = fullRep.locate
+
+    function locate() {
+        const win = fullRep.Window.window;
+        if (!root.expanded || !win || !win.visible) {
+            return null;
+        }
+        const kids = list.contentItem.children;
+        for (let i = 0; i < kids.length; ++i) {
+            const item = kids[i];
+            if (item && item.handoff === true) {
+                const spot = item.mapToGlobal(0, 0);
+                const back = item.background;
+                return { x: spot.x, y: spot.y, radius: back ? back.bottomLeftRadius : M3.cornerCard, top: back ? back.topLeftRadius : M3.cornerCard };
+            }
+        }
+        return null;
     }
 
     header: Item {
@@ -385,6 +415,7 @@ PlasmaExtras.Representation {
         }
         background: null
         focus: true
+        T.ScrollBar.vertical.policy: fullRep.bar && fullRep.fittedHeight <= 560 ? T.ScrollBar.AlwaysOff : T.ScrollBar.AsNeeded
 
         contentItem: ListView {
             id: list
@@ -711,6 +742,10 @@ PlasmaExtras.Representation {
                     required property int index
                     required property var model
                     readonly property int position: DelegateModel.itemsIndex
+                    readonly property bool handoff: !model.isGroup && Globals.headsUp.handoffId !== null
+                                                    && model.notificationId === Globals.headsUp.handoffId
+                    readonly property bool headsUpLayout: handoff && !Globals.headsUp.handoffSettled
+                    visible: !handoff || Globals.headsUp.handoffLanded
 
                     HoverHandler {
                         id: cardHover
@@ -807,7 +842,11 @@ PlasmaExtras.Representation {
                         easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
                     }
 
-                    ListView.onAdd: appearAnim.restart();
+                    ListView.onAdd: {
+                        if (!fullRep.opening) {
+                            appearAnim.restart();
+                        }
+                    }
                     Component.onCompleted: {
                         Qt.callLater(() => {
                             if (!appearAnim.running) {
@@ -818,7 +857,7 @@ PlasmaExtras.Representation {
                     }
 
                     property real reveal: 1
-                    clip: reveal < 1
+                    clip: reveal < 1 || (delegateLoader.item !== null && delegateLoader.item.morphing === true)
 
                     ParallelAnimation {
                         id: appearAnim
@@ -927,6 +966,17 @@ PlasmaExtras.Representation {
                             actionNames: model.actionNames || []
                             actionLabels: model.actionLabels || []
                             hasDefaultAction: model.hasDefaultAction || false
+
+                            hasReplyAction: model.hasReplyAction || false
+                            replyActionLabel: model.replyActionLabel || ""
+                            replyPlaceholderText: model.replyPlaceholderText || ""
+                            replySubmitButtonText: model.replySubmitButtonText || ""
+                            replySubmitButtonIconName: model.replySubmitButtonIconName || ""
+
+                            onReplied: text => {
+                                const behavior = model.resident ? NotificationManager.Notifications.None : NotificationManager.Notifications.Close;
+                                historyModel.reply(historyModel.index(index, 0), text, behavior);
+                            }
 
                             onCloseClicked: delegate.close()
 
@@ -1039,13 +1089,16 @@ PlasmaExtras.Representation {
                             id: notificationDelegate
                             Delegates.DelegateHistory {
                                 modelInterface: delegateLoader.modelInterface
-                                expanded: delegate.position === 0
+                                headsUp: delegate.headsUpLayout
+                                expanded: delegate.position === 0 && !delegate.headsUpLayout
                             }
                         }
                         Component {
                             id: notificationGroupedDelegate
                             Delegates.DelegateHistoryGrouped {
                                 modelInterface: delegateLoader.modelInterface
+                                headsUp: delegate.headsUpLayout
+                                showIcon: delegate.headsUpLayout
                             }
                         }
                     }

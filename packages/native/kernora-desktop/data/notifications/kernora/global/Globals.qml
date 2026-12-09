@@ -63,46 +63,6 @@ QtObject {
 
     property var plasmoidItems: []
 
-    property int popupLocation: {
-        if (Kirigami.Settings.isMobile) {
-            return Qt.AlignTop | Qt.AlignHCenter;
-        }
-
-        switch (notificationSettings.popupPosition) {
-        case NotificationManager.Settings.CloseToWidget:
-            if (!plasmoid) {
-                return Qt.AlignBottom | Qt.AlignRight;
-            }
-
-            var alignment = 0;
-            if (plasmoid.location === PlasmaCore.Types.LeftEdge) {
-                alignment |= Qt.AlignLeft;
-            } else if (plasmoid.location === PlasmaCore.Types.RightEdge) {
-                alignment |= Qt.AlignRight;
-            }
-
-            if (plasmoid.location === PlasmaCore.Types.TopEdge) {
-                alignment |= Qt.AlignTop;
-            } else if (plasmoid.location === PlasmaCore.Types.BottomEdge) {
-                alignment |= Qt.AlignBottom;
-            }
-            return alignment;
-
-        case NotificationManager.Settings.TopLeft:
-            return Qt.AlignTop | Qt.AlignLeft;
-        case NotificationManager.Settings.TopCenter:
-            return Qt.AlignTop | Qt.AlignHCenter;
-        case NotificationManager.Settings.TopRight:
-            return Qt.AlignTop | Qt.AlignRight;
-        case NotificationManager.Settings.BottomLeft:
-            return Qt.AlignBottom | Qt.AlignLeft;
-        case NotificationManager.Settings.BottomCenter:
-            return Qt.AlignBottom | Qt.AlignHCenter;
-        case NotificationManager.Settings.BottomRight:
-            return Qt.AlignBottom | Qt.AlignRight;
-        }
-    }
-
     readonly property rect screenRect: {
         if (!plasmoid) {
             return Qt.rect(0, 0, -1, -1);
@@ -126,7 +86,6 @@ QtObject {
 
         return rect;
     }
-    onScreenRectChanged: repositionTimer.start()
 
     readonly property Item visualParent: {
         if (!plasmoidItem) {
@@ -136,53 +95,26 @@ QtObject {
             || plasmoidItem.compactRepresentationItem
             || plasmoidItem.fullRepresentationItem;
     }
-    onVisualParentChanged: positionPopups()
-
-    property QtObject obstructingDialog: null
-    readonly property QtObject focusDialog: plasmoid ? plasmoid.focussedPlasmaDialog : null
-    onFocusDialogChanged: {
-        if (focusDialog && !(focusDialog instanceof NotificationPopup)) {
-            obstructingDialog = focusDialog;
-        }
-        positionPopups()
-    }
-    onObstructingDialogChanged: repositionTimer.start()
 
     readonly property bool shadeOpen: plasmoidItem ? plasmoidItem.expanded : false
-    onShadeOpenChanged: {
-        if (shadeOpen) {
-            expirePopups();
-        }
-    }
-
-    function expirePopups() {
-        const popups = [];
-        for (let i = 0; i < popupInstantiator.count; ++i) {
-            const popup = popupInstantiator.objectAt(i);
-            if (popup) {
-                popups.push(popup);
-            }
-        }
-        popups.reverse().forEach(popup => hidePopup(popup));
-    }
-
-    function hidePopup(popup) {
-        const modelInterface = popup.modelInterface;
-        if (modelInterface.notificationType === NotificationManager.Notifications.JobType
-                && modelInterface.jobState !== NotificationManager.Notifications.JobStateStopped) {
-            modelInterface.dismissClicked();
-        } else {
-            popup.expired();
-        }
-    }
 
     property int popupWidth: 360
-    property int popupEdgeDistance: 12
-    property int popupSpacing: 8
 
-    readonly property real popupMaximumScreenFill: 0.8
+    readonly property var headsUpScreen: {
+        const window = visualParent ? visualParent.Window.window : null;
+        return window && window.screen ? window.screen : Qt.application.screens[0];
+    }
 
-    onPopupLocationChanged: Qt.callLater(positionPopups)
+    property HeadsUpWindow headsUp: HeadsUpWindow {
+        screen: globals.headsUpScreen
+        shadeOpen: globals.shadeOpen
+        statusBarHeight: globals.plasmoid && globals.plasmoid.containment ? Math.max(0, globals.plasmoid.containment.availableScreenRect.y) : 0
+        onExpandShade: {
+            if (globals.plasmoidItem) {
+                globals.plasmoidItem.expanded = true;
+            }
+        }
+    }
 
     Component.onCompleted: checkInhibition()
 
@@ -280,111 +212,6 @@ QtObject {
         notificationSettings.save();
     }
 
-    function rectIntersect(rect1 , rect2 ) {
-        return rect1.x < rect2.x + rect2.width
-                && rect2.x < rect1.x + rect1.width
-                && rect1.y < rect2.y + rect2.height
-                && rect2.y < rect1.y + rect1.height;
-    }
-
-    function positionPopups() {
-        if (!plasmoid) {
-            return;
-        }
-
-        const screenRect = globals.screenRect;
-        if (screenRect.width <= 0 || screenRect.height <= 0) {
-            return;
-        }
-        if (!globals.visualParent) {
-            return;
-        }
-
-        let effectivePopupLocation = popupLocation;
-
-        const visualParent = globals.visualParent;
-        const visualParentWindow = visualParent.Window.window;
-
-        if (visualParentWindow) {
-            if (!(effectivePopupLocation & (Qt.AlignLeft | Qt.AlignHCenter | Qt.AlignRight))) {
-                const iconHCenter = visualParent.mapToItem(null , 0, 0).x + visualParent.width / 2;
-
-                if (iconHCenter < visualParentWindow.width / 2) {
-                    effectivePopupLocation |= Qt.AlignLeft;
-                } else {
-                    effectivePopupLocation |= Qt.AlignRight;
-                }
-            }
-        }
-
-        if (!(effectivePopupLocation & (Qt.AlignTop | Qt.AlignBottom))) {
-            const screenVCenter = screenRect.y + screenRect.height / 2;
-            const iconVCenter = visualParent.mapToGlobal(0, visualParent.height / 2).y;
-
-            if (iconVCenter < screenVCenter) {
-                effectivePopupLocation |= Qt.AlignTop;
-            } else {
-                effectivePopupLocation |= Qt.AlignBottom;
-            }
-        }
-
-        let y = screenRect.y;
-        if (effectivePopupLocation & Qt.AlignBottom) {
-            y += screenRect.height - popupEdgeDistance;
-        } else {
-            y += popupEdgeDistance;
-        }
-
-        for (var i = 0; i < popupInstantiator.count; ++i) {
-            let popup = popupInstantiator.objectAt(i);
-            if (!popup) {
-                continue;
-            }
-
-
-            const leftMostX = screenRect.x + popupEdgeDistance;
-            const rightMostX = screenRect.x + screenRect.width - popupEdgeDistance - popup.width;
-
-            if (screenRect.width < popup.width || effectivePopupLocation & Qt.AlignHCenter) {
-                popup.x = screenRect.x + (screenRect.width - popup.width) / 2
-            } else if (effectivePopupLocation & Qt.AlignLeft) {
-                popup.x = leftMostX;
-            } else if (effectivePopupLocation & Qt.AlignRight) {
-                popup.x = rightMostX;
-            }
-
-            if (effectivePopupLocation & Qt.AlignTop) {
-                if (obstructingDialog && obstructingDialog.visible
-                        && rectIntersect(obstructingDialog, Qt.rect(popup.x, y, popup.width, popup.height))) {
-                    y = obstructingDialog.y + obstructingDialog.height + popupEdgeDistance;
-                }
-                popup.y = y;
-                y += popup.height + (popup.height > 0 ? popupSpacing : 0);
-            } else {
-                y -= popup.height;
-                if (obstructingDialog && obstructingDialog.visible
-                        && rectIntersect(obstructingDialog, Qt.rect(popup.x, y, popup.width, popup.height))) {
-                    y = obstructingDialog.y - popup.height - popupEdgeDistance;
-                }
-                popup.y = y;
-                if (popup.height > 0) {
-                    y -= popupSpacing;
-                }
-            }
-
-            var visible = true;
-            if (i > 0) {
-                if (effectivePopupLocation & Qt.AlignTop) {
-                    visible = (popup.y + popup.height < screenRect.y + (screenRect.height * popupMaximumScreenFill));
-                } else {
-                    visible = (popup.y > screenRect.y + (screenRect.height * (1 - popupMaximumScreenFill)));
-                }
-            }
-
-            popup.visible = visible && !globals.shadeOpen;
-        }
-    }
-
     property QtObject popupNotificationsModel: NotificationManager.Notifications {
         limit: plasmoid ? (Math.ceil(globals.screenRect.height / (Kirigami.Units.gridUnit * 4))) : 0
         showExpired: false
@@ -440,13 +267,13 @@ QtObject {
 
     property Instantiator popupInstantiator: Instantiator {
         model: popupNotificationsModel
-        delegate: NotificationPopup {
-            id: popup
-            readonly property var notificationId: model.notificationId
+        delegate: HeadsUpEntry {
+            id: entry
 
-            popupWidth: globals.popupWidth
-
-            isCritical: model.urgency === NotificationManager.Notifications.CriticalUrgency || (model.urgency === NotificationManager.Notifications.NormalUrgency && notificationSettings.keepNormalAlwaysOnTop)
+            notificationId: model.notificationId
+            created: model.updated || model.created
+            appKey: model.desktopEntry || model.applicationName || ""
+            critical: model.urgency === NotificationManager.Notifications.CriticalUrgency
 
             modelTimeout: model.timeout
             defaultTimeout: notificationSettings.popupTimeout + (model.urls && model.urls.length > 0 ? 5000 : 0)
@@ -476,7 +303,8 @@ QtObject {
                 accessibleDescription: model.accessibleDescription
                 icon: model.image || model.iconName
                 iconName: model.iconName || ""
-                hasDefaultAction: model.hasDefaultAction || false
+                hasDefaultAction: model.hasDefaultAction || entry.fallbackAction
+                bodyCursorShape: entry.modelInterface.hasDefaultAction ? Qt.PointingHandCursor : 0
 
                 urls: model.urls || []
                 urgency: model.urgency || NotificationManager.Notifications.NormalUrgency
@@ -498,6 +326,8 @@ QtObject {
                 replySubmitButtonText: model.replySubmitButtonText || ""
                 replySubmitButtonIconName: model.replySubmitButtonIconName || ""
 
+                onTimeChanged: globals.headsUp.update(entry)
+                onBodyClicked: globals.headsUp.tap(entry)
                 onCloseClicked: popupNotificationsModel.close(popupNotificationsModel.index(index, 0))
                 onDismissClicked: model.dismissed = true
                 onConfigureClicked: popupNotificationsModel.configure(popupNotificationsModel.index(index, 0))
@@ -567,9 +397,7 @@ QtObject {
                         model.expired = true;
                     }
                 }
-                onForceActiveFocusRequested: {
-                    plasmoid.forceActivateWindow(popup);
-                }
+                onForceActiveFocusRequested: globals.headsUp.requestActivate()
 
                 onSuspendJobClicked: popupNotificationsModel.suspendJob(popupNotificationsModel.index(index, 0))
                 onResumeJobClicked: popupNotificationsModel.resumeJob(popupNotificationsModel.index(index, 0))
@@ -578,13 +406,12 @@ QtObject {
 
             onHoverEntered: model.read = true
             onExpired: {
-                if (model.resident) {
-                    model.expired = true;
-                } else {
+                if (model.transient) {
                     popupNotificationsModel.expire(popupNotificationsModel.index(index, 0))
+                } else {
+                    model.expired = true;
                 }
             }
-            onHeightChanged: globals.positionPopups()
 
             Component.onCompleted: {
                 if (globals.inhibited) {
@@ -604,7 +431,7 @@ QtObject {
                             const appId = tasksModel.data(idx, TaskManager.AbstractTasksModel.AppId);
                             if (appId === model.desktopEntry + ".desktop") {
                                 defaultActionFallbackWindowIdx = tasksModel.makePersistentModelIndex(i);
-                                hasDefaultAction = true;
+                                fallbackAction = true;
                                 break;
                             }
                         }
@@ -612,65 +439,17 @@ QtObject {
                 }
 
                 popupNotificationsModel.stopTimeout(popupNotificationsModel.index(index, 0));
-
-                if (globals.shadeOpen) {
-                    Qt.callLater(() => globals.hidePopup(popup));
-                }
             }
         }
-        onObjectAdded: (index, object) => {
-            positionPopups();
-            object.visible = !globals.shadeOpen;
-        }
+        onObjectAdded: (index, object) => globals.headsUp.add(object)
         onObjectRemoved: (index, object) => {
-            var notificationId = object.notificationId
-            popupNotificationsModel.startTimeout(notificationId);
-
-            positionPopups();
+            popupNotificationsModel.startTimeout(object.notificationId);
+            globals.headsUp.remove(object);
         }
     }
 
     property QtObject pulseAudio: Loader {
         source: "PulseAudio.qml"
-    }
-
-    property Timer repositionTimer: Timer {
-        interval: 250
-        onTriggered: positionPopups()
-    }
-
-    property Connections visualParentWindowConnections: Connections {
-        target: visualParent ? visualParent.Window.window : null
-        function onXChanged() {
-            repositionTimer.start();
-        }
-        function onYChanged() {
-            repositionTimer.start();
-        }
-        function onWidthChanged() {
-            repositionTimer.start();
-        }
-        function onHeightChanged() {
-            repositionTimer.start();
-        }
-    }
-    property Connections obstructingDialogConnections: Connections {
-        target: obstructingDialog
-        function onVisibleChanged() {
-            repositionTimer.start();
-        }
-        function onXChanged() {
-            repositionTimer.start();
-        }
-        function onYChanged() {
-            repositionTimer.start();
-        }
-        function onWidthChanged() {
-            repositionTimer.start();
-        }
-        function onHeightChanged() {
-            repositionTimer.start();
-        }
     }
 
     property Binding serverInhibitedBinding: Binding {

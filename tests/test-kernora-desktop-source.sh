@@ -1805,7 +1805,7 @@ grep -Fq 'DelegateCard {' "$notif_root/delegates/DelegatePopup.qml" \
   && grep -Fq 'text: "\u2022"' "$notif_root/components/TopLine.qml" \
   && grep -Fq 'for (let i = 0; i < actionNames.length && list.length < 3; ++i) {' "$notif_root/components/ActionContainer.qml" \
   && grep -Fq 'color: M3.primary' "$notif_root/components/ActionContainer.qml" \
-  && grep -Fq 'Components.DismissButton {' "$notif_root/NotificationPopup.qml" \
+  && grep -Fq 'Components.DismissButton {' "$notif_root/HeadsUpCard.qml" \
   && grep -Fq 'Components.DismissButton {' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'number: model.groupChildrenCount' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'expanded: delegate.position === 0' "$notif_root/FullRepresentation.qml" \
@@ -1814,8 +1814,9 @@ grep -Fq 'DelegateCard {' "$notif_root/delegates/DelegatePopup.qml" \
   && grep -Fq 'fullRep.orderNewestFirst(shadeModel, historyModel);' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'fullRep.orderNewestFirst(silentShade, silentModel);' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'readonly property bool shadeOpen: plasmoidItem ? plasmoidItem.expanded : false' "$notif_root/global/Globals.qml" \
-  && grep -Fq 'popup.visible = visible && !globals.shadeOpen;' "$notif_root/global/Globals.qml" \
-  && grep -Fq 'modelInterface.dismissClicked();' "$notif_root/global/Globals.qml" \
+  && grep -Fq 'shadeOpen: globals.shadeOpen' "$notif_root/global/Globals.qml" \
+  && grep -Fq 'if (shadeOpen || isSnoozed(entry)) {' "$notif_root/HeadsUpWindow.qml" \
+  && grep -Fq 'mi.dismissClicked();' "$notif_root/HeadsUpWindow.qml" \
   && grep -Fq 'Layout.maximumWidth: implicitWidth' "$notif_root/components/JobItem.qml" \
   && grep -Fq 'visible: !!modelInterface.jobDetails?.hasDetails' "$notif_root/components/JobItem.qml" \
   && grep -Fq 'msgstr "Открыть папку"' "$package_root/data/shell/po/kernora-notifications.ru.po" \
@@ -1830,6 +1831,18 @@ grep -Fq 'Components.FooterButton {' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'msgstr "Вы прочитали все уведомления"' "$package_root/data/shell/po/kernora-notifications.ru.po" \
   && grep -Fq 'Files: data/notifications/kernora/components/AospGlyph.qml' "$package_root/debian/copyright" \
   || fail "the notification shade footer and empty state are not like Android 17"
+grep -Fq 'LayerShell.Window.layer: LayerShell.Window.LayerOverlay' "$notif_root/HeadsUpWindow.qml" \
+  && grep -Fq 'WindowInputMask {}' "$notif_root/HeadsUpWindow.qml" \
+  && grep -Fq 'onTriggered: hun.handoffSettled = true' "$notif_root/HeadsUpWindow.qml" \
+  && grep -Fq 'Globals.headsUp.shadeLocator = fullRep.locate;' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'readonly property bool headsUpLayout: handoff && !Globals.headsUp.handoffSettled' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'if (!fullRep.opening) {' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'model.expired = true;' "$notif_root/global/Globals.qml" \
+  && grep -Fq 'easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]' "$notif_root/delegates/DelegateCard.qml" \
+  && grep -Fq 'Files: data/notifications/kernora/HeadsUpCard.qml data/notifications/kernora/HeadsUpWindow.qml' "$package_root/debian/copyright" \
+  && grep -Fq 'qml6-module-org-kde-layershell' "$package_root/debian/control" \
+  && [ ! -e "$notif_root/NotificationPopup.qml" ] \
+  || fail "heads-up notifications do not move into the shade like Android 17"
 grep -Fq 'role: "titleSmallEmphasized"' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'topPadding: list.count > 0 ? 2 + 16 : 0' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'onClicked: fullRep.clearAll(true)' "$notif_root/FullRepresentation.qml" \

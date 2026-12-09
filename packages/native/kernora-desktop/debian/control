@@ -20,6 +20,7 @@ Depends:
  plasma-workspace,
  qml6-module-org-kde-desktop,
  qml6-module-org-kde-kirigami,
+ qml6-module-org-kde-layershell,
  qml6-module-org-kde-ksysguard,
  ksystemstats,
  qml6-module-qtquick-effects,

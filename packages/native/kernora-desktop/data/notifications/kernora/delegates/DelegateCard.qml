@@ -20,6 +20,7 @@ BaseDelegate {
     property bool headsUp: false
     property bool showIcon: true
     property bool expanded: false
+    property bool morphReady: false
 
     readonly property bool isJob: modelInterface.notificationType === NotificationManager.Notifications.JobType
     readonly property bool hasUrls: (modelInterface.urls || []).length > 0
@@ -31,7 +32,7 @@ BaseDelegate {
 
     readonly property real collapsedTopWidth: width - 56 - (hasImage ? 100 : 44)
     readonly property bool titleTruncated: collapsedTop.implicitWidth > collapsedTopWidth + 0.5
-    readonly property bool expandable: (hasBodyText && collapsedText.truncated) || titleTruncated || (!headsUp && hasActions)
+    readonly property bool expandable: (hasBodyText && collapsedText.truncated) || titleTruncated || (hasActions && (!headsUp || hasTitle))
     readonly property bool effectiveExpanded: expanded && expandable
     readonly property bool secondLine: hasBodyText || hasFooter
     readonly property bool showActions: hasActions && (headsUp || effectiveExpanded)
@@ -47,7 +48,8 @@ BaseDelegate {
     icon: rightIcon
     footer: footerLoader.item
 
-    implicitHeight: {
+    readonly property bool morphing: Math.abs(implicitHeight - targetHeight) > 0.5
+    readonly property real targetHeight: {
         if (showActions) {
             return actionsY + actions.implicitHeight - 10;
         }
@@ -55,6 +57,39 @@ BaseDelegate {
             return footerY + footerLoader.height;
         }
         return effectiveExpanded ? expandedContentBottom : baseHeight;
+    }
+    implicitHeight: targetHeight
+
+    component MorphFade: Behavior {
+        id: fade
+        enabled: card.morphReady
+        SequentialAnimation {
+            PauseAnimation {
+                duration: fade.targetValue > 0.5 ? Math.round(180 * M3.motionScale) : 0
+            }
+            NumberAnimation {
+                duration: Math.round(180 * M3.motionScale)
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: fade.targetValue > 0.5 ? [0.4, 0, 1, 1, 1, 1] : [0, 0, 0.8, 1, 1, 1]
+            }
+        }
+    }
+
+    component MorphMove: Behavior {
+        enabled: card.morphReady
+        NumberAnimation {
+            duration: Math.round(360 * M3.motionScale)
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+        }
+    }
+
+    MorphMove on implicitHeight {}
+
+    Timer {
+        interval: 64
+        running: true
+        onTriggered: card.morphReady = true
     }
 
     function toggleExpanded() {
@@ -71,7 +106,9 @@ BaseDelegate {
 
     Components.AppBadge {
         id: badge
-        visible: card.showIcon
+        opacity: card.showIcon ? 1 : 0
+        visible: opacity > 0
+        MorphFade on opacity {}
         modelInterface: card.modelInterface
     }
 
@@ -84,6 +121,7 @@ BaseDelegate {
         visible: opacity > 0
         modelInterface: card.modelInterface
         title: summary.text
+        MorphFade on opacity {}
     }
 
     MText {
@@ -94,6 +132,7 @@ BaseDelegate {
         height: 20
         opacity: card.effectiveExpanded ? 0 : 1
         visible: card.hasBodyText && opacity > 0
+        MorphFade on opacity {}
         role: "bodyMedium"
         color: M3.surfaceContent
         linkColor: M3.primary
@@ -111,6 +150,7 @@ BaseDelegate {
         width: card.width - 56 - (card.hasImage ? 100 : 44)
         opacity: card.effectiveExpanded ? 1 : 0
         visible: opacity > 0
+        MorphFade on opacity {}
         header: true
         modelInterface: card.modelInterface
         title: summary.text
@@ -122,7 +162,9 @@ BaseDelegate {
         y: 22
         width: card.width - 56 - (card.hasImage ? 100 : 0)
         maximumLineCount: 2
-        visible: card.effectiveExpanded && text !== ""
+        opacity: card.effectiveExpanded ? 1 : 0
+        visible: opacity > 0 && text !== ""
+        MorphFade on opacity {}
         modelInterface: card.modelInterface
     }
 
@@ -135,7 +177,9 @@ BaseDelegate {
                 ? Math.min(bodyLabel.implicitHeight, 20 * card.modelInterface.maximumLineCount)
                 : bodyLabel.implicitHeight
         clip: true
-        visible: card.effectiveExpanded && card.hasBodyText
+        opacity: card.effectiveExpanded ? 1 : 0
+        visible: opacity > 0 && card.hasBodyText
+        MorphFade on opacity {}
 
         Components.Body {
             id: bodyLabel
@@ -157,6 +201,7 @@ BaseDelegate {
     Components.ExpandButton {
         anchors.right: parent.right
         y: !card.effectiveExpanded && !card.secondLine ? 11 : 0
+        MorphMove on y {}
         visible: card.expandable
         expanded: card.effectiveExpanded
         onClicked: card.toggleExpanded()
@@ -166,6 +211,7 @@ BaseDelegate {
         id: footerLoader
         x: 56
         y: card.footerY
+        MorphMove on y {}
         width: card.width - 56
         modelInterface: card.modelInterface
         iconContainerItem: rightIcon
@@ -175,10 +221,13 @@ BaseDelegate {
         id: actions
         x: -16
         y: card.actionsY
+        MorphMove on y {}
         width: card.width + 32
         indent: 56
         replyInset: 16
-        visible: card.showActions
+        opacity: card.showActions ? 1 : 0
+        visible: opacity > 0
+        MorphFade on opacity {}
         modelInterface: card.modelInterface
     }
 

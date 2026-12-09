@@ -369,6 +369,10 @@ grep -Fq 'notificationappicon.cpp notificationappicon.h' "$package_root/src/shel
   && grep -Fq 'if (!service || service->noDisplay() || service->icon().isEmpty()) {' "$package_root/src/shell/notificationappicon.cpp" \
   && grep -Fq 'QStringLiteral("original") : QStringLiteral("default");' "$package_root/src/shell/notificationappicon.cpp" \
   || fail "notifications do not show app icons like Android 17"
+grep -Fq 'windowinputmask.cpp windowinputmask.h' "$package_root/src/shell/CMakeLists.txt" \
+  && grep -Fq 'm_window->setMask(QRegion(rect));' "$package_root/src/shell/windowinputmask.cpp" \
+  && grep -Fq 'Q_PROPERTY(QRectF rect READ rect WRITE setRect NOTIFY rectChanged)' "$package_root/src/shell/windowinputmask.h" \
+  || fail "heads-up notifications block clicks outside the card"
 grep -Fq 'KConfigGroup corners(kwin, QStringLiteral("Round-Corners"));' "$package_root/src/system/appearance.cpp" \
   && grep -Fq 'corners.writeEntry("OutlineThickness", enable ? 1 : 0);' "$package_root/src/system/appearance.cpp" \
   && grep -Fq 'QStringLiteral("kwin4_effect_shapecorners")' "$package_root/src/system/appearance.cpp" \
