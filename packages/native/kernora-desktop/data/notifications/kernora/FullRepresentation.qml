@@ -486,6 +486,39 @@ PlasmaExtras.Representation {
                 }
             }
 
+            property int gutsGroupRow: -1
+            property real gutsGroupChildren: 0
+            property real gutsGroupGaps: 0
+            property real gutsGroupFold: 1
+            Behavior on gutsGroupFold {
+                NumberAnimation {
+                    duration: Math.round(360 * M3.motionScale)
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                }
+            }
+
+            function foldGroup(position, row) {
+                let sum = 0;
+                const last = groupEnd(position);
+                for (let k = position + 1; k <= last; ++k) {
+                    const item = itemAtIndex(k);
+                    sum += item ? item.implicitHeight : 0;
+                }
+                gutsGroupChildren = sum;
+                gutsGroupGaps = (last - position) * spacing;
+                gutsGroupRow = row;
+                gutsGroupFold = 0;
+            }
+
+            function groupEnd(position) {
+                let last = position;
+                while (last + 1 < shadeModel.items.count && shadeModel.items.get(last + 1).model.isInGroup) {
+                    ++last;
+                }
+                return last;
+            }
+
             function setGroupExpanded(row, expanded) {
                 var rowIdx = historyModel.index(row, 0);
                 var persistentRowIdx = historyModel.makePersistentModelIndex(rowIdx);
@@ -776,7 +809,17 @@ PlasmaExtras.Representation {
                     readonly property bool handoff: !model.isGroup && Globals.headsUp.handoffId !== null
                                                     && model.notificationId === Globals.headsUp.handoffId
                     readonly property bool headsUpLayout: handoff && !Globals.headsUp.handoffSettled
-                    visible: !handoff || Globals.headsUp.handoffLanded
+                    readonly property bool folded: {
+                        list.count;
+                        return model.isInGroup && list.gutsGroupRow >= 0
+                            && historyModel.groupIndex(historyModel.index(index, 0)).row === list.gutsGroupRow;
+                    }
+                    readonly property real fold: folded ? list.gutsGroupFold : 1
+                    z: model.isGroup && gutsShown ? 2 : 1
+                    readonly property bool lastInList: position === list.count - 1
+                        || (model.isGroup && gutsShown && list.groupEnd(position) === list.count - 1)
+                    height: implicitHeight * fold
+                    visible: (!handoff || Globals.headsUp.handoffLanded) && fold > 0
 
                     HoverHandler {
                         id: cardHover
@@ -896,7 +939,7 @@ PlasmaExtras.Representation {
                     }
 
                     property real reveal: 1
-                    clip: reveal < 1 || gutsShown || (delegateLoader.item !== null && delegateLoader.item.morphing === true)
+                    clip: reveal < 1 || fold < 1 || (!model.isGroup && (gutsShown || (delegateLoader.item !== null && delegateLoader.item.morphing === true)))
 
                     ParallelAnimation {
                         id: appearAnim
@@ -938,7 +981,7 @@ PlasmaExtras.Representation {
                         color: M3.surfaceContainerHigh
                         topLeftRadius: delegate.position === 0 ? delegate.outerRadius : delegate.innerRadius
                         topRightRadius: topLeftRadius
-                        bottomLeftRadius: delegate.position === list.count - 1 ? delegate.outerRadius : delegate.innerRadius
+                        bottomLeftRadius: delegate.lastInList ? delegate.outerRadius : delegate.innerRadius
                         bottomRightRadius: bottomLeftRadius
                     }
 
@@ -1081,6 +1124,24 @@ PlasmaExtras.Representation {
 
                                 implicitHeight: targetHeight
 
+                                onGutsOpenChanged: {
+                                    if (gutsOpen) {
+                                        list.foldGroup(delegate.position, delegate.index);
+                                    } else if (list.gutsGroupRow === delegate.index) {
+                                        list.gutsGroupFold = 1;
+                                    }
+                                }
+                                onGutsShownChanged: {
+                                    if (!gutsShown && list.gutsGroupRow === delegate.index) {
+                                        list.gutsGroupRow = -1;
+                                    }
+                                }
+                                Component.onDestruction: {
+                                    if (list.gutsGroupRow === delegate.index) {
+                                        list.gutsGroupRow = -1;
+                                    }
+                                }
+
                                 Behavior on implicitHeight {
                                     enabled: groupHeader.morphReady
                                     NumberAnimation {
@@ -1140,15 +1201,22 @@ PlasmaExtras.Representation {
                                     onConfigureClicked: Globals.configureApp(model.desktopEntry || "", model.notifyRcName || "")
                                 }
 
-                                Components.NotificationGuts {
-                                    id: groupGuts
+                                Item {
                                     x: -16
                                     y: -16
                                     z: 10
                                     width: groupHeader.width + 32
-                                    topRadius: delegate.position === 0 ? delegate.outerRadius : delegate.innerRadius
-                                    bottomRadius: delegate.position === list.count - 1 ? delegate.outerRadius : delegate.innerRadius
-                                    modelInterface: groupHeaderInterface
+                                    height: delegate.height + (list.gutsGroupRow === delegate.index ? list.gutsGroupGaps + list.gutsGroupChildren * list.gutsGroupFold : 0)
+                                    clip: groupGuts.shown
+
+                                    Components.NotificationGuts {
+                                        id: groupGuts
+                                        width: parent.width
+                                        cover: parent.height
+                                        topRadius: delegate.position === 0 ? delegate.outerRadius : delegate.innerRadius
+                                        bottomRadius: delegate.lastInList ? delegate.outerRadius : delegate.innerRadius
+                                        modelInterface: groupHeaderInterface
+                                    }
                                 }
                             }
                         }

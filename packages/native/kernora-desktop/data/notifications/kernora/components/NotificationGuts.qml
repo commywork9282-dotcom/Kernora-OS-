@@ -24,6 +24,8 @@ Item {
     property bool pendingApply: false
     property bool pendingDismiss: false
     property real revealRadius: 0
+    property real cover: 0
+    readonly property real coverHeight: Math.max(implicitHeight, cover)
     property point center: Qt.point(0, 0)
 
     readonly property bool animating: openAnim.running || closeAnim.running
@@ -58,7 +60,7 @@ Item {
     }
 
     function radiusFrom(point) {
-        return Math.hypot(Math.max(width - point.x, point.x), Math.max(implicitHeight - point.y, point.y));
+        return Math.hypot(Math.max(width - point.x, point.x), Math.max(coverHeight - point.y, point.y));
     }
 
     function show(x, y) {
@@ -86,16 +88,16 @@ Item {
             const point = button.mapToItem(guts, button.width / 2, button.height / 2);
             center = Qt.point(point.x, point.y);
         } else {
-            center = Qt.point(width / 2, implicitHeight / 2);
-        }
-        open = false;
-        if (Globals.blocker.guts === guts) {
-            Globals.blocker.close();
+            center = Qt.point(width / 2, coverHeight / 2);
         }
         openAnim.stop();
         closeAnim.from = radiusFrom(center);
         closeAnim.to = 0;
         closeAnim.restart();
+        open = false;
+        if (Globals.blocker.guts === guts) {
+            Globals.blocker.close();
+        }
         if (Globals.activeGuts === guts) {
             Globals.activeGuts = null;
         }
@@ -152,7 +154,7 @@ Item {
     Item {
         id: revealMask
         width: guts.width
-        height: guts.implicitHeight
+        height: guts.coverHeight
         visible: false
         layer.enabled: guts.animating
 
@@ -170,7 +172,7 @@ Item {
     Item {
         id: frame
         width: guts.width
-        height: guts.implicitHeight
+        height: guts.coverHeight
         layer.enabled: guts.animating
         layer.effect: MultiEffect {
             maskEnabled: true
