@@ -1039,7 +1039,7 @@ PlasmaExtras.Representation {
                 width: ListView.view.width
                 visible: fullRep.bar && root.silentRows > 0
                 height: visible ? implicitHeight : 0
-                topPadding: list.count > 0 ? 2 + 16 : 0
+                topPadding: list.count > 0 ? 19.5 : 0
                 spacing: 2
 
                 onYChanged: {
@@ -1078,7 +1078,7 @@ PlasmaExtras.Representation {
                     }
 
                     width: parent.width
-                    height: 48
+                    height: 45
                     opacity: fullRep.silentHeaderFading ? 0 : 1
 
                     Behavior on opacity {
@@ -1101,7 +1101,7 @@ PlasmaExtras.Representation {
                             rightMargin: silentClear.visible ? 0 : 16
                             verticalCenter: parent.verticalCenter
                         }
-                        role: "titleSmallEmphasized"
+                        role: "bodyMedium"
                         color: M3.surfaceContent
                         text: i18nd("kernora-notifications", "Silent")
                     }

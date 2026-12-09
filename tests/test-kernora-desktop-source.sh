@@ -1894,8 +1894,8 @@ grep -Fq 'readonly property real stiffness: 380' "$notif_root/PhysicsMove.qml" \
   && grep -Fq 'yMove.shift(Math.max(0, oldY) - y);' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'Files: data/notifications/kernora/PhysicsMove.qml' "$package_root/debian/copyright" \
   || fail "notifications do not move on Android 17 springs or leave the shade like Android 17"
-grep -Fq 'role: "titleSmallEmphasized"' "$notif_root/FullRepresentation.qml" \
-  && grep -Fq 'topPadding: list.count > 0 ? 2 + 16 : 0' "$notif_root/FullRepresentation.qml" \
+grep -Fq 'role: "bodyMedium"' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'topPadding: list.count > 0 ? 19.5 : 0' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'onClicked: fullRep.clearAll(true)' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'onClicked: fullRep.clearAll(false)' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'step = Math.max(30, step - 5);' "$notif_root/FullRepresentation.qml" \
