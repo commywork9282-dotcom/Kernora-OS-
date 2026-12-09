@@ -1836,13 +1836,21 @@ grep -Fq 'LayerShell.Window.layer: LayerShell.Window.LayerOverlay' "$notif_root/
   && grep -Fq 'onTriggered: hun.handoffSettled = true' "$notif_root/HeadsUpWindow.qml" \
   && grep -Fq 'Globals.headsUp.shadeLocator = fullRep.locate;' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'readonly property bool headsUpLayout: handoff && !Globals.headsUp.handoffSettled' "$notif_root/FullRepresentation.qml" \
-  && grep -Fq 'if (!fullRep.opening) {' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'if (fullRep.opening) {' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'model.expired = true;' "$notif_root/global/Globals.qml" \
   && grep -Fq 'easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]' "$notif_root/delegates/DelegateCard.qml" \
   && grep -Fq 'Files: data/notifications/kernora/HeadsUpCard.qml data/notifications/kernora/HeadsUpWindow.qml' "$package_root/debian/copyright" \
   && grep -Fq 'qml6-module-org-kde-layershell' "$package_root/debian/control" \
   && [ ! -e "$notif_root/NotificationPopup.qml" ] \
   || fail "heads-up notifications do not move into the shade like Android 17"
+grep -Fq 'readonly property var translationMultipliers: [0.04, 0.12, 0.5, 0.12, 0.04]' "$notif_root/MagneticSwipe.qml" \
+  && grep -Fq 'readonly property var roundnessMultipliers: [0.5, 0.7, 0.9, 1.0, 0.9, 0.7, 0.5]' "$notif_root/MagneticSwipe.qml" \
+  && grep -Fq 'readonly property real detachThreshold: 72' "$notif_root/MagneticSwipe.qml" \
+  && grep -Fq 'readonly property real attachThreshold: 56' "$notif_root/MagneticSwipe.qml" \
+  && grep -Fq 'magnet: shadeMagnet' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'grabPermissions: PointerHandler.CanTakeOverFromAnything' "$notif_root/DraggableDelegate.qml" \
+  && grep -Fq 'Files: data/notifications/kernora/MagneticSwipe.qml data/notifications/kernora/DraggableDelegate.qml' "$package_root/debian/copyright" \
+  || fail "notifications do not swipe away with magnetic neighbours like Android 17"
 grep -Fq 'role: "titleSmallEmphasized"' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'topPadding: list.count > 0 ? 2 + 16 : 0' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'onClicked: fullRep.clearAll(true)' "$notif_root/FullRepresentation.qml" \

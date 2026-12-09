@@ -519,6 +519,104 @@ PlasmaExtras.Representation {
                 return last;
             }
 
+            MagneticSwipe {
+                id: shadeMagnet
+                findTargets: lead => list.magnetTargets(lead)
+                onDismissed: closer => {
+                    if (closer) {
+                        historyModel.close(historyModel.index(closer.index, 0));
+                    }
+                }
+            }
+
+            function magnetUnit(from, to) {
+                const items = [];
+                for (let p = from; p <= to; ++p) {
+                    const item = itemAtIndex(p);
+                    if (item) {
+                        items.push(item);
+                    }
+                }
+                const head = shadeModel.items.get(from).model;
+                return {
+                    items: items,
+                    closer: itemAtIndex(from),
+                    dismissible: Boolean(head.isGroup || head.closable),
+                    listener: true
+                };
+            }
+
+            function magnetTargets(lead) {
+                const count = shadeModel.items.count;
+                const pos = lead.position;
+                if (pos < 0 || pos >= count) {
+                    return null;
+                }
+                const data = p => shadeModel.items.get(p).model;
+                let header = -1;
+                if (data(pos).isInGroup) {
+                    header = pos;
+                    while (header > 0 && data(header).isInGroup) {
+                        --header;
+                    }
+                    if (!data(header).isGroup) {
+                        header = -1;
+                    }
+                }
+                const container = [];
+                let center = -1;
+                let headerUnit = null;
+                if (header >= 0 && data(header).isGroupExpanded) {
+                    headerUnit = magnetUnit(header, header);
+                    headerUnit.listener = false;
+                    for (let p = header + 1; p <= groupEnd(header); ++p) {
+                        if (p === pos) {
+                            center = container.length;
+                        }
+                        container.push(magnetUnit(p, p));
+                    }
+                } else {
+                    let p = 0;
+                    while (p < count) {
+                        const end = data(p).isGroup ? groupEnd(p) : p;
+                        if (pos >= p && pos <= end) {
+                            center = container.length;
+                        }
+                        container.push(magnetUnit(p, end));
+                        p = end + 1;
+                    }
+                }
+                if (center < 0) {
+                    return null;
+                }
+                const targets = [null, null, null, container[center], null, null, null];
+                for (let d = 1; d <= 3; ++d) {
+                    const above = container[center - d];
+                    if (above) {
+                        above.listener = 3 - d > 0;
+                        targets[3 - d] = above;
+                    }
+                    const below = container[center + d];
+                    if (below) {
+                        below.listener = 3 + d < 6;
+                        targets[3 + d] = below;
+                    }
+                }
+                if (headerUnit) {
+                    for (let i = 3; i >= 0; --i) {
+                        if (targets[i] === null) {
+                            targets[i] = headerUnit;
+                            break;
+                        }
+                    }
+                }
+                return targets;
+            }
+
+            function flyGroup(position) {
+                shadeMagnet.fly(magnetUnit(position, groupEnd(position)), width, 200, true);
+            }
+
             property bool groupMotion: false
             Timer {
                 id: groupMotionTimer
@@ -811,6 +909,7 @@ PlasmaExtras.Representation {
                     id: delegate
                     width: ListView.view.width
                     opacity: 0
+                    magnet: shadeMagnet
 
                     required property int index
                     required property var model
@@ -863,11 +962,11 @@ PlasmaExtras.Representation {
 
                     Components.DismissButton {
                         x: delegate.width - width
-                        shown: cardHover.hovered && !fullRep.clearing && !delegate.gutsShown
+                        shown: cardHover.hovered && !fullRep.clearing && !delegate.gutsShown && !delegate.swiping
                         visible: opacity > 0 && Boolean(delegate.model.isGroup || delegate.model.closable)
                         onClicked: {
                             if (delegate.model.isGroup) {
-                                historyModel.close(historyModel.index(delegate.index, 0));
+                                list.flyGroup(delegate.position);
                             } else {
                                 delegate.close();
                             }
@@ -921,7 +1020,7 @@ PlasmaExtras.Representation {
                             id: transl
                         },
                         Translate {
-                            x: delegate.clearProgress * (delegate.width + 4)
+                            x: delegate.clearProgress * (delegate.width + 4) + delegate.swipeX
                         }
                     ]
                     NumberAnimation {
@@ -1031,7 +1130,7 @@ PlasmaExtras.Representation {
                         }
                     }
 
-                    draggable: !model.isGroup && model.type != NotificationManager.Notifications.JobType && !gutsShown
+                    draggable: !gutsShown && !fullRep.clearing
 
                     readonly property real outerRadius: M3.cornerCard
                     readonly property real innerRadius: M3.cornerCardInner
@@ -1042,9 +1141,9 @@ PlasmaExtras.Representation {
                     background: Rectangle {
                         height: delegate.height * delegate.reveal
                         color: M3.surfaceContainerHigh
-                        topLeftRadius: delegate.position === 0 ? delegate.outerRadius : delegate.innerRadius
+                        topLeftRadius: Math.max(delegate.position === 0 ? delegate.outerRadius : delegate.innerRadius, delegate.swipeTop * delegate.outerRadius)
                         topRightRadius: topLeftRadius
-                        bottomLeftRadius: delegate.lastInList ? delegate.outerRadius : delegate.innerRadius
+                        bottomLeftRadius: Math.max(delegate.lastInList ? delegate.outerRadius : delegate.innerRadius, delegate.swipeBottom * delegate.outerRadius)
                         bottomRightRadius: bottomLeftRadius
                     }
 
@@ -1053,7 +1152,7 @@ PlasmaExtras.Representation {
                     contentItem: Loader {
                         id: delegateLoader
 
-                        opacity: delegate.contentAppear * (1 - Math.min(1, delegate.clearProgress * (delegate.width + 4) / Math.max(1, delegate.width) / 0.6))
+                        opacity: delegate.contentAppear * delegate.swipeFade * (1 - Math.min(1, delegate.clearProgress * (delegate.width + 4) / Math.max(1, delegate.width) / 0.6))
 
                         transform: Translate {
                             y: -(1 - delegate.reveal) * delegate.height

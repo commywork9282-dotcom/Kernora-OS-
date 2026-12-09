@@ -171,6 +171,16 @@ Comment: The heads-up notification placement, its appear and disappear
  AvalancheController, StackStateAnimator, ActivatableNotificationView,
  ExpandableNotificationRow and the heads_up dimensions).
 
+Files: data/notifications/kernora/MagneticSwipe.qml data/notifications/kernora/DraggableDelegate.qml
+Copyright: 2014-2026 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The shade swipe to dismiss, the magnetic pull of the neighbouring
+ notifications, their corner rounding, the detach and attach points and the
+ dismiss and snap back rules are ported from AOSP SystemUI (SwipeHelper,
+ NotificationSwipeHelper, MagneticNotificationRowManagerImpl,
+ NotificationTargetsHelper and Roundable).
+
 Files: data/notifications/kernora/components/NotificationGuts.qml data/notifications/kernora/components/GutsButton.qml
 Copyright: 2017-2026 The Android Open Source Project
            2026 Kernora Developers
