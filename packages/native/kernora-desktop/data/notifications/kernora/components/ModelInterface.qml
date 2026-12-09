@@ -24,6 +24,7 @@ QtObject {
 
     property var applicationIconSource
     property string desktopEntry
+    property string notifyRcName
     property string applicationName
     property string originName
 

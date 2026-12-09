@@ -7,7 +7,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Controls as QQC2
 import org.kde.notificationmanager as NotificationManager
 import org.kernora.m3
 import org.kernora.ui
@@ -23,6 +22,7 @@ SettingsPage {
     NotificationManager.Settings {
         id: settings
         live: true
+        onSettingsChanged: page.revision += 1
     }
 
     property int revision: 0
@@ -38,15 +38,16 @@ SettingsPage {
         return result.sort((a, b) => a.name.localeCompare(b.name));
     }
 
-    function has(entry: string, flag: int): bool {
+    readonly property int allFlags: NotificationManager.Settings.ShowPopups | NotificationManager.Settings.ShowInHistory | NotificationManager.Settings.ShowBadges
+
+    function allowed(entry: string): bool {
         page.revision;
-        return (settings.applicationBehavior(entry) & flag) !== 0;
+        return (settings.applicationBehavior(entry) & (NotificationManager.Settings.ShowPopups | NotificationManager.Settings.ShowInHistory)) !== 0;
     }
 
-    function setFlag(entry: string, flag: int, on: bool): void {
-        let behavior = settings.applicationBehavior(entry);
-        behavior = on ? (behavior | flag) : (behavior & ~flag);
-        settings.setApplicationBehavior(entry, behavior);
+    function setAllowed(entry: string, on: bool): void {
+        const behavior = settings.applicationBehavior(entry);
+        settings.setApplicationBehavior(entry, on ? (behavior | allFlags) : (behavior & ~allFlags));
         settings.save();
         revision += 1;
     }
@@ -67,15 +68,32 @@ SettingsPage {
                 id: appRow
                 required property var modelData
                 title: modelData.name
-                subtitle: page.has(modelData.entry, NotificationManager.Settings.ShowPopups) ? i18n("Pop-ups allowed") : i18n("Only in the history")
                 leading: Component {
                     AppIcon {
                         name: appRow.modelData.icon
                     }
                 }
-                checkable: true
-                checked: page.has(modelData.entry, NotificationManager.Settings.ShowPopups)
-                onToggled: on => page.setFlag(modelData.entry, NotificationManager.Settings.ShowPopups, on)
+                trailing: Component {
+                    Row {
+                        spacing: 16
+
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 1
+                            height: 32
+                            color: M3.outlineVariant
+                        }
+
+                        MSwitch {
+                            anchors.verticalCenter: parent.verticalCenter
+                            Binding on checked {
+                                value: page.allowed(appRow.modelData.entry)
+                            }
+                            onToggled: page.setAllowed(appRow.modelData.entry, checked)
+                        }
+                    }
+                }
+                onClicked: page.open("AppNotificationPage.qml", { entry: modelData.entry })
             }
         }
     }

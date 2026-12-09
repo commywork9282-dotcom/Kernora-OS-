@@ -262,6 +262,7 @@ Item {
                 y: -slot.visTop
                 acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                 preventStealing: axis !== ""
+                pressAndHoldInterval: 400
                 cursorShape: slot.iface && slot.iface.hasDefaultAction ? Qt.PointingHandCursor : Qt.ArrowCursor
 
                 property point origin
@@ -410,6 +411,14 @@ Item {
                     samples = [];
                 }
 
+                onPressAndHold: mouse => {
+                    if (mouse.button !== Qt.LeftButton || axis !== "" || slot.leaving || !slot.iface || !loader.item) {
+                        mouse.accepted = false;
+                        return;
+                    }
+                    loader.item.openMenu(mouse.x - 16, mouse.y - 16);
+                }
+
                 onClicked: mouse => {
                     if (axis !== "" || slot.leaving || !slot.iface) {
                         return;
@@ -451,7 +460,7 @@ Item {
             id: dismiss
             x: card.width - width
             y: slot.visTop
-            shown: hover.hovered && !slot.leaving
+            shown: hover.hovered && !slot.leaving && !slot.menuOpen
             visible: opacity > 0 && Boolean(slot.iface && slot.iface.closable)
             onClicked: slot.iface.closeClicked()
         }

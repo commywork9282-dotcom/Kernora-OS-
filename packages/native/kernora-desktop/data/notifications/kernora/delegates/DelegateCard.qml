@@ -8,11 +8,11 @@
 import QtQuick
 
 import org.kde.notificationmanager as NotificationManager
-import org.kde.plasma.extras as PlasmaExtras
 
 import org.kernora.m3
 
 import "../components" as Components
+import "../global"
 
 BaseDelegate {
     id: card
@@ -21,6 +21,11 @@ BaseDelegate {
     property bool showIcon: true
     property bool expanded: false
     property bool morphReady: false
+    property real gutsTopRadius: M3.cornerCard
+    property real gutsBottomRadius: M3.cornerCard
+    readonly property bool gutsOpen: guts.open
+    readonly property bool gutsShown: guts.shown
+    cardMenuOpen: guts.shown
 
     readonly property bool conversation: modelInterface.conversation
     readonly property bool isJob: modelInterface.notificationType === NotificationManager.Notifications.JobType
@@ -51,6 +56,9 @@ BaseDelegate {
 
     readonly property bool morphing: Math.abs(implicitHeight - targetHeight) > 0.5
     readonly property real targetHeight: {
+        if (guts.open) {
+            return guts.implicitHeight - 32;
+        }
         if (showActions) {
             return actionsY + actions.implicitHeight - 10;
         }
@@ -98,11 +106,12 @@ BaseDelegate {
     }
 
     function openMenu(x, y) {
-        if (!modelInterface.configurable && !modelInterface.dismissable) {
-            return false;
-        }
-        cardMenu.open(x, y);
+        guts.show(x + 16, y + 16);
         return true;
+    }
+
+    function closeGuts() {
+        guts.hide(null);
     }
 
     Components.AppBadge {
@@ -241,25 +250,14 @@ BaseDelegate {
         modelInterface: card.modelInterface
     }
 
-    PlasmaExtras.Menu {
-        id: cardMenu
-        visualParent: card
-        onStatusChanged: card.cardMenuOpen = status === PlasmaExtras.Menu.Open
-
-        PlasmaExtras.MenuItem {
-            visible: card.modelInterface.configurable
-            icon: "configure"
-            text: card.modelInterface.configureActionLabel || i18nd("kernora-notifications", "Notification settings")
-            onClicked: card.modelInterface.configureClicked()
-        }
-
-        PlasmaExtras.MenuItem {
-            visible: card.modelInterface.dismissable
-            icon: card.modelInterface.dismissed ? "window-restore" : "window-minimize"
-            text: card.modelInterface.dismissed
-                ? i18ndc("plasma_applet_org.kde.plasma.notifications", "Opposite of minimize", "Restore")
-                : i18nd("plasma_applet_org.kde.plasma.notifications", "Minimize")
-            onClicked: card.modelInterface.dismissClicked()
-        }
+    Components.NotificationGuts {
+        id: guts
+        x: -16
+        y: -16
+        z: 10
+        width: card.width + 32
+        topRadius: card.gutsTopRadius
+        bottomRadius: card.gutsBottomRadius
+        modelInterface: card.modelInterface
     }
 }

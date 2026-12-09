@@ -4402,3 +4402,27 @@ msgstr "Не показывать значки уведомлений"
 
 msgid "status bar icons top all priority silent none dot"
 msgstr "строка состояния значки сверху все важные беззвучные нет точка"
+
+msgid "All %1 notifications"
+msgstr "%1: все уведомления"
+
+msgid "You haven't allowed notifications from this app"
+msgstr "Уведомления от этого приложения отключены"
+
+msgid "Allow interruptions"
+msgstr "Разрешить оповещения"
+
+msgid "Let the app make sound, vibrate, and/or pop notifications on screen"
+msgstr "Включить звуковой сигнал, вибрацию, а также показывать уведомления поверх других приложений"
+
+msgid "Override Do Not Disturb"
+msgstr "Уведомления в режиме «Не беспокоить»"
+
+msgid "Let these notifications continue to interrupt when Do Not Disturb is on"
+msgstr "Разрешить эти уведомления даже в режиме «Не беспокоить»"
+
+msgid "App settings"
+msgstr "Настройки приложения"
+
+msgid "Allow notification dot"
+msgstr "Показывать значок уведомления"

@@ -75,8 +75,10 @@ Item {
         showJobs: settings.jobsInNotifications
         sortMode: NotificationManager.Notifications.SortByDate
         groupMode: NotificationManager.Notifications.GroupApplicationsFlat
-        blacklistedDesktopEntries: settings.historyBlacklistedApplications
-        blacklistedNotifyRcNames: settings.historyBlacklistedServices
+        blacklistedDesktopEntries: root.mode === "all" ? settings.historyBlacklistedApplications
+            : Array.from(settings.historyBlacklistedApplications).concat(Array.from(settings.popupBlacklistedApplications))
+        blacklistedNotifyRcNames: root.mode === "all" ? settings.historyBlacklistedServices
+            : Array.from(settings.historyBlacklistedServices).concat(Array.from(settings.popupBlacklistedServices))
         urgencies: root.mode === "all"
             ? NotificationManager.Notifications.CriticalUrgency | NotificationManager.Notifications.NormalUrgency | NotificationManager.Notifications.LowUrgency
             : NotificationManager.Notifications.CriticalUrgency | NotificationManager.Notifications.NormalUrgency

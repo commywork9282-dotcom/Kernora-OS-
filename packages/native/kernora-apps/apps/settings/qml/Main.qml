@@ -148,6 +148,11 @@ AppWindow {
                 stayHidden = true;
                 return;
             }
+            const appNotifications = /^(app|service)-notifications:(.+)$/.exec(name);
+            if (appNotifications) {
+                openCategory("notifications", "AppNotificationPage.qml", appNotifications[1] === "app" ? { entry: appNotifications[2] } : { service: appNotifications[2] });
+                return;
+            }
             const target = catalog.resolve(name);
             if (target) {
                 openCategory(target.category, target.page || "", {});

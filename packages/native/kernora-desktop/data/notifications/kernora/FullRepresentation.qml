@@ -34,7 +34,7 @@ PlasmaExtras.Representation {
 
     readonly property bool bar: Plasmoid.location === PlasmaCore.Types.TopEdge
     readonly property int fittedHeight: (header ? header.implicitHeight : 0)
-        + (list.count > 0 || silentModel.count > 0 ? list.contentHeight + 8 : (emptyLoader.item ? emptyLoader.item.implicitHeight : 136) + 8)
+        + (list.count > 0 || root.silentRows > 0 ? list.contentHeight + 8 : (emptyLoader.item ? emptyLoader.item.implicitHeight : 136) + 8)
         + (footer ? footer.implicitHeight : 0)
     readonly property int dndMorningHour: 6
     readonly property int dndEveningHour: 20
@@ -52,6 +52,28 @@ PlasmaExtras.Representation {
     collapseMarginsHint: true
 
     Keys.onDownPressed: list.forceActiveFocus(Qt.TabFocusReason);
+
+    Item {
+        id: gutsWatcher
+        parent: fullRep
+        anchors.fill: parent
+        z: 1000
+
+        PointHandler {
+            acceptedButtons: Qt.AllButtons
+            onActiveChanged: {
+                const guts = Globals.activeGuts;
+                if (!active || !guts) {
+                    return;
+                }
+                const inside = guts.Window.window === gutsWatcher.Window.window
+                    && guts.contains(guts.mapFromItem(gutsWatcher, point.position.x, point.position.y));
+                if (!inside) {
+                    guts.hide(null);
+                }
+            }
+        }
+    }
 
     Connections {
         target: root
@@ -306,7 +328,7 @@ PlasmaExtras.Representation {
         }
         clearing = true;
         clearingSilentOnly = silentOnly;
-        closeAfterClear = !silentOnly || !root.clearableIn(historyModel, historyModel.count);
+        closeAfterClear = !silentOnly || !root.clearableIn(historyModel, root.historyRows);
         silentHeaderFading = true;
         const cards = cardsToClear(silentOnly);
         let step = 60;
@@ -499,7 +521,7 @@ PlasmaExtras.Representation {
 
             footer: Column {
                 width: ListView.view.width
-                visible: fullRep.bar && silentModel.count > 0
+                visible: fullRep.bar && root.silentRows > 0
                 height: visible ? implicitHeight : 0
                 topPadding: list.count > 0 ? 2 + 16 : 0
                 spacing: 2
@@ -508,8 +530,7 @@ PlasmaExtras.Representation {
                     id: silentHeader
 
                     readonly property bool clearable: {
-                        silentModel.count;
-                        for (let row = 0; row < silentModel.count; ++row) {
+                        for (let row = 0; row < root.silentRows; ++row) {
                             if (silentModel.data(silentModel.index(row, 0), NotificationManager.Notifications.ClosableRole)) {
                                 return true;
                             }
@@ -635,10 +656,11 @@ PlasmaExtras.Representation {
 
                         width: list.width
                         height: silentDelegate.implicitHeight + 32
+                        clip: silentDelegate.gutsShown || silentDelegate.morphing
                         color: M3.surfaceContainerHigh
                         topLeftRadius: position === 0 ? M3.cornerCard : M3.cornerCardInner
                         topRightRadius: topLeftRadius
-                        bottomLeftRadius: position === silentModel.count - 1 ? M3.cornerCard : M3.cornerCardInner
+                        bottomLeftRadius: position === root.silentRows - 1 ? M3.cornerCard : M3.cornerCardInner
                         bottomRightRadius: bottomLeftRadius
 
                         HoverHandler {
@@ -647,6 +669,11 @@ PlasmaExtras.Representation {
 
                         TapHandler {
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            longPressThreshold: 0.4
+                            onLongPressed: {
+                                const pos = silentDelegate.mapFromItem(silentCard, point.position.x, point.position.y);
+                                silentDelegate.openMenu(pos.x, pos.y);
+                            }
                             onTapped: (eventPoint, button) => {
                                 if (button === Qt.RightButton) {
                                     const pos = silentDelegate.mapFromItem(silentCard, eventPoint.position.x, eventPoint.position.y);
@@ -659,6 +686,8 @@ PlasmaExtras.Representation {
 
                         Delegates.DelegateHistory {
                             id: silentDelegate
+                            gutsTopRadius: silentCard.topLeftRadius
+                            gutsBottomRadius: silentCard.bottomLeftRadius
                             opacity: 1 - Math.min(1, silentCard.clearProgress * (silentCard.width + 4) / Math.max(1, silentCard.width) / 0.6)
                             anchors {
                                 left: parent.left
@@ -675,6 +704,7 @@ PlasmaExtras.Representation {
                                 applicationName: silentCard.model.applicationName
                                 applicationIconSource: silentCard.model.applicationIconName
                                 desktopEntry: silentCard.model.desktopEntry || ""
+                                notifyRcName: silentCard.model.notifyRcName || ""
                                 originName: silentCard.model.originName || ""
                                 time: silentCard.model.updated || silentCard.model.created
                                 configurable: silentCard.model.configurable
@@ -695,7 +725,7 @@ PlasmaExtras.Representation {
                                     }
                                 }
                                 onCloseClicked: silentModel.close(silentModel.index(silentCard.index, 0))
-                                onConfigureClicked: silentModel.configure(silentModel.index(silentCard.index, 0))
+                                onConfigureClicked: Globals.configureApp(silentCard.model.desktopEntry || "", silentCard.model.notifyRcName || "")
                                 onActionInvoked: actionName => silentModel.invokeAction(silentModel.index(silentCard.index, 0), actionName)
                                 onOpenUrl: url => Qt.openUrlExternally(url)
                             }
@@ -703,7 +733,7 @@ PlasmaExtras.Representation {
 
                         Components.DismissButton {
                             x: parent.width - width
-                            shown: silentHover.hovered && !fullRep.clearing
+                            shown: silentHover.hovered && !fullRep.clearing && !silentDelegate.gutsShown
                             visible: opacity > 0 && Boolean(silentCard.model.closable)
                             onClicked: silentModel.close(silentModel.index(silentCard.index, 0))
                         }
@@ -752,15 +782,23 @@ PlasmaExtras.Representation {
                         id: cardHover
                     }
 
+                    readonly property bool gutsShown: delegateLoader.item !== null && delegateLoader.item.gutsShown === true
+
+                    function openGuts(position) {
+                        const card = delegateLoader.item;
+                        if (card && card.openMenu) {
+                            const pos = card.mapFromItem(delegate, position.x, position.y);
+                            card.openMenu(pos.x, pos.y);
+                        }
+                    }
+
                     TapHandler {
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        longPressThreshold: 0.4
+                        onLongPressed: delegate.openGuts(point.position)
                         onTapped: (eventPoint, button) => {
-                            const card = delegateLoader.item;
                             if (button === Qt.RightButton) {
-                                if (card && card.openMenu) {
-                                    const pos = card.mapFromItem(delegate, eventPoint.position.x, eventPoint.position.y);
-                                    card.openMenu(pos.x, pos.y);
-                                }
+                                delegate.openGuts(eventPoint.position);
                             } else if (model.isGroup) {
                                 list.setGroupExpanded(delegate.index, !model.isGroupExpanded);
                             } else if (model.hasDefaultAction) {
@@ -772,7 +810,7 @@ PlasmaExtras.Representation {
 
                     Components.DismissButton {
                         x: delegate.width - width
-                        shown: cardHover.hovered && !fullRep.clearing
+                        shown: cardHover.hovered && !fullRep.clearing && !delegate.gutsShown
                         visible: opacity > 0 && Boolean(delegate.model.isGroup || delegate.model.closable)
                         onClicked: {
                             if (delegate.model.isGroup) {
@@ -858,7 +896,7 @@ PlasmaExtras.Representation {
                     }
 
                     property real reveal: 1
-                    clip: reveal < 1 || (delegateLoader.item !== null && delegateLoader.item.morphing === true)
+                    clip: reveal < 1 || gutsShown || (delegateLoader.item !== null && delegateLoader.item.morphing === true)
 
                     ParallelAnimation {
                         id: appearAnim
@@ -887,7 +925,7 @@ PlasmaExtras.Representation {
                         }
                     }
 
-                    draggable: !model.isGroup && model.type != NotificationManager.Notifications.JobType
+                    draggable: !model.isGroup && model.type != NotificationManager.Notifications.JobType && !gutsShown
 
                     readonly property real outerRadius: M3.cornerCard
                     readonly property real innerRadius: M3.cornerCardInner
@@ -935,6 +973,7 @@ PlasmaExtras.Representation {
                             applicationName: model.applicationName
                             applicationIconSource: model.applicationIconName
                             desktopEntry: model.desktopEntry || ""
+                            notifyRcName: model.notifyRcName || ""
                             originName: model.originName || ""
 
                             time: model.updated || model.created
@@ -993,7 +1032,7 @@ PlasmaExtras.Representation {
                                 model.dismissed = false;
                                 root.closePlasmoid();
                             }
-                            onConfigureClicked: historyModel.configure(historyModel.index(index, 0))
+                            onConfigureClicked: Globals.configureApp(model.desktopEntry || "", model.notifyRcName || "")
 
                             onActionInvoked: {
                                 if (actionName === "default") {
@@ -1032,7 +1071,30 @@ PlasmaExtras.Representation {
                         Component {
                             id: groupDelegate
                             Item {
-                                implicitHeight: 40
+                                id: groupHeader
+
+                                readonly property bool gutsOpen: groupGuts.open
+                                readonly property bool gutsShown: groupGuts.shown
+                                readonly property bool morphing: Math.abs(implicitHeight - targetHeight) > 0.5
+                                readonly property real targetHeight: groupGuts.open ? groupGuts.implicitHeight - 32 : 40
+                                property bool morphReady: false
+
+                                implicitHeight: targetHeight
+
+                                Behavior on implicitHeight {
+                                    enabled: groupHeader.morphReady
+                                    NumberAnimation {
+                                        duration: Math.round(360 * M3.motionScale)
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                                    }
+                                }
+
+                                Timer {
+                                    interval: 64
+                                    running: true
+                                    onTriggered: groupHeader.morphReady = true
+                                }
 
                                 Components.AppBadge {
                                     id: groupBadge
@@ -1041,7 +1103,7 @@ PlasmaExtras.Representation {
 
                                 Components.TopLine {
                                     x: 56
-                                    anchors.verticalCenter: parent.verticalCenter
+                                    y: 20 - height / 2
                                     width: parent.width - 56 - (groupExpand.visible ? groupExpand.width + 18 : 0)
                                     header: true
                                     modelInterface: groupHeaderInterface
@@ -1050,28 +1112,15 @@ PlasmaExtras.Representation {
                                 Components.ExpandButton {
                                     id: groupExpand
                                     anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
+                                    y: 20 - height / 2
                                     number: model.groupChildrenCount || 0
                                     expanded: model.isGroupExpanded
                                     onClicked: list.setGroupExpanded(delegate.index, !model.isGroupExpanded)
                                 }
 
                                 function openMenu(x, y) {
-                                    if (!model.configurable) {
-                                        return false;
-                                    }
-                                    groupMenu.open(x, y);
+                                    groupGuts.show(x + 16, y + 16);
                                     return true;
-                                }
-
-                                PlasmaExtras.Menu {
-                                    id: groupMenu
-                                    visualParent: groupBadge
-                                    PlasmaExtras.MenuItem {
-                                        icon: "configure"
-                                        text: i18nd("kernora-notifications", "Notification settings")
-                                        onClicked: historyModel.configure(historyModel.index(delegate.index, 0))
-                                    }
                                 }
 
                                 Components.ModelInterface {
@@ -1080,11 +1129,26 @@ PlasmaExtras.Representation {
                                     applicationName: model.applicationName
                                     applicationIconSource: model.applicationIconName
                                     desktopEntry: model.desktopEntry || ""
+                                    notifyRcName: model.notifyRcName || ""
                                     originName: model.originName || ""
                                     iconName: model.iconName || ""
                                     time: model.updated || model.created
                                     configurable: model.configurable
-                                    closable: model.closable
+                                    closable: true
+
+                                    onCloseClicked: historyModel.close(historyModel.index(delegate.index, 0))
+                                    onConfigureClicked: Globals.configureApp(model.desktopEntry || "", model.notifyRcName || "")
+                                }
+
+                                Components.NotificationGuts {
+                                    id: groupGuts
+                                    x: -16
+                                    y: -16
+                                    z: 10
+                                    width: groupHeader.width + 32
+                                    topRadius: delegate.position === 0 ? delegate.outerRadius : delegate.innerRadius
+                                    bottomRadius: delegate.position === list.count - 1 ? delegate.outerRadius : delegate.innerRadius
+                                    modelInterface: groupHeaderInterface
                                 }
                             }
                         }
@@ -1092,6 +1156,8 @@ PlasmaExtras.Representation {
                             id: notificationDelegate
                             Delegates.DelegateHistory {
                                 modelInterface: delegateLoader.modelInterface
+                                gutsTopRadius: delegate.position === 0 ? delegate.outerRadius : delegate.innerRadius
+                                gutsBottomRadius: delegate.position === list.count - 1 ? delegate.outerRadius : delegate.innerRadius
                                 headsUp: delegate.headsUpLayout
                                 expanded: delegate.position === 0 && !delegate.headsUpLayout
                             }
@@ -1100,6 +1166,8 @@ PlasmaExtras.Representation {
                             id: notificationGroupedDelegate
                             Delegates.DelegateHistoryGrouped {
                                 modelInterface: delegateLoader.modelInterface
+                                gutsTopRadius: delegate.position === 0 ? delegate.outerRadius : delegate.innerRadius
+                                gutsBottomRadius: delegate.position === list.count - 1 ? delegate.outerRadius : delegate.innerRadius
                                 headsUp: delegate.headsUpLayout
                                 showIcon: delegate.headsUpLayout
                             }
@@ -1114,7 +1182,7 @@ PlasmaExtras.Representation {
                 y: 0
                 width: list.width
 
-                active: list.count === 0 && !(fullRep.bar && silentModel.count > 0)
+                active: list.count === 0 && !(fullRep.bar && root.silentRows > 0)
                 visible: active
                 asynchronous: true
 

@@ -59,3 +59,33 @@ msgstr "История уведомлений"
 
 msgid "Clear all notifications."
 msgstr "Удалить все уведомления"
+
+msgid "More settings"
+msgstr "Другие настройки"
+
+msgid "These notifications can't be modified."
+msgstr "Эти уведомления нельзя изменить."
+
+msgid "Default"
+msgstr "По умолчанию"
+
+msgid "May ring or vibrate based on device settings"
+msgstr "Звонок или вибрация в зависимости от настроек устройства"
+
+msgid "No sound or vibration"
+msgstr "Без звука и вибрации"
+
+msgid "Turn off"
+msgstr "Отключить"
+
+msgid "Apply"
+msgstr "Применить"
+
+msgid "Done"
+msgstr "Готово"
+
+msgid "See more"
+msgstr "Ещё"
+
+msgid "All %1 notifications"
+msgstr "%1: все уведомления"

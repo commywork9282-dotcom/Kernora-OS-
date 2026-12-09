@@ -151,6 +151,7 @@ PlasmoidItem {
 
     NotificationManager.Settings {
         id: notificationSettings
+        onSettingsChanged: lockPublish.restart()
     }
 
     Connections {
@@ -170,8 +171,8 @@ PlasmoidItem {
         sortMode: NotificationManager.Notifications.SortByDate
         groupMode: NotificationManager.Notifications.GroupApplicationsFlat
         groupLimit: 2
-        blacklistedDesktopEntries: notificationSettings.historyBlacklistedApplications
-        blacklistedNotifyRcNames: notificationSettings.historyBlacklistedServices
+        blacklistedDesktopEntries: Array.from(notificationSettings.historyBlacklistedApplications).concat(Array.from(notificationSettings.popupBlacklistedApplications))
+        blacklistedNotifyRcNames: Array.from(notificationSettings.historyBlacklistedServices).concat(Array.from(notificationSettings.popupBlacklistedServices))
         urgencies: {
             var urgencies = NotificationManager.Notifications.CriticalUrgency
                           | NotificationManager.Notifications.NormalUrgency;
@@ -186,6 +187,11 @@ PlasmoidItem {
                 closePlasmoid();
             }
         }
+        onRowsInserted: root.historyRows = rowCount()
+        onRowsRemoved: root.historyRows = rowCount()
+        onModelReset: root.historyRows = rowCount()
+        onLayoutChanged: root.historyRows = rowCount()
+        Component.onCompleted: root.historyRows = rowCount()
     }
 
     NotificationManager.Notifications {
@@ -224,7 +230,9 @@ PlasmoidItem {
                     summary: String(value(NotificationManager.Notifications.SummaryRole) || ""),
                     body: String(value(NotificationManager.Notifications.BodyRole) || "").replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">"),
                     time: new Date(value(NotificationManager.Notifications.CreatedRole)).getTime() || 0,
-                    silent: value(NotificationManager.Notifications.UrgencyRole) === NotificationManager.Notifications.LowUrgency,
+                    silent: value(NotificationManager.Notifications.UrgencyRole) === NotificationManager.Notifications.LowUrgency
+                            || notificationSettings.popupBlacklistedApplications.includes(value(NotificationManager.Notifications.DesktopEntryRole) || "")
+                            || notificationSettings.popupBlacklistedServices.includes(value(NotificationManager.Notifications.NotifyRcNameRole) || ""),
                     read: value(NotificationManager.Notifications.ReadRole) === true
                 });
             }
@@ -263,8 +271,19 @@ PlasmoidItem {
         groupMode: NotificationManager.Notifications.GroupDisabled
         blacklistedDesktopEntries: notificationSettings.historyBlacklistedApplications
         blacklistedNotifyRcNames: notificationSettings.historyBlacklistedServices
+        whitelistedDesktopEntries: notificationSettings.popupBlacklistedApplications
+        whitelistedNotifyRcNames: notificationSettings.popupBlacklistedServices
         urgencies: NotificationManager.Notifications.LowUrgency
+        onCountChanged: root.silentRows = rowCount()
+        onRowsInserted: root.silentRows = rowCount()
+        onRowsRemoved: root.silentRows = rowCount()
+        onModelReset: root.silentRows = rowCount()
+        onLayoutChanged: root.silentRows = rowCount()
+        Component.onCompleted: root.silentRows = rowCount()
     }
+
+    property int historyRows: 0
+    property int silentRows: 0
 
     Notifications.JobAggregator {
         id: jobAggregator
@@ -274,15 +293,15 @@ PlasmoidItem {
             showDismissed: historyModel.showDismissed
             showJobs: historyModel.showJobs
             showNotifications: false
-            blacklistedDesktopEntries: historyModel.blacklistedDesktopEntries
-            blacklistedNotifyRcNames: historyModel.blacklistedNotifyRcNames
+            blacklistedDesktopEntries: notificationSettings.historyBlacklistedApplications
+            blacklistedNotifyRcNames: notificationSettings.historyBlacklistedServices
             urgencies: historyModel.urgencies
         }
     }
 
     readonly property bool hasClearable: {
         historyModel.activeJobsCount;
-        return clearableIn(historyModel, historyModel.count) || clearableIn(silentModel, silentModel.count);
+        return clearableIn(historyModel, root.historyRows) || clearableIn(silentModel, root.silentRows);
     }
 
     function clearableIn(model, count) {

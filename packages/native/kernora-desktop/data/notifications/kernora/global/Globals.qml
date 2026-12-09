@@ -14,6 +14,7 @@ import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasma5support 2.0 as P5Support
 import org.kde.kquickcontrolsaddons 2.0
 import org.kde.kirigami 2.11 as Kirigami
+import org.kde.kcmutils as KCMUtils
 
 import org.kde.notificationmanager as NotificationManager
 import org.kde.taskmanager 0.1 as TaskManager
@@ -99,6 +100,7 @@ QtObject {
     readonly property bool shadeOpen: plasmoidItem ? plasmoidItem.expanded : false
 
     property int popupWidth: 360
+    property QtObject activeGuts: null
 
     readonly property var headsUpScreen: {
         const window = visualParent ? visualParent.Window.window : null;
@@ -114,6 +116,23 @@ QtObject {
                 globals.plasmoidItem.expanded = true;
             }
         }
+    }
+
+    property BlockerDialog blocker: BlockerDialog {
+        screen: globals.headsUpScreen
+        settings: globals.notificationSettings
+        bottomInset: {
+            const containment = globals.plasmoid ? globals.plasmoid.containment : null;
+            if (!containment) {
+                return 0;
+            }
+            const rect = containment.availableScreenRect;
+            return Math.max(0, containment.screenGeometry.height - rect.y - rect.height);
+        }
+    }
+
+    function showBlocker(guts) {
+        blocker.present(guts);
     }
 
     Component.onCompleted: checkInhibition()
@@ -177,6 +196,19 @@ QtObject {
         globals.plasmoidItems = newPlasmoidItems;
         globals.plasmoidItem = newPlasmoidItems[0];
         globals.plasmoid = globals.plasmoidItem.plasmoid;
+    }
+
+    function configureApp(desktopEntry, notifyRcName) {
+        if (desktopEntry) {
+            KCMUtils.KCMLauncher.openSystemSettings("app-notifications:" + desktopEntry);
+        } else if (notifyRcName) {
+            KCMUtils.KCMLauncher.openSystemSettings("service-notifications:" + notifyRcName);
+        } else {
+            KCMUtils.KCMLauncher.openSystemSettings("kcm_notifications");
+        }
+        if (plasmoidItem) {
+            plasmoidItem.expanded = false;
+        }
     }
 
     function checkInhibition() {
@@ -288,6 +320,7 @@ QtObject {
                 applicationName: model.applicationName
                 applicationIconSource: model.applicationIconName
                 desktopEntry: model.desktopEntry || ""
+                notifyRcName: model.notifyRcName || ""
                 originName: model.originName || ""
 
                 time: model.updated || model.created
@@ -331,7 +364,10 @@ QtObject {
                 onBodyClicked: globals.headsUp.tap(entry)
                 onCloseClicked: popupNotificationsModel.close(popupNotificationsModel.index(index, 0))
                 onDismissClicked: model.dismissed = true
-                onConfigureClicked: popupNotificationsModel.configure(popupNotificationsModel.index(index, 0))
+                onConfigureClicked: {
+                    globals.configureApp(model.desktopEntry || "", model.notifyRcName || "");
+                    globals.headsUp.release(entry);
+                }
                 onDefaultActionInvoked: {
                     if (defaultActionFallbackWindowIdx) {
                         if (!defaultActionFallbackWindowIdx.valid) {

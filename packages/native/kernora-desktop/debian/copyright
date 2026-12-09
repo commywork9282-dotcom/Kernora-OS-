@@ -171,6 +171,25 @@ Comment: The heads-up notification placement, its appear and disappear
  AvalancheController, StackStateAnimator, ActivatableNotificationView,
  ExpandableNotificationRow and the heads_up dimensions).
 
+Files: data/notifications/kernora/components/NotificationGuts.qml data/notifications/kernora/components/GutsButton.qml
+Copyright: 2017-2026 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The notification settings panel shown on long press, its Default and
+ Silent choices, buttons, vector paths and circular reveal are ported from
+ AOSP SystemUI (notification_2025_info, NotificationInfo, NotificationGuts,
+ NotificationGutsManager, qs_dialog_btn_*, ic_settings,
+ ic_notifications_alert and ic_notifications_silence).
+
+Files: data/notifications/kernora/BlockerDialog.qml
+Copyright: 2019-2026 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The "All app notifications" sheet behind Turn off, its layout, dim
+ and window motion are ported from AOSP SystemUI (notif_half_shelf,
+ ChannelEditorDialogController, ChannelEditorListView, input_method_enter
+ and input_method_exit).
+
 Files: data/shell/m3/MShortcutPopup.qml data/shell/launcher/contents/ui/DrawerTile.qml
 Copyright: 2016 The Android Open Source Project
            2026 Kernora Developers
