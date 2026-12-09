@@ -437,7 +437,7 @@ PlasmaExtras.Representation {
         }
         background: null
         focus: true
-        T.ScrollBar.vertical.policy: fullRep.bar && fullRep.fittedHeight <= 560 ? T.ScrollBar.AlwaysOff : T.ScrollBar.AsNeeded
+        T.ScrollBar.vertical.policy: T.ScrollBar.AlwaysOff
 
         contentItem: ListView {
             id: list

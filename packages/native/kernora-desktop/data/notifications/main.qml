@@ -58,56 +58,8 @@ PlasmoidItem {
 
     Plasmoid.status: effectiveStatus
 
-    toolTipSubText: {
-        var lines = [];
-
-        if (jobAggregator.count > 0) {
-            let description = i18np("%1 running job", "%1 running jobs", jobAggregator.count);
-
-            if (jobAggregator.summary) {
-                if (jobAggregator.percentage > 0) {
-                    description = i18nc("Job title (percentage)", "%1 (%2%)", jobAggregator.summary, jobAggregator.percentage);
-                } else {
-                    description = jobAggregator.summary;
-                }
-            } else if (jobAggregator.percentage > 0) {
-                description = i18np("%1 running job (%2%)", "%1 running jobs (%2%)", jobAggregator.count, jobAggregator.percentage);
-            }
-
-            lines.push(description);
-        }
-
-        if (!NotificationManager.Server.valid) {
-            lines.push(i18n("Notification service not available"));
-        } else {
-            var actualUnread = historyModel.unreadNotificationsCount - Globals.popupNotificationsModel.activeNotificationsCount;
-            if (actualUnread > 0) {
-                lines.push(i18np("%1 unread notification", "%1 unread notifications", actualUnread));
-            }
-
-            if (Globals.inhibited) {
-                var inhibitedUntil = notificationSettings.notificationsInhibitedUntil
-                var inhibitedUntilTime = inhibitedUntil.getTime();
-                var inhibitedUntilValid = !isNaN(inhibitedUntilTime);
-                var dateNow = Date.now();
-
-                if (inhibitedUntilValid && inhibitedUntilTime - dateNow > 0
-                        && inhibitedUntilTime - dateNow < 100 * 24 * 60 * 60 * 1000 ) {
-                        lines.push(i18n("Do not disturb until %1; middle-click to exit now",
-                                     KCoreAddons.Format.formatRelativeDateTime(inhibitedUntil, Locale.ShortFormat)));
-                } else {
-                    lines.push(i18n("Do not disturb mode active; middle-click to exit"));
-                }
-            } else {
-                if (lines.length === 0) {
-                    lines.push(i18n("No unread notifications"));
-                }
-                lines.push(i18n("Middle-click to enter do not disturb mode"));
-            }
-        }
-
-        return lines.join("\n");
-    }
+    toolTipMainText: ""
+    toolTipSubText: ""
 
     Plasmoid.icon: {
         let iconName;
