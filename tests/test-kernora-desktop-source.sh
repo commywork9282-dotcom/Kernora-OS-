@@ -1841,7 +1841,12 @@ grep -Fq 'DelegateCard {' "$notif_root/delegates/DelegatePopup.qml" \
   && grep -Fq 'number: delegate.groupCount' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'expanded: delegate.position === 0' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'NotificationManager.Notifications.IsInGroupRole' "$notif_root/FullRepresentation.qml" \
-  && grep -Fq 'blocks.sort((a, b) => (b.colorized ? 1 : 0) - (a.colorized ? 1 : 0) || (b.promoted ? 1 : 0) - (a.promoted ? 1 : 0) || (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || newer(a, b));' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'blocks.sort((a, b) => (b.colorized ? 1 : 0) - (a.colorized ? 1 : 0) || (b.promoted ? 1 : 0) - (a.promoted ? 1 : 0) || (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || stable(a, b));' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'function blockKey(source, row): string {' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'const held = root.expanded ? view.heldOrder : null;' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'block.children.sort(stable);' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'view.heldOrder = root.expanded ? order : null;' "$notif_root/FullRepresentation.qml" \
+  && [ "$(grep -Fc 'property var heldOrder: null' "$notif_root/FullRepresentation.qml")" -eq 2 ] \
   && grep -Fq 'fullRep.orderNewestFirst(shadeModel, historyModel);' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'fullRep.orderNewestFirst(silentShade, silentModel);' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'readonly property bool shadeOpen: plasmoidItem ? plasmoidItem.expanded : false' "$notif_root/global/Globals.qml" \

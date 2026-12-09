@@ -253,6 +253,15 @@ PlasmaExtras.Representation {
         return String(source.data(source.index(row, 0), NotificationManager.Notifications.CategoryRole) || "");
     }
 
+    function blockKey(source, row): string {
+        const index = source.index(row, 0);
+        if (source.data(index, NotificationManager.Notifications.IsGroupRole)) {
+            return "g" + (source.data(index, NotificationManager.Notifications.DesktopEntryRole) || source.data(index, NotificationManager.Notifications.ApplicationNameRole) || "")
+                + "|" + (source.data(index, NotificationManager.Notifications.OriginNameRole) || "");
+        }
+        return "n" + source.data(index, NotificationManager.Notifications.IdRole);
+    }
+
     function stamp(source, row): real {
         const index = source.index(row, 0);
         const updated = category(source, row).startsWith("x-kernora.timer.") ? null : source.data(index, NotificationManager.Notifications.UpdatedRole);
@@ -304,12 +313,16 @@ PlasmaExtras.Representation {
         }
         let promotedGroup = -1;
         let pruned = -1;
+        const held = root.expanded ? view.heldOrder : null;
+        const known = item => held !== null && held[item.key] !== undefined;
         const newer = (a, b) => b.stamp - a.stamp || b.row - a.row;
+        const stable = (a, b) => (known(a) ? 1 : 0) - (known(b) ? 1 : 0) || (known(a) ? held[a.key] - held[b.key] : newer(a, b));
         const blocks = [];
         let row = 0;
         while (row < source.count) {
             const block = {
                 row: row,
+                key: blockKey(source, row),
                 stamp: stamp(source, row),
                 critical: source.data(source.index(row, 0), NotificationManager.Notifications.UrgencyRole) === NotificationManager.Notifications.CriticalUrgency,
                 colorized: !source.data(source.index(row, 0), NotificationManager.Notifications.IsGroupRole) && category(source, row) === "x-kernora.timer.expired",
@@ -318,9 +331,9 @@ PlasmaExtras.Representation {
             ++row;
             let promoted = false;
             while (row < source.count && source.data(source.index(row, 0), NotificationManager.Notifications.IsInGroupRole)) {
-                const child = { row: row, stamp: stamp(source, row) };
+                const child = { row: row, key: blockKey(source, row), stamp: stamp(source, row) };
                 if (hunId !== null && source.data(source.index(row, 0), NotificationManager.Notifications.IdRole) === hunId) {
-                    blocks.push({ row: row, stamp: child.stamp, critical: false, colorized: false, promoted: true, children: [] });
+                    blocks.push({ row: row, key: child.key, stamp: child.stamp, critical: false, colorized: false, promoted: true, children: [] });
                     promoted = true;
                     ++row;
                     continue;
@@ -330,7 +343,7 @@ PlasmaExtras.Representation {
                 block.critical = block.critical || source.data(source.index(row, 0), NotificationManager.Notifications.UrgencyRole) === NotificationManager.Notifications.CriticalUrgency;
                 ++row;
             }
-            block.children.sort(newer);
+            block.children.sort(stable);
             if (promoted) {
                 promotedGroup = block.row;
                 if ((source.data(source.index(block.row, 0), NotificationManager.Notifications.GroupChildrenCountRole) || 0) < 3) {
@@ -340,14 +353,18 @@ PlasmaExtras.Representation {
             block.open = Boolean(source.data(source.index(block.row, 0), NotificationManager.Notifications.IsGroupExpandedRole));
             blocks.push(block);
         }
-        blocks.sort((a, b) => (b.colorized ? 1 : 0) - (a.colorized ? 1 : 0) || (b.promoted ? 1 : 0) - (a.promoted ? 1 : 0) || (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || newer(a, b));
+        blocks.sort((a, b) => (b.colorized ? 1 : 0) - (a.colorized ? 1 : 0) || (b.promoted ? 1 : 0) - (a.promoted ? 1 : 0) || (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || stable(a, b));
         const rows = [];
+        const order = {};
         for (const block of blocks) {
             rows.push(block.row);
+            order[block.key] = rows.length;
             for (const child of block.children) {
                 rows.push(child.row);
+                order[child.key] = rows.length;
             }
         }
+        view.heldOrder = root.expanded ? order : null;
         for (let position = 0; position < rows.length; ++position) {
             let current = position;
             while (current < items.count && items.get(current).model.index !== rows[position]) {
@@ -1137,7 +1154,18 @@ PlasmaExtras.Representation {
                     model: DelegateModel {
                         id: silentShade
 
+                        property var heldOrder: null
+
                         model: fullRep.bar && root.expanded ? silentModel : null
+
+                        readonly property Connections heldReset: Connections {
+                            target: root
+                            function onExpandedChanged() {
+                                if (!root.expanded) {
+                                    silentShade.heldOrder = null;
+                                }
+                            }
+                        }
 
                         readonly property Connections orderWatcher: Connections {
                             target: silentShade.items
@@ -1310,7 +1338,18 @@ PlasmaExtras.Representation {
             model: DelegateModel {
                 id: shadeModel
 
+                property var heldOrder: null
+
                 model: root.expanded ? historyModel : null
+
+                readonly property Connections heldReset: Connections {
+                    target: root
+                    function onExpandedChanged() {
+                        if (!root.expanded) {
+                            shadeModel.heldOrder = null;
+                        }
+                    }
+                }
 
                 function rowAt(position) {
                     return position >= 0 && position < items.count ? items.get(position).model.index : -1;
