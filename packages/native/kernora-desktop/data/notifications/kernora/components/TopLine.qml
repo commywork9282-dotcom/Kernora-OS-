@@ -7,6 +7,7 @@
 import QtQuick
 import QtQuick.Layouts
 
+import org.kde.kirigami as Kirigami
 import org.kde.notificationmanager as NotificationManager
 
 import org.kernora.m3
@@ -160,6 +161,19 @@ RowLayout {
                 text: modelData
             }
         }
+    }
+
+    Kirigami.Icon {
+        Layout.alignment: Qt.AlignBaseline
+        Layout.leftMargin: 5
+        Layout.preferredWidth: 14
+        Layout.preferredHeight: 14
+        baselineOffset: 12.7
+        visible: topLine.modelInterface.alertedRecently && topLine.modelInterface.showWhen
+        source: PixelGlyphs.alerted
+        isMask: true
+        roundToIconSize: false
+        color: topLine.modelInterface.headerColor
     }
 
     Item {

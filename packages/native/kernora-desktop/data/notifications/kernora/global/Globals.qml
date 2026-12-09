@@ -324,6 +324,7 @@ QtObject {
                 originName: model.originName || ""
 
                 time: model.updated || model.created
+                alertTime: model.updated || model.created
 
                 configurable: model.configurable
                 dismissable: model.type === NotificationManager.Notifications.JobType

@@ -96,7 +96,32 @@ QtObject {
     onChronometerTickingChanged: updateChronometer()
     onChronometerAnchorChanged: updateChronometer()
     onChronometerSecondsChanged: updateChronometer()
-    Component.onCompleted: updateChronometer()
+    Component.onCompleted: {
+        updateChronometer();
+        refreshAlerted();
+    }
+
+    property var alertTime
+    property bool alertedRecently: false
+    property Timer alertExpiry: Timer {
+        onTriggered: root.refreshAlerted()
+    }
+
+    function refreshAlerted() {
+        const at = alertTime instanceof Date && !isNaN(alertTime.getTime()) ? alertTime.getTime() : 0;
+        const left = at > 0 && timerState === "" && notificationType !== NotificationManager.Notifications.JobType ? at + 30000 - Date.now() : 0;
+        alertedRecently = left > 0;
+        if (left > 0) {
+            alertExpiry.interval = Math.ceil(left);
+            alertExpiry.restart();
+        } else {
+            alertExpiry.stop();
+        }
+    }
+
+    onAlertTimeChanged: refreshAlerted()
+    onTimerStateChanged: refreshAlerted()
+    onNotificationTypeChanged: refreshAlerted()
 
     property var urls: []
     property int urgency: NotificationManager.Notifications.NormalUrgency

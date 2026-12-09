@@ -1736,6 +1736,14 @@ grep -Fq 'groupLimit: 5' "$data_root/notifications/main.qml" \
   && grep -Fq 'x: index === 0 && !topLine.header ? 4 : 3' "$data_root/notifications/kernora/components/TopLine.qml" \
   && grep -Fq 'x: bullet.x + bullet.implicitWidth + 4' "$data_root/notifications/kernora/components/TopLine.qml" \
   || fail "notification groups are not like Android 17: 5 lines on top, 2 below, one card, heads-up child kept apart while the shade is open"
+grep -Fq 'const left = at > 0 && timerState === "" && notificationType !== NotificationManager.Notifications.JobType ? at + 30000 - Date.now() : 0;' "$data_root/notifications/kernora/components/ModelInterface.qml" \
+  && grep -Fq 'visible: topLine.modelInterface.alertedRecently && topLine.modelInterface.showWhen' "$data_root/notifications/kernora/components/TopLine.qml" \
+  && grep -Fq 'source: PixelGlyphs.alerted' "$data_root/notifications/kernora/components/TopLine.qml" \
+  && grep -Fq 'readonly property string alerted: base + "ic_notifications_alerted.svg"' "$data_root/shell/m3/PixelGlyphs.qml" \
+  && [ -s "$data_root/notification-glyphs/ic_notifications_alerted.svg" ] \
+  && [ "$(grep -Fc 'alertTime: Globals.inhibited ? null : (model.updated || model.created)' "$data_root/notifications/kernora/FullRepresentation.qml")" -eq 2 ] \
+  && grep -Fq 'alertTime: model.updated || model.created' "$data_root/notifications/kernora/global/Globals.qml" \
+  || fail "notifications lack the Android 17 recently alerted bell after the time"
 grep -Fq '"org.kernora.widget.photo#cookie9", "org.kernora.widget.photo#sunny",' "$data_root/folderview/HomeGrid.js" \
   && grep -Fq '"org.kernora.widget.photo#fill"] },' "$data_root/folderview/HomeGrid.js" \
   && grep -Fq '"org.kernora.widget.photo": "shape"' "$data_root/folderview/HomeGrid.js" \

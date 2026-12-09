@@ -1935,6 +1935,7 @@ PlasmaExtras.Representation {
                                     originName: model.originName || ""
 
                                     time: model.updated || model.created
+                                    alertTime: Globals.inhibited ? null : (model.updated || model.created)
 
                                     configurable: !inGroup && model.configurable
 
@@ -2125,6 +2126,7 @@ PlasmaExtras.Representation {
                                             originName: model.originName || ""
                                             iconName: model.iconName || ""
                                             time: model.updated || model.created
+                                            alertTime: Globals.inhibited ? null : (model.updated || model.created)
                                             configurable: model.configurable
                                             closable: true
 

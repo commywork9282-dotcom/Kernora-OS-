@@ -10,6 +10,7 @@ import QtQuick
 QtObject {
     readonly property string base: "file:///usr/share/kernora/notification-glyphs/"
     readonly property string bell: base + "ic_notifications.svg"
+    readonly property string alerted: base + "ic_notifications_alerted.svg"
 
     readonly property var system: ["kernora-updates", "kernora-devices", "kernora-clock"]
 
