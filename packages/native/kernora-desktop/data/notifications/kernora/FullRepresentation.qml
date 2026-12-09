@@ -519,7 +519,16 @@ PlasmaExtras.Representation {
                 return last;
             }
 
+            property bool groupMotion: false
+            Timer {
+                id: groupMotionTimer
+                interval: 250
+                onTriggered: list.groupMotion = false
+            }
+
             function setGroupExpanded(row, expanded) {
+                groupMotion = true;
+                groupMotionTimer.restart();
                 var rowIdx = historyModel.index(row, 0);
                 var persistentRowIdx = historyModel.makePersistentModelIndex(rowIdx);
                 var persistentGroupIdx = historyModel.makePersistentModelIndex(historyModel.groupIndex(rowIdx));
@@ -818,7 +827,8 @@ PlasmaExtras.Representation {
                     z: model.isGroup && gutsShown ? 2 : 1
                     readonly property bool lastInList: position === list.count - 1
                         || (model.isGroup && gutsShown && list.groupEnd(position) === list.count - 1)
-                    height: implicitHeight * fold
+                    property real grow: 1
+                    height: implicitHeight * fold * grow
                     visible: (!handoff || Globals.headsUp.handoffLanded) && fold > 0
 
                     HoverHandler {
@@ -925,11 +935,30 @@ PlasmaExtras.Representation {
                     }
 
                     ListView.onAdd: {
-                        if (!fullRep.opening) {
+                        if (fullRep.opening) {
+                            return;
+                        }
+                        if (list.groupMotion && model.isInGroup) {
+                            groupAnim.from = 0;
+                            groupAnim.to = 1;
+                            groupAnim.restart();
+                        } else {
                             appearAnim.restart();
                         }
                     }
+                    ListView.onRemove: {
+                        if (list.groupMotion && grow > 0) {
+                            ListView.delayRemove = true;
+                            groupAnim.from = grow;
+                            groupAnim.to = 0;
+                            groupAnim.restart();
+                        }
+                    }
                     Component.onCompleted: {
+                        if (list.groupMotion && model.isInGroup && !fullRep.opening) {
+                            grow = 0;
+                            contentAppear = 0;
+                        }
                         Qt.callLater(() => {
                             if (!appearAnim.running) {
                                 opacity = 1;
@@ -938,8 +967,42 @@ PlasmaExtras.Representation {
                         oldListCount = list.count;
                     }
 
+                    SequentialAnimation {
+                        id: groupAnim
+                        property real from: 0
+                        property real to: 1
+                        PropertyAction { target: delegate; property: "opacity"; value: 1 }
+                        ParallelAnimation {
+                            NumberAnimation {
+                                target: delegate
+                                property: "grow"
+                                from: groupAnim.from
+                                to: groupAnim.to
+                                duration: Math.round(360 * M3.motionScale)
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                            }
+                            NumberAnimation {
+                                target: delegate
+                                property: "contentAppear"
+                                from: groupAnim.from
+                                to: groupAnim.to
+                                duration: Math.round(360 * M3.motionScale)
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                            }
+                        }
+                        ScriptAction {
+                            script: {
+                                if (groupAnim.to === 0) {
+                                    delegate.ListView.delayRemove = false;
+                                }
+                            }
+                        }
+                    }
+
                     property real reveal: 1
-                    clip: reveal < 1 || fold < 1 || (!model.isGroup && (gutsShown || (delegateLoader.item !== null && delegateLoader.item.morphing === true)))
+                    clip: reveal < 1 || fold < 1 || grow < 1 || (!model.isGroup && (gutsShown || (delegateLoader.item !== null && delegateLoader.item.morphing === true)))
 
                     ParallelAnimation {
                         id: appearAnim
