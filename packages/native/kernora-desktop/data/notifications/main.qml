@@ -122,7 +122,7 @@ PlasmoidItem {
         showJobs: notificationSettings.jobsInNotifications
         sortMode: NotificationManager.Notifications.SortByDate
         groupMode: NotificationManager.Notifications.GroupApplicationsFlat
-        groupLimit: 2
+        groupLimit: 5
         blacklistedDesktopEntries: Array.from(notificationSettings.historyBlacklistedApplications).concat(Array.from(notificationSettings.popupBlacklistedApplications))
         blacklistedNotifyRcNames: Array.from(notificationSettings.historyBlacklistedServices).concat(Array.from(notificationSettings.popupBlacklistedServices))
         urgencies: {

@@ -6,6 +6,7 @@
 */
 
 import QtQuick
+import QtQuick.Layouts
 
 import org.kde.notificationmanager as NotificationManager
 
@@ -20,6 +21,7 @@ BaseDelegate {
     property bool headsUp: false
     property bool showIcon: true
     property bool expanded: false
+    property bool single: false
     property bool morphReady: false
     property real gutsTopRadius: M3.cornerCard
     property real gutsBottomRadius: M3.cornerCard
@@ -41,9 +43,10 @@ BaseDelegate {
     readonly property real collapsedTopWidth: width - 56 - (hasImage ? 100 : 44)
     readonly property bool titleTruncated: collapsedTop.implicitWidth > collapsedTopWidth + 0.5
     readonly property bool expandable: (hasBodyText && collapsedText.truncated) || titleTruncated || (hasActions && (!headsUp || hasTitle))
-    readonly property bool effectiveExpanded: expanded && expandable
+    readonly property bool effectiveExpanded: expanded && expandable && !single
     readonly property bool secondLine: hasBodyText || hasFooter
-    readonly property bool showActions: hasActions && (headsUp || effectiveExpanded || emphasized)
+    readonly property bool showActions: hasActions && !single && (headsUp || effectiveExpanded || emphasized)
+    readonly property real fullOpacity: single ? 0 : 1
 
     readonly property real baseHeight: hasBodyText && !timer ? 44 : 40
     readonly property real expandedContentBottom: hasBodyText ? bodyBox.y + bodyBox.height
@@ -61,6 +64,9 @@ BaseDelegate {
     readonly property real targetHeight: {
         if (guts.open) {
             return guts.implicitHeight - 32;
+        }
+        if (single) {
+            return 20;
         }
         if (showActions) {
             return actionsY + actions.implicitHeight - (emphasized ? 3 : 10);
@@ -119,14 +125,14 @@ BaseDelegate {
 
     Components.AppBadge {
         id: badge
-        opacity: card.showIcon && !card.conversation ? 1 : 0
+        opacity: card.showIcon && !card.conversation && !card.single ? 1 : 0
         visible: opacity > 0
         MorphFade on opacity {}
         modelInterface: card.modelInterface
     }
 
     Loader {
-        active: card.conversation
+        active: card.conversation && card.showIcon
         visible: active
         sourceComponent: Components.ConversationIcon {
             modelInterface: card.modelInterface
@@ -138,7 +144,7 @@ BaseDelegate {
         x: 56
         y: card.secondLine ? 0 : 10
         width: card.width - 56 - (card.hasImage ? 100 : card.expandable ? 44 : 0)
-        opacity: card.effectiveExpanded ? 0 : 1
+        opacity: card.effectiveExpanded ? 0 : card.fullOpacity
         visible: opacity > 0
         modelInterface: card.modelInterface
         title: summary.text
@@ -151,7 +157,7 @@ BaseDelegate {
         y: card.timer ? 20 : 22
         width: card.width - 56 - (card.hasImage ? 100 : 0)
         height: 20
-        opacity: card.effectiveExpanded ? 0 : 1
+        opacity: card.effectiveExpanded ? 0 : card.fullOpacity
         visible: card.hasBodyText && opacity > 0
         MorphFade on opacity {}
         role: "bodyMedium"
@@ -218,13 +224,17 @@ BaseDelegate {
         y: -4
         modelInterface: card.modelInterface
         suppressed: card.conversation || (card.showIcon && badge.showsPicture)
+        opacity: card.fullOpacity
+        MorphFade on opacity {}
     }
 
     Components.ExpandButton {
         anchors.right: parent.right
         y: !card.effectiveExpanded && (!card.secondLine || card.timer) ? 11 : 0
         MorphMove on y {}
-        visible: card.expandable
+        visible: card.expandable && opacity > 0
+        opacity: card.fullOpacity
+        MorphFade on opacity {}
         colorized: card.modelInterface.colorized
         expanded: card.effectiveExpanded
         onClicked: card.toggleExpanded()
@@ -236,8 +246,65 @@ BaseDelegate {
         y: card.footerY
         MorphMove on y {}
         width: card.width - 56
+        opacity: card.fullOpacity
+        visible: opacity > 0
+        MorphFade on opacity {}
         modelInterface: card.modelInterface
         iconContainerItem: rightIcon
+    }
+
+    RowLayout {
+        id: singleLine
+        x: 56
+        width: card.width - 52
+        height: 20
+        spacing: 0
+        opacity: card.single ? 1 : 0
+        visible: opacity > 0
+        MorphFade on opacity {}
+
+        Item {
+            Layout.alignment: Qt.AlignVCenter
+            Layout.preferredWidth: 24
+            Layout.preferredHeight: 16
+            visible: card.conversation
+
+            Components.ConversationIcon {
+                width: 40
+                height: 40
+                scale: 0.4
+                transformOrigin: Item.TopLeft
+                badged: false
+                modelInterface: card.modelInterface
+            }
+        }
+
+        MText {
+            Layout.alignment: Qt.AlignVCenter
+            Layout.fillWidth: true
+            Layout.maximumWidth: Math.ceil(implicitWidth)
+            Layout.preferredHeight: 20
+            rightPadding: 4
+            visible: text !== ""
+            role: "bodyMedium"
+            color: card.modelInterface.contentColor
+            maximumLineCount: 1
+            text: card.modelInterface.summary || ""
+        }
+
+        MText {
+            Layout.alignment: Qt.AlignVCenter
+            Layout.fillWidth: true
+            Layout.preferredHeight: 20
+            rightPadding: 4
+            role: "bodyMedium"
+            color: card.modelInterface.contentColor
+            linkColor: M3.primary
+            textFormat: Text.StyledText
+            wrapMode: Text.NoWrap
+            maximumLineCount: 1
+            text: (card.modelInterface.body || "").replace(/<br\s*\/?>|\n/gi, " ")
+        }
     }
 
     Components.ActionContainer {

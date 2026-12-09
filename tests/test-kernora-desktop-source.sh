@@ -1724,6 +1724,18 @@ grep -Fq 'eventId: "timerRunning"' "$data_root/widgets/timer/contents/ui/main.qm
   && grep -Fq 'readonly property bool headsUpLayout: handoff && !Globals.headsUp.handoffSettled && !(position === 0 && Globals.headsUp.handoffLanded)' "$data_root/notifications/kernora/FullRepresentation.qml" \
   && grep -Fq 'readonly property string originText: timerState === "" ? originName : ""' "$data_root/notifications/kernora/components/ModelInterface.qml" \
   || fail "timer notifications are not like Pixel Clock: running card, Time's up on top, ongoing"
+grep -Fq 'groupLimit: 5' "$data_root/notifications/main.qml" \
+  && grep -Fq 'block.children.slice(i === 0 ? 5 : 2)' "$data_root/notifications/kernora/FullRepresentation.qml" \
+  && grep -Fq 'function overflowAt(position) {' "$data_root/notifications/kernora/FullRepresentation.qml" \
+  && grep -Fq 'displayMarginEnd: Math.ceil(Math.max(0, -heightLag))' "$data_root/notifications/kernora/FullRepresentation.qml" \
+  && grep -Fq 'single: delegate.groupFolded' "$data_root/notifications/kernora/FullRepresentation.qml" \
+  && grep -Fq 'function grouped(m) {' "$data_root/notifications/kernora/FullRepresentation.qml" \
+  && grep -Fq 'readonly property Connections handoffWatcher: Connections {' "$data_root/notifications/kernora/FullRepresentation.qml" \
+  && grep -Fq 'if (card.groupFolded === true && cards.length > 0) {' "$data_root/notifications/kernora/FullRepresentation.qml" \
+  && grep -Fq 'if (main && hunId === null && (root.expanded || regroupAfterClose.running) && list.promotedId !== null) {' "$data_root/notifications/kernora/FullRepresentation.qml" \
+  && grep -Fq 'x: index === 0 && !topLine.header ? 4 : 3' "$data_root/notifications/kernora/components/TopLine.qml" \
+  && grep -Fq 'x: bullet.x + bullet.implicitWidth + 4' "$data_root/notifications/kernora/components/TopLine.qml" \
+  || fail "notification groups are not like Android 17: 5 lines on top, 2 below, one card, heads-up child kept apart while the shade is open"
 grep -Fq '"org.kernora.widget.photo#cookie9", "org.kernora.widget.photo#sunny",' "$data_root/folderview/HomeGrid.js" \
   && grep -Fq '"org.kernora.widget.photo#fill"] },' "$data_root/folderview/HomeGrid.js" \
   && grep -Fq '"org.kernora.widget.photo": "shape"' "$data_root/folderview/HomeGrid.js" \
@@ -1821,7 +1833,7 @@ grep -Fq 'DelegateCard {' "$notif_root/delegates/DelegatePopup.qml" \
   && grep -Fq 'number: delegate.groupCount' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'expanded: delegate.position === 0' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'NotificationManager.Notifications.IsInGroupRole' "$notif_root/FullRepresentation.qml" \
-  && grep -Fq 'blocks.sort((a, b) => (b.colorized ? 1 : 0) - (a.colorized ? 1 : 0) || (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || newer(a, b));' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'blocks.sort((a, b) => (b.colorized ? 1 : 0) - (a.colorized ? 1 : 0) || (b.promoted ? 1 : 0) - (a.promoted ? 1 : 0) || (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || newer(a, b));' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'fullRep.orderNewestFirst(shadeModel, historyModel);' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'fullRep.orderNewestFirst(silentShade, silentModel);' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'readonly property bool shadeOpen: plasmoidItem ? plasmoidItem.expanded : false' "$notif_root/global/Globals.qml" \
@@ -1869,8 +1881,8 @@ grep -Fq 'readonly property real stiffness: 380' "$notif_root/PhysicsMove.qml" \
   && grep -Fq 'function avoidOverlaps(): void {' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'readonly property real heightLag: heightMove.value' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'id: disappearAnim' "$notif_root/FullRepresentation.qml" \
-  && grep -Fq 'z: pinned ? 0.5 : leaving ? 0.25 : (model.isGroup && gutsShown ? 2 : 1)' "$notif_root/FullRepresentation.qml" \
-  && grep -Fq 'height: leaving ? -list.spacing : implicitHeight * fold * grow' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'z: pinned ? 0.5 : leaving ? 0.25 : (model.isGroup ? (gutsShown ? 2 : 1.5) : 1)' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'height: leaving || hiddenHeader ? -list.spacing : (implicitHeight * fold * grow + gap + list.spacing) * unfold - list.spacing' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'yMove.shift(Math.max(0, oldY) - y);' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'Files: data/notifications/kernora/PhysicsMove.qml' "$package_root/debian/copyright" \
   || fail "notifications do not move on Android 17 springs or leave the shade like Android 17"

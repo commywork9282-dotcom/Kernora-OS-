@@ -144,7 +144,7 @@ RowLayout {
 
             MText {
                 id: bullet
-                x: index === 0 && !topLine.header ? 4 : 2
+                x: index === 0 && !topLine.header ? 4 : 3
                 role: "bodySmall"
                 color: topLine.modelInterface.headerColor
                 text: "\u2022"
@@ -152,7 +152,7 @@ RowLayout {
 
             MText {
                 id: partLabel
-                x: bullet.x + bullet.implicitWidth + 2
+                x: bullet.x + bullet.implicitWidth + 4
                 width: parent.width - x
                 role: "bodySmall"
                 color: topLine.modelInterface.headerColor
