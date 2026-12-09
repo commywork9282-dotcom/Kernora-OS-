@@ -199,7 +199,8 @@ Window {
 
     function add(entry) {
         entry.arrival = Date.now();
-        if (shadeOpen || isSnoozed(entry)) {
+        const timerState = entry.modelInterface.timerState;
+        if (shadeOpen || isSnoozed(entry) || timerState === "running" || timerState === "paused") {
             Qt.callLater(() => release(entry));
             return;
         }
@@ -475,7 +476,7 @@ Window {
 
     readonly property var frozenKeys: [
         "maximumLineCount", "bodyCursorShape", "notificationType", "applicationIconSource", "desktopEntry",
-        "applicationName", "originName", "summary", "time", "configurable", "dismissable", "dismissed", "closable",
+        "applicationName", "notifyRcName", "originName", "summary", "time", "category", "configurable", "dismissable", "dismissed", "closable",
         "body", "accessibleDescription", "icon", "iconName", "urls", "urgency", "jobState", "percentage",
         "jobError", "suspendable", "killable", "configureActionLabel", "actionNames", "actionLabels",
         "hasDefaultAction", "hasReplyAction", "replyActionLabel", "replyPlaceholderText", "replySubmitButtonText",

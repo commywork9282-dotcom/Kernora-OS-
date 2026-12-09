@@ -10,6 +10,8 @@ import QtQuick
 import org.kde.kirigami as Kirigami
 import org.kde.notificationmanager as NotificationManager
 
+import org.kernora.m3
+
 QtObject {
     id: root
 
@@ -43,6 +45,59 @@ QtObject {
     property string category
     readonly property bool conversation: category === "im" || category.startsWith("im.")
         || (hasReplyAction && !!icon && (typeof icon !== "string" || icon.startsWith("/") || icon.startsWith("file:")))
+    readonly property string timerState: category.startsWith("x-kernora.timer.") ? category.slice(16) : ""
+    readonly property bool colorized: timerState === "expired"
+    readonly property bool showWhen: timerState === ""
+    readonly property string originText: timerState === "" ? originName : ""
+    readonly property color contentColor: colorized ? M3.accent1_100 : M3.surfaceContent
+    readonly property color headerColor: colorized ? M3.neutral1_100 : M3.surfaceContent
+    readonly property real chronometerSeconds: {
+        const match = /^([\u2212-])?(?:(\d+):)?(\d{1,2}):(\d{2})$/.exec(String(summary || "").trim());
+        if (timerState === "" || !match) {
+            return NaN;
+        }
+        const value = Number(match[2] || 0) * 3600 + Number(match[3]) * 60 + Number(match[4]);
+        return match[1] ? -value : value;
+    }
+    readonly property bool chronometer: !isNaN(chronometerSeconds)
+    readonly property bool chronometerTicking: chronometer && (timerState === "expired" || timerState === "running") && chronometerAnchor > 0
+    readonly property real chronometerAnchor: time instanceof Date && !isNaN(time.getTime()) ? time.getTime() : 0
+    property real chronometerNow: Date.now()
+    readonly property string chronometerText: {
+        if (!chronometer) {
+            return summary;
+        }
+        let value = chronometerSeconds;
+        if (chronometerTicking) {
+            value -= Math.max(0, Math.floor((chronometerNow - chronometerAnchor) / 1000));
+        }
+        const total = Math.abs(value);
+        const hours = Math.floor(total / 3600);
+        const pad = number => (number < 10 ? "0" : "") + number;
+        const text = (hours > 0 ? hours + ":" : "") + pad(Math.floor(total % 3600 / 60)) + ":" + pad(total % 60);
+        return value < 0 ? "\u2212" + text : text;
+    }
+    property Timer chronometerTimer: Timer {
+        onTriggered: root.updateChronometer()
+    }
+
+    function updateChronometer() {
+        const now = Date.now();
+        chronometerNow = now;
+        if (!chronometerTicking) {
+            chronometerTimer.stop();
+            return;
+        }
+        const phase = ((now - chronometerAnchor) % 1000 + 1000) % 1000;
+        chronometerTimer.interval = Math.max(16, 1002 - phase);
+        chronometerTimer.restart();
+    }
+
+    onChronometerTickingChanged: updateChronometer()
+    onChronometerAnchorChanged: updateChronometer()
+    onChronometerSecondsChanged: updateChronometer()
+    Component.onCompleted: updateChronometer()
+
     property var urls: []
     property int urgency: NotificationManager.Notifications.NormalUrgency
 

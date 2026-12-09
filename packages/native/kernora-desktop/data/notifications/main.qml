@@ -256,9 +256,14 @@ PlasmoidItem {
         return clearableIn(historyModel, root.historyRows) || clearableIn(silentModel, root.silentRows);
     }
 
+    function ongoingAt(model, index) {
+        return String(model.data(index, NotificationManager.Notifications.CategoryRole) || "").startsWith("x-kernora.timer.");
+    }
+
     function clearableIn(model, count) {
         for (let row = 0; row < count; ++row) {
-            if (model.data(model.index(row, 0), NotificationManager.Notifications.ClosableRole)) {
+            const index = model.index(row, 0);
+            if (model.data(index, NotificationManager.Notifications.ClosableRole) && !ongoingAt(model, index)) {
                 return true;
             }
         }
@@ -269,7 +274,7 @@ PlasmoidItem {
         const rows = [];
         for (let row = 0; row < model.count; ++row) {
             const index = model.index(row, 0);
-            if (!model.data(index, NotificationManager.Notifications.IsInGroupRole) && model.data(index, NotificationManager.Notifications.ClosableRole)) {
+            if (!model.data(index, NotificationManager.Notifications.IsInGroupRole) && model.data(index, NotificationManager.Notifications.ClosableRole) && !ongoingAt(model, index)) {
                 rows.push(model.makePersistentModelIndex(index));
             }
         }

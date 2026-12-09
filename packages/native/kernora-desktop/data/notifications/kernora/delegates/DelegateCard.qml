@@ -28,6 +28,8 @@ BaseDelegate {
     cardMenuOpen: guts.shown
 
     readonly property bool conversation: modelInterface.conversation
+    readonly property bool timer: modelInterface.timerState !== ""
+    readonly property bool emphasized: modelInterface.colorized && hasActions
     readonly property bool isJob: modelInterface.notificationType === NotificationManager.Notifications.JobType
     readonly property bool hasUrls: (modelInterface.urls || []).length > 0
     readonly property bool hasTitle: summary.text !== ""
@@ -41,14 +43,15 @@ BaseDelegate {
     readonly property bool expandable: (hasBodyText && collapsedText.truncated) || titleTruncated || (hasActions && (!headsUp || hasTitle))
     readonly property bool effectiveExpanded: expanded && expandable
     readonly property bool secondLine: hasBodyText || hasFooter
-    readonly property bool showActions: hasActions && (headsUp || effectiveExpanded)
+    readonly property bool showActions: hasActions && (headsUp || effectiveExpanded || emphasized)
 
-    readonly property real baseHeight: hasBodyText ? 44 : 40
+    readonly property real baseHeight: hasBodyText && !timer ? 44 : 40
     readonly property real expandedContentBottom: hasBodyText ? bodyBox.y + bodyBox.height
                                                               : hasTitle && !conversation ? summary.y + summary.height : 16
     readonly property real contentBottom: effectiveExpanded ? expandedContentBottom : (hasBodyText ? 44 : 20)
     readonly property real footerY: contentBottom + 12
-    readonly property real actionsY: effectiveExpanded ? expandedContentBottom : baseHeight - 4
+    readonly property real actionsY: emphasized ? (effectiveExpanded ? expandedContentBottom + 12 : 50)
+                                                : effectiveExpanded ? expandedContentBottom : baseHeight - 4
 
     body: bodyLabel
     icon: rightIcon
@@ -60,7 +63,7 @@ BaseDelegate {
             return guts.implicitHeight - 32;
         }
         if (showActions) {
-            return actionsY + actions.implicitHeight - 10;
+            return actionsY + actions.implicitHeight - (emphasized ? 3 : 10);
         }
         if (hasFooter) {
             return footerY + footerLoader.height;
@@ -145,14 +148,14 @@ BaseDelegate {
     MText {
         id: collapsedText
         x: 56
-        y: 22
+        y: card.timer ? 20 : 22
         width: card.width - 56 - (card.hasImage ? 100 : 0)
         height: 20
         opacity: card.effectiveExpanded ? 0 : 1
         visible: card.hasBodyText && opacity > 0
         MorphFade on opacity {}
         role: "bodyMedium"
-        color: M3.surfaceContent
+        color: card.modelInterface.contentColor
         linkColor: M3.primary
         textFormat: Text.StyledText
         wrapMode: Text.NoWrap
@@ -190,7 +193,7 @@ BaseDelegate {
     Item {
         id: bodyBox
         x: 56
-        y: card.hasTitle && !card.conversation ? summary.y + summary.implicitHeight + 8 : 22
+        y: card.hasTitle && !card.conversation ? summary.y + summary.implicitHeight + (card.timer ? 0 : 8) : 22
         width: card.width - 56
         height: card.modelInterface.maximumLineCount > 0
                 ? Math.min(bodyLabel.implicitHeight, 20 * card.modelInterface.maximumLineCount)
@@ -203,7 +206,7 @@ BaseDelegate {
         Components.Body {
             id: bodyLabel
             width: parent.width
-            color: M3.surfaceContent
+            color: card.modelInterface.contentColor
             modelInterface: card.modelInterface
             Accessible.ignored: true
         }
@@ -219,9 +222,10 @@ BaseDelegate {
 
     Components.ExpandButton {
         anchors.right: parent.right
-        y: !card.effectiveExpanded && !card.secondLine ? 11 : 0
+        y: !card.effectiveExpanded && (!card.secondLine || card.timer) ? 11 : 0
         MorphMove on y {}
         visible: card.expandable
+        colorized: card.modelInterface.colorized
         expanded: card.effectiveExpanded
         onClicked: card.toggleExpanded()
     }
@@ -244,6 +248,7 @@ BaseDelegate {
         width: card.width + 32
         indent: 56
         replyInset: 16
+        emphasized: card.emphasized
         opacity: card.showActions ? 1 : 0
         visible: opacity > 0
         MorphFade on opacity {}

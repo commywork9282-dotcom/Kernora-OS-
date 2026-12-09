@@ -13,6 +13,10 @@ QtObject {
 
     readonly property var system: ["kernora-updates", "kernora-devices", "kernora-clock"]
 
+    readonly property var apps: ({
+        "kernora-clock": "org.kernora.clock"
+    })
+
     readonly property var services: ({
         "powerdevil": "ic_power_saver.svg",
         "devicenotifications": "ic_usb_48dp.svg",
@@ -96,6 +100,10 @@ QtObject {
             }
         }
         return "";
+    }
+
+    function appIcon(service: string): string {
+        return apps[String(service || "")] || "";
     }
 
     function isSystem(service: string): bool {

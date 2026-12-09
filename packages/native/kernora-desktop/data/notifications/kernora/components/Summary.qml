@@ -20,12 +20,15 @@ MText {
     property ModelInterface modelInterface
     property alias metrics: summaryLabelTextMetrics
 
-    role: "titleSmallEmphasized"
-    color: M3.surfaceContent
+    role: "bodyMedium"
+    color: modelInterface.contentColor
     maximumLineCount: 3
     wrapMode: Text.Wrap
     elide: Text.ElideRight
     text: {
+        if (modelInterface.chronometer) {
+            return modelInterface.chronometerText;
+        }
         if (modelInterface.notificationType === NotificationManager.Notifications.JobType) {
             if (modelInterface.jobState === NotificationManager.Notifications.JobStateSuspended) {
                 if (modelInterface.summary) {

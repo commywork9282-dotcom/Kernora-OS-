@@ -30,14 +30,11 @@ msgctxt "@label timer length"
 msgid "%1s"
 msgstr "%1 с"
 
-msgid "%1 timer"
-msgstr "Таймер на %1"
-
 msgid "Time's up"
 msgstr "Время вышло"
 
 msgid "Stop"
-msgstr "Остановить"
+msgstr "Стоп"
 
 msgctxt "@label timer hours, short"
 msgid "h"
@@ -50,3 +47,36 @@ msgstr "м"
 msgctxt "@label timer seconds, short"
 msgid "s"
 msgstr "с"
+
+msgid "Add 1 min"
+msgstr "Добавить 1 мин."
+
+msgid "Stop all timers"
+msgstr "Остановить все таймеры"
+
+msgid "%1 timers expired"
+msgstr "Завершено таймеров: %1"
+
+msgid "Timer"
+msgstr "Таймер"
+
+msgid "Pause"
+msgstr "Приостановить"
+
+msgid "Timer paused"
+msgstr "Таймер приостановлен"
+
+msgid "Resume"
+msgstr "Продолжить"
+
+msgid "Reset"
+msgstr "Сбросить"
+
+msgid "Reset all timers"
+msgstr "Сбросить все"
+
+msgid "%1 timers"
+msgstr "Таймеров: %1"
+
+msgid "%1 timers paused"
+msgstr "Таймеры (%1) приостановлены"

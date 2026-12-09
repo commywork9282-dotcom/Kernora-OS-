@@ -76,6 +76,23 @@ void NotificationAppIcon::setDesktopEntry(const QString &desktopEntry)
     }
 }
 
+QString NotificationAppIcon::iconName() const
+{
+    return m_iconName;
+}
+
+void NotificationAppIcon::setIconName(const QString &iconName)
+{
+    if (m_iconName == iconName) {
+        return;
+    }
+    m_iconName = iconName;
+    Q_EMIT iconNameChanged();
+    if (isComponentComplete()) {
+        resolve();
+    }
+}
+
 bool NotificationAppIcon::ready() const
 {
     return m_ready;
@@ -110,15 +127,15 @@ void NotificationAppIcon::componentComplete()
 void NotificationAppIcon::resolve()
 {
     const quint64 request = ++m_request;
-    const KService::Ptr service = serviceFor(m_desktopEntry);
-    if (!service || service->noDisplay() || service->icon().isEmpty()) {
+    const KService::Ptr service = m_iconName.isEmpty() ? serviceFor(m_desktopEntry) : KService::Ptr();
+    if (m_iconName.isEmpty() && (!service || service->noDisplay() || service->icon().isEmpty())) {
         finish(true, {});
         return;
     }
     const KConfigGroup settings = KConfig(QStringLiteral("kernorarc"), KConfig::SimpleConfig).group(QStringLiteral("Icons"));
     const QString style = settings.readEntry("originalShapes", false) ? QStringLiteral("original") : QStringLiteral("default");
     const QString shape = settings.readEntry("shape", QStringLiteral("circle"));
-    const QString icon = service->icon();
+    const QString icon = m_iconName.isEmpty() ? service->icon() : m_iconName;
     const QString key = icon + QLatin1Char('|') + style + QLatin1Char('|') + shape;
     const auto cached = rendered().constFind(key);
     if (cached != rendered().constEnd()) {

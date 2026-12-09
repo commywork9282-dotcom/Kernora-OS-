@@ -23,7 +23,8 @@ Item {
         }
         return icon;
     }
-    readonly property bool system: PixelGlyphs.isSystem(modelInterface.notifyRcName)
+    readonly property string appIconName: PixelGlyphs.appIcon(modelInterface.notifyRcName)
+    readonly property bool system: appIconName === "" && PixelGlyphs.isSystem(modelInterface.notifyRcName)
     readonly property string pixelGlyph: PixelGlyphs.find(modelInterface.iconName, modelInterface.notifyRcName, String(modelInterface.applicationIconSource || ""))
     readonly property bool resolving: !system && appIcon !== null && !appIcon.ready
     readonly property bool headless: system || (appIcon !== null ? appIcon.headless : !themeIcon.valid)
@@ -83,6 +84,9 @@ Item {
         try {
             const icon = Qt.createQmlObject("import org.kernora.shell\nNotificationAppIcon { anchors.fill: parent }", badge, "NotificationAppIcon");
             icon.desktopEntry = Qt.binding(() => badge.modelInterface ? badge.modelInterface.desktopEntry : "");
+            if ("iconName" in icon) {
+                icon.iconName = Qt.binding(() => badge.appIconName);
+            }
             icon.visible = Qt.binding(() => !badge.system);
             appIcon = icon;
         } catch (error) {

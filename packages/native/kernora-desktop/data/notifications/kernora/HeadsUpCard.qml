@@ -243,7 +243,7 @@ Item {
             corners.topRightRadius: topRadius
             corners.bottomLeftRadius: bottomRadius
             corners.bottomRightRadius: bottomRadius
-            color: M3.surfaceContainerHigh
+            color: slot.iface && slot.iface.colorized ? M3.accent1_700 : M3.surfaceContainerHigh
             shadow.size: 18
             shadow.yOffset: 4
             shadow.color: Qt.rgba(0, 0, 0, (M3.dark ? 0.42 : 0.2) * (1 - slot.dock))

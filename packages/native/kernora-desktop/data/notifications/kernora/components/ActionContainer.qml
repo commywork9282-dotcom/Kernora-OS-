@@ -16,6 +16,9 @@ Item {
     property ModelInterface modelInterface
     property real indent: 0
     property real replyInset: 0
+    property bool emphasized: false
+    readonly property color pillInk: M3.accent1_200
+    readonly property color pillOutline: M3.dark ? M3.neutral2_400 : M3.neutral2_300
 
     readonly property var buttons: {
         const list = [];
@@ -39,7 +42,7 @@ Item {
     readonly property bool fits: indent + actionRow.implicitWidth <= width
 
     implicitWidth: actionRow.implicitWidth
-    implicitHeight: replyLoader.active ? Math.max(48, replyLoader.implicitHeight + 18) : 48
+    implicitHeight: emphasized ? 40 : replyLoader.active ? Math.max(48, replyLoader.implicitHeight + 18) : 48
 
     function beginReply() {
         modelInterface.replying = true;
@@ -56,7 +59,7 @@ Item {
         height: parent.height
         spacing: 4
         opacity: replyLoader.active ? 0 : 1
-        visible: opacity > 0
+        visible: opacity > 0 && !actionContainer.emphasized
 
         Behavior on opacity {
             NumberAnimation {
@@ -67,7 +70,7 @@ Item {
         }
 
         Repeater {
-            model: actionContainer.buttons
+            model: actionContainer.emphasized ? [] : actionContainer.buttons
 
             Item {
                 id: actionButton
@@ -122,7 +125,7 @@ Item {
                         leftMargin: 12
                         rightMargin: 12
                     }
-                    role: "titleSmallEmphasized"
+                    role: "bodyMedium"
                     color: M3.primary
                     horizontalAlignment: Text.AlignHCenter
                     maximumLineCount: 1
@@ -141,6 +144,79 @@ Item {
 
         Item {
             Layout.fillWidth: true
+        }
+    }
+
+    Row {
+        id: pillRow
+        x: 16
+        width: actionContainer.width - 32
+        height: 40
+        spacing: 8
+        visible: actionContainer.emphasized
+
+        Repeater {
+            id: pills
+            model: actionContainer.emphasized ? actionContainer.buttons : []
+
+            Item {
+                id: pill
+
+                required property var modelData
+
+                width: (pillRow.width - pillRow.spacing * Math.max(0, pills.count - 1)) / Math.max(1, pills.count)
+                height: 40
+
+                activeFocusOnTab: true
+                Accessible.role: Accessible.Button
+                Accessible.name: pillLabel.text
+                Accessible.onPressAction: pill.trigger()
+                Keys.onSpacePressed: pill.trigger()
+                Keys.onReturnPressed: pill.trigger()
+
+                function trigger() {
+                    actionContainer.modelInterface.actionInvoked(modelData.actionName);
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: height / 2
+                    color: "transparent"
+                    border.width: 1
+                    border.color: actionContainer.pillOutline
+                }
+
+                MStateLayer {
+                    radius: height / 2
+                    color: actionContainer.pillInk
+                    hovered: pillMouse.containsMouse
+                    pressed: pillMouse.pressed
+                    focused: pill.activeFocus
+                    pressPoint: Qt.point(pillMouse.mouseX, pillMouse.mouseY)
+                }
+
+                MText {
+                    id: pillLabel
+                    anchors {
+                        fill: parent
+                        leftMargin: 16
+                        rightMargin: 16
+                    }
+                    role: "bodyMedium"
+                    color: actionContainer.pillInk
+                    horizontalAlignment: Text.AlignHCenter
+                    maximumLineCount: 1
+                    text: pill.modelData.label
+                }
+
+                MouseArea {
+                    id: pillMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: pill.trigger()
+                }
+            }
         }
     }
 

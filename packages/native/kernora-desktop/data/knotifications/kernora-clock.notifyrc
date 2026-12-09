@@ -13,3 +13,11 @@ Comment[ru]=Закончилось время на таймере из видж�
 Action=Popup|Sound
 Sound=alarm-clock-elapsed
 Urgency=High
+
+[Event/timerRunning]
+Name=Timer running
+Name[ru]=Таймер идёт
+Comment=A timer from the Timer starter widget is counting down
+Comment[ru]=Идёт отсчёт на таймере из виджета
+Action=Popup
+Urgency=Normal

@@ -235,10 +235,15 @@ PlasmaExtras.Representation {
 
     readonly property string silentClearPath: "M24.6667 16.2733L23.7267 15.3333L20 19.06L16.2734 15.3333L15.3334 16.2733L19.06 20L15.3334 23.7267L16.2734 24.6667L20 20.94L23.7267 24.6667L24.6667 23.7267L20.94 20L24.6667 16.2733Z"
     property bool ordering: false
+    property int fgsRows: 0
+
+    function category(source, row): string {
+        return String(source.data(source.index(row, 0), NotificationManager.Notifications.CategoryRole) || "");
+    }
 
     function stamp(source, row): real {
         const index = source.index(row, 0);
-        const updated = source.data(index, NotificationManager.Notifications.UpdatedRole);
+        const updated = category(source, row).startsWith("x-kernora.timer.") ? null : source.data(index, NotificationManager.Notifications.UpdatedRole);
         const created = source.data(index, NotificationManager.Notifications.CreatedRole);
         return Math.max(updated ? new Date(updated).getTime() || 0 : 0, created ? new Date(created).getTime() || 0 : 0);
     }
@@ -288,6 +293,7 @@ PlasmaExtras.Representation {
                 row: row,
                 stamp: stamp(source, row),
                 critical: source.data(source.index(row, 0), NotificationManager.Notifications.UrgencyRole) === NotificationManager.Notifications.CriticalUrgency,
+                colorized: !source.data(source.index(row, 0), NotificationManager.Notifications.IsGroupRole) && category(source, row) === "x-kernora.timer.expired",
                 children: []
             };
             ++row;
@@ -301,7 +307,7 @@ PlasmaExtras.Representation {
             block.children.sort(newer);
             blocks.push(block);
         }
-        blocks.sort((a, b) => (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || newer(a, b));
+        blocks.sort((a, b) => (b.colorized ? 1 : 0) - (a.colorized ? 1 : 0) || (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || newer(a, b));
         const rows = [];
         for (const block of blocks) {
             rows.push(block.row);
@@ -318,6 +324,7 @@ PlasmaExtras.Representation {
                 items.move(current, position, 1);
             }
         }
+        fgsRows = blocks.filter(block => block.colorized).length;
         ordering = false;
     }
 
@@ -331,7 +338,7 @@ PlasmaExtras.Representation {
         if (!silentOnly) {
             for (let position = 0; position < list.count; ++position) {
                 const item = list.itemAtIndex(position);
-                if (item && item.visible && item.clearable) {
+                if (item && item.visible && item.clearable && !item.ongoing) {
                     cards.push(item);
                 }
             }
@@ -1229,9 +1236,10 @@ PlasmaExtras.Representation {
                     required property int index
                     required property var model
                     readonly property int position: DelegateModel.itemsIndex
+                    readonly property bool colorized: !model.isGroup && String(model.category || "") === "x-kernora.timer.expired"
                     readonly property bool handoff: !model.isGroup && Globals.headsUp.handoffId !== null
                                                     && model.notificationId === Globals.headsUp.handoffId
-                    readonly property bool headsUpLayout: handoff && !Globals.headsUp.handoffSettled
+                    readonly property bool headsUpLayout: handoff && !Globals.headsUp.handoffSettled && !(position === 0 && Globals.headsUp.handoffLanded)
                     readonly property bool folded: {
                         list.count;
                         return Boolean(model.isInGroup) && list.gutsGroupRow >= 0
@@ -1241,11 +1249,23 @@ PlasmaExtras.Representation {
                     z: pinned ? 0.5 : leaving ? 0.25 : (model.isGroup && gutsShown ? 2 : 1)
                     readonly property bool lastInList: position === list.count - 1
                         || Boolean(model.isGroup && gutsShown && list.groupEnd(position) === list.count - 1)
+                    readonly property bool sectionFirst: position === 0 || (position > 0 && position === fullRep.fgsRows)
+                    readonly property bool sectionLast: lastInList || (position >= 0 && position === fullRep.fgsRows - 1)
+                    readonly property real sectionGap: !leaving && !lastInList && position >= 0 && position === fullRep.fgsRows - 1 ? 16 : 0
+                    property real gap: sectionGap
+                    Behavior on gap {
+                        enabled: root.expanded && !fullRep.opening
+                        NumberAnimation {
+                            duration: Math.round(200 * M3.motionScale)
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                        }
+                    }
                     property real grow: 1
                     property bool rollUp: false
                     property bool leaving: false
                     property real leave: 1
-                    height: leaving ? -list.spacing : implicitHeight * fold * grow
+                    height: leaving ? -list.spacing : implicitHeight * fold * grow + gap
                     visible: (!handoff || Globals.headsUp.handoffLanded) && fold > 0
 
                     HoverHandler {
@@ -1375,6 +1395,7 @@ PlasmaExtras.Representation {
                         unrolling = true;
                     }
                     readonly property bool clearable: Boolean(model.isGroup || model.closable)
+                    readonly property bool ongoing: !model.isGroup && String(model.category || "").startsWith("x-kernora.timer.")
                     property real clearProgress: 0
                     property real contentAppear: 1
 
@@ -1665,8 +1686,8 @@ PlasmaExtras.Representation {
 
                     readonly property real outerRadius: M3.cornerCard
                     readonly property real innerRadius: M3.cornerCardInner
-                    readonly property real wantTop: position === 0 ? outerRadius : innerRadius
-                    readonly property real wantBottom: lastInList ? outerRadius : innerRadius
+                    readonly property real wantTop: sectionFirst ? outerRadius : innerRadius
+                    readonly property real wantBottom: sectionLast ? outerRadius : innerRadius
                     property real baseTop: wantTop
                     property real baseBottom: wantBottom
                     onWantTopChanged: if (position >= 0) baseTop = wantTop
@@ -1693,8 +1714,8 @@ PlasmaExtras.Representation {
                     rightPadding: 16
                     background: Rectangle {
                         y: delegate.drawTop
-                        height: Math.max(0, delegate.clipBottom - delegate.drawTop)
-                        color: M3.surfaceContainerHigh
+                        height: Math.max(0, (delegate.leaving ? delegate.clipBottom : Math.min(delegate.clipBottom, delegate.drawShift + delegate.height - delegate.gap)) - delegate.drawTop)
+                        color: delegate.colorized ? M3.layer(M3.accent1_700, Qt.rgba(1, 1, 1, 1), M3.dark ? 0 : 0.06) : M3.surfaceContainerHigh
                         topLeftRadius: Math.max(delegate.boxClipped ? list.dissolveTopRadius : delegate.baseTop, delegate.swipeTop * delegate.outerRadius)
                         topRightRadius: topLeftRadius
                         bottomLeftRadius: Math.max(delegate.baseBottom, delegate.swipeBottom * delegate.outerRadius)
@@ -1945,8 +1966,8 @@ PlasmaExtras.Representation {
                                                 id: groupGuts
                                                 width: parent.width
                                                 cover: parent.height
-                                                topRadius: delegate.position === 0 ? delegate.outerRadius : delegate.innerRadius
-                                                bottomRadius: delegate.lastInList ? delegate.outerRadius : delegate.innerRadius
+                                                topRadius: delegate.sectionFirst ? delegate.outerRadius : delegate.innerRadius
+                                                bottomRadius: delegate.sectionLast ? delegate.outerRadius : delegate.innerRadius
                                                 modelInterface: groupHeaderInterface
                                             }
                                         }
@@ -1956,8 +1977,8 @@ PlasmaExtras.Representation {
                                     id: notificationDelegate
                                     Delegates.DelegateHistory {
                                         modelInterface: delegateLoader.modelInterface
-                                        gutsTopRadius: delegate.position === 0 ? delegate.outerRadius : delegate.innerRadius
-                                        gutsBottomRadius: delegate.position === list.count - 1 ? delegate.outerRadius : delegate.innerRadius
+                                        gutsTopRadius: delegate.sectionFirst ? delegate.outerRadius : delegate.innerRadius
+                                        gutsBottomRadius: delegate.position === list.count - 1 || delegate.position === fullRep.fgsRows - 1 ? delegate.outerRadius : delegate.innerRadius
                                         headsUp: delegate.headsUpLayout
                                         expanded: delegate.position === 0 && !delegate.headsUpLayout
                                     }
@@ -1966,8 +1987,8 @@ PlasmaExtras.Representation {
                                     id: notificationGroupedDelegate
                                     Delegates.DelegateHistoryGrouped {
                                         modelInterface: delegateLoader.modelInterface
-                                        gutsTopRadius: delegate.position === 0 ? delegate.outerRadius : delegate.innerRadius
-                                        gutsBottomRadius: delegate.position === list.count - 1 ? delegate.outerRadius : delegate.innerRadius
+                                        gutsTopRadius: delegate.sectionFirst ? delegate.outerRadius : delegate.innerRadius
+                                        gutsBottomRadius: delegate.position === list.count - 1 || delegate.position === fullRep.fgsRows - 1 ? delegate.outerRadius : delegate.innerRadius
                                         headsUp: delegate.headsUpLayout
                                         showIcon: delegate.headsUpLayout
                                     }

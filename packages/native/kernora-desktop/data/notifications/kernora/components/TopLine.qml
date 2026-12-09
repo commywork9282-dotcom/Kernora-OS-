@@ -26,7 +26,7 @@ RowLayout {
     property string shortTime: ""
 
     readonly property string leadText: header ? modelInterface.applicationName : (title || modelInterface.applicationName)
-    readonly property var parts: [withApp && title ? modelInterface.applicationName : "", modelInterface.originName, timeText].filter(part => part && part.length > 0)
+    readonly property var parts: [withApp && title ? modelInterface.applicationName : "", modelInterface.originText, modelInterface.showWhen ? timeText : ""].filter(part => part && part.length > 0)
 
     spacing: 0
 
@@ -120,8 +120,8 @@ RowLayout {
         Layout.fillWidth: true
         Layout.preferredWidth: Math.ceil(implicitWidth)
         Layout.maximumWidth: Math.ceil(implicitWidth)
-        role: topLine.header ? "bodySmall" : "titleSmallEmphasized"
-        color: M3.surfaceContent
+        role: topLine.header ? "bodySmall" : "bodyMedium"
+        color: topLine.header ? topLine.modelInterface.headerColor : topLine.modelInterface.contentColor
         maximumLineCount: 1
         text: topLine.leadText
     }
@@ -146,7 +146,7 @@ RowLayout {
                 id: bullet
                 x: index === 0 && !topLine.header ? 4 : 2
                 role: "bodySmall"
-                color: M3.surfaceContent
+                color: topLine.modelInterface.headerColor
                 text: "\u2022"
             }
 
@@ -155,7 +155,7 @@ RowLayout {
                 x: bullet.x + bullet.implicitWidth + 2
                 width: parent.width - x
                 role: "bodySmall"
-                color: M3.surfaceContent
+                color: topLine.modelInterface.headerColor
                 maximumLineCount: 1
                 text: modelData
             }

@@ -27,7 +27,11 @@ PlasmoidItem {
 
     property real now: Date.now()
     property var timers: ({})
-    property var alerts: ({})
+    property QtObject expiredNote: null
+    property QtObject runningNote: null
+    property string expiredKey: ""
+    property string runningKey: ""
+    readonly property int sendLag: 110
 
     readonly property var presets: {
         const list = [];
@@ -77,9 +81,24 @@ PlasmoidItem {
         return i18nc("@label timer length", "%1s", rest);
     }
 
+    function chronometer(seconds: int): string {
+        const total = Math.abs(seconds);
+        const hours = Math.floor(total / 3600);
+        const pad = number => (number < 10 ? "0" : "") + number;
+        const text = (hours > 0 ? hours + ":" : "") + pad(Math.floor(total % 3600 / 60)) + ":" + pad(total % 60);
+        return seconds < 0 ? "\u2212" + text : text;
+    }
+
+    function aligned(endsAt: real): real {
+        const rest = endsAt - (Date.now() + (runningNote ? sendLag : 10));
+        const shift = ((990 - rest) % 1000 + 1000) % 1000;
+        return endsAt + (shift > 500 ? shift - 1000 : shift);
+    }
+
     function store(next: var) {
         timers = next;
         Plasmoid.configuration.timers = JSON.stringify(next);
+        sync();
     }
 
     function copy(): var {
@@ -97,7 +116,55 @@ PlasmoidItem {
         const next = copy();
         delete next[String(seconds)];
         store(next);
-        silence(seconds);
+    }
+
+    function pause(key: string) {
+        const state = timers[key];
+        if (!state || state.state !== "running") {
+            return;
+        }
+        const next = copy();
+        next[key] = { state: "paused", left: Math.max(0, state.endsAt - Date.now()) };
+        now = Date.now();
+        store(next);
+    }
+
+    function resume(key: string) {
+        const state = timers[key];
+        if (!state || state.state !== "paused") {
+            return;
+        }
+        const next = copy();
+        next[key] = { state: "running", endsAt: aligned(Date.now() + state.left) };
+        now = Date.now();
+        store(next);
+    }
+
+    function addMinute(key: string) {
+        const state = timers[key];
+        if (!state) {
+            return;
+        }
+        const next = copy();
+        if (state.state === "running") {
+            next[key] = { state: "running", endsAt: state.endsAt + 60000 };
+        } else if (state.state === "paused") {
+            next[key] = { state: "paused", left: state.left + 60000 };
+        } else {
+            next[key] = { state: "running", endsAt: aligned(Date.now() + 60000) };
+        }
+        now = Date.now();
+        store(next);
+    }
+
+    function reset(states: var) {
+        const next = copy();
+        for (const key in next) {
+            if (states.indexOf(next[key].state) >= 0) {
+                delete next[key];
+            }
+        }
+        store(next);
     }
 
     function activate(index: int) {
@@ -107,18 +174,12 @@ PlasmoidItem {
         }
         const key = String(seconds);
         const state = timers[key];
-        const time = Date.now();
-        now = time;
         if (!state) {
             start(seconds);
         } else if (state.state === "running") {
-            const next = copy();
-            next[key] = { state: "paused", left: Math.max(0, state.endsAt - time) };
-            store(next);
+            pause(key);
         } else if (state.state === "paused") {
-            const next = copy();
-            next[key] = { state: "running", endsAt: time + state.left };
-            store(next);
+            resume(key);
         } else {
             clear(seconds);
         }
@@ -157,9 +218,8 @@ PlasmoidItem {
         for (const key in next) {
             const state = next[key];
             if (state.state === "running" && state.endsAt <= time) {
-                next[key] = { state: "done" };
+                next[key] = { state: "done", endsAt: state.endsAt };
                 changed = true;
-                ring(Number(key));
             }
         }
         if (changed) {
@@ -167,55 +227,171 @@ PlasmoidItem {
         }
     }
 
-    function ring(seconds: int) {
-        silence(seconds);
-        const alert = alertComponent.createObject(root, {
-            seconds: seconds,
-            text: i18n("%1 timer", presetLabel(seconds))
-        });
-        const map = Object.assign({}, alerts);
-        map[String(seconds)] = alert;
-        alerts = map;
-        alert.sendEvent();
+    function action(label: string, handler: var): QtObject {
+        const item = actionComponent.createObject(root, { label: label });
+        item.activated.connect(handler);
+        return item;
     }
 
-    function silence(seconds: int) {
-        const key = String(seconds);
-        const alert = alerts[key];
-        if (!alert) {
-            return;
+    function post(note: QtObject, category: string, title: string, text: string, actions: var, signature: string, previous: string) {
+        note.hints = { "category": category, "resident": true, "x-kde-origin-name": category === "x-kernora.timer.expired" ? category : "x-kernora.timer" };
+        note.title = title;
+        note.text = text;
+        if (previous.split("|")[0] !== signature.split("|")[0]) {
+            note.actions = actions.map(entry => action(entry[0], entry[1]));
         }
-        const map = Object.assign({}, alerts);
-        delete map[key];
-        alerts = map;
-        alert.close();
-        alert.destroy();
+    }
+
+    function drop(note: QtObject) {
+        if (note) {
+            note.close();
+            note.destroy();
+        }
+    }
+
+    function sync() {
+        const time = Date.now();
+        const keys = Object.keys(timers);
+        const expired = keys.filter(key => timers[key].state === "done")
+            .sort((a, b) => (timers[a].endsAt || 0) - (timers[b].endsAt || 0));
+        const running = keys.filter(key => timers[key].state === "running")
+            .sort((a, b) => timers[a].endsAt - timers[b].endsAt);
+        const paused = keys.filter(key => timers[key].state === "paused")
+            .sort((a, b) => timers[a].left - timers[b].left);
+        const wait = Math.min(syncRunning(running.concat(paused), running.length > 0, time), syncExpired(expired, time));
+        if (wait < 1000) {
+            syncLater.interval = wait;
+            syncLater.restart();
+        }
+    }
+
+    function syncRunning(list: var, anyRunning: bool, time: real): int {
+        if (list.length === 0) {
+            const note = runningNote;
+            runningNote = null;
+            runningKey = "";
+            drop(note);
+            return 1000;
+        }
+        const key = list[0];
+        const first = timers[key];
+        const fresh = runningNote === null;
+        const lag = fresh ? 10 : sendLag;
+        const single = list.length === 1;
+        const text = single ? (anyRunning ? i18n("Timer") : i18n("Timer paused"))
+                            : anyRunning ? i18n("%1 timers", list.length) : i18n("%1 timers paused", list.length);
+        const actions = !single ? [[i18n("Reset all timers"), () => reset(["running", "paused"])]]
+                      : anyRunning ? [[i18n("Pause"), () => pause(key)], [i18n("Add 1 min"), () => addMinute(key)]]
+                      : [[i18n("Resume"), () => resume(key)], [i18n("Reset"), () => clear(Number(key))]];
+        const base = anyRunning ? "e" + first.endsAt : "l" + first.left;
+        const signature = [actions.map(entry => entry[0]).join(",") + "/" + key, text, base].join("|");
+        if (signature === runningKey) {
+            return 1000;
+        }
+        if (anyRunning) {
+            const rest = first.endsAt - (time + lag);
+            const wait = ((rest - 990) % 1000 + 1000) % 1000;
+            if (wait > 30 && wait < 970) {
+                return wait;
+            }
+        }
+        const seconds = anyRunning ? Math.floor((first.endsAt - (time + lag)) / 1000) : Math.floor(first.left / 1000);
+        const note = runningNote || runningComponent.createObject(root);
+        post(note, anyRunning ? "x-kernora.timer.running" : "x-kernora.timer.paused", chronometer(seconds), text, actions, signature, runningKey);
+        runningKey = signature;
+        if (fresh) {
+            runningNote = note;
+            note.sendEvent();
+        }
+        return 1000;
+    }
+
+    function syncExpired(list: var, time: real): int {
+        if (list.length === 0) {
+            const note = expiredNote;
+            expiredNote = null;
+            expiredKey = "";
+            drop(note);
+            return 1000;
+        }
+        const key = list[0];
+        const first = timers[key];
+        const fresh = expiredNote === null;
+        const lag = fresh ? 10 : sendLag;
+        const single = list.length === 1;
+        const text = single ? i18n("Time's up") : i18n("%1 timers expired", list.length);
+        const actions = single ? [[i18n("Stop"), () => reset(["done"])], [i18n("Add 1 min"), () => addMinute(key)]]
+                               : [[i18n("Stop all timers"), () => reset(["done"])]];
+        const signature = [actions.map(entry => entry[0]).join(",") + "/" + key, text, "e" + first.endsAt].join("|");
+        if (signature === expiredKey) {
+            return 1000;
+        }
+        const elapsed = time + lag - first.endsAt;
+        if (!fresh) {
+            const wait = ((10 - elapsed) % 1000 + 1000) % 1000;
+            if (wait > 30 && wait < 970) {
+                return wait;
+            }
+        }
+        const note = expiredNote || expiredComponent.createObject(root);
+        post(note, "x-kernora.timer.expired", chronometer(-Math.floor(Math.max(0, elapsed) / 1000)), text, actions, signature, expiredKey);
+        expiredKey = signature;
+        if (fresh) {
+            expiredNote = note;
+            note.sendEvent();
+        }
+        return 1000;
+    }
+
+    Timer {
+        id: syncLater
+        onTriggered: root.sync()
     }
 
     Component {
-        id: alertComponent
+        id: actionComponent
+
+        NotificationAction {}
+    }
+
+    Component {
+        id: expiredComponent
 
         Notification {
-            id: alert
-
-            property int seconds
+            id: expiredAlert
 
             componentName: "kernora-clock"
             eventId: "timerFinished"
-            title: i18n("Time's up")
             iconName: "org.kernora.clock"
             urgency: Notification.HighUrgency
             flags: Notification.Persistent | Notification.LoopSound
             autoDelete: false
-            actions: [
-                NotificationAction {
-                    label: i18n("Stop")
-                    onActivated: root.clear(alert.seconds)
-                }
-            ]
             onClosed: {
-                if (root.alerts[String(alert.seconds)] === alert) {
-                    root.clear(alert.seconds);
+                if (root.expiredNote === expiredAlert) {
+                    root.expiredNote = null;
+                    root.expiredKey = "";
+                    root.reset(["done"]);
+                }
+            }
+        }
+    }
+
+    Component {
+        id: runningComponent
+
+        Notification {
+            id: runningAlert
+
+            componentName: "kernora-clock"
+            eventId: "timerRunning"
+            iconName: "org.kernora.clock"
+            urgency: Notification.NormalUrgency
+            flags: Notification.Persistent
+            autoDelete: false
+            onClosed: {
+                if (root.runningNote === runningAlert) {
+                    root.runningNote = null;
+                    root.runningKey = "";
                 }
             }
         }
@@ -243,6 +419,12 @@ PlasmoidItem {
         timers = next;
         Plasmoid.configuration.timers = JSON.stringify(next);
         check();
+        sync();
+    }
+
+    Component.onDestruction: {
+        drop(expiredNote);
+        drop(runningNote);
     }
 
     Timer {

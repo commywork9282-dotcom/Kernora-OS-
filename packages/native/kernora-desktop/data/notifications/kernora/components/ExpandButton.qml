@@ -13,13 +13,15 @@ Item {
 
     property bool expanded: false
     property int number: 0
+    property bool colorized: false
 
     signal clicked
 
     readonly property bool showNumber: number > 1
     readonly property string numberText: number >= 100 ? "99+" : String(number)
-    readonly property color pillColor: M3.layer(M3.surfaceContainerHigh, M3.dark ? M3.primaryFixed : M3.primary, 0.12)
-    readonly property color glyphColor: M3.surfaceContent
+    readonly property color pillColor: colorized ? M3.layer(M3.accent1_700, Qt.rgba(1, 1, 1, 1), 0.015)
+                                                 : M3.layer(M3.surfaceContainerHigh, M3.dark ? M3.primaryFixed : M3.primary, 0.12)
+    readonly property color glyphColor: colorized ? M3.neutral1_100 : M3.surfaceContent
     readonly property string expandPath: "M5.41,8.59L4.0,10.0l8.0,8.0 8.0,-8.0 -1.41,-1.41L12.0,15.17z"
     readonly property string collapsePath: "M18.59,15.41L20.0,14.0l-8.0,-8.0 -8.0,8.0 1.41,1.41L12.0,8.83z"
 

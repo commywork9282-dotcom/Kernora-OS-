@@ -45,7 +45,7 @@ RowLayout {
         role: "labelLarge"
         color: notificationHeading.critical ? M3.error : M3.surfaceVariantContent
         elide: Text.ElideMiddle
-        text: [modelInterface.applicationName, modelInterface.originName, headingButtons.ageText]
+        text: [modelInterface.applicationName, modelInterface.originText, headingButtons.ageText]
             .filter(part => part && part.length > 0).join(" · ")
 
         PlasmaCore.ToolTipArea {

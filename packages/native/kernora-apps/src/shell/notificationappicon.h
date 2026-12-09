@@ -12,6 +12,7 @@ class NotificationAppIcon : public QQuickPaintedItem
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(QString desktopEntry READ desktopEntry WRITE setDesktopEntry NOTIFY desktopEntryChanged)
+    Q_PROPERTY(QString iconName READ iconName WRITE setIconName NOTIFY iconNameChanged)
     Q_PROPERTY(bool ready READ ready NOTIFY stateChanged)
     Q_PROPERTY(bool headless READ headless NOTIFY stateChanged)
     Q_PROPERTY(bool valid READ valid NOTIFY stateChanged)
@@ -21,6 +22,8 @@ public:
 
     QString desktopEntry() const;
     void setDesktopEntry(const QString &desktopEntry);
+    QString iconName() const;
+    void setIconName(const QString &iconName);
     bool ready() const;
     bool headless() const;
     bool valid() const;
@@ -30,6 +33,7 @@ public:
 
 Q_SIGNALS:
     void desktopEntryChanged();
+    void iconNameChanged();
     void stateChanged();
 
 private:
@@ -37,6 +41,7 @@ private:
     void finish(bool headless, const QImage &image);
 
     QString m_desktopEntry;
+    QString m_iconName;
     QImage m_image;
     quint64 m_request = 0;
     bool m_ready = false;

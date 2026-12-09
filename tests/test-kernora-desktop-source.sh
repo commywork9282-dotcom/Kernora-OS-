@@ -1713,6 +1713,17 @@ grep -Fq 'data/widgets/common/TimerFace.qml data/widgets/common/SymbolIcon.qml d
   && grep -Fq 'mode === "columns" && bodyHeight >= 2 * 52 + gap' "$data_root/widgets/common/TimerFace.qml" \
   && grep -Fq 'Keys.onPressed: event => {' "$data_root/widgets/timer/contents/ui/TimerKeypad.qml" \
   || fail "the clock app lacks Google Clock's Stopwatch and Timer starter widgets"
+grep -Fq 'eventId: "timerRunning"' "$data_root/widgets/timer/contents/ui/main.qml" \
+  && grep -Fxq '[Event/timerRunning]' "$data_root/knotifications/kernora-clock.notifyrc" \
+  && grep -Fq '"x-kde-origin-name": category === "x-kernora.timer.expired" ? category : "x-kernora.timer"' "$data_root/widgets/timer/contents/ui/main.qml" \
+  && grep -Fq 'post(note, anyRunning ? "x-kernora.timer.running" : "x-kernora.timer.paused", chronometer(seconds), text, actions, signature, runningKey);' "$data_root/widgets/timer/contents/ui/main.qml" \
+  && grep -Fq 'msgstr "Завершено таймеров: %1"' "$data_root/shell/po/plasma_applet_org.kernora.widget.timer.ru.po" \
+  && grep -Fq 'NotificationManager.Notifications.CategoryRole) || "").startsWith("x-kernora.timer.")' "$data_root/notifications/main.qml" \
+  && grep -Fq 'blocks.sort((a, b) => (b.colorized ? 1 : 0) - (a.colorized ? 1 : 0)' "$data_root/notifications/kernora/FullRepresentation.qml" \
+  && grep -Fq 'readonly property real sectionGap: !leaving && !lastInList && position >= 0 && position === fullRep.fgsRows - 1 ? 16 : 0' "$data_root/notifications/kernora/FullRepresentation.qml" \
+  && grep -Fq 'readonly property bool headsUpLayout: handoff && !Globals.headsUp.handoffSettled && !(position === 0 && Globals.headsUp.handoffLanded)' "$data_root/notifications/kernora/FullRepresentation.qml" \
+  && grep -Fq 'readonly property string originText: timerState === "" ? originName : ""' "$data_root/notifications/kernora/components/ModelInterface.qml" \
+  || fail "timer notifications are not like Pixel Clock: running card, Time's up on top, ongoing"
 grep -Fq '"org.kernora.widget.photo#cookie9", "org.kernora.widget.photo#sunny",' "$data_root/folderview/HomeGrid.js" \
   && grep -Fq '"org.kernora.widget.photo#fill"] },' "$data_root/folderview/HomeGrid.js" \
   && grep -Fq '"org.kernora.widget.photo": "shape"' "$data_root/folderview/HomeGrid.js" \
@@ -1810,12 +1821,12 @@ grep -Fq 'DelegateCard {' "$notif_root/delegates/DelegatePopup.qml" \
   && grep -Fq 'number: delegate.groupCount' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'expanded: delegate.position === 0' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'NotificationManager.Notifications.IsInGroupRole' "$notif_root/FullRepresentation.qml" \
-  && grep -Fq 'blocks.sort((a, b) => (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || newer(a, b));' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'blocks.sort((a, b) => (b.colorized ? 1 : 0) - (a.colorized ? 1 : 0) || (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || newer(a, b));' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'fullRep.orderNewestFirst(shadeModel, historyModel);' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'fullRep.orderNewestFirst(silentShade, silentModel);' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'readonly property bool shadeOpen: plasmoidItem ? plasmoidItem.expanded : false' "$notif_root/global/Globals.qml" \
   && grep -Fq 'shadeOpen: globals.shadeOpen' "$notif_root/global/Globals.qml" \
-  && grep -Fq 'if (shadeOpen || isSnoozed(entry)) {' "$notif_root/HeadsUpWindow.qml" \
+  && grep -Fq 'if (shadeOpen || isSnoozed(entry) || timerState === "running" || timerState === "paused") {' "$notif_root/HeadsUpWindow.qml" \
   && grep -Fq 'mi.dismissClicked();' "$notif_root/HeadsUpWindow.qml" \
   && grep -Fq 'Layout.maximumWidth: implicitWidth' "$notif_root/components/JobItem.qml" \
   && grep -Fq 'visible: !!modelInterface.jobDetails?.hasDetails' "$notif_root/components/JobItem.qml" \
@@ -2886,7 +2897,7 @@ grep -Fxq 'TYPEFACES = {"md1": "Roboto", "md2": "Roboto", "md3": "Google Sans Fl
   && grep -Fq 'opsz\": {pick(style, 0, emphasized)}, \"ROND\": 100' "$package_root/tools/gen-qml-tokens" \
   && grep -Fq 'weight = min(1000, weight + 100)' "$package_root/tools/kernora_design.py" \
   && grep -Fq 'role: "titleSmallEmphasized"' "$package_root/data/shell/m3/MTile.qml" \
-  && grep -Fq 'role: "titleSmallEmphasized"' "$package_root/data/notifications/kernora/components/Summary.qml" \
+  && grep -Fq 'role: "bodyMedium"' "$package_root/data/notifications/kernora/components/Summary.qml" \
   && [[ $(grep -c 'role: "labelLargeEmphasized"' "$package_root/data/shell/datetime/contents/ui/main.qml") == 2 ]] \
   && grep -Fq 'fonts-google-sans (>= 1.0)' "$package_root/debian/control" \
   && ! grep -Fq 'font.family: "Roboto"' "$package_root/data/sddm-theme/kernora/Main.qml" \
