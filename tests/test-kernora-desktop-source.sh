@@ -1744,6 +1744,17 @@ grep -Fq 'const left = at > 0 && timerState === "" && notificationType !== Notif
   && [ "$(grep -Fc 'alertTime: Globals.inhibited ? null : (model.updated || model.created)' "$data_root/notifications/kernora/FullRepresentation.qml")" -eq 2 ] \
   && grep -Fq 'alertTime: model.updated || model.created' "$data_root/notifications/kernora/global/Globals.qml" \
   || fail "notifications lack the Android 17 recently alerted bell after the time"
+
+g="$data_root/notifications/kernora/global/Globals.qml"
+grep -Fq 'property QtObject updateWatchModel: NotificationManager.Notifications {' "$g" \
+  && grep -Fq 'function onDataChanged(topLeft, bottomRight) {' "$g" \
+  && grep -Fq 'globals.watchRows(topLeft.row, bottomRight.row, true);' "$g" \
+  && grep -Fq '|| !model.data(index, NotificationManager.Notifications.ExpiredRole)' "$g" \
+  && grep -Fq '|| shadeOpen) {' "$g" \
+  && grep -Fq 'Qt.callLater(realert);' "$g" \
+  && grep -Fq 'model.setData(index, false, NotificationManager.Notifications.ExpiredRole);' "$g" \
+  && grep -Fq 'onTimeChanged: globals.headsUp.update(entry)' "$g" \
+  || fail "updated notifications do not heads up again like Android 17"
 grep -Fq '"org.kernora.widget.photo#cookie9", "org.kernora.widget.photo#sunny",' "$data_root/folderview/HomeGrid.js" \
   && grep -Fq '"org.kernora.widget.photo#fill"] },' "$data_root/folderview/HomeGrid.js" \
   && grep -Fq '"org.kernora.widget.photo": "shape"' "$data_root/folderview/HomeGrid.js" \

@@ -277,6 +277,84 @@ QtObject {
         }
     }
 
+    property var seenContent: ({})
+    property var realertIds: []
+
+    property QtObject updateWatchModel: NotificationManager.Notifications {
+        showExpired: true
+        showDismissed: true
+        showAddedDuringInhibition: true
+        showJobs: false
+        groupMode: NotificationManager.Notifications.GroupDisabled
+    }
+
+    property Connections updateWatch: Connections {
+        target: globals.updateWatchModel
+        function onRowsInserted(parent, first, last) {
+            globals.watchRows(first, last, false);
+        }
+        function onDataChanged(topLeft, bottomRight) {
+            globals.watchRows(topLeft.row, bottomRight.row, true);
+        }
+        function onRowsRemoved() {
+            const model = globals.updateWatchModel;
+            const kept = {};
+            for (let row = 0; row < model.rowCount(); ++row) {
+                const id = model.data(model.index(row, 0), NotificationManager.Notifications.IdRole);
+                if (globals.seenContent[id] !== undefined) {
+                    kept[id] = globals.seenContent[id];
+                }
+            }
+            globals.seenContent = kept;
+        }
+        function onModelReset() {
+            globals.seenContent = ({});
+        }
+    }
+
+    function contentAt(model, index) {
+        return [model.data(index, NotificationManager.Notifications.SummaryRole) || "",
+                model.data(index, NotificationManager.Notifications.BodyRole) || "",
+                (model.data(index, NotificationManager.Notifications.ActionLabelsRole) || []).join("\u0001")].join("\u0002");
+    }
+
+    function watchRows(first, last, changed) {
+        const model = updateWatchModel;
+        for (let row = first; row <= last; ++row) {
+            const index = model.index(row, 0);
+            const id = model.data(index, NotificationManager.Notifications.IdRole);
+            const content = contentAt(model, index);
+            const before = seenContent[id];
+            seenContent[id] = content;
+            if (!changed || before === undefined || before === content
+                    || String(model.data(index, NotificationManager.Notifications.CategoryRole) || "").startsWith("x-kernora.timer.")
+                    || !model.data(index, NotificationManager.Notifications.ExpiredRole)
+                    || model.data(index, NotificationManager.Notifications.WasAddedDuringInhibitionRole)
+                    || (model.data(index, NotificationManager.Notifications.UrgencyRole) & popupNotificationsModel.urgencies) === 0
+                    || shadeOpen) {
+                continue;
+            }
+            if (realertIds.indexOf(id) < 0) {
+                realertIds.push(id);
+            }
+            Qt.callLater(realert);
+        }
+    }
+
+    function realert() {
+        const ids = realertIds;
+        realertIds = [];
+        const model = updateWatchModel;
+        for (let row = 0; row < model.rowCount() && ids.length > 0; ++row) {
+            const index = model.index(row, 0);
+            const at = ids.indexOf(model.data(index, NotificationManager.Notifications.IdRole));
+            if (at >= 0) {
+                ids.splice(at, 1);
+                model.setData(index, false, NotificationManager.Notifications.ExpiredRole);
+            }
+        }
+    }
+
     property QtObject notificationSettings: NotificationManager.Settings {
         onNotificationsInhibitedUntilChanged: globals.checkInhibition()
     }
