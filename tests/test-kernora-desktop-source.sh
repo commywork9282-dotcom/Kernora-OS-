@@ -1848,6 +1848,8 @@ grep -Fq 'readonly property var translationMultipliers: [0.04, 0.12, 0.5, 0.12, 
   && grep -Fq 'readonly property real detachThreshold: 72' "$notif_root/MagneticSwipe.qml" \
   && grep -Fq 'readonly property real attachThreshold: 56' "$notif_root/MagneticSwipe.qml" \
   && grep -Fq 'magnet: shadeMagnet' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'magnet: silentMagnet' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'findTargets: lead => fullRep.silentTargets(lead)' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'grabPermissions: PointerHandler.CanTakeOverFromAnything' "$notif_root/DraggableDelegate.qml" \
   && grep -Fq 'Files: data/notifications/kernora/MagneticSwipe.qml data/notifications/kernora/DraggableDelegate.qml' "$package_root/debian/copyright" \
   || fail "notifications do not swipe away with magnetic neighbours like Android 17"

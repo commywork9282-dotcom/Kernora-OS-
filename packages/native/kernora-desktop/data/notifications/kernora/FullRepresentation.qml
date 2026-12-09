@@ -243,6 +243,37 @@ PlasmaExtras.Representation {
         return Math.max(updated ? new Date(updated).getTime() || 0 : 0, created ? new Date(created).getTime() || 0 : 0);
     }
 
+    function silentTargets(lead) {
+        const cards = [];
+        for (const card of lead.parent ? lead.parent.children : []) {
+            if (card.magnet === silentMagnet && card.position >= 0) {
+                cards[card.position] = card;
+            }
+        }
+        const center = lead.position;
+        if (center < 0 || cards[center] !== lead) {
+            return null;
+        }
+        const unit = (card, listener) => ({
+            items: [card],
+            closer: card,
+            dismissible: card.clearable,
+            listener: listener
+        });
+        const targets = [null, null, null, unit(lead, true), null, null, null];
+        for (let d = 1; d <= 3; ++d) {
+            const above = cards[center - d];
+            if (above) {
+                targets[3 - d] = unit(above, 3 - d > 0);
+            }
+            const below = cards[center + d];
+            if (below) {
+                targets[3 + d] = unit(below, 3 + d < 6);
+            }
+        }
+        return targets;
+    }
+
     function orderNewestFirst(view, source): void {
         const items = view.items;
         if (ordering || items.count !== source.count) {
@@ -449,6 +480,35 @@ PlasmaExtras.Representation {
             bottomMargin: 4
             spacing: M3.slabGap
 
+            readonly property int allRows: count + root.silentRows
+            property real rowsChangedAt: 0
+            property real lastContentY: 0
+
+            onAllRowsChanged: rowsChangedAt = Date.now()
+            onContentYChanged: {
+                const delta = contentY - lastContentY;
+                lastContentY = contentY;
+                if (delta < -0.5 && atYEnd && !dragging && !flicking && !fullRep.opening && Date.now() - rowsChangedAt < 800) {
+                    contentShift.from = contentLift.y + delta;
+                    contentShift.restart();
+                }
+            }
+            Component.onCompleted: contentItem.transform = [contentLift]
+
+            Translate {
+                id: contentLift
+            }
+
+            NumberAnimation {
+                id: contentShift
+                target: contentLift
+                property: "y"
+                to: 0
+                duration: Math.round(360 * M3.motionScale)
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+            }
+
             KeyNavigation.up: dndButton
 
             Keys.onDeletePressed: {
@@ -517,6 +577,16 @@ PlasmaExtras.Representation {
                     ++last;
                 }
                 return last;
+            }
+
+            MagneticSwipe {
+                id: silentMagnet
+                findTargets: lead => fullRep.silentTargets(lead)
+                onDismissed: closer => {
+                    if (closer) {
+                        silentModel.close(silentModel.index(closer.index, 0));
+                    }
+                }
             }
 
             MagneticSwipe {
@@ -660,11 +730,39 @@ PlasmaExtras.Representation {
             }
 
             footer: Column {
+                id: silentSection
+
+                property real oldY: -1
+                property int oldListCount: -1
+
                 width: ListView.view.width
                 visible: fullRep.bar && root.silentRows > 0
                 height: visible ? implicitHeight : 0
                 topPadding: list.count > 0 ? 2 + 16 : 0
                 spacing: 2
+
+                onYChanged: {
+                    if (oldY >= 0 && oldListCount !== list.count && !fullRep.opening) {
+                        sectionShift.from = oldY - y;
+                        sectionShift.restart();
+                    }
+                    oldY = y;
+                    oldListCount = list.count;
+                }
+
+                transform: Translate {
+                    id: sectionTranslate
+                }
+
+                NumberAnimation {
+                    id: sectionShift
+                    target: sectionTranslate
+                    property: "y"
+                    to: 0
+                    duration: Math.round(360 * M3.motionScale)
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                }
 
                 Item {
                     id: silentHeader
@@ -755,7 +853,7 @@ PlasmaExtras.Representation {
             Component {
                 id: silentCardComponent
 
-                    Rectangle {
+                    DraggableDelegate {
                         id: silentCard
 
                         required property int index
@@ -790,18 +888,54 @@ PlasmaExtras.Representation {
                             }
                         }
 
-                        transform: Translate {
-                            x: silentCard.clearProgress * (silentCard.width + 4)
+                        property real oldY: -1
+                        property int oldRows: -1
+
+                        onYChanged: {
+                            if (oldY >= 0 && oldRows !== root.silentRows && !fullRep.opening) {
+                                silentShift.from = oldY - y;
+                                silentShift.restart();
+                            }
+                            oldY = y;
+                            oldRows = root.silentRows;
+                        }
+
+                        transform: [
+                            Translate {
+                                id: silentLift
+                            },
+                            Translate {
+                                x: silentCard.clearProgress * (silentCard.width + 4) + silentCard.swipeX
+                            }
+                        ]
+
+                        NumberAnimation {
+                            id: silentShift
+                            target: silentLift
+                            property: "y"
+                            to: 0
+                            duration: Math.round(360 * M3.motionScale)
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
                         }
 
                         width: list.width
-                        height: silentDelegate.implicitHeight + 32
+                        leftPadding: 16
+                        rightPadding: 16
+                        topPadding: 16
+                        bottomPadding: 16
                         clip: silentDelegate.gutsShown || silentDelegate.morphing
-                        color: M3.surfaceContainerHigh
-                        topLeftRadius: position === 0 ? M3.cornerCard : M3.cornerCardInner
-                        topRightRadius: topLeftRadius
-                        bottomLeftRadius: position === root.silentRows - 1 ? M3.cornerCard : M3.cornerCardInner
-                        bottomRightRadius: bottomLeftRadius
+                        magnet: silentMagnet
+                        draggable: !silentDelegate.gutsShown && !fullRep.clearing
+                        onDismissRequested: silentModel.close(silentModel.index(silentCard.index, 0))
+
+                        background: Rectangle {
+                            color: M3.surfaceContainerHigh
+                            topLeftRadius: Math.max(silentCard.position === 0 ? M3.cornerCard : M3.cornerCardInner, silentCard.swipeTop * M3.cornerCard)
+                            topRightRadius: topLeftRadius
+                            bottomLeftRadius: Math.max(silentCard.position === root.silentRows - 1 ? M3.cornerCard : M3.cornerCardInner, silentCard.swipeBottom * M3.cornerCard)
+                            bottomRightRadius: bottomLeftRadius
+                        }
 
                         HoverHandler {
                             id: silentHover
@@ -824,19 +958,11 @@ PlasmaExtras.Representation {
                             }
                         }
 
-                        Delegates.DelegateHistory {
+                        contentItem: Delegates.DelegateHistory {
                             id: silentDelegate
-                            gutsTopRadius: silentCard.topLeftRadius
-                            gutsBottomRadius: silentCard.bottomLeftRadius
-                            opacity: 1 - Math.min(1, silentCard.clearProgress * (silentCard.width + 4) / Math.max(1, silentCard.width) / 0.6)
-                            anchors {
-                                left: parent.left
-                                right: parent.right
-                                top: parent.top
-                                leftMargin: 16
-                                rightMargin: 16
-                                topMargin: 16
-                            }
+                            gutsTopRadius: silentCard.position === 0 ? M3.cornerCard : M3.cornerCardInner
+                            gutsBottomRadius: silentCard.position === root.silentRows - 1 ? M3.cornerCard : M3.cornerCardInner
+                            opacity: silentCard.swipeFade * (1 - Math.min(1, silentCard.clearProgress * (silentCard.width + 4) / Math.max(1, silentCard.width) / 0.6))
                             modelInterface: Components.ModelInterface {
                                 notificationType: silentCard.model.type
                                 inHistory: true
@@ -873,9 +999,9 @@ PlasmaExtras.Representation {
 
                         Components.DismissButton {
                             x: parent.width - width
-                            shown: silentHover.hovered && !fullRep.clearing && !silentDelegate.gutsShown
+                            shown: silentHover.hovered && !fullRep.clearing && !silentDelegate.gutsShown && !silentCard.swiping
                             visible: opacity > 0 && Boolean(silentCard.model.closable)
-                            onClicked: silentModel.close(silentModel.index(silentCard.index, 0))
+                            onClicked: silentCard.close()
                         }
                     }
             }
@@ -925,7 +1051,7 @@ PlasmaExtras.Representation {
                     readonly property real fold: folded ? list.gutsGroupFold : 1
                     z: model.isGroup && gutsShown ? 2 : 1
                     readonly property bool lastInList: position === list.count - 1
-                        || (model.isGroup && gutsShown && list.groupEnd(position) === list.count - 1)
+                        || Boolean(model.isGroup && gutsShown && list.groupEnd(position) === list.count - 1)
                     property real grow: 1
                     height: implicitHeight * fold * grow
                     visible: (!handoff || Globals.headsUp.handoffLanded) && fold > 0
