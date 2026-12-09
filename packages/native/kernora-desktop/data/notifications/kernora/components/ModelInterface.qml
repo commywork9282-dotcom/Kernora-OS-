@@ -23,6 +23,7 @@ QtObject {
     property bool revealButtons: true
 
     property var applicationIconSource
+    property string desktopEntry
     property string applicationName
     property string originName
 

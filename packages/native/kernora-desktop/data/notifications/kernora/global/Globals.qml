@@ -460,6 +460,7 @@ QtObject {
 
                 applicationName: model.applicationName
                 applicationIconSource: model.applicationIconName
+                desktopEntry: model.desktopEntry || ""
                 originName: model.originName || ""
 
                 time: model.updated || model.created

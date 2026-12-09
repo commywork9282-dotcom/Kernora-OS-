@@ -280,6 +280,40 @@ PlasmoidItem {
         }
     }
 
+    readonly property bool hasClearable: {
+        historyModel.activeJobsCount;
+        return clearableIn(historyModel, historyModel.count) || clearableIn(silentModel, silentModel.count);
+    }
+
+    function clearableIn(model, count) {
+        for (let row = 0; row < count; ++row) {
+            if (model.data(model.index(row, 0), NotificationManager.Notifications.ClosableRole)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function closeClearable(model) {
+        const rows = [];
+        for (let row = 0; row < model.count; ++row) {
+            const index = model.index(row, 0);
+            if (!model.data(index, NotificationManager.Notifications.IsInGroupRole) && model.data(index, NotificationManager.Notifications.ClosableRole)) {
+                rows.push(model.makePersistentModelIndex(index));
+            }
+        }
+        for (const persistent of rows) {
+            if (persistent.valid) {
+                model.close(model.index(persistent.row, 0));
+            }
+        }
+    }
+
+    function clearAllNotifications() {
+        closeClearable(silentModel);
+        closeClearable(historyModel);
+    }
+
     function closePlasmoid() {
         if (root.hideOnWindowDeactivate && !(root.width > root.switchWidth && root.height > root.switchHeight)) {
             root.expanded = false;
@@ -304,18 +338,8 @@ PlasmoidItem {
             id: clearHistory
             text: i18n("Clear All Notifications")
             icon.name: "edit-clear-history"
-            visible: historyModel.expiredNotificationsCount > 0 || silentModel.expiredNotificationsCount > 0
-            onTriggered: {
-                silentModel.clear(NotificationManager.Notifications.ClearExpired);
-                historyModel.clear(NotificationManager.Notifications.ClearExpired);
-                historyModel.countChanged.connect(closeWhenCleared)
-            }
-            function closeWhenCleared() {
-                if (historyModel.count === 0 && silentModel.count === 0) {
-                    closePlasmoid();
-                }
-                historyModel.countChanged.disconnect(closeWhenCleared)
-            }
+            visible: root.hasClearable
+            onTriggered: root.clearAllNotifications()
         }
     ]
 

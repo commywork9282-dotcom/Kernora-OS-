@@ -1792,7 +1792,7 @@ grep -Fq 'readonly property bool bar: Plasmoid.location === PlasmaCore.Types.Top
   && grep -Fq 'Layout.maximumHeight: bar ? Math.min(fittedHeight, 560)' "$data_root/notifications/kernora/FullRepresentation.qml" \
   && grep -Fq 'opacity: modelInterface.revealButtons ? 1 : 0' "$data_root/notifications/kernora/components/HeadingButtons.qml" \
   && grep -Fq 'id: silentModel' "$data_root/notifications/main.qml" \
-  && grep -Fq 'silentModel.clear(NotificationManager.Notifications.ClearExpired);' "$data_root/notifications/main.qml" \
+  && grep -Fq 'closeClearable(silentModel);' "$data_root/notifications/main.qml" \
   && grep -Fq 'msgid "Silent"' "$package_root/data/shell/po/kernora-notifications.ru.po" \
   || fail "the status bar's notification panel does not look like Googlebook"
 notif_root="$data_root/notifications/kernora"
@@ -1832,11 +1832,21 @@ grep -Fq 'Components.FooterButton {' "$notif_root/FullRepresentation.qml" \
   || fail "the notification shade footer and empty state are not like Android 17"
 grep -Fq 'role: "titleSmallEmphasized"' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'topPadding: list.count > 0 ? 2 + 16 : 0' "$notif_root/FullRepresentation.qml" \
-  && grep -Fq 'onClicked: fullRep.clearSilent()' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'onClicked: fullRep.clearAll(true)' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'onClicked: fullRep.clearAll(false)' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'step = Math.max(30, step - 5);' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'x: delegate.clearProgress * (delegate.width + 4)' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'visible: root.hasClearable' "$notif_root/../main.qml" \
   && grep -Fq 'msgstr "Отклонить все беззвучные уведомления"' "$package_root/data/shell/po/kernora-notifications.ru.po" \
   && grep -Fxq 'ShowInHistory=true' "$package_root/data/xdg-plasmanotifyrc/plasmanotifyrc" \
   && grep -Fxq 'data/xdg-plasmanotifyrc/plasmanotifyrc usr/share/kernora/xdg' "$package_root/debian/kernora-desktop.install" \
   || fail "the silent section and notification order are not like Android 17"
+grep -Fq 'NotificationAppIcon { anchors.fill: parent }' "$notif_root/components/AppBadge.qml" \
+  && grep -Fq 'color: badge.critical ? M3.error : M3.primary' "$notif_root/components/AppBadge.qml" \
+  && grep -Fq 'color: M3.surfaceContainerHigh' "$notif_root/components/AppBadge.qml" \
+  && grep -Fq 'desktopEntry: model.desktopEntry || ""' "$notif_root/global/Globals.qml" \
+  && grep -Fq 'desktopEntry: silentCard.model.desktopEntry || ""' "$notif_root/FullRepresentation.qml" \
+  || fail "notification icons are not like Android 17: app icons for apps, a primary circle for system services"
 grep -Fq 'ctx.arc(cx, cy, r, start, start + span, false);' "$notif_root/CompactRepresentation.qml" \
   && grep -Fq 'readonly property color arcColor: root.expanded ? compactRoot.ink : M3.primary' "$notif_root/CompactRepresentation.qml" \
   && grep -Fq 'anchors.fill: container' "$notif_root/CompactRepresentation.qml" \

@@ -238,13 +238,84 @@ PlasmaExtras.Representation {
         ordering = false;
     }
 
-    function clearSilent(): void {
-        for (let row = silentModel.count - 1; row >= 0; --row) {
-            const index = silentModel.index(row, 0);
-            if (silentModel.data(index, NotificationManager.Notifications.ClosableRole)) {
-                silentModel.close(index);
+    property bool clearing: false
+    property bool clearingSilentOnly: false
+    property bool closeAfterClear: false
+    property bool silentHeaderFading: false
+
+    function cardsToClear(silentOnly) {
+        const cards = [];
+        if (!silentOnly) {
+            for (let position = 0; position < list.count; ++position) {
+                const item = list.itemAtIndex(position);
+                if (item && item.visible && item.clearable) {
+                    cards.push(item);
+                }
             }
         }
+        const footer = list.footerItem;
+        if (footer && footer.visible) {
+            const silent = [];
+            for (const child of footer.children) {
+                if (typeof child.clearAway === "function" && child.clearable) {
+                    silent.push(child);
+                }
+            }
+            silent.sort((a, b) => a.y - b.y);
+            cards.push(...silent);
+        }
+        return cards.filter(card => {
+            const point = card.mapToItem(list, 0, 0);
+            return point.y < list.height && point.y + card.height > 0;
+        });
+    }
+
+    function clearAll(silentOnly: bool): void {
+        if (clearing) {
+            return;
+        }
+        clearing = true;
+        clearingSilentOnly = silentOnly;
+        closeAfterClear = !silentOnly || !root.clearableIn(historyModel, historyModel.count);
+        silentHeaderFading = true;
+        const cards = cardsToClear(silentOnly);
+        let step = 60;
+        let delay = 0;
+        for (let i = cards.length - 1; i >= 0; --i) {
+            cards[i].clearAway(Math.round(delay * M3.motionScale));
+            if (i > 0) {
+                step = Math.max(30, step - 5);
+                delay += step;
+            }
+        }
+        clearFinish.interval = Math.max(1, Math.round((cards.length > 0 ? delay + 200 : 0) * M3.motionScale));
+        clearFinish.restart();
+    }
+
+    function finishClear(): void {
+        const leftovers = cardsToClear(clearingSilentOnly);
+        if (clearingSilentOnly) {
+            root.closeClearable(silentModel);
+        } else {
+            root.clearAllNotifications();
+        }
+        clearing = false;
+        silentHeaderFading = false;
+        if (closeAfterClear) {
+            root.expanded = false;
+        }
+        Qt.callLater(() => {
+            for (const card of leftovers) {
+                if (card) {
+                    card.resetClear();
+                }
+            }
+        });
+    }
+
+    Timer {
+        id: clearFinish
+        onTriggered: fullRep.finishClear()
     }
 
     footer: Item {
@@ -272,7 +343,7 @@ PlasmaExtras.Representation {
 
             Components.FooterButton {
                 id: clearAllButton
-                readonly property bool shown: root.clearHistoryAction.visible
+                readonly property bool shown: root.hasClearable
                 anchors {
                     left: historyButton.right
                     right: settingsButton.left
@@ -291,7 +362,7 @@ PlasmaExtras.Representation {
                         easing.bezierCurve: clearAllButton.shown ? [0.4, 0, 1, 1, 1, 1] : [0, 0, 0.8, 1, 1, 1]
                     }
                 }
-                onClicked: root.clearHistoryAction.trigger()
+                onClicked: fullRep.clearAll(false)
             }
 
             Components.FooterButton {
@@ -417,6 +488,15 @@ PlasmaExtras.Representation {
 
                     width: parent.width
                     height: 48
+                    opacity: fullRep.silentHeaderFading ? 0 : 1
+
+                    Behavior on opacity {
+                        NumberAnimation {
+                            duration: Math.round(260 * M3.motionScale)
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: fullRep.silentHeaderFading ? [0, 0, 0.8, 1, 1, 1] : [0.4, 0, 1, 1, 1, 1]
+                        }
+                    }
 
                     TapHandler {
                         onTapped: fullRep.openNotificationSettings()
@@ -458,7 +538,7 @@ PlasmaExtras.Representation {
                                 path: fullRep.silentClearPath
                             }
                         }
-                        onClicked: fullRep.clearSilent()
+                        onClicked: fullRep.clearAll(true)
                     }
                 }
 
@@ -489,6 +569,38 @@ PlasmaExtras.Representation {
                         required property int index
                         required property var model
                         readonly property int position: DelegateModel.itemsIndex
+                        readonly property bool clearable: Boolean(model.closable)
+                        property real clearProgress: 0
+
+                        function clearAway(delay: int): void {
+                            silentClearAnim.delay = delay;
+                            silentClearAnim.restart();
+                        }
+
+                        function resetClear(): void {
+                            silentClearAnim.stop();
+                            clearProgress = 0;
+                        }
+
+                        SequentialAnimation {
+                            id: silentClearAnim
+                            property int delay: 0
+                            PauseAnimation {
+                                duration: silentClearAnim.delay
+                            }
+                            NumberAnimation {
+                                target: silentCard
+                                property: "clearProgress"
+                                to: 1
+                                duration: Math.round(200 * M3.motionScale)
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: [0.4, 0, 1, 1, 1, 1]
+                            }
+                        }
+
+                        transform: Translate {
+                            x: silentCard.clearProgress * (silentCard.width + 4)
+                        }
 
                         width: list.width
                         height: silentDelegate.implicitHeight + 32
@@ -516,6 +628,7 @@ PlasmaExtras.Representation {
 
                         Delegates.DelegateHistory {
                             id: silentDelegate
+                            opacity: 1 - Math.min(1, silentCard.clearProgress * (silentCard.width + 4) / Math.max(1, silentCard.width) / 0.6)
                             anchors {
                                 left: parent.left
                                 right: parent.right
@@ -530,6 +643,7 @@ PlasmaExtras.Representation {
                                 revealButtons: silentHover.hovered
                                 applicationName: silentCard.model.applicationName
                                 applicationIconSource: silentCard.model.applicationIconName
+                                desktopEntry: silentCard.model.desktopEntry || ""
                                 originName: silentCard.model.originName || ""
                                 time: silentCard.model.updated || silentCard.model.created
                                 configurable: silentCard.model.configurable
@@ -557,7 +671,7 @@ PlasmaExtras.Representation {
 
                         Components.DismissButton {
                             x: parent.width - width
-                            shown: silentHover.hovered
+                            shown: silentHover.hovered && !fullRep.clearing
                             visible: opacity > 0 && Boolean(silentCard.model.closable)
                             onClicked: silentModel.close(silentModel.index(silentCard.index, 0))
                         }
@@ -622,7 +736,7 @@ PlasmaExtras.Representation {
 
                     Components.DismissButton {
                         x: delegate.width - width
-                        shown: cardHover.hovered
+                        shown: cardHover.hovered && !fullRep.clearing
                         visible: opacity > 0 && Boolean(delegate.model.isGroup || delegate.model.closable)
                         onClicked: {
                             if (delegate.model.isGroup) {
@@ -645,9 +759,44 @@ PlasmaExtras.Representation {
                         oldY = y;
                         oldListCount = list.count;
                     }
-                    transform: Translate {
-                        id: transl
+                    readonly property bool clearable: Boolean(model.isGroup || model.closable)
+                    property real clearProgress: 0
+                    property real contentAppear: 1
+
+                    function clearAway(delay: int): void {
+                        clearAnim.delay = delay;
+                        clearAnim.restart();
                     }
+
+                    function resetClear(): void {
+                        clearAnim.stop();
+                        clearProgress = 0;
+                    }
+
+                    SequentialAnimation {
+                        id: clearAnim
+                        property int delay: 0
+                        PauseAnimation {
+                            duration: clearAnim.delay
+                        }
+                        NumberAnimation {
+                            target: delegate
+                            property: "clearProgress"
+                            to: 1
+                            duration: Math.round(200 * M3.motionScale)
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: [0.4, 0, 1, 1, 1, 1]
+                        }
+                    }
+
+                    transform: [
+                        Translate {
+                            id: transl
+                        },
+                        Translate {
+                            x: delegate.clearProgress * (delegate.width + 4)
+                        }
+                    ]
                     NumberAnimation {
                         id: traslAnim
                         target: transl
@@ -684,11 +833,11 @@ PlasmaExtras.Representation {
                             easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
                         }
                         SequentialAnimation {
-                            PropertyAction { target: delegateLoader; property: "opacity"; value: 0 }
+                            PropertyAction { target: delegate; property: "contentAppear"; value: 0 }
                             PauseAnimation { duration: Math.round(255 * M3.motionScale) }
                             NumberAnimation {
-                                target: delegateLoader
-                                property: "opacity"
+                                target: delegate
+                                property: "contentAppear"
                                 from: 0
                                 to: 1
                                 duration: Math.round(209 * M3.motionScale)
@@ -720,6 +869,8 @@ PlasmaExtras.Representation {
                     contentItem: Loader {
                         id: delegateLoader
 
+                        opacity: delegate.contentAppear * (1 - Math.min(1, delegate.clearProgress * (delegate.width + 4) / Math.max(1, delegate.width) / 0.6))
+
                         transform: Translate {
                             y: -(1 - delegate.reveal) * delegate.height
                         }
@@ -743,6 +894,7 @@ PlasmaExtras.Representation {
 
                             applicationName: model.applicationName
                             applicationIconSource: model.applicationIconName
+                            desktopEntry: model.desktopEntry || ""
                             originName: model.originName || ""
 
                             time: model.updated || model.created
@@ -875,6 +1027,7 @@ PlasmaExtras.Representation {
                                     inHistory: true
                                     applicationName: model.applicationName
                                     applicationIconSource: model.applicationIconName
+                                    desktopEntry: model.desktopEntry || ""
                                     originName: model.originName || ""
                                     time: model.updated || model.created
                                     configurable: model.configurable
