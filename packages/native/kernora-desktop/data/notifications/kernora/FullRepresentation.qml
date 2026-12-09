@@ -6,6 +6,7 @@
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import QtQml.Models
 
 import org.kde.plasma.plasmoid
@@ -180,6 +181,72 @@ PlasmaExtras.Representation {
         openNotificationSettings();
     }
 
+    readonly property string silentClearPath: "M24.6667 16.2733L23.7267 15.3333L20 19.06L16.2734 15.3333L15.3334 16.2733L19.06 20L15.3334 23.7267L16.2734 24.6667L20 20.94L23.7267 24.6667L24.6667 23.7267L20.94 20L24.6667 16.2733Z"
+    property bool ordering: false
+
+    function stamp(source, row): real {
+        const index = source.index(row, 0);
+        const updated = source.data(index, NotificationManager.Notifications.UpdatedRole);
+        const created = source.data(index, NotificationManager.Notifications.CreatedRole);
+        return Math.max(updated ? new Date(updated).getTime() || 0 : 0, created ? new Date(created).getTime() || 0 : 0);
+    }
+
+    function orderNewestFirst(view, source): void {
+        const items = view.items;
+        if (ordering || items.count !== source.count) {
+            return;
+        }
+        ordering = true;
+        const newer = (a, b) => b.stamp - a.stamp || b.row - a.row;
+        const blocks = [];
+        let row = 0;
+        while (row < source.count) {
+            const block = {
+                row: row,
+                stamp: stamp(source, row),
+                critical: source.data(source.index(row, 0), NotificationManager.Notifications.UrgencyRole) === NotificationManager.Notifications.CriticalUrgency,
+                children: []
+            };
+            ++row;
+            while (row < source.count && source.data(source.index(row, 0), NotificationManager.Notifications.IsInGroupRole)) {
+                const child = { row: row, stamp: stamp(source, row) };
+                block.children.push(child);
+                block.stamp = Math.max(block.stamp, child.stamp);
+                block.critical = block.critical || source.data(source.index(row, 0), NotificationManager.Notifications.UrgencyRole) === NotificationManager.Notifications.CriticalUrgency;
+                ++row;
+            }
+            block.children.sort(newer);
+            blocks.push(block);
+        }
+        blocks.sort((a, b) => (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || newer(a, b));
+        const rows = [];
+        for (const block of blocks) {
+            rows.push(block.row);
+            for (const child of block.children) {
+                rows.push(child.row);
+            }
+        }
+        for (let position = 0; position < rows.length; ++position) {
+            let current = position;
+            while (current < items.count && items.get(current).model.index !== rows[position]) {
+                ++current;
+            }
+            if (current < items.count && current !== position) {
+                items.move(current, position, 1);
+            }
+        }
+        ordering = false;
+    }
+
+    function clearSilent(): void {
+        for (let row = silentModel.count - 1; row >= 0; --row) {
+            const index = silentModel.index(row, 0);
+            if (silentModel.data(index, NotificationManager.Notifications.ClosableRole)) {
+                silentModel.close(index);
+            }
+        }
+    }
+
     footer: Item {
         implicitHeight: 8 + footerButtons.implicitHeight + 4
 
@@ -332,40 +399,103 @@ PlasmaExtras.Representation {
                 width: ListView.view.width
                 visible: fullRep.bar && silentModel.count > 0
                 height: visible ? implicitHeight : 0
+                topPadding: list.count > 0 ? 2 + 16 : 0
                 spacing: 2
 
                 Item {
+                    id: silentHeader
+
+                    readonly property bool clearable: {
+                        silentModel.count;
+                        for (let row = 0; row < silentModel.count; ++row) {
+                            if (silentModel.data(silentModel.index(row, 0), NotificationManager.Notifications.ClosableRole)) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    }
+
                     width: parent.width
-                    height: list.count > 0 ? 48 : 36
+                    height: 48
+
+                    TapHandler {
+                        onTapped: fullRep.openNotificationSettings()
+                    }
 
                     MText {
                         anchors {
                             left: parent.left
-                            leftMargin: 12
-                            bottom: parent.bottom
-                            bottomMargin: 10
+                            leftMargin: 16
+                            right: silentClear.visible ? silentClear.left : parent.right
+                            rightMargin: silentClear.visible ? 0 : 16
+                            verticalCenter: parent.verticalCenter
                         }
-                        role: "titleSmall"
+                        role: "titleSmallEmphasized"
                         color: M3.surfaceContent
                         text: i18nd("kernora-notifications", "Silent")
+                    }
+
+                    T.AbstractButton {
+                        id: silentClear
+
+                        anchors {
+                            right: parent.right
+                            rightMargin: 4
+                            verticalCenter: parent.verticalCenter
+                        }
+                        width: 48
+                        height: 48
+                        visible: silentHeader.clearable
+                        focusPolicy: Qt.TabFocus
+                        Accessible.name: i18nd("kernora-notifications", "Clear all silent notifications")
+                        background: null
+                        contentItem: Item {
+                            Components.AospGlyph {
+                                anchors.centerIn: parent
+                                size: 40
+                                viewport: 40
+                                color: M3.surfaceVariantContent
+                                path: fullRep.silentClearPath
+                            }
+                        }
+                        onClicked: fullRep.clearSilent()
                     }
                 }
 
                 Repeater {
-                    model: fullRep.bar && root.expanded ? silentModel : null
+                    model: DelegateModel {
+                        id: silentShade
+
+                        model: fullRep.bar && root.expanded ? silentModel : null
+
+                        readonly property Connections orderWatcher: Connections {
+                            target: silentShade.items
+                            function onChanged() {
+                                fullRep.orderNewestFirst(silentShade, silentModel);
+                            }
+                        }
+
+                        delegate: silentCardComponent
+                    }
+                }
+            }
+
+            Component {
+                id: silentCardComponent
 
                     Rectangle {
                         id: silentCard
 
                         required property int index
                         required property var model
+                        readonly property int position: DelegateModel.itemsIndex
 
-                        width: parent.width
+                        width: list.width
                         height: silentDelegate.implicitHeight + 32
                         color: M3.surfaceContainerHigh
-                        topLeftRadius: index === 0 ? M3.cornerCard : M3.cornerCardInner
+                        topLeftRadius: position === 0 ? M3.cornerCard : M3.cornerCardInner
                         topRightRadius: topLeftRadius
-                        bottomLeftRadius: index === silentModel.count - 1 ? M3.cornerCard : M3.cornerCardInner
+                        bottomLeftRadius: position === silentModel.count - 1 ? M3.cornerCard : M3.cornerCardInner
                         bottomRightRadius: bottomLeftRadius
 
                         HoverHandler {
@@ -432,13 +562,10 @@ PlasmaExtras.Representation {
                             onClicked: silentModel.close(silentModel.index(silentCard.index, 0))
                         }
                     }
-                }
             }
 
             model: DelegateModel {
                 id: shadeModel
-
-                property bool ordering: false
 
                 model: root.expanded ? historyModel : null
 
@@ -455,43 +582,10 @@ PlasmaExtras.Representation {
                     return -1;
                 }
 
-                function order() {
-                    if (ordering || items.count !== historyModel.count) {
-                        return;
-                    }
-                    ordering = true;
-                    const rows = [];
-                    let row = 0;
-                    while (row < items.count) {
-                        if (!historyModel.data(historyModel.index(row, 0), NotificationManager.Notifications.IsInGroupRole)) {
-                            rows.push(row++);
-                            continue;
-                        }
-                        let end = row;
-                        while (end < items.count && historyModel.data(historyModel.index(end, 0), NotificationManager.Notifications.IsInGroupRole)) {
-                            ++end;
-                        }
-                        for (let child = end - 1; child >= row; --child) {
-                            rows.push(child);
-                        }
-                        row = end;
-                    }
-                    for (let position = 0; position < rows.length; ++position) {
-                        let current = position;
-                        while (current < items.count && items.get(current).model.index !== rows[position]) {
-                            ++current;
-                        }
-                        if (current < items.count && current !== position) {
-                            items.move(current, position, 1);
-                        }
-                    }
-                    ordering = false;
-                }
-
                 readonly property Connections orderWatcher: Connections {
                     target: shadeModel.items
                     function onChanged() {
-                        shadeModel.order();
+                        fullRep.orderNewestFirst(shadeModel, historyModel);
                     }
                 }
 

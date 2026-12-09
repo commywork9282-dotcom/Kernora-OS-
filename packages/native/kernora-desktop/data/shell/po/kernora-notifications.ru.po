@@ -18,6 +18,9 @@ msgstr "Нет уведомлений"
 msgid "Silent"
 msgstr "Без звука"
 
+msgid "Clear all silent notifications"
+msgstr "Отклонить все беззвучные уведомления"
+
 msgid "You're all caught up"
 msgstr "Вы прочитали все уведомления"
 

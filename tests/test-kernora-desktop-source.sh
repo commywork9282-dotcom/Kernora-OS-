@@ -1810,7 +1810,9 @@ grep -Fq 'DelegateCard {' "$notif_root/delegates/DelegatePopup.qml" \
   && grep -Fq 'number: model.groupChildrenCount' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'expanded: delegate.position === 0' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'NotificationManager.Notifications.IsInGroupRole' "$notif_root/FullRepresentation.qml" \
-  && grep -Fq 'for (let child = end - 1; child >= row; --child) {' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'blocks.sort((a, b) => (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || newer(a, b));' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'fullRep.orderNewestFirst(shadeModel, historyModel);' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'fullRep.orderNewestFirst(silentShade, silentModel);' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'readonly property bool shadeOpen: plasmoidItem ? plasmoidItem.expanded : false' "$notif_root/global/Globals.qml" \
   && grep -Fq 'popup.visible = visible && !globals.shadeOpen;' "$notif_root/global/Globals.qml" \
   && grep -Fq 'modelInterface.dismissClicked();' "$notif_root/global/Globals.qml" \
@@ -1828,6 +1830,13 @@ grep -Fq 'Components.FooterButton {' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'msgstr "Вы прочитали все уведомления"' "$package_root/data/shell/po/kernora-notifications.ru.po" \
   && grep -Fq 'Files: data/notifications/kernora/components/AospGlyph.qml' "$package_root/debian/copyright" \
   || fail "the notification shade footer and empty state are not like Android 17"
+grep -Fq 'role: "titleSmallEmphasized"' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'topPadding: list.count > 0 ? 2 + 16 : 0' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'onClicked: fullRep.clearSilent()' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'msgstr "Отклонить все беззвучные уведомления"' "$package_root/data/shell/po/kernora-notifications.ru.po" \
+  && grep -Fxq 'ShowInHistory=true' "$package_root/data/xdg-plasmanotifyrc/plasmanotifyrc" \
+  && grep -Fxq 'data/xdg-plasmanotifyrc/plasmanotifyrc usr/share/kernora/xdg' "$package_root/debian/kernora-desktop.install" \
+  || fail "the silent section and notification order are not like Android 17"
 grep -Fq 'ctx.arc(cx, cy, r, start, start + span, false);' "$notif_root/CompactRepresentation.qml" \
   && grep -Fq 'readonly property color arcColor: root.expanded ? compactRoot.ink : M3.primary' "$notif_root/CompactRepresentation.qml" \
   && grep -Fq 'anchors.fill: container' "$notif_root/CompactRepresentation.qml" \
