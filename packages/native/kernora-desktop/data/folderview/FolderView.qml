@@ -2348,6 +2348,7 @@ FocusScope {
                     MNotificationDot {
                         parent: cell.iconArea
                         anchors.fill: parent
+                        z: 1
                         iconSize: !parent ? 0 : cell.groupItem ? Math.min(parent.width, parent.height)
                                                                : Math.min(parent.paintedWidth, parent.paintedHeight)
                         shape: homeDots.shape

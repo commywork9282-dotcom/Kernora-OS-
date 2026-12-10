@@ -2588,6 +2588,8 @@ grep -Fq 'source: "TaskDotOverlay.qml"' "$package_root/data/taskmanager/Task.qml
   && grep -Fq 'readonly property bool dotted: groupItem ? groupEntries.some(entry => homeDots.has(entry))' "$package_root/data/folderview/FolderView.qml" \
   && grep -Fq 'accept: cell.groupItem && groupCreate.placed === cell ? groupCreate.grow : 0' "$package_root/data/folderview/FolderView.qml" \
   && grep -Fq 'scale: Math.max(0, root.dotScale - root.accept)' "$package_root/data/shell/m3/MNotificationDot.qml" \
+  && grep -Fq 'preferredRendererType: Shape.GeometryRenderer' "$package_root/data/shell/m3/MNotificationDot.qml" \
+  && grep -A3 'MNotificationDot {' "$package_root/data/folderview/FolderView.qml" | grep -Fxq '                        z: 1' \
   && grep -Fxq 'data/taskmanager/TaskDotOverlay.qml usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui' "$package_root/debian/kernora-desktop.install" \
   && grep -Fxq 'Files: data/shell/m3/MNotificationDot.qml data/ui/NotificationDots.qml' "$package_root/debian/copyright" \
   || fail "app icons still show KDE number badges instead of the Pixel notification dot"
