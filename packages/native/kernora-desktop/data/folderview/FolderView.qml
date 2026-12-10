@@ -2164,6 +2164,7 @@ FocusScope {
                     readonly property string itemUrl: model.blank ? "" : String(model.url)
                     width: gridView.cellWidth
                     height: gridView.cellHeight
+                    Accessible.name: homeDots.label(homeDots.entryOf(itemUrl), name)
 
                     MNotificationDot {
                         parent: folderItem.iconArea

@@ -486,3 +486,9 @@ msgstr "Изменить размер"
 
 msgid "Recent apps"
 msgstr "Недавние приложения"
+
+msgid "%2 has %1 notification"
+msgid_plural "%2 has %1 notifications"
+msgstr[0] "В приложении \"%2\" %1 уведомление"
+msgstr[1] "В приложении \"%2\" %1 уведомления"
+msgstr[2] "В приложении \"%2\" %1 уведомлений"

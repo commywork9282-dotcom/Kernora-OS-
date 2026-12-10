@@ -39,7 +39,7 @@ FocusScope {
     }
 
     UI.NotificationDots {
-        id: dots
+        id: appDots
     }
 
     signal requestClose()
@@ -348,8 +348,7 @@ FocusScope {
                 current: GridView.isCurrentItem && grid.activeFocus
                 onClicked: sheet.launch(grid.model, index)
                 labelShown: !(menu.shown && menu.target === tile && !menu.above)
-                dotted: dots.has(dots.entryOf(String(model.url ?? "")))
-                dotShape: dots.shape
+                dots: appDots
                 dotSuppressed: menu.shown && menu.target === tile
                 onMenuRequested: (x, y, held) => sheet.showMenu(tile, grid.model, index, model.favoriteId ?? "",
                                                                 String(model.url ?? ""), model.actionList ?? [])
@@ -429,7 +428,7 @@ FocusScope {
             cellWidth: sheet.cellWidth
             cellHeight: sheet.cellHeight
             menu: menu
-            dots: dots
+            dots: appDots
             onLaunched: sheet.requestClose()
             onMenuRequested: (tile, model, index) => {
                 const id = String(tile.model.favoriteId ?? "");

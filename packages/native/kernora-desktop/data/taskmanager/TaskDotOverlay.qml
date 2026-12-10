@@ -8,6 +8,8 @@ import org.kernora.m3
 import org.kernora.ui as UI
 
 Item {
+    readonly property string label: dots.label(task.appId, model.display)
+
     z: 1
 
     UI.NotificationDots {

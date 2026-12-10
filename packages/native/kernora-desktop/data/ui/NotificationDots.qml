@@ -19,8 +19,17 @@ Item {
         return name.endsWith(".desktop") ? decodeURIComponent(name.slice(0, -8)) : "";
     }
 
+    function count(entry: string): int {
+        return entry !== "" && apps[entry] ? apps[entry] : 0;
+    }
+
     function has(entry: string): bool {
-        return entry !== "" && apps[entry] === true;
+        return count(entry) > 0;
+    }
+
+    function label(entry: string, name: string): string {
+        const n = count(entry);
+        return n > 0 ? i18ndp("kernora-ui", "%2 has %1 notification", "%2 has %1 notifications", n, name) : name;
     }
 
     function refresh(): void {
@@ -29,14 +38,24 @@ Item {
             for (let i = 0; i < feed.rowCount(); ++i) {
                 const index = feed.index(i, 0);
                 const entry = feed.data(index, NotificationManager.Notifications.DesktopEntryRole);
-                if (!entry || found[entry] !== undefined) {
+                if (!entry) {
                     continue;
                 }
                 if (!feed.data(index, NotificationManager.Notifications.SummaryRole)
                         && !feed.data(index, NotificationManager.Notifications.BodyRole)) {
                     continue;
                 }
-                found[entry] = (settings.applicationBehavior(entry) & NotificationManager.Settings.ShowBadges) !== 0;
+                if (found[entry] === undefined) {
+                    found[entry] = (settings.applicationBehavior(entry) & NotificationManager.Settings.ShowBadges) !== 0 ? 0 : -1;
+                }
+                if (found[entry] >= 0) {
+                    ++found[entry];
+                }
+            }
+        }
+        for (const entry in found) {
+            if (found[entry] <= 0) {
+                delete found[entry];
             }
         }
         apps = found;

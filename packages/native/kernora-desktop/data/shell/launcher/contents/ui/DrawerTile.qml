@@ -16,9 +16,9 @@ Item {
     property url url
     property bool current: false
     property bool labelShown: true
-    property bool dotted: false
-    property string dotShape: "circle"
+    property Item dots: null
     property bool dotSuppressed: false
+    readonly property string dotEntry: dots ? dots.entryOf(url.toString()) : ""
     readonly property Item iconItem: icon
     readonly property bool held: mouse.held
     readonly property bool draggable: url.toString().startsWith("file:")
@@ -30,7 +30,7 @@ Item {
     signal dragFinished(bool dropped)
 
     Accessible.role: Accessible.Button
-    Accessible.name: name
+    Accessible.name: dots ? dots.label(dotEntry, name) : name
 
     function ms(value: real): int {
         return Math.max(1, Math.round(value * M3.motionScale));
@@ -137,8 +137,8 @@ Item {
         z: 2
         width: icon.width
         height: icon.height
-        shape: root.dotShape
-        dotted: root.dotted
+        shape: root.dots ? root.dots.shape : "circle"
+        dotted: !!root.dots && root.dots.has(root.dotEntry)
         suppressed: root.dotSuppressed || (mouse.held && mouse.pressed) || mouse.dragging
     }
 

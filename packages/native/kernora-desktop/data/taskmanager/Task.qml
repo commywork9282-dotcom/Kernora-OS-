@@ -154,7 +154,7 @@ PlasmaCore.ToolTipArea {
         id: translateTransform
     }
 
-    Accessible.name: model.display
+    Accessible.name: iconBox.item ? iconBox.item.label : model.display
     Accessible.description: {
         if (!model.display) {
             return "";
@@ -164,29 +164,24 @@ PlasmaCore.ToolTipArea {
             return i18nc("@info:usagetip %1 application name", "Launch %1", model.display)
         }
 
-        let smartLauncherDescription = "";
-        if (iconBox.active) {
-            smartLauncherDescription += i18ncp("@info:tooltip", "There is %1 new message.", "There are %1 new messages.", task.smartLauncherItem.count);
-        }
-
         if (model.IsGroupParent) {
             switch (Plasmoid.configuration.groupedTaskVisualization) {
             case 0:
                 break;
             case 1: {
-                return `${i18nc("@info:usagetip %1 task name", "Show Task tooltip for %1", model.display)}; ${smartLauncherDescription}`;
+                return i18nc("@info:usagetip %1 task name", "Show Task tooltip for %1", model.display);
             }
             case 2: {
                 if (effectWatcher.registered) {
-                    return `${i18nc("@info:usagetip %1 task name", "Show windows side by side for %1", model.display)}; ${smartLauncherDescription}`;
+                    return i18nc("@info:usagetip %1 task name", "Show windows side by side for %1", model.display);
                 }
             }
             default:
-                return `${i18nc("@info:usagetip %1 task name", "Open textual list of windows for %1", model.display)}; ${smartLauncherDescription}`;
+                return i18nc("@info:usagetip %1 task name", "Open textual list of windows for %1", model.display);
             }
         }
 
-        return `${i18n("Activate %1", model.display)}; ${smartLauncherDescription}`;
+        return i18n("Activate %1", model.display);
     }
     Accessible.role: Accessible.Button
     Accessible.onPressAction: leftTapHandler.leftClick()

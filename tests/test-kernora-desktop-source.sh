@@ -2572,6 +2572,12 @@ grep -Fq 'source: "TaskDotOverlay.qml"' "$package_root/data/taskmanager/Task.qml
   && grep -Fxq 'MNotificationDot MNotificationDot.qml' "$package_root/data/shell/m3/qmldir" \
   && grep -Fq 'NotificationManager.Settings.ShowBadges' "$package_root/data/ui/NotificationDots.qml" \
   && grep -Fxq 'NotificationDots 1.0 NotificationDots.qml' "$package_root/data/ui/qmldir" \
+  && grep -Fq 'i18ndp("kernora-ui", "%2 has %1 notification", "%2 has %1 notifications", n, name)' "$package_root/data/ui/NotificationDots.qml" \
+  && grep -Fxq 'msgid_plural "%2 has %1 notifications"' "$package_root/data/shell/po/kernora-ui.ru.po" \
+  && grep -Fq 'Accessible.name: iconBox.item ? iconBox.item.label : model.display' "$package_root/data/taskmanager/Task.qml" \
+  && ! grep -Fq 'There are %1 new messages.' "$package_root/data/taskmanager/Task.qml" \
+  && grep -Fq 'Accessible.name: dots ? dots.label(dotEntry, name) : name' "$package_root/data/shell/launcher/contents/ui/DrawerTile.qml" \
+  && grep -Fq 'Accessible.name: homeDots.label(homeDots.entryOf(itemUrl), name)' "$package_root/data/folderview/FolderView.qml" \
   && grep -Fq 'dotSuppressed: menu.shown && menu.target === tile' "$package_root/data/shell/launcher/contents/ui/DrawerSheet.qml" \
   && grep -Fq 'suppressed: root.dotSuppressed || (mouse.held && mouse.pressed) || mouse.dragging' "$package_root/data/shell/launcher/contents/ui/DrawerTile.qml" \
   && grep -Fq 'dotted: homeDots.has(homeDots.entryOf(folderItem.itemUrl))' "$package_root/data/folderview/FolderView.qml" \
