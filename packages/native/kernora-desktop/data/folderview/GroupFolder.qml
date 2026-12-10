@@ -26,6 +26,7 @@ FocusScope {
     property string file: ""
     property var info: ({})
     property var dots: null
+    property string launchedApp: ""
     property font labelFont: Qt.font({ pixelSize: 14 })
     property bool shown: false
     property bool opening: false
@@ -365,6 +366,7 @@ FocusScope {
         folder.settled = true;
         folder.opening = false;
         folder.launching = false;
+        folder.launchedApp = "";
         folder.shown = false;
         folder.channels = {};
         folder.values = {};
@@ -407,6 +409,7 @@ FocusScope {
             folder.hint.prepare(String(app.id), "", icon);
         }
         folder.launching = true;
+        folder.launchedApp = String(app.id);
         launchFallback.restart();
         KernoraSystem.AppGroups.launch(folder.file, String(app.id), ok => {
             if (!ok && folder.shown) {
@@ -571,6 +574,7 @@ FocusScope {
                             height: folder.iconSize
                             shape: folder.shape
                             dotted: folder.dots !== null && folder.dots.has(folder.dots.entryOf(String(tile.modelData.id || "")))
+                            suppressed: folder.launching && folder.launchedApp === String(tile.modelData.id)
                         }
 
                         Text {
