@@ -2647,8 +2647,17 @@ grep -Fq 'dragProxy.Drag.startDrag(Qt.MoveAction | Qt.CopyAction);' "$package_ro
   && grep -Fq 'popup.openShortcuts(tile, Qt.rect(cell.x, iconRect.y, cell.width, iconRect.height), system, deep);' "$package_root/data/folderview/GroupFolder.qml" \
   && grep -Fq 'pressAndHoldInterval: 300' "$package_root/data/folderview/GroupFolder.qml" \
   && ! grep -Fq 'MMenu {' "$package_root/data/folderview/GroupFolder.qml" \
-  && grep -Fq 'groupFolder.openMenu(system, deep);' "$package_root/data/folderview/FolderView.qml" \
+  && grep -Fq 'main.activeFolder.openMenu(system, deep);' "$package_root/data/folderview/FolderView.qml" \
   || fail "apps can't be dragged out of a group or reordered like Pixel folders"
+grep -A2 'id: groupOpen' "$package_root/data/folderview/FolderView.qml" | grep -Fxq '        interval: 800' \
+  && grep -Fq 'main.receiver.openExternal(item, skip, lift, spring.iconSource);' "$package_root/data/folderview/FolderView.qml" \
+  && grep -Fq 'readonly property GroupFolder receiver: main.groupDrag && main.activeFolder === dropFolder ? groupFolder : dropFolder' "$package_root/data/folderview/FolderView.qml" \
+  && grep -Fq 'dropHandler: drop => main.dropIntoGroup(drop)' "$package_root/data/folderview/FolderView.qml" \
+  && grep -Fq 'KernoraSystem.AppGroups.reorder(drop.file, order);' "$package_root/data/folderview/FolderView.qml" \
+  && grep -Fq 'concat([{ id: folder.slotId, name: "", icon: "", path: "" }])' "$package_root/data/folderview/GroupFolder.qml" \
+  && grep -Fq 'const duration = Math.max(100, 500 * (1 - Math.pow(1 - f, 3)));' "$package_root/data/folderview/GroupFolder.qml" \
+  && grep -Fq 'folder.takeDrop(main.mapToItem(folder, pos.x, pos.y), urls)' "$package_root/data/folderview/FolderView.qml" \
+  || fail "holding an app over a group doesn't open it with a free spot like Pixel folders"
 grep -Fq 'i18nd("kernora-ui", "Remove from taskbar")' "$package_root/data/taskmanager/ContextMenu.qml" \
   && grep -Fq 'i18nd("kernora-ui", "Manage Windows")' "$package_root/data/taskmanager/ContextMenu.qml" \
   && grep -Fq 'popup.openShortcuts(proxy, anchor, systemItems(), deepItems())' "$package_root/data/taskmanager/ContextMenu.qml" \
@@ -2710,7 +2719,7 @@ grep -Fq 'readonly property bool ready: pending && bouncer.settled' "$greeter_qm
   && grep -Fxq 'logoutEnabled=false' "$package_root/data/xdg-kwinrc/kwinrc" \
   || fail "the splash after login fades in from black"
 grep -Fq 'watchedService: "org.kde.KSplash"' "$package_root/data/folderview/FolderView.qml" \
-  && grep -Fq 'value: main.homeScale * spring.pageScale * groupFolder.workspaceScale * (0.88 + 0.12 * main.loginReveal)' "$package_root/data/folderview/FolderView.qml" \
+  && grep -Fq 'value: main.homeScale * spring.pageScale * Math.min(groupFolder.workspaceScale, dropFolder.workspaceScale) * (0.88 + 0.12 * main.loginReveal)' "$package_root/data/folderview/FolderView.qml" \
   && grep -Fq 'easing.bezierCurve: [0, 0, 0.2, 1, 1, 1]' "$package_root/data/folderview/FolderView.qml" \
   || fail "the home screen does not grow into place after signing in"
 grep -Pzq 'function unlock\(\): void \{\n\s*Qt\.quit\(\);\n\s*\}' "$package_root/data/lockscreen/LockScreen.qml" \

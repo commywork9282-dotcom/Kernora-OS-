@@ -117,6 +117,9 @@ FocusScope {
             main.iconDragging = false;
             dir.clearSelection();
             spring.finish();
+            main.stopGroupHover();
+            groupFolder.endExternal();
+            dropFolder.endExternal();
         }
     }
     onHoldsIconsChanged: {
@@ -170,7 +173,7 @@ FocusScope {
     Binding {
         target: main.homeView ? root.appletsLayout : null
         property: "scale"
-        value: main.homeScale * spring.pageScale * groupFolder.workspaceScale * (0.88 + 0.12 * main.loginReveal)
+        value: main.homeScale * spring.pageScale * Math.min(groupFolder.workspaceScale, dropFolder.workspaceScale) * (0.88 + 0.12 * main.loginReveal)
         when: target !== null
     }
 
@@ -248,6 +251,10 @@ FocusScope {
     property var groupDrag: null
     property var groupDragged: null
     property var groupMenu: null
+    property GroupFolder activeFolder: groupFolder
+    readonly property GroupFolder receiver: main.groupDrag && main.activeFolder === dropFolder ? groupFolder : dropFolder
+    property Item hoverGroup: null
+    property bool springGroup: false
     property var pendingPlaces: []
 
     Binding {
@@ -289,6 +296,7 @@ FocusScope {
                       icon.width, icon.height);
         root.appletsLayout.transform = [springShift];
         main.springItem = item;
+        main.springGroup = item.groupItem;
         main.springHidden = false;
         main.springRow = positioner.map(item.index);
         main.springRemoval = removal;
@@ -306,16 +314,18 @@ FocusScope {
         }
     }
 
-    function groupDragStart(drag: var): void {
+    function groupDragStart(folder: GroupFolder, drag: var): void {
         if (!main.homeView || !root.appletsLayout) {
             return;
         }
+        main.activeFolder = folder;
         main.groupDrag = drag;
         main.groupDragged = drag;
-        const press = groupFolder.mapToItem(spring, drag.press.x, drag.press.y);
-        const rect = groupFolder.mapToItem(spring, drag.icon.x, drag.icon.y, drag.icon.width, drag.icon.height);
+        const press = folder.mapToItem(spring, drag.press.x, drag.press.y);
+        const rect = folder.mapToItem(spring, drag.icon.x, drag.icon.y, drag.icon.width, drag.icon.height);
         root.appletsLayout.transform = [springShift];
         main.springItem = null;
+        main.springGroup = false;
         main.springRow = -1;
         main.springHidden = false;
         main.springRemoval = null;
@@ -331,11 +341,72 @@ FocusScope {
             return;
         }
         if (spring.flying) {
-            groupFolder.dragTaken = true;
+            main.activeFolder.dragTaken = true;
         }
         main.groupDrag = null;
         spring.finish();
         groupCreate.cancel();
+        main.stopGroupHover();
+        groupFolder.endExternal();
+        dropFolder.endExternal();
+    }
+
+    function stopGroupHover(): void {
+        groupOpen.stop();
+        main.hoverGroup = null;
+    }
+
+    function hoverOpens(item: Item): bool {
+        if (!item || main.receiver.shown || !item.groupItem) {
+            return false;
+        }
+        return main.groupDrag !== null || (main.springItem !== null && !main.springGroup);
+    }
+
+    function openHoveredGroup(): void {
+        const item = main.hoverGroup;
+        main.hoverGroup = null;
+        if (!spring.armed || !item || groupCreate.target !== item || !main.hoverOpens(item)) {
+            return;
+        }
+        const drag = main.groupDrag;
+        const skip = drag && KernoraSystem.AppGroups.group(String(item.itemUrl || "")).file === drag.file ? String(drag.app) : "";
+        const lift = Qt.point(spring.grab.x + spring.iconSize.width / 2, spring.grab.y + spring.iconSize.height / 2);
+        groupCreate.cancel();
+        spring.mark(null);
+        main.receiver.openExternal(item, skip, lift, spring.iconSource);
+    }
+
+    function dropIntoGroup(drop: var): bool {
+        const drag = main.groupDrag;
+        const ids = () => (KernoraSystem.AppGroups.group(drop.file).apps || []).map(app => String(app.id));
+        const before = ids();
+        let added = [];
+        if (drag && drag.file === drop.file) {
+            added = [String(drag.app)];
+        } else if (drag) {
+            const home = positioner.indexForUrl(drag.group);
+            const result = KernoraSystem.AppGroups.pull(drag.file, drag.app, drop.file);
+            if (!result.file) {
+                return false;
+            }
+            main.activeFolder.dragTaken = true;
+            main.placeLast(result, home);
+        } else {
+            if (!KernoraSystem.AppGroups.drop(drop.file, drop.urls)) {
+                return false;
+            }
+            main.springHidden = true;
+            springReveal.restart();
+        }
+        const after = ids();
+        if (added.length === 0) {
+            added = after.filter(id => !before.includes(id));
+        }
+        const order = after.filter(id => !added.includes(id));
+        order.splice(Math.max(0, Math.min(order.length, drop.rank)), 0, ...added);
+        KernoraSystem.AppGroups.reorder(drop.file, order);
+        return true;
     }
 
     function groupCell(x: real, y: real): var {
@@ -380,7 +451,7 @@ FocusScope {
                 groupCreate.cancel();
                 return;
             }
-            groupFolder.dragTaken = true;
+            main.activeFolder.dragTaken = true;
             groupCreate.land(item, spring.iconSource, from, fresh,
                              Math.max(2, (KernoraSystem.AppGroups.group(targetUrl).apps || []).length));
             main.placeLast(result, home);
@@ -392,7 +463,7 @@ FocusScope {
         if (!result.file) {
             return;
         }
-        groupFolder.dragTaken = true;
+        main.activeFolder.dragTaken = true;
         if (cell) {
             main.place(String(result.file), cell.index, false);
         }
@@ -495,17 +566,17 @@ FocusScope {
                       action: () => {
                           main.discardGrouped({ file: app.file, app: app.id, group: app.group, url: app.url },
                                               i18nd("kernora-ui", "Item removed."));
-                          groupFolder.close();
+                          main.activeFolder.close();
                       } });
         for (const action of info.actions || []) {
             const named = String(action.icon || "").length > 0;
             deep.push({ deep: true, themed: named, icon: named ? action.icon : app.icon, text: String(action.name || action.id),
                         action: () => {
                             launcherHelper.connectSource("/usr/libexec/kernora-home-entry run " + main.quoted(app.url) + " " + main.quoted(action.id));
-                            groupFolder.close();
+                            main.activeFolder.close();
                         } });
         }
-        groupFolder.openMenu(system, deep);
+        main.activeFolder.openMenu(system, deep);
     }
 
     function springCell(x: real, y: real): var {
@@ -548,6 +619,12 @@ FocusScope {
         }
         const point = root.fullRepresentationItem.mapToItem(main, event.x, event.y);
         const target = main.groupTarget(point.x, point.y);
+        if (!main.hoverOpens(target)) {
+            main.stopGroupHover();
+        } else if (main.hoverGroup !== target) {
+            main.hoverGroup = target;
+            groupOpen.restart();
+        }
         groupCreate.follow(target);
         groupCreate.hover(target ? main.springImage(point.x, point.y) : null, spring.iconSource);
         spring.mark(target ? null : main.springCell(point.x, point.y));
@@ -573,7 +650,7 @@ FocusScope {
     }
 
     function groupTarget(x: real, y: real): Item {
-        if (!main.keepsLaunchers || !spring.armed || !String(spring.url).endsWith(".desktop")
+        if (!main.keepsLaunchers || !spring.armed || !String(spring.url).endsWith(".desktop") || main.springGroup
                 || gridView.effectiveLayoutDirection === Qt.RightToLeft) {
             return null;
         }
@@ -718,10 +795,12 @@ FocusScope {
             pickerDrop.cancel();
             spring.mark(null);
             groupCreate.cancel();
+            main.stopGroupHover();
         }
         function onDrop(event): void {
             spring.mark(null);
             groupCreate.cancel();
+            main.stopGroupHover();
             if (main.pickerDragging && pickerDrop.active) {
                 main.dropCell = pickerDrop.finish();
             }
@@ -1223,6 +1302,12 @@ FocusScope {
     }
 
     function drop(target, event, pos) {
+        const urls = event.mimeData && event.mimeData.urls ? Array.from(event.mimeData.urls).map(String) : [];
+        for (const folder of [groupFolder, dropFolder]) {
+            if (folder.shown && folder.takeDrop(main.mapToItem(folder, pos.x, pos.y), urls)) {
+                return;
+            }
+        }
         if (main.groupDrag) {
             main.groupDropAt(pos);
             return;
@@ -1709,14 +1794,16 @@ FocusScope {
         shape: String(iconShape.value)
         hint: launchHint
         dots: homeDots
+        dropHandler: drop => main.dropIntoGroup(drop)
         onClosedAnimated: item => {
             if (item && item.groupItem) {
                 item.popDot();
             }
         }
-        onDragStarted: drag => main.groupDragStart(drag)
+        onDragStarted: drag => main.groupDragStart(groupFolder, drag)
         onDragEnded: main.groupDragEnd()
         onMenuRequested: app => {
+            main.activeFolder = groupFolder;
             main.groupMenu = app;
             main.requestEntry(app.url);
         }
@@ -1725,6 +1812,43 @@ FocusScope {
                 scrollArea.forceActiveFocus();
             }
         }
+    }
+
+    GroupFolder {
+        id: dropFolder
+        parent: root
+        anchors.fill: parent
+        z: 1001
+        page: main.homeView ? root.appletsLayout : null
+        bounds: main.homeRect
+        iconSize: gridView.iconSize
+        shape: String(iconShape.value)
+        hint: launchHint
+        dots: homeDots
+        dropHandler: drop => main.dropIntoGroup(drop)
+        onClosedAnimated: item => {
+            if (item && item.groupItem) {
+                item.popDot();
+            }
+        }
+        onDragStarted: drag => main.groupDragStart(dropFolder, drag)
+        onDragEnded: main.groupDragEnd()
+        onMenuRequested: app => {
+            main.activeFolder = dropFolder;
+            main.groupMenu = app;
+            main.requestEntry(app.url);
+        }
+        onClosed: {
+            if (main.homeView) {
+                scrollArea.forceActiveFocus();
+            }
+        }
+    }
+
+    Timer {
+        id: groupOpen
+        interval: 800
+        onTriggered: main.openHoveredGroup()
     }
 
     GroupCreate {

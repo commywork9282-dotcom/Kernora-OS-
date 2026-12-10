@@ -42,6 +42,11 @@ FocusScope {
     property point dragLift: Qt.point(0, 0)
     property int dropRank: -1
     property var delays: ({})
+    property bool external: false
+    property var dropHandler: null
+    property var dropImage: ""
+    property int landingRank: -1
+    readonly property string slotId: "\u0001"
 
     readonly property var apps: info && info.apps ? info.apps : []
     readonly property int count: apps.length
@@ -278,6 +283,79 @@ FocusScope {
         folder.order = next;
     }
 
+    function dropExternal(drop: var): void {
+        exitClose.stop();
+        reorderTimer.stop();
+        folder.applyReorder();
+        const rank = folder.order.indexOf(folder.slotId);
+        const point = background.mapToItem(folder, drop.x, drop.y);
+        const urls = [];
+        for (const url of drop.urls || []) {
+            urls.push(String(url));
+        }
+        const accepted = folder.dropHandler ? folder.dropHandler({ file: folder.file, rank: rank, urls: urls }) : false;
+        folder.external = false;
+        folder.dragging = false;
+        folder.dragApp = "";
+        folder.order = [];
+        folder.delays = {};
+        folder.refresh();
+        if (accepted && folder.shown) {
+            folder.land(rank, point);
+        }
+    }
+
+    function takeDrop(point: point, urls: var): bool {
+        const local = folder.mapToItem(background, point.x, point.y);
+        if (!folder.external || !folder.opening || local.x < 0 || local.y < 0
+                || local.x > background.width || local.y > background.height) {
+            return false;
+        }
+        folder.dropExternal({ x: local.x, y: local.y, urls: urls });
+        return true;
+    }
+
+    function endExternal(): void {
+        if (!folder.external) {
+            return;
+        }
+        exitClose.stop();
+        reorderTimer.stop();
+        folder.external = false;
+        folder.dragging = false;
+        folder.dragApp = "";
+        folder.order = [];
+        folder.delays = {};
+        if (folder.shown) {
+            folder.close();
+        }
+    }
+
+    function land(rank: int, point: point): void {
+        const size = folder.iconSize;
+        const cell = folder.cellPoint(rank);
+        const to = viewport.mapToItem(folder, cell.x + folder.iconLeft, cell.y + folder.iconTop, folder.iconSize, folder.iconSize);
+        const fromX = point.x + folder.dragLift.x - size / 2;
+        const fromY = point.y + folder.dragLift.y - size / 2;
+        const dist = Math.hypot(to.x - fromX, to.y - fromY);
+        const f = Math.min(1, dist / 800);
+        const duration = Math.max(100, 500 * (1 - Math.pow(1 - f, 3)));
+        lander.source = folder.dropImage;
+        lander.x = fromX;
+        lander.y = fromY;
+        lander.width = size;
+        lander.height = size;
+        lander.visible = true;
+        landX.to = to.x;
+        landY.to = to.y;
+        landSize.to = to.width;
+        landX.duration = Math.max(1, Math.round(duration * M3.motionScale));
+        landY.duration = landX.duration;
+        landSize.duration = landX.duration;
+        folder.landingRank = rank;
+        landing.restart();
+    }
+
     function leave(): void {
         if (!folder.dragging || !folder.opening) {
             return;
@@ -478,6 +556,26 @@ FocusScope {
     }
 
     function open(item: Item): bool {
+        return folder.show(item, false, "");
+    }
+
+    function openExternal(item: Item, skip: string, lift: point, image: var): bool {
+        if (!folder.show(item, true, skip)) {
+            return false;
+        }
+        folder.order = folder.apps.map(app => String(app.id));
+        folder.dragApp = folder.slotId;
+        folder.dropRank = folder.count - 1;
+        folder.dragLift = lift;
+        folder.dragInside = false;
+        folder.dragTaken = false;
+        folder.dropImage = image;
+        folder.external = true;
+        folder.dragging = true;
+        return true;
+    }
+
+    function show(item: Item, external: bool, skip: string): bool {
         const url = item ? String(item.itemUrl || "") : "";
         if (url.length === 0) {
             return false;
@@ -489,13 +587,16 @@ FocusScope {
         if (folder.shown) {
             folder.finish();
         }
+        folder.endExternal();
         folder.source = item;
         folder.file = data.file;
         folder.dragApp = "";
         folder.order = [];
         folder.delays = {};
         folder.pending = "";
-        folder.info = data;
+        folder.info = external
+            ? { file: data.file, name: data.name, apps: data.apps.filter(app => String(app.id) !== skip).concat([{ id: folder.slotId, name: "", icon: "", path: "" }]) }
+            : data;
         folder.scrollY = 0;
         if (item.labelArea && item.labelArea.font) {
             folder.labelFont = item.labelArea.font;
@@ -531,6 +632,9 @@ FocusScope {
     function finish(): void {
         clock.stop();
         popup.closeNow();
+        landing.stop();
+        lander.visible = false;
+        folder.landingRank = -1;
         launchFallback.stop();
         exitClose.stop();
         reorderTimer.stop();
@@ -560,7 +664,7 @@ FocusScope {
             return;
         }
         const before = folder.count;
-        const end = folder.cardEnd;
+        const end = Qt.point(folder.cardEnd.x, folder.cardEnd.y);
         folder.info = data;
         folder.scrollY = Math.min(folder.scrollY, folder.maxScroll);
         if (!folder.measure()) {
@@ -637,6 +741,17 @@ FocusScope {
         onTriggered: folder.leave()
     }
 
+    ParallelAnimation {
+        id: landing
+        NumberAnimation { id: landX; target: lander; property: "x"; easing.type: Easing.OutCubic }
+        NumberAnimation { id: landY; target: lander; property: "y"; easing.type: Easing.OutCubic }
+        NumberAnimation { id: landSize; target: lander; properties: "width,height"; easing.type: Easing.OutCubic }
+        onFinished: {
+            lander.visible = false;
+            folder.landingRank = -1;
+        }
+    }
+
     Item {
         id: dragProxy
         width: folder.iconSize
@@ -710,9 +825,13 @@ FocusScope {
                 }
             }
             onDropped: drop => {
+                drop.accept(Qt.MoveAction);
+                if (folder.external) {
+                    folder.dropExternal(drop);
+                    return;
+                }
                 folder.dragInside = true;
                 folder.dragTaken = true;
-                drop.accept(Qt.MoveAction);
             }
         }
 
@@ -767,7 +886,7 @@ FocusScope {
 
                         readonly property string app: String(modelData.id)
                         readonly property int rank: folder.rankOf(app, index)
-                        readonly property bool lifted: folder.dragApp === app
+                        readonly property bool lifted: folder.dragApp === app || app === folder.slotId || folder.landingRank === rank
                         readonly property var origin: folder.starts[rank] || ({ x: 0, y: 0, scale: 1, preview: true })
                         readonly property point cell: folder.cellPoint(rank)
                         readonly property real progress: folder.value("i" + rank)
@@ -849,7 +968,7 @@ FocusScope {
                             id: tileMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            enabled: folder.opening && !folder.dragging
+                            enabled: folder.opening && !folder.dragging && !tile.lifted
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
                             pressAndHoldInterval: 300
                             onPressAndHold: mouse => {
@@ -937,6 +1056,14 @@ FocusScope {
                 }
             }
         }
+    }
+
+    Kirigami.Icon {
+        id: lander
+        z: 5
+        visible: false
+        roundToIconSize: false
+        animated: false
     }
 
     MShortcutPopup {
