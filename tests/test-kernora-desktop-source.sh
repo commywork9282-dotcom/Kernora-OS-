@@ -2567,7 +2567,11 @@ grep -Fq 'source: "TaskDotOverlay.qml"' "$package_root/data/taskmanager/Task.qml
   && ! grep -Fq 'TaskBadgeOverlay' "$package_root/data/taskmanager/Task.qml" \
   && grep -Fq 'dotted: dots.has(task.appId)' "$package_root/data/taskmanager/TaskDotOverlay.qml" \
   && grep -Fq 'Math.round(0.228 * iconSize)' "$package_root/data/shell/m3/MNotificationDot.qml" \
-  && grep -Fq 'color: M3.dark ? M3.accent3_100 : M3.accent3_200' "$package_root/data/shell/m3/MNotificationDot.qml" \
+  && grep -Fq 'property color baseColor: M3.dark ? M3.accent3_100 : M3.accent3_200' "$package_root/data/shell/m3/MNotificationDot.qml" \
+  && grep -Fq 'readonly property real drawnRadius: dotSize / 2 + dotSize / 12' "$package_root/data/shell/m3/MNotificationDot.qml" \
+  && grep -Fq 'GradientStop { position: 0.3; color: "black" }' "$package_root/data/shell/m3/MNotificationDot.qml" \
+  && grep -Fq 'if (y >= 0.7) {' "$package_root/data/shell/m3/MNotificationDot.qml" \
+  && grep -Fq 'dotShape: "circle"' "$package_root/data/shell/launcher/contents/ui/DrawerSheet.qml" \
   && grep -Fq 'easing.type: Easing.InOutSine' "$package_root/data/shell/m3/MNotificationDot.qml" \
   && grep -Fxq 'MNotificationDot MNotificationDot.qml' "$package_root/data/shell/m3/qmldir" \
   && grep -Fq 'NotificationManager.Settings.ShowBadges' "$package_root/data/ui/NotificationDots.qml" \

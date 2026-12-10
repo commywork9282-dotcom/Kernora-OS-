@@ -349,6 +349,7 @@ FocusScope {
                 onClicked: sheet.launch(grid.model, index)
                 labelShown: !(menu.shown && menu.target === tile && !menu.above)
                 dots: appDots
+                dotShape: "circle"
                 dotSuppressed: menu.shown && menu.target === tile
                 onMenuRequested: (x, y, held) => sheet.showMenu(tile, grid.model, index, model.favoriteId ?? "",
                                                                 String(model.url ?? ""), model.actionList ?? [])

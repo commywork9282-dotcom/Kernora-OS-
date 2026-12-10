@@ -18,6 +18,7 @@ Item {
     property bool labelShown: true
     property Item dots: null
     property bool dotSuppressed: false
+    property string dotShape: dots ? dots.shape : "circle"
     readonly property string dotEntry: dots ? dots.entryOf(url.toString()) : ""
     readonly property Item iconItem: icon
     readonly property bool held: mouse.held
@@ -137,7 +138,7 @@ Item {
         z: 2
         width: icon.width
         height: icon.height
-        shape: root.dots ? root.dots.shape : "circle"
+        shape: root.dotShape
         dotted: !!root.dots && root.dots.has(root.dotEntry)
         suppressed: root.dotSuppressed || (mouse.held && mouse.pressed) || mouse.dragging
     }
