@@ -25,6 +25,7 @@ FocusScope {
     property Item source: null
     property string file: ""
     property var info: ({})
+    property var dots: null
     property font labelFont: Qt.font({ pixelSize: 14 })
     property bool shown: false
     property bool opening: false
@@ -36,6 +37,7 @@ FocusScope {
     readonly property bool windowActive: Window.active
 
     signal closed()
+    signal closedAnimated(Item item)
 
     readonly property real unit: iconSize / 56
     readonly property real cellW: Math.round(80 * unit)
@@ -302,7 +304,9 @@ FocusScope {
             folder.evaluate();
             clock.stop();
             if (!folder.opening) {
+                const item = folder.source;
                 folder.finish();
+                folder.closedAnimated(item);
             }
         }
     }
@@ -557,6 +561,16 @@ FocusScope {
                             y: folder.iconTop
                             size: folder.iconSize
                             name: String(tile.modelData.icon || "")
+                        }
+
+                        MNotificationDot {
+                            x: tileIcon.x
+                            y: tileIcon.y
+                            z: 1
+                            width: folder.iconSize
+                            height: folder.iconSize
+                            shape: folder.shape
+                            dotted: folder.dots !== null && folder.dots.has(folder.dots.entryOf(String(tile.modelData.id || "")))
                         }
 
                         Text {

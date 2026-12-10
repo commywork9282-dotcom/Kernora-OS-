@@ -1472,6 +1472,12 @@ FocusScope {
         iconSize: gridView.iconSize
         shape: String(iconShape.value)
         hint: launchHint
+        dots: homeDots
+        onClosedAnimated: item => {
+            if (item && item.groupItem) {
+                item.popDot();
+            }
+        }
         onClosed: {
             if (main.homeView) {
                 scrollArea.forceActiveFocus();
@@ -2303,6 +2309,10 @@ FocusScope {
                     readonly property bool dotted: groupItem ? groupEntries.some(entry => homeDots.has(entry))
                                                              : homeDots.has(homeDots.entryOf(itemUrl))
 
+                    function popDot(): void {
+                        cellDot.popIn();
+                    }
+
                     function readGroup(): void {
                         const url = cell.itemUrl;
                         const data = url.endsWith(".desktop") ? KernoraSystem.AppGroups.group(url) : null;
@@ -2346,6 +2356,7 @@ FocusScope {
                     }
 
                     MNotificationDot {
+                        id: cellDot
                         parent: cell.iconArea
                         anchors.fill: parent
                         z: 1

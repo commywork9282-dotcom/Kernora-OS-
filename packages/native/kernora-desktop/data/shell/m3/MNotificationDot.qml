@@ -79,6 +79,15 @@ Item {
         scaleAnimation.start();
     }
 
+    function popIn(): void {
+        if (!ready || !dotted || suppressed) {
+            return;
+        }
+        scaleAnimation.stop();
+        dotScale = 0;
+        animateTo(1);
+    }
+
     onDottedChanged: {
         if (!ready) {
             return;
