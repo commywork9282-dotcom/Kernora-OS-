@@ -2584,7 +2584,10 @@ grep -Fq 'source: "TaskDotOverlay.qml"' "$package_root/data/taskmanager/Task.qml
   && grep -Fq 'Accessible.name: homeDots.label(homeDots.entryOf(itemUrl), name)' "$package_root/data/folderview/FolderView.qml" \
   && grep -Fq 'dotSuppressed: menu.shown && menu.target === tile' "$package_root/data/shell/launcher/contents/ui/DrawerSheet.qml" \
   && grep -Fq 'suppressed: root.dotSuppressed || (mouse.held && mouse.pressed) || mouse.dragging' "$package_root/data/shell/launcher/contents/ui/DrawerTile.qml" \
-  && grep -Fq 'dotted: homeDots.has(homeDots.entryOf(folderItem.itemUrl))' "$package_root/data/folderview/FolderView.qml" \
+  && grep -Fq ': homeDots.has(homeDots.entryOf(itemUrl))' "$package_root/data/folderview/FolderView.qml" \
+  && grep -Fq 'readonly property bool dotted: groupItem ? groupEntries.some(entry => homeDots.has(entry))' "$package_root/data/folderview/FolderView.qml" \
+  && grep -Fq 'accept: cell.groupItem && groupCreate.placed === cell ? groupCreate.grow : 0' "$package_root/data/folderview/FolderView.qml" \
+  && grep -Fq 'scale: Math.max(0, root.dotScale - root.accept)' "$package_root/data/shell/m3/MNotificationDot.qml" \
   && grep -Fxq 'data/taskmanager/TaskDotOverlay.qml usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui' "$package_root/debian/kernora-desktop.install" \
   && grep -Fxq 'Files: data/shell/m3/MNotificationDot.qml data/ui/NotificationDots.qml' "$package_root/debian/copyright" \
   || fail "app icons still show KDE number badges instead of the Pixel notification dot"
@@ -2649,7 +2652,7 @@ grep -Fq 'readonly property bool ready: pending && bouncer.settled' "$greeter_qm
   && grep -Fxq 'logoutEnabled=false' "$package_root/data/xdg-kwinrc/kwinrc" \
   || fail "the splash after login fades in from black"
 grep -Fq 'watchedService: "org.kde.KSplash"' "$package_root/data/folderview/FolderView.qml" \
-  && grep -Fq 'value: main.homeScale * spring.pageScale * (0.88 + 0.12 * main.loginReveal)' "$package_root/data/folderview/FolderView.qml" \
+  && grep -Fq 'value: main.homeScale * spring.pageScale * groupFolder.workspaceScale * (0.88 + 0.12 * main.loginReveal)' "$package_root/data/folderview/FolderView.qml" \
   && grep -Fq 'easing.bezierCurve: [0, 0, 0.2, 1, 1, 1]' "$package_root/data/folderview/FolderView.qml" \
   || fail "the home screen does not grow into place after signing in"
 grep -Pzq 'function unlock\(\): void \{\n\s*Qt\.quit\(\);\n\s*\}' "$package_root/data/lockscreen/LockScreen.qml" \

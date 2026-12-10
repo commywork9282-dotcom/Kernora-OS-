@@ -12,6 +12,7 @@ Item {
 
     property bool dotted: false
     property bool suppressed: false
+    property real accept: 0
     property string shape: "circle"
     property real iconSize: Math.min(width, height)
     property color baseColor: M3.dark ? M3.accent3_100 : M3.accent3_200
@@ -119,12 +120,12 @@ Item {
     Item {
         id: dot
 
-        visible: !root.suppressed && root.dotScale > 0
+        visible: !root.suppressed && scale > 0
         x: root.centerX - root.drawnRadius
         y: root.centerY - root.drawnRadius
         width: root.drawnRadius * 2
         height: root.drawnRadius * 2
-        scale: root.dotScale
+        scale: Math.max(0, root.dotScale - root.accept)
 
         Shape {
             anchors.fill: parent

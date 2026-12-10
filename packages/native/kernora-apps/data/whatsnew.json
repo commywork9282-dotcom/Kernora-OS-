@@ -1,5 +1,33 @@
 [
   {
+    "id": "2026-12-08-1",
+    "date": "2026-12-08",
+    "items": [
+      {
+        "icon": "view-app-grid",
+        "title": {
+          "en": "App groups like on a Pixel",
+          "ru": "Группы приложений как на Pixel"
+        },
+        "text": {
+          "en": "Drag an app onto another app: a circle grows under them, and when you let go both icons fly into a new group. Dropping an app onto a group adds it, and the small icons make room for it. A group now looks like a Pixel folder, with up to four small icons inside, and it follows the icon shape you pick in Wallpaper & style.",
+          "ru": "Перетащите приложение на другое: под ними вырастет круг, а когда отпустите, обе иконки влетят в новую группу. Если бросить приложение на группу, оно добавится, а маленькие иконки подвинутся. Группа теперь выглядит как папка на Pixel, внутри до четырёх маленьких иконок, и её форма меняется вместе с формой иконок в «Обоях и стиле»."
+        }
+      },
+      {
+        "icon": "folder",
+        "title": {
+          "en": "Groups open with one click",
+          "ru": "Группы открываются одним нажатием"
+        },
+        "text": {
+          "en": "One click opens a group. It grows smoothly out of its icon and shrinks back into it when you close it, like a folder on a Pixel.",
+          "ru": "Группа открывается одним нажатием. Она плавно вырастает из своей иконки и так же сворачивается обратно, как папка на Pixel."
+        }
+      }
+    ]
+  },
+  {
     "id": "2026-12-05-1",
     "date": "2026-12-05",
     "items": [
