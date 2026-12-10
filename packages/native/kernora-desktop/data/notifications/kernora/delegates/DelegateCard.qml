@@ -85,15 +85,13 @@ BaseDelegate {
     readonly property bool hasActions: isJob ? (jobButtons || []).length > 0
                                              : !hasUrls && ((modelInterface.actionNames || []).length > 0 || modelInterface.hasReplyAction)
 
-    readonly property real collapsedTopWidth: width - 56 - (hasImage ? 100 : 44)
-    readonly property bool titleTruncated: collapsedTop.implicitWidth > collapsedTopWidth + 0.5
-    readonly property bool expandable: (hasText && (collapsedText.truncated || jobRunning)) || titleTruncated || (hasActions && (!headsUp || hasTitle))
+    readonly property bool expandable: hasTitle || (hasText && (collapsedText.truncated || jobRunning)) || (hasActions && !headsUp)
     readonly property bool effectiveExpanded: expanded && expandable && !single
     readonly property bool secondLine: hasText || hasFooter || jobRunning
     readonly property bool showActions: hasActions && !single && (headsUp || effectiveExpanded || emphasized)
     readonly property real fullOpacity: single ? 0 : 1
 
-    readonly property real baseHeight: (hasText || jobRunning) && !timer ? 44 : 40
+    readonly property real baseHeight: jobRunning ? 37 : 40
     readonly property real expandedTextBottom: hasText ? bodyBox.y + bodyBox.height
                                                        : hasTitle && !conversation ? summary.y + summary.height : 16
     readonly property real expandedContentBottom: jobRunning ? expandedTextBottom + 23 : expandedTextBottom
@@ -188,7 +186,7 @@ BaseDelegate {
     Components.TopLine {
         id: collapsedTop
         x: 56
-        y: card.secondLine ? 0 : 10
+        y: !card.secondLine ? 10 : card.jobRunning ? 3 : card.timer ? 0 : 1
         width: card.width - 56 - (card.hasImage ? 100 : card.expandable ? 44 : 0)
         opacity: card.effectiveExpanded ? 0 : card.fullOpacity
         visible: opacity > 0
@@ -200,7 +198,7 @@ BaseDelegate {
     MText {
         id: collapsedText
         x: 56
-        y: card.timer ? 20 : 22
+        y: 20
         width: card.width - 56 - (card.hasImage ? 100 : 0)
         height: 20
         opacity: card.effectiveExpanded || card.jobRunning ? 0 : card.fullOpacity
@@ -219,7 +217,7 @@ BaseDelegate {
     Components.ProgressLine {
         id: collapsedProgress
         x: 56
-        y: 20
+        y: 23
         width: card.width - 56 - (card.hasImage ? 100 : 0)
         height: 20
         opacity: card.jobRunning && !card.effectiveExpanded ? card.fullOpacity : 0

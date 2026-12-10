@@ -1850,7 +1850,8 @@ grep -Fq 'readonly property bool bar: Plasmoid.location === PlasmaCore.Types.Top
 notif_root="$data_root/notifications/kernora"
 grep -Fq 'DelegateCard {' "$notif_root/delegates/DelegatePopup.qml" \
   && grep -Fq 'headsUp: true' "$notif_root/delegates/DelegatePopup.qml" \
-  && grep -Fq 'readonly property real collapsedTopWidth: width - 56 - (hasImage ? 100 : 44)' "$notif_root/delegates/DelegateCard.qml" \
+  && grep -Fq 'readonly property bool expandable: hasTitle || (hasText && (collapsedText.truncated || jobRunning)) || (hasActions && !headsUp)' "$notif_root/delegates/DelegateCard.qml" \
+  && grep -Fq 'readonly property real baseHeight: jobRunning ? 37 : 40' "$notif_root/delegates/DelegateCard.qml" \
   && grep -Fq 'readonly property bool showNumber: number > 1' "$notif_root/components/ExpandButton.qml" \
   && grep -Fq 'number >= 100 ? "99+" : String(number)' "$notif_root/components/ExpandButton.qml" \
   && grep -Fq 'return i18nd("kernora-notifications", "now");' "$notif_root/components/TopLine.qml" \
