@@ -17,6 +17,7 @@ Item {
     property ModelInterface modelInterface
     property color ringColor: M3.surfaceContainerHigh
     property bool badged: true
+    property bool important: !!modelInterface && !!modelInterface.androidData && modelInterface.androidData.importantConversation === true
     property QtObject appIcon: null
 
     property string personName: ""
@@ -239,6 +240,17 @@ Item {
             height: 22
             radius: width / 2
             color: root.ringColor
+        }
+
+        Rectangle {
+            z: 1
+            width: 20
+            height: 20
+            radius: 10
+            visible: root.important
+            color: "transparent"
+            border.width: 2
+            border.color: "#f9ab00"
         }
 
         Item {

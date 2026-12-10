@@ -253,9 +253,13 @@ PlasmaExtras.Representation {
         return String(source.data(source.index(row, 0), NotificationManager.Notifications.CategoryRole) || "");
     }
 
-    function people(source, row): bool {
+    function people(source, row): int {
         const entry = String(source.data(source.index(row, 0), NotificationManager.Notifications.DesktopEntryRole) || "");
-        return entry.startsWith("waydroid.") && category(source, row) === "im.received";
+        if (!entry.startsWith("waydroid.")) {
+            return 0;
+        }
+        const kind = category(source, row);
+        return kind === "x-kernora.android.priority" ? 2 : kind === "im.received" ? 1 : 0;
     }
 
     function blockKey(source, row): string {
@@ -331,7 +335,7 @@ PlasmaExtras.Representation {
                 stamp: stamp(source, row),
                 critical: source.data(source.index(row, 0), NotificationManager.Notifications.UrgencyRole) === NotificationManager.Notifications.CriticalUrgency,
                 colorized: !source.data(source.index(row, 0), NotificationManager.Notifications.IsGroupRole) && category(source, row) === "x-kernora.timer.expired",
-                people: !source.data(source.index(row, 0), NotificationManager.Notifications.IsGroupRole) && people(source, row),
+                people: source.data(source.index(row, 0), NotificationManager.Notifications.IsGroupRole) ? 0 : people(source, row),
                 children: []
             };
             ++row;
@@ -352,7 +356,7 @@ PlasmaExtras.Representation {
             }
             block.children.sort(stable);
             if (block.children.length > 0) {
-                block.people = block.children.every(child => child.people);
+                block.people = Math.min(...block.children.map(child => child.people));
             }
             if (promoted) {
                 promotedGroup = block.row;
@@ -363,7 +367,7 @@ PlasmaExtras.Representation {
             block.open = Boolean(source.data(source.index(block.row, 0), NotificationManager.Notifications.IsGroupExpandedRole));
             blocks.push(block);
         }
-        blocks.sort((a, b) => (b.colorized ? 1 : 0) - (a.colorized ? 1 : 0) || (b.promoted ? 1 : 0) - (a.promoted ? 1 : 0) || (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || (b.people ? 1 : 0) - (a.people ? 1 : 0) || stable(a, b));
+        blocks.sort((a, b) => (b.colorized ? 1 : 0) - (a.colorized ? 1 : 0) || (b.promoted ? 1 : 0) - (a.promoted ? 1 : 0) || (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || (b.people || 0) - (a.people || 0) || stable(a, b));
         const rows = [];
         const order = {};
         for (const block of blocks) {

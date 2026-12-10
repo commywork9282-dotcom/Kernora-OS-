@@ -31,6 +31,7 @@ ONEWAY = 1
 
 ANSWER, DECLINE, HANG_UP = -10, -11, -12
 REASON_EXPIRED, REASON_DISMISSED = 1, 2
+GROUP_WAIT = 250
 IMPORTANCE_DEFAULT, IMPORTANCE_HIGH = 3, 4
 VISUAL = ("title", "titleBig", "text", "bigText", "subText", "summaryText", "lines", "messages",
           "picture", "callType", "caller", "verification")
@@ -99,6 +100,7 @@ class Entry:
         self.alerted = 0
         self.pending: list[str] = []
         self.spinner = False
+        self.origin = ""
 
 
 class Bridge:
@@ -136,6 +138,7 @@ class Bridge:
         for entry in self.entries.values():
             entry.shown = False
             entry.fdo = 0
+            entry.origin = ""
             entry.audible = False
             entry.peek = False
         for entry in list(self.entries.values()):
@@ -302,7 +305,9 @@ class Bridge:
             for other in self.entries.values():
                 if other.data.get("summary") and other.data.get("groupKey") == group and other.shown:
                     self.close(other)
-        if self.visible(entry):
+        if old is None and data.get("group") and not data.get("summary") and not self.summarized(data):
+            GLib.timeout_add(GROUP_WAIT, self.retry, key, entry.serial)
+        elif self.visible(entry):
             self.show(entry)
         elif entry.shown:
             self.close(entry)
@@ -322,6 +327,7 @@ class Bridge:
                 logging.warning("close: %s", error)
         entry.shown = False
         entry.fdo = 0
+        entry.origin = ""
 
     def image(self, name: str) -> str:
         if not name:
@@ -423,6 +429,8 @@ class Bridge:
         for name, label, _role in buttons:
             actions += [name, label]
         importance = int(data.get("importance", 3))
+        if not entry.origin:
+            entry.origin = self.group_of(entry.key, data, importance)
         hints = {
             "desktop-entry": dbus.String("waydroid." + data.get("pkg", "")),
             "resident": dbus.Boolean(True),
@@ -431,11 +439,13 @@ class Bridge:
                                  else (0 if importance <= 2 else 1)),
             "suppress-sound": dbus.Boolean(not entry.audible),
             "x-kde-display-appname": dbus.String(data.get("app", "")),
-            "x-kde-origin-name": dbus.String(self.group_of(entry.key, data, importance)),
+            "x-kde-origin-name": dbus.String(entry.origin),
         }
         category = "im.received" if data.get("conversation") else CATEGORIES.get(data.get("category", ""))
         if category == "im.received" and not data.get("conversation"):
             category = "x-kernora.android.message"
+        if category == "im.received" and data.get("importantConversation"):
+            category = "x-kernora.android.priority"
         if category:
             hints["category"] = dbus.String(category)
         if reply_label:
@@ -461,11 +471,14 @@ class Bridge:
         if self.exported:
             self.exported.Changed(dbus.UInt32(fdo))
 
-    @staticmethod
-    def group_of(key: str, data: dict, importance: int) -> str:
+    def summarized(self, data: dict) -> bool:
+        group = data.get("groupKey", "")
+        return any(other.data.get("summary") and other.data.get("groupKey") == group for other in self.entries.values())
+
+    def group_of(self, key: str, data: dict, importance: int) -> str:
         if data.get("callType") or (data.get("foreground") and data.get("colorized")):
             return key
-        if data.get("group"):
+        if data.get("group") and self.summarized(data):
             return "g:" + data["group"]
         if data.get("conversation"):
             return key
@@ -558,7 +571,7 @@ class Bridge:
             self.send(DISMISS, entry.key)
         elif verb == "snooze":
             self.send(SNOOZE, entry.key, (int(value),))
-        elif verb in ("importance", "app", "settings"):
+        elif verb in ("importance", "conversation", "app", "settings"):
             self.send(CONTROL, entry.key, verb, (int(value),))
 
     def media_control(self, key: str, verb: str, value: int) -> None:

@@ -126,3 +126,12 @@ msgid_plural "%1 days left"
 msgstr[0] "Остался %1 дн."
 msgstr[1] "Осталось %1 дн."
 msgstr[2] "Осталось %1 дн."
+
+msgid "Priority"
+msgstr "Приоритет"
+
+msgid "Shows at the top of conversation notifications and as a profile picture on lock screen"
+msgstr "Вверху списка уведомлений о разговорах и в виде фото профиля на заблокированном экране"
+
+msgid "No sound or vibration but still appears in the conversation section"
+msgstr "Без звука и вибрации, но появляется в списке разговоров"

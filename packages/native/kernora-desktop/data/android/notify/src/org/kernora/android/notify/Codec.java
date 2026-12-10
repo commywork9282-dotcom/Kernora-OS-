@@ -164,7 +164,11 @@ final class Codec {
                 o.put("channelName", text(channel.getName()));
                 o.put("channelImportance", channel.getImportance());
                 o.put("blockable", blockable(channel));
+                o.put("importantConversation", channel.isImportantConversation());
             }
+            ShortcutInfo shortcut = ranking.getConversationShortcutInfo();
+            o.put("conversationGuts", ranking.isConversation() && shortcut != null);
+            o.put("conversationName", text(conversationName(shortcut, e)));
             JSONArray replies = new JSONArray();
             List<CharSequence> smart = ranking.getSmartReplies();
             if (smart != null) {
@@ -175,6 +179,23 @@ final class Codec {
             o.put("smartReplies", replies);
         }
         return o;
+    }
+
+    static CharSequence conversationName(ShortcutInfo shortcut, Bundle e) {
+        if (shortcut != null) {
+            CharSequence label = shortcut.getLongLabel();
+            if (label == null || label.length() == 0) {
+                label = shortcut.getShortLabel();
+            }
+            if (label != null) {
+                return label;
+            }
+        }
+        CharSequence name = e.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE);
+        if (name == null || name.length() == 0) {
+            name = e.getCharSequence(Notification.EXTRA_TITLE);
+        }
+        return name;
     }
 
     private static String shortcutIcon(Context context, ShortcutInfo info, Images.Batch images) {

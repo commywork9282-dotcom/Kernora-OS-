@@ -1863,7 +1863,7 @@ grep -Fq 'DelegateCard {' "$notif_root/delegates/DelegatePopup.qml" \
   && grep -Fq 'number: delegate.groupCount' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'expanded: delegate.position === 0' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'NotificationManager.Notifications.IsInGroupRole' "$notif_root/FullRepresentation.qml" \
-  && grep -Fq 'blocks.sort((a, b) => (b.colorized ? 1 : 0) - (a.colorized ? 1 : 0) || (b.promoted ? 1 : 0) - (a.promoted ? 1 : 0) || (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || (b.people ? 1 : 0) - (a.people ? 1 : 0) || stable(a, b));' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'blocks.sort((a, b) => (b.colorized ? 1 : 0) - (a.colorized ? 1 : 0) || (b.promoted ? 1 : 0) - (a.promoted ? 1 : 0) || (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || (b.people || 0) - (a.people || 0) || stable(a, b));' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'function blockKey(source, row): string {' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'const held = root.expanded ? view.heldOrder : null;' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'block.children.sort(stable);' "$notif_root/FullRepresentation.qml" \
@@ -1893,7 +1893,7 @@ grep -Fq 'onObjectAdded: (index, object) => object.start()' "$notif_root/global/
   && grep -Fq 'follow_name_owner_changes=True' "$android_notify" \
   && grep -Fq 'json.put("resync", true);' "$package_root/data/android/notify/src/org/kernora/android/notify/HostLink.java" \
   && grep -Fq 'android.permission.ACCESS_SHORTCUTS' "$package_root/tools/gen-android-overlay" \
-  && grep -Fq '"x-kde-origin-name": dbus.String(self.group_of(entry.key, data, importance)),' "$android_notify" \
+  && grep -Fq 'entry.origin = self.group_of(entry.key, data, importance)' "$android_notify" \
   && grep -Fq 'return "Aggregate_AlertingSection" if importance >= IMPORTANCE_DEFAULT else "Aggregate_SilentSection"' "$android_notify" \
   && grep -Fq '"launcherHidden": launcher_hidden(entry.data.get("pkg", "")),' "$android_notify" \
   && grep -Fq 'o.put("appIcon", appIcon(context, pkg, images));' "$package_root/data/android/notify/src/org/kernora/android/notify/Codec.java" \
@@ -1902,8 +1902,12 @@ grep -Fq 'onObjectAdded: (index, object) => object.start()' "$notif_root/global/
   && grep -Fq 'modelInterface.androidCommand("importance", 0, "", chosenSilent ? 2 : 3);' "$notif_root/components/NotificationGuts.qml" \
   && grep -Fq 'modelInterface.androidCommand("settings", 0, "", 0);' "$notif_root/components/NotificationGuts.qml" \
   && grep -Fq 'modelInterface.androidCommand("app", 0, "", 0);' "$notif_root/BlockerDialog.qml" \
-  && grep -Fq 'elif verb in ("importance", "app", "settings"):' "$android_notify" \
+  && grep -Fq 'elif verb in ("importance", "conversation", "app", "settings"):' "$android_notify" \
   && grep -Fq 'android.permission.STATUS_BAR_SERVICE' "$package_root/tools/gen-android-overlay" \
+  && grep -Fq 'modelInterface.androidCommand("conversation", 0, "", chosenMode);' "$notif_root/components/NotificationGuts.qml" \
+  && grep -Fq 'border.color: "#f9ab00"' "$notif_root/components/ConversationIcon.qml" \
+  && grep -Fq 'category = "x-kernora.android.priority"' "$android_notify" \
+  && grep -Fq 'msgstr "Без звука и вибрации, но появляется в списке разговоров"' "$package_root/data/shell/po/kernora-notifications.ru.po" \
   && grep -Fq 'android("settings", "put", "global", "settings_support_large_screen", "false")' "$package_root/data/android/kernora-android-windows" \
   || fail "Android app notifications do not follow Android 17 alert and template rules"
 grep -Fq 'Components.FooterButton {' "$notif_root/FullRepresentation.qml" \

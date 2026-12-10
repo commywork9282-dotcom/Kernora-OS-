@@ -5,6 +5,7 @@ package org.kernora.android.notify;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.RemoteInput;
 import android.content.ComponentName;
@@ -15,6 +16,7 @@ import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
@@ -33,6 +35,11 @@ public class Listener extends NotificationListenerService {
     private Media media;
     private volatile boolean connected;
     private final Map<String, Integer> importance = new HashMap<>();
+
+    private static int state(Ranking ranking) {
+        NotificationChannel channel = ranking.getChannel();
+        return ranking.getImportance() * 2 + (channel != null && channel.isImportantConversation() ? 1 : 0);
+    }
 
     @Override
     public void onCreate() {
@@ -82,7 +89,7 @@ public class Listener extends NotificationListenerService {
         }
         final Ranking current = ranking;
         if (current != null) {
-            importance.put(sbn.getKey(), current.getImportance());
+            importance.put(sbn.getKey(), state(current));
         }
         worker.post(() -> {
             link.post(sbn, current, resync);
@@ -110,7 +117,7 @@ public class Listener extends NotificationListenerService {
         Ranking ranking = new Ranking();
         for (String key : rankingMap.getOrderedKeys()) {
             Integer known = importance.get(key);
-            if (known == null || !rankingMap.getRanking(key, ranking) || ranking.getImportance() == known) {
+            if (known == null || !rankingMap.getRanking(key, ranking) || state(ranking) == known) {
                 continue;
             }
             StatusBarNotification sbn = find(key);
@@ -200,6 +207,9 @@ public class Listener extends NotificationListenerService {
                 case "importance":
                     setImportance(sbn, (int) value);
                     break;
+                case "conversation":
+                    setConversation(sbn, (int) value);
+                    break;
                 case "app":
                     manager("setNotificationsEnabledForPackage", String.class, int.class, boolean.class)
                             .invoke(notificationManager(), sbn.getPackageName(), sbn.getUid(), value != 0);
@@ -235,6 +245,61 @@ public class Listener extends NotificationListenerService {
         NotificationChannel.class.getMethod("lockFields", int.class).invoke(channel, 4);
         manager("updateNotificationChannelForPackage", String.class, int.class, NotificationChannel.class)
                 .invoke(notificationManager(), sbn.getPackageName(), sbn.getUid(), channel);
+    }
+
+    private static void important(NotificationChannel channel, boolean value) throws ReflectiveOperationException {
+        NotificationChannel.class.getMethod("setImportantConversation", boolean.class).invoke(channel, value);
+    }
+
+    private void setConversation(StatusBarNotification sbn, int action) throws ReflectiveOperationException {
+        Ranking ranking = new Ranking();
+        RankingMap map = getCurrentRanking();
+        if (map == null || !map.getRanking(sbn.getKey(), ranking) || ranking.getChannel() == null) {
+            return;
+        }
+        Object service = notificationManager();
+        NotificationChannel channel = ranking.getChannel();
+        String conversation = sbn.getNotification().getShortcutId();
+        if (TextUtils.isEmpty(channel.getConversationId()) && !TextUtils.isEmpty(conversation)
+                && ranking.getConversationShortcutInfo() != null) {
+            CharSequence name = Codec.conversationName(ranking.getConversationShortcutInfo(), sbn.getNotification().extras);
+            channel.setName(TextUtils.isEmpty(name) ? "fallback" : name);
+            manager("createConversationNotificationChannelForPackage", String.class, int.class, NotificationChannel.class, String.class)
+                    .invoke(service, sbn.getPackageName(), sbn.getUid(), channel, conversation);
+            Object created = manager("getConversationNotificationChannel", String.class, int.class, String.class, String.class, boolean.class, String.class)
+                    .invoke(service, getPackageName(), sbn.getUserId(), sbn.getPackageName(), channel.getId(), false, conversation);
+            if (created instanceof NotificationChannel) {
+                channel = (NotificationChannel) created;
+            }
+        }
+        int original = channel.getImportance();
+        try {
+            original = (int) NotificationChannel.class.getMethod("getOriginalImportance").invoke(channel);
+        } catch (ReflectiveOperationException e) {
+            Log.w(TAG, "original importance", e);
+        }
+        if (action == 2) {
+            important(channel, true);
+            channel.setAllowBubbles(true);
+            channel.setImportance(Math.max(original, NotificationManager.IMPORTANCE_DEFAULT));
+        } else if (action == 4) {
+            if (channel.getImportance() == NotificationManager.IMPORTANCE_UNSPECIFIED
+                    || channel.getImportance() >= NotificationManager.IMPORTANCE_DEFAULT) {
+                channel.setImportance(NotificationManager.IMPORTANCE_LOW);
+            }
+            if (channel.isImportantConversation()) {
+                important(channel, false);
+                channel.setAllowBubbles(false);
+            }
+        } else {
+            channel.setImportance(Math.max(original, NotificationManager.IMPORTANCE_DEFAULT));
+            if (channel.isImportantConversation()) {
+                important(channel, false);
+                channel.setAllowBubbles(false);
+            }
+        }
+        manager("updateNotificationChannelForPackage", String.class, int.class, NotificationChannel.class)
+                .invoke(service, sbn.getPackageName(), sbn.getUid(), channel);
     }
 
     private void openSettings(StatusBarNotification sbn) {
