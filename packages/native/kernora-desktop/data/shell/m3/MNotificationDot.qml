@@ -5,7 +5,6 @@
 */
 
 import QtQuick
-import QtQuick.Shapes
 
 Item {
     id: root
@@ -27,8 +26,7 @@ Item {
     readonly property var point: shapePoints[shape] || shapePoints.circle
     readonly property real iconLeft: (width - iconSize) / 2
     readonly property real iconTop: (height - iconSize) / 2
-    readonly property int dotSize: Math.max(1, Math.round(0.228 * iconSize))
-    readonly property real drawnRadius: dotSize / 2 + dotSize / 12
+    readonly property int dotSize: Math.max(1, Math.round(0.25 * iconSize))
     readonly property real centerX: iconLeft + iconSize * (0.04 + 0.92 * point[0])
     readonly property real centerY: iconTop + iconSize * (0.04 + 0.92 * point[1])
     readonly property color dotColor: pixelColor(baseColor)
@@ -126,52 +124,17 @@ Item {
         easing.type: Easing.InOutSine
     }
 
-    Item {
+    Rectangle {
         id: dot
 
         visible: !root.suppressed && scale > 0
-        x: root.centerX - root.drawnRadius
-        y: root.centerY - root.drawnRadius
-        width: root.drawnRadius * 2
-        height: root.drawnRadius * 2
+        x: root.centerX - width / 2
+        y: root.centerY - height / 2
+        width: root.dotSize
+        height: root.dotSize
+        radius: root.dotSize / 2
+        antialiasing: true
+        color: root.dotColor
         scale: Math.max(0, root.dotScale - root.accept)
-
-        Shape {
-            anchors.fill: parent
-            preferredRendererType: Shape.GeometryRenderer
-
-            ShapePath {
-                strokeColor: "transparent"
-                strokeWidth: 0
-                fillGradient: RadialGradient {
-                    centerX: root.drawnRadius
-                    centerY: root.drawnRadius
-                    centerRadius: root.drawnRadius
-                    focalX: centerX
-                    focalY: centerY
-                    GradientStop { position: 0.3; color: "black" }
-                    GradientStop { position: 1; color: "transparent" }
-                }
-
-                PathAngleArc {
-                    centerX: root.drawnRadius
-                    centerY: root.drawnRadius
-                    radiusX: root.drawnRadius
-                    radiusY: root.drawnRadius
-                    startAngle: 0
-                    sweepAngle: 360
-                }
-            }
-        }
-
-        Rectangle {
-            x: root.drawnRadius - width / 2
-            y: root.drawnRadius - height / 2
-            width: root.dotSize
-            height: root.dotSize
-            radius: root.dotSize / 2
-            antialiasing: true
-            color: root.dotColor
-        }
     }
 }

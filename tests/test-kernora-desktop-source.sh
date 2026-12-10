@@ -2566,10 +2566,10 @@ grep -Fq 'sourceComponent: TaskHoverHint' "$package_root/data/taskmanager/Task.q
 grep -Fq 'source: "TaskDotOverlay.qml"' "$package_root/data/taskmanager/Task.qml" \
   && ! grep -Fq 'TaskBadgeOverlay' "$package_root/data/taskmanager/Task.qml" \
   && grep -Fq 'dotted: dots.has(task.appId)' "$package_root/data/taskmanager/TaskDotOverlay.qml" \
-  && grep -Fq 'Math.round(0.228 * iconSize)' "$package_root/data/shell/m3/MNotificationDot.qml" \
+  && grep -Fq 'Math.round(0.25 * iconSize)' "$package_root/data/shell/m3/MNotificationDot.qml" \
   && grep -Fq 'property color baseColor: M3.dark ? M3.accent3_100 : M3.accent3_200' "$package_root/data/shell/m3/MNotificationDot.qml" \
-  && grep -Fq 'readonly property real drawnRadius: dotSize / 2 + dotSize / 12' "$package_root/data/shell/m3/MNotificationDot.qml" \
-  && grep -Fq 'GradientStop { position: 0.3; color: "black" }' "$package_root/data/shell/m3/MNotificationDot.qml" \
+  && grep -Fq 'radius: root.dotSize / 2' "$package_root/data/shell/m3/MNotificationDot.qml" \
+  && ! grep -Fq 'GradientStop' "$package_root/data/shell/m3/MNotificationDot.qml" \
   && grep -Fq 'if (y >= 0.7) {' "$package_root/data/shell/m3/MNotificationDot.qml" \
   && grep -Fq 'dotShape: "circle"' "$package_root/data/shell/launcher/contents/ui/DrawerSheet.qml" \
   && grep -Fq 'easing.type: Easing.InOutSine' "$package_root/data/shell/m3/MNotificationDot.qml" \
@@ -2587,7 +2587,7 @@ grep -Fq 'source: "TaskDotOverlay.qml"' "$package_root/data/taskmanager/Task.qml
   && grep -Fq 'readonly property bool dotted: groupItem ? groupEntries.some(entry => homeDots.has(entry))' "$package_root/data/folderview/FolderView.qml" \
   && grep -Fq 'accept: cell.groupItem && groupCreate.placed === cell ? groupCreate.grow : 0' "$package_root/data/folderview/FolderView.qml" \
   && grep -Fq 'scale: Math.max(0, root.dotScale - root.accept)' "$package_root/data/shell/m3/MNotificationDot.qml" \
-  && grep -Fq 'preferredRendererType: Shape.GeometryRenderer' "$package_root/data/shell/m3/MNotificationDot.qml" \
+  && ! grep -Fq 'QtQuick.Shapes' "$package_root/data/shell/m3/MNotificationDot.qml" \
   && grep -A5 'MNotificationDot {' "$package_root/data/folderview/FolderView.qml" | grep -Fxq '                        z: 1' \
   && grep -Fq 'dotted: folder.dots !== null && folder.dots.has(folder.dots.entryOf(String(tile.modelData.id || "")))' "$package_root/data/folderview/GroupFolder.qml" \
   && grep -Fq 'folder.closedAnimated(item);' "$package_root/data/folderview/GroupFolder.qml" \
