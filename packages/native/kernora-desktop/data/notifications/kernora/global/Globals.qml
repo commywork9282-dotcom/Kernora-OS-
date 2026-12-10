@@ -526,7 +526,8 @@ QtObject {
                 if (peek) {
                     globals.headsUp.add(entry);
                 } else {
-                    Qt.callLater(() => globals.headsUp.release(entry));
+                    const headsUp = globals.headsUp;
+                    Qt.callLater(() => headsUp.release(entry));
                 }
             }
             onExpired: {

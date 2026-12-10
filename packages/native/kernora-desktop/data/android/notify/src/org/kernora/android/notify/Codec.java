@@ -95,6 +95,7 @@ final class Codec {
         o.put("progressIndeterminate", e.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE));
 
         o.put("smallIcon", images.icon(context, n.getSmallIcon(), SMALL));
+        o.put("appIcon", appIcon(context, pkg, images));
         o.put("largeIcon", images.icon(context, n.getLargeIcon(), ICON));
         Icon bigLarge = e.getParcelable(Notification.EXTRA_LARGE_ICON_BIG);
         o.put("largeIconBig", images.icon(context, bigLarge, ICON));
@@ -291,6 +292,14 @@ final class Codec {
         p.put("important", person.isImportant());
         p.put("icon", images.icon(context, person.getIcon(), AVATAR));
         return p;
+    }
+
+    private static String appIcon(Context context, String pkg, Images.Batch images) {
+        try {
+            return images.drawable(context.getPackageManager().getApplicationIcon(pkg), ICON);
+        } catch (PackageManager.NameNotFoundException | RuntimeException ex) {
+            return "";
+        }
     }
 
     private static String appName(Context context, String pkg, Bundle e) {

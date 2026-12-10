@@ -196,7 +196,9 @@ BaseDelegate {
 
     Loader {
         active: card.conversation && (card.showIcon || card.androidChat)
-        visible: active
+        opacity: card.showIcon ? 1 : card.fullOpacity
+        visible: active && opacity > 0
+        MorphFade on opacity {}
         sourceComponent: Components.ConversationIcon {
             modelInterface: card.modelInterface
         }

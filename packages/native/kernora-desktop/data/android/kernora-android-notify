@@ -78,6 +78,15 @@ def binder_config() -> tuple[str, str | None, str | None]:
             section.get("binder_protocol"))
 
 
+def launcher_hidden(pkg: str) -> bool:
+    data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    try:
+        text = pathlib.Path(data, "applications", f"waydroid.{pkg}.desktop").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return True
+    return "\nNoDisplay=true" in "\n" + text
+
+
 class Entry:
     def __init__(self, key: str):
         self.key = key
@@ -105,7 +114,7 @@ class Bridge:
         bus = dbus.SessionBus()
         self.notifications = dbus.Interface(
             bus.get_object("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
-                           follow_name_owner_changes=True),
+                           follow_name_owner_changes=True, introspect=False),
             "org.freedesktop.Notifications")
         bus.watch_name_owner("org.freedesktop.Notifications", self.on_server)
         self.server = ""
@@ -422,6 +431,7 @@ class Bridge:
                                  else (0 if importance <= 2 else 1)),
             "suppress-sound": dbus.Boolean(not entry.audible),
             "x-kde-display-appname": dbus.String(data.get("app", "")),
+            "x-kde-origin-name": dbus.String(self.group_of(entry.key, data, importance)),
         }
         category = "im.received" if data.get("conversation") else CATEGORIES.get(data.get("category", ""))
         if category == "im.received" and not data.get("conversation"):
@@ -450,6 +460,16 @@ class Bridge:
         self.by_fdo[fdo] = entry
         if self.exported:
             self.exported.Changed(dbus.UInt32(fdo))
+
+    @staticmethod
+    def group_of(key: str, data: dict, importance: int) -> str:
+        if data.get("callType") or (data.get("foreground") and data.get("colorized")):
+            return key
+        if data.get("group"):
+            return "g:" + data["group"]
+        if data.get("conversation"):
+            return key
+        return "Aggregate_AlertingSection" if importance >= IMPORTANCE_DEFAULT else "Aggregate_SilentSection"
 
     def retry(self, key: str, serial: int) -> bool:
         entry = self.entries.get(key)
@@ -513,6 +533,7 @@ class Bridge:
         return json.dumps({**entry.data, "fdo": fdo, "folder": str(self.images), "serial": entry.serial,
                            "peek": entry.peek, "audible": entry.audible, "alertedAt": entry.alerted,
                            "pending": entry.pending, "spinner": entry.spinner, "selfName": self.self_name(entry.data),
+                           "launcherHidden": launcher_hidden(entry.data.get("pkg", "")),
                            "roles": {name: role for name, _label, role in self.buttons(entry.data)[0] if role}})
 
     def orphan(self, fdo: int) -> bool:

@@ -45,6 +45,7 @@ QtObject {
     property string iconName
     property string category
     property var notificationId: 0
+    property bool groupHeader: false
     readonly property bool android: desktopEntry.startsWith("waydroid.")
     property var androidData: null
     property real androidDataId: 0
@@ -57,7 +58,7 @@ QtObject {
     readonly property string timerState: category.startsWith("x-kernora.timer.") ? category.slice(16) : ""
     readonly property bool colorized: timerState === "expired"
     readonly property bool showWhen: timerState === ""
-    readonly property string originText: timerState === "" ? originName : ""
+    readonly property string originText: timerState === "" && !android ? originName : ""
     readonly property color contentColor: colorized ? M3.accent1_100 : M3.surfaceContent
     readonly property color headerColor: colorized ? M3.neutral1_100 : M3.surfaceContent
     readonly property real chronometerSeconds: {
@@ -117,7 +118,7 @@ QtObject {
     }
 
     function refreshAlerted() {
-        const at = androidData ? Number(androidData.alertedAt || 0)
+        const at = androidData && !groupHeader ? Number(androidData.alertedAt || 0)
                                : alertTime instanceof Date && !isNaN(alertTime.getTime()) ? alertTime.getTime() : 0;
         const left = at > 0 && timerState === "" && notificationType !== NotificationManager.Notifications.JobType ? at + 30000 - Date.now() : 0;
         alertedRecently = left > 0;
@@ -219,6 +220,8 @@ QtObject {
             root.androidLoaded();
         });
     }
+
+    readonly property string androidAppIcon: android && androidData && androidData.launcherHidden && androidData.appIcon && androidData.folder ? androidData.folder + "/" + androidData.appIcon : ""
 
     function androidImage(name: string): string {
         return name && androidData && androidData.folder ? "file://" + androidData.folder + "/" + name : "";

@@ -700,6 +700,7 @@ PlasmaExtras.Representation {
                     property alias desktopEntry: ghostInterface.desktopEntry
                     property alias notifyRcName: ghostInterface.notifyRcName
                     property alias originName: ghostInterface.originName
+                    property alias notificationId: ghostInterface.notificationId
                     property alias time: ghostInterface.time
                     readonly property real shift: list.dissolveSpan * list.dissolveProgress
                     property int stackIndex: 0
@@ -756,6 +757,7 @@ PlasmaExtras.Representation {
                         Components.ModelInterface {
                             id: ghostInterface
                             inHistory: true
+                            groupHeader: true
                         }
                     }
 
@@ -1736,6 +1738,7 @@ PlasmaExtras.Representation {
                                 desktopEntry: model.desktopEntry || "",
                                 notifyRcName: model.notifyRcName || "",
                                 originName: model.originName || "",
+                                notificationId: model.notificationId,
                                 time: model.updated || model.created
                             };
                             Qt.callLater(() => {
@@ -2197,6 +2200,8 @@ PlasmaExtras.Representation {
                                         Components.ModelInterface {
                                             id: groupHeaderInterface
                                             inHistory: true
+                                            notificationId: model.notificationId
+                                            groupHeader: true
                                             applicationName: model.applicationName
                                             applicationIconSource: model.applicationIconName
                                             desktopEntry: model.desktopEntry || ""

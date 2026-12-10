@@ -296,6 +296,9 @@ Item {
         try {
             const icon = Qt.createQmlObject("import org.kernora.shell\nNotificationAppIcon { anchors.fill: parent }", appIconHost, "NotificationAppIcon");
             icon.desktopEntry = Qt.binding(() => root.modelInterface ? root.modelInterface.desktopEntry : "");
+            if ("iconName" in icon) {
+                icon.iconName = Qt.binding(() => root.modelInterface ? root.modelInterface.androidAppIcon : "");
+            }
             appIcon = icon;
         } catch (error) {
             appIcon = null;

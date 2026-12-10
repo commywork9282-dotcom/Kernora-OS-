@@ -23,7 +23,7 @@ Item {
         }
         return icon;
     }
-    readonly property string appIconName: PixelGlyphs.appIcon(modelInterface.notifyRcName)
+    readonly property string appIconName: PixelGlyphs.appIcon(modelInterface.notifyRcName) || modelInterface.androidAppIcon
     readonly property bool system: appIconName === "" && PixelGlyphs.isSystem(modelInterface.notifyRcName)
     readonly property string pixelGlyph: PixelGlyphs.find(modelInterface.iconName, modelInterface.notifyRcName, String(modelInterface.applicationIconSource || ""))
     readonly property bool resolving: !system && appIcon !== null && !appIcon.ready

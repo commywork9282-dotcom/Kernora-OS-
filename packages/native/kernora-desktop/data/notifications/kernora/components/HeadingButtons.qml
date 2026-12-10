@@ -22,7 +22,7 @@ RowLayout {
     property ModelInterface modelInterface: ModelInterface {}
     property string closeButtonTooltip: i18nd("plasma_applet_org.kde.plasma.notifications", "Close")
 
-    readonly property string __applicationName: modelInterface.applicationName + (modelInterface.originName ? " · " + modelInterface.originName : "")
+    readonly property string __applicationName: modelInterface.applicationName + (modelInterface.originName && !modelInterface.android ? " · " + modelInterface.originName : "")
 
     readonly property string ageText: generateRemainingText() || agoText
     property string agoText: ""

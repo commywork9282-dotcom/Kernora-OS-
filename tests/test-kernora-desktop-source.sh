@@ -1732,7 +1732,7 @@ grep -Fq 'eventId: "timerRunning"' "$data_root/widgets/timer/contents/ui/main.qm
   && grep -Fq 'blocks.sort((a, b) => (b.colorized ? 1 : 0) - (a.colorized ? 1 : 0)' "$data_root/notifications/kernora/FullRepresentation.qml" \
   && grep -Fq 'readonly property real sectionGap: !leaving && !lastInList && position >= 0 && position === fullRep.fgsRows - 1 ? 16 : 0' "$data_root/notifications/kernora/FullRepresentation.qml" \
   && grep -Fq 'readonly property bool headsUpLayout: handoff && !Globals.headsUp.handoffSettled && !(position === 0 && Globals.headsUp.handoffLanded)' "$data_root/notifications/kernora/FullRepresentation.qml" \
-  && grep -Fq 'readonly property string originText: timerState === "" ? originName : ""' "$data_root/notifications/kernora/components/ModelInterface.qml" \
+  && grep -Fq 'readonly property string originText: timerState === "" && !android ? originName : ""' "$data_root/notifications/kernora/components/ModelInterface.qml" \
   || fail "timer notifications are not like Pixel Clock: running card, Time's up on top, ongoing"
 grep -Fq 'groupLimit: 5' "$data_root/notifications/main.qml" \
   && grep -Fq 'block.children.slice(i === 0 ? 5 : 2)' "$data_root/notifications/kernora/FullRepresentation.qml" \
@@ -1893,6 +1893,12 @@ grep -Fq 'onObjectAdded: (index, object) => object.start()' "$notif_root/global/
   && grep -Fq 'follow_name_owner_changes=True' "$android_notify" \
   && grep -Fq 'json.put("resync", true);' "$package_root/data/android/notify/src/org/kernora/android/notify/HostLink.java" \
   && grep -Fq 'android.permission.ACCESS_SHORTCUTS' "$package_root/tools/gen-android-overlay" \
+  && grep -Fq '"x-kde-origin-name": dbus.String(self.group_of(entry.key, data, importance)),' "$android_notify" \
+  && grep -Fq 'return "Aggregate_AlertingSection" if importance >= IMPORTANCE_DEFAULT else "Aggregate_SilentSection"' "$android_notify" \
+  && grep -Fq '"launcherHidden": launcher_hidden(entry.data.get("pkg", "")),' "$android_notify" \
+  && grep -Fq 'o.put("appIcon", appIcon(context, pkg, images));' "$package_root/data/android/notify/src/org/kernora/android/notify/Codec.java" \
+  && grep -Fq 'PixelGlyphs.appIcon(modelInterface.notifyRcName) || modelInterface.androidAppIcon' "$notif_root/components/AppBadge.qml" \
+  && grep -Fq 'notificationId: model.notificationId' "$notif_root/FullRepresentation.qml" \
   || fail "Android app notifications do not follow Android 17 alert and template rules"
 grep -Fq 'Components.FooterButton {' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'easing.bezierCurve: clearAllButton.shown ? [0.4, 0, 1, 1, 1, 1] : [0, 0, 0.8, 1, 1, 1]' "$notif_root/FullRepresentation.qml" \
