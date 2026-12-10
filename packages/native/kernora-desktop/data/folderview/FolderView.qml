@@ -245,6 +245,9 @@ FocusScope {
     property bool springHidden: false
     property var springRemoval: null
     property var uninstalling: null
+    property var groupDrag: null
+    property var groupDragged: null
+    property var pendingPlaces: []
 
     Binding {
         target: main.springItem
@@ -302,7 +305,172 @@ FocusScope {
         }
     }
 
+    function groupDragStart(drag: var): void {
+        if (!main.homeView || !root.appletsLayout) {
+            return;
+        }
+        main.groupDrag = drag;
+        main.groupDragged = drag;
+        const press = groupFolder.mapToItem(spring, drag.press.x, drag.press.y);
+        const rect = groupFolder.mapToItem(spring, drag.icon.x, drag.icon.y, drag.icon.width, drag.icon.height);
+        root.appletsLayout.transform = [springShift];
+        main.springItem = null;
+        main.springRow = -1;
+        main.springHidden = false;
+        main.springRemoval = null;
+        spring.begin(drag.url,
+                     i18ndc("kernora-ui", "drop target that takes a widget off the home screen", "Remove"),
+                     "window-close", i18nd("kernora-ui", "Item removed."),
+                     drag.image, rect, press, false);
+        main.requestEntry(drag.url);
+    }
+
+    function groupDragEnd(): void {
+        if (!main.groupDrag) {
+            return;
+        }
+        if (spring.flying) {
+            groupFolder.dragTaken = true;
+        }
+        main.groupDrag = null;
+        spring.finish();
+        groupCreate.cancel();
+    }
+
+    function groupCell(x: real, y: real): var {
+        if (!spring.armed || !root.appletsLayout || gridView.effectiveLayoutDirection === Qt.RightToLeft) {
+            return null;
+        }
+        const cursor = main.mapToItem(spring, x, y);
+        const centre = spring.mapToItem(gridView.contentItem, cursor.x + spring.grab.x + spring.iconSize.width / 2,
+                                        cursor.y + spring.grab.y + spring.iconSize.height / 2);
+        const rows = gridView.flow === GridView.FlowLeftToRight;
+        const perStripe = Math.floor(rows ? gridView.width / gridView.cellWidth : gridView.height / gridView.cellHeight);
+        const col = Math.floor(centre.x / gridView.cellWidth);
+        const row = Math.floor(centre.y / gridView.cellHeight);
+        if (col < 0 || row < 0 || (rows ? col : row) >= perStripe
+                || (col + 1) * gridView.cellWidth > gridView.width + 0.5
+                || (row + 1) * gridView.cellHeight > gridView.height + 0.5) {
+            return null;
+        }
+        const origin = gridView.contentItem.mapToItem(root.appletsLayout, col * gridView.cellWidth, row * gridView.cellHeight);
+        const corner = gridView.contentItem.mapToItem(root.appletsLayout, (col + 1) * gridView.cellWidth, (row + 1) * gridView.cellHeight);
+        return {
+            index: (rows ? row : col) * perStripe + (rows ? col : row),
+            rect: Qt.rect(origin.x, origin.y, corner.x - origin.x, corner.y - origin.y)
+        };
+    }
+
+    function groupDropAt(pos): void {
+        const drag = main.groupDrag;
+        const item = spring.armed ? groupCreate.target : null;
+        const home = positioner.indexForUrl(drag.group);
+        if (item) {
+            const targetUrl = String(item.itemUrl || "");
+            const from = main.springImage(pos.x, pos.y);
+            const own = KernoraSystem.AppGroups.group(targetUrl);
+            if (own.file === drag.file) {
+                groupCreate.land(item, spring.iconSource, from, false, Math.max(2, (own.apps || []).length));
+                return;
+            }
+            const fresh = !main.isGroup(item);
+            const result = KernoraSystem.AppGroups.pull(drag.file, drag.app, targetUrl);
+            if (!result.file) {
+                groupCreate.cancel();
+                return;
+            }
+            groupFolder.dragTaken = true;
+            groupCreate.land(item, spring.iconSource, from, fresh,
+                             Math.max(2, (KernoraSystem.AppGroups.group(targetUrl).apps || []).length));
+            main.placeLast(result, home);
+            return;
+        }
+        groupCreate.cancel();
+        const cell = main.groupCell(pos.x, pos.y);
+        const result = KernoraSystem.AppGroups.pull(drag.file, drag.app, "");
+        if (!result.file) {
+            return;
+        }
+        groupFolder.dragTaken = true;
+        if (cell) {
+            main.place(String(result.file), cell.index, false);
+        }
+        main.placeLast(result, home);
+    }
+
+    function placeLast(result: var, home: int): void {
+        if (result.last && home >= 0) {
+            main.place(String(result.last), home, true);
+        }
+    }
+
+    function place(path: string, index: int, wait: bool): void {
+        if (index < 0 || path.length === 0) {
+            return;
+        }
+        const name = path.substring(path.lastIndexOf("/") + 1);
+        main.pendingPlaces = main.pendingPlaces.concat([{
+            urls: ["desktop:/" + name, "file://" + path],
+            to: index,
+            wait: wait,
+            until: Date.now() + 5000
+        }]);
+        Qt.callLater(main.applyPlaces);
+    }
+
+    function applyPlaces(): void {
+        const now = Date.now();
+        const keep = [];
+        const moves = [];
+        for (const place of main.pendingPlaces) {
+            if (place.until < now) {
+                continue;
+            }
+            let from = -1;
+            for (const url of place.urls) {
+                from = from >= 0 ? from : positioner.indexForUrl(url);
+            }
+            if (from < 0 || (place.wait && from !== place.to && !positioner.isBlank(place.to))) {
+                keep.push(place);
+                continue;
+            }
+            if (from !== place.to) {
+                moves.push(from, place.to);
+            }
+        }
+        main.pendingPlaces = keep;
+        if (moves.length > 0) {
+            positioner.move(moves);
+            iconLayout.remember();
+            gridView.forceLayout();
+        }
+    }
+
+    Timer {
+        interval: 100
+        repeat: true
+        running: main.pendingPlaces.length > 0
+        onTriggered: main.applyPlaces()
+    }
+
+    function discardGrouped(drag: var, message: string): void {
+        const home = positioner.indexForUrl(drag.group);
+        const result = KernoraSystem.AppGroups.discard(drag.file, drag.app);
+        if (!result.trash) {
+            return;
+        }
+        main.placeLast(result, home);
+        if (message.length > 0) {
+            homeSnackbar.show(message, i18nd("kernora-ui", "Undo"),
+                              () => KernoraSystem.AppGroups.restore(drag.file, drag.app, String(result.trash), Number(result.index)));
+        }
+    }
+
     function springCell(x: real, y: real): var {
+        if (main.groupDrag) {
+            const cell = main.groupCell(x, y);
+            return cell && positioner.isBlank(cell.index) ? cell.rect : null;
+        }
         if (!spring.armed || main.springRow < 0 || !root.appletsLayout
                 || gridView.effectiveLayoutDirection === Qt.RightToLeft) {
             return null;
@@ -427,6 +595,9 @@ FocusScope {
             return;
         }
         appToast.show(i18nd("kernora-ui", "Uninstalled %1", String(job.removal.name || "")));
+        if (main.groupDragged && main.groupDragged.url === job.url) {
+            main.discardGrouped(main.groupDragged, "");
+        }
         const launchers = Array.isArray(job.removal.launchers) ? job.removal.launchers : [];
         if (launchers.length > 0) {
             launcherHelper.connectSource("/usr/libexec/kernora-home-entry prune " + launchers.map(main.quoted).join(" "));
@@ -435,6 +606,10 @@ FocusScope {
     }
 
     function removeSprung(url: string, message: string): void {
+        if (main.groupDragged && main.groupDragged.url === url) {
+            main.discardGrouped(main.groupDragged, message);
+            return;
+        }
         main.springHidden = true;
         springReveal.restart();
         if (!main.trashHomeItem(url, message)) {
@@ -1006,6 +1181,10 @@ FocusScope {
     }
 
     function drop(target, event, pos) {
+        if (main.groupDrag) {
+            main.groupDropAt(pos);
+            return;
+        }
         if (main.springGroupDrop(event, pos)) {
             return;
         }
@@ -1490,6 +1669,9 @@ FocusScope {
                 item.popDot();
             }
         }
+        onDragStarted: drag => main.groupDragStart(drag)
+        onDragEnded: main.groupDragEnd()
+        onPulled: (group, result) => main.placeLast(result, positioner.indexForUrl(group))
         onClosed: {
             if (main.homeView) {
                 scrollArea.forceActiveFocus();

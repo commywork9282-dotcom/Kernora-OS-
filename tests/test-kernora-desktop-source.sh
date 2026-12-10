@@ -2634,6 +2634,17 @@ grep -Fq 'source: "TaskDotOverlay.qml"' "$package_root/data/taskmanager/Task.qml
   && grep -Fxq 'data/taskmanager/TaskDotOverlay.qml usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui' "$package_root/debian/kernora-desktop.install" \
   && grep -Fxq 'Files: data/shell/m3/MNotificationDot.qml data/ui/NotificationDots.qml' "$package_root/debian/copyright" \
   || fail "app icons still show KDE number badges instead of the Pixel notification dot"
+grep -Fq 'dragProxy.Drag.startDrag(Qt.MoveAction | Qt.CopyAction);' "$package_root/data/folderview/GroupFolder.qml" \
+  && grep -Fq 'if (!icon.grabToImage(result => folder.beginDrag(app, point, rect, result))) {' "$package_root/data/folderview/GroupFolder.qml" \
+  && grep -Fq 'KernoraSystem.AppGroups.reorder(folder.file, folder.order);' "$package_root/data/folderview/GroupFolder.qml" \
+  && grep -A2 'id: reorderTimer' "$package_root/data/folderview/GroupFolder.qml" | grep -Fxq '        interval: 250' \
+  && grep -A2 'id: exitClose' "$package_root/data/folderview/GroupFolder.qml" | grep -Fxq '        interval: 400' \
+  && grep -Fq 'NumberAnimation { duration: Math.round(230 * M3.motionScale); easing.type: Easing.InOutSine }' "$package_root/data/folderview/GroupFolder.qml" \
+  && grep -Fq 'main.groupDropAt(pos);' "$package_root/data/folderview/FolderView.qml" \
+  && grep -Fq 'KernoraSystem.AppGroups.pull(drag.file, drag.app, targetUrl)' "$package_root/data/folderview/FolderView.qml" \
+  && grep -Fq 'main.place(String(result.last), home, true);' "$package_root/data/folderview/FolderView.qml" \
+  && grep -Fq 'KernoraSystem.AppGroups.restore(drag.file, drag.app, String(result.trash), Number(result.index))' "$package_root/data/folderview/FolderView.qml" \
+  || fail "apps can't be dragged out of a group or reordered like Pixel folders"
 grep -Fq 'i18nd("kernora-ui", "Remove from taskbar")' "$package_root/data/taskmanager/ContextMenu.qml" \
   && grep -Fq 'i18nd("kernora-ui", "Manage Windows")' "$package_root/data/taskmanager/ContextMenu.qml" \
   && grep -Fq 'popup.openShortcuts(proxy, anchor, systemItems(), deepItems())' "$package_root/data/taskmanager/ContextMenu.qml" \

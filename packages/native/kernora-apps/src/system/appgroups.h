@@ -22,5 +22,9 @@ public:
     Q_INVOKABLE bool rename(const QString &groupFile, const QString &name);
     Q_INVOKABLE void launch(const QString &groupFile, const QString &app, const QJSValue &callback = QJSValue());
     Q_INVOKABLE bool takeOut(const QString &groupFile, const QString &app);
+    Q_INVOKABLE QVariantMap pull(const QString &groupFile, const QString &app, const QString &target = QString());
+    Q_INVOKABLE QVariantMap discard(const QString &groupFile, const QString &app);
+    Q_INVOKABLE QVariantMap restore(const QString &groupFile, const QString &app, const QString &trashed, int index);
+    Q_INVOKABLE bool reorder(const QString &groupFile, const QStringList &apps);
     Q_INVOKABLE bool ungroup(const QString &groupFile);
 };

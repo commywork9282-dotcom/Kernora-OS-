@@ -10,6 +10,8 @@
 #include <KLocalizedString>
 #include <KService>
 
+#include <algorithm>
+
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -17,6 +19,7 @@
 #include <QIcon>
 #include <QImage>
 #include <QPainter>
+#include <QSet>
 #include <QStandardPaths>
 #include <QUrl>
 #include <QUuid>
@@ -90,7 +93,7 @@ QString freeName(const QString &directory, const QString &name)
     return {};
 }
 
-QString adopt(const QString &path, const QString &directory)
+QString adopt(const QString &path, const QString &directory, bool move = false)
 {
     const QString name = freeName(directory, QFileInfo(path).fileName());
     if (name.isEmpty()) {
@@ -98,7 +101,7 @@ QString adopt(const QString &path, const QString &directory)
     }
     const QString destination = QDir(directory).filePath(name);
     const bool fromDesktop = QFileInfo(path).absolutePath() == QFileInfo(desktopDirectory()).absoluteFilePath();
-    if (fromDesktop ? !QFile::rename(path, destination) : !QFile::copy(path, destination)) {
+    if (fromDesktop || move ? !QFile::rename(path, destination) : !QFile::copy(path, destination)) {
         return {};
     }
     QFile::setPermissions(destination, QFile::permissions(destination) | QFile::ExeOwner | QFile::ReadOwner | QFile::WriteOwner);
@@ -230,38 +233,38 @@ QStringList members(const QString &file, const QString &id)
     return apps;
 }
 
-void dissolve(const QString &file, const QString &id)
+QStringList dissolve(const QString &file, const QString &id)
 {
     const QString directory = storeDirectory(id);
+    QStringList released;
     for (const QString &app : members(file, id)) {
-        release(directory, app);
+        const QString name = release(directory, app);
+        if (!name.isEmpty()) {
+            released.append(QDir(desktopDirectory()).filePath(name));
+        }
     }
     QFile::remove(file);
     QDir(directory).removeRecursively();
-}
-}
-
-AppGroups::AppGroups(QObject *parent)
-    : QObject(parent)
-{
+    return released;
 }
 
-bool AppGroups::drop(const QString &target, const QStringList &sources)
+QString detach(const QString &file, const QString &id, const QStringList &apps)
 {
-    const QString targetPath = localPath(target);
-    if (targetPath.isEmpty() || QFileInfo(targetPath).absolutePath() != QFileInfo(desktopDirectory()).absoluteFilePath()) {
-        return false;
+    if (apps.size() <= 1) {
+        const QStringList released = dissolve(file, id);
+        return released.isEmpty() ? QString() : released.constFirst();
     }
-    QStringList sourcePaths;
-    for (const QString &source : sources) {
-        const QString path = localPath(source);
-        if (!path.isEmpty() && path != targetPath && isLauncher(path) && !sourcePaths.contains(path)) {
-            sourcePaths.append(path);
-        }
-    }
-    if (sourcePaths.isEmpty()) {
-        return false;
-    }
+    writeGroup(file, id, KDesktopFile(file).readName(), apps);
+    return {};
+}
+
+bool onDesktop(const QString &path)
+{
+    return !path.isEmpty() && QFileInfo(path).absolutePath() == QFileInfo(desktopDirectory()).absoluteFilePath();
+}
+
+bool merge(const QString &targetPath, const QStringList &sourcePaths, bool move)
+{
     QString id = groupId(targetPath);
     QStringList apps;
     QString name;
@@ -283,8 +286,8 @@ bool AppGroups::drop(const QString &target, const QStringList &sources)
         apps = members(targetPath, id);
         name = KDesktopFile(targetPath).readName();
     }
-    for (const QString &path : std::as_const(sourcePaths)) {
-        const QString app = adopt(path, storeDirectory(id));
+    for (const QString &path : sourcePaths) {
+        const QString app = adopt(path, storeDirectory(id), move);
         if (!app.isEmpty() && !apps.contains(app)) {
             apps.append(app);
         }
@@ -293,6 +296,28 @@ bool AppGroups::drop(const QString &target, const QStringList &sources)
         name = suggestedName(storeDirectory(id), apps);
     }
     return writeGroup(targetPath, id, name, apps);
+}
+}
+
+AppGroups::AppGroups(QObject *parent)
+    : QObject(parent)
+{
+}
+
+bool AppGroups::drop(const QString &target, const QStringList &sources)
+{
+    const QString targetPath = localPath(target);
+    if (!onDesktop(targetPath)) {
+        return false;
+    }
+    QStringList sourcePaths;
+    for (const QString &source : sources) {
+        const QString path = localPath(source);
+        if (!path.isEmpty() && path != targetPath && isLauncher(path) && !sourcePaths.contains(path)) {
+            sourcePaths.append(path);
+        }
+    }
+    return !sourcePaths.isEmpty() && merge(targetPath, sourcePaths, false);
 }
 
 QVariantMap AppGroups::group(const QString &groupFile) const
@@ -307,7 +332,8 @@ QVariantMap AppGroups::group(const QString &groupFile) const
         const KDesktopFile entry(QDir(storeDirectory(id)).filePath(app));
         apps.append(QVariantMap{{QStringLiteral("id"), app},
                                 {QStringLiteral("name"), entry.readName()},
-                                {QStringLiteral("icon"), entry.readIcon()}});
+                                {QStringLiteral("icon"), entry.readIcon()},
+                                {QStringLiteral("path"), QDir(storeDirectory(id)).filePath(app)}});
     }
     return {{QStringLiteral("file"), path}, {QStringLiteral("name"), KDesktopFile(path).readName()}, {QStringLiteral("apps"), apps}};
 }
@@ -351,21 +377,97 @@ void AppGroups::launch(const QString &groupFile, const QString &app, const QJSVa
 
 bool AppGroups::takeOut(const QString &groupFile, const QString &app)
 {
+    return !pull(groupFile, app).isEmpty();
+}
+
+QVariantMap AppGroups::pull(const QString &groupFile, const QString &app, const QString &target)
+{
     const QString path = localPath(groupFile);
     const QString id = groupId(path);
-    if (id.isEmpty() || app.contains(QLatin1Char('/'))) {
-        return false;
+    if (id.isEmpty() || app.isEmpty() || app.contains(QLatin1Char('/'))) {
+        return {};
     }
     QStringList apps = members(path, id);
-    if (!apps.contains(app) || release(storeDirectory(id), app).isEmpty()) {
-        return false;
+    if (!apps.contains(app)) {
+        return {};
+    }
+    QString placed;
+    if (target.isEmpty()) {
+        const QString name = release(storeDirectory(id), app);
+        if (name.isEmpty()) {
+            return {};
+        }
+        placed = QDir(desktopDirectory()).filePath(name);
+    } else {
+        const QString targetPath = localPath(target);
+        if (!onDesktop(targetPath) || targetPath == path || !merge(targetPath, {QDir(storeDirectory(id)).filePath(app)}, true)) {
+            return {};
+        }
+        placed = targetPath;
     }
     apps.removeAll(app);
-    if (apps.size() <= 1) {
-        dissolve(path, id);
-        return true;
+    return {{QStringLiteral("file"), placed}, {QStringLiteral("last"), detach(path, id, apps)}};
+}
+
+QVariantMap AppGroups::discard(const QString &groupFile, const QString &app)
+{
+    const QString path = localPath(groupFile);
+    const QString id = groupId(path);
+    if (id.isEmpty() || app.isEmpty() || app.contains(QLatin1Char('/'))) {
+        return {};
     }
-    return writeGroup(path, id, KDesktopFile(path).readName(), apps);
+    QStringList apps = members(path, id);
+    const int index = apps.indexOf(app);
+    QString trashed;
+    if (index < 0 || !QFile::moveToTrash(QDir(storeDirectory(id)).filePath(app), &trashed)) {
+        return {};
+    }
+    apps.removeAll(app);
+    return {{QStringLiteral("trash"), trashed}, {QStringLiteral("index"), index}, {QStringLiteral("last"), detach(path, id, apps)}};
+}
+
+QVariantMap AppGroups::restore(const QString &groupFile, const QString &app, const QString &trashed, int index)
+{
+    if (app.isEmpty() || app.contains(QLatin1Char('/')) || !QFileInfo(trashed).isFile()) {
+        return {};
+    }
+    const QString path = localPath(groupFile);
+    const QString id = groupId(path);
+    QString placed;
+    if (!id.isEmpty()) {
+        const QString name = freeName(storeDirectory(id), app);
+        if (name.isEmpty() || !QFile::rename(trashed, QDir(storeDirectory(id)).filePath(name))) {
+            return {};
+        }
+        QStringList apps = members(path, id);
+        apps.removeAll(name);
+        apps.insert(std::clamp<qsizetype>(index, 0, apps.size()), name);
+        writeGroup(path, id, KDesktopFile(path).readName(), apps);
+        placed = path;
+    } else {
+        const QString name = freeName(desktopDirectory(), app);
+        if (name.isEmpty() || !QFile::rename(trashed, QDir(desktopDirectory()).filePath(name))) {
+            return {};
+        }
+        placed = QDir(desktopDirectory()).filePath(name);
+    }
+    const QFileInfo info(trashed);
+    QFile::remove(QDir(info.absolutePath() + QStringLiteral("/../info")).filePath(info.fileName() + QStringLiteral(".trashinfo")));
+    return {{QStringLiteral("file"), placed}};
+}
+
+bool AppGroups::reorder(const QString &groupFile, const QStringList &apps)
+{
+    const QString path = localPath(groupFile);
+    const QString id = groupId(path);
+    if (id.isEmpty()) {
+        return false;
+    }
+    const QStringList current = members(path, id);
+    if (apps.size() != current.size() || QSet<QString>(apps.begin(), apps.end()) != QSet<QString>(current.begin(), current.end())) {
+        return false;
+    }
+    return apps == current || writeGroup(path, id, KDesktopFile(path).readName(), apps);
 }
 
 bool AppGroups::ungroup(const QString &groupFile)

@@ -31,6 +31,15 @@ FocusScope {
     property bool shown: false
     property bool opening: false
     property bool launching: false
+    property bool dragging: false
+    property string dragApp: ""
+    property var order: []
+    property bool dragInside: false
+    property bool dragTaken: false
+    property string pending: ""
+    property point dragLift: Qt.point(0, 0)
+    property int dropRank: -1
+    property var delays: ({})
 
     readonly property var apps: info && info.apps ? info.apps : []
     readonly property int count: apps.length
@@ -39,6 +48,9 @@ FocusScope {
 
     signal closed()
     signal closedAnimated(Item item)
+    signal dragStarted(var drag)
+    signal dragEnded()
+    signal pulled(string group, var result)
 
     readonly property real unit: iconSize / 56
     readonly property real cellW: Math.round(80 * unit)
@@ -124,6 +136,131 @@ FocusScope {
     function value(name: string): real {
         const v = folder.values[name];
         return v === undefined ? (folder.opening ? 1 : 0) : v;
+    }
+
+    function rankOf(id: string, index: int): int {
+        const rank = folder.order.indexOf(id);
+        return rank < 0 ? index : rank;
+    }
+
+    function requestDrag(tile: Item, icon: Item, area: Item, press: point): void {
+        if (folder.dragging || folder.pending.length > 0 || !folder.opening || folder.launching || !tile.modelData.path) {
+            return;
+        }
+        if (nameField.activeFocus) {
+            folder.forceActiveFocus();
+            return;
+        }
+        const app = tile.modelData;
+        const point = area.mapToItem(folder, press.x, press.y);
+        const rect = icon.mapToItem(folder, 0, 0, icon.width, icon.height);
+        folder.pending = String(app.id);
+        if (!icon.grabToImage(result => folder.beginDrag(app, point, rect, result))) {
+            folder.beginDrag(app, point, rect, null);
+        }
+    }
+
+    function beginDrag(app: var, point: point, rect: rect, grab: var): void {
+        const id = String(app.id);
+        if (folder.pending !== id || folder.dragging || !folder.opening) {
+            folder.pending = "";
+            return;
+        }
+        folder.pending = "";
+        menu.close();
+        const url = "file://" + encodeURI(String(app.path));
+        folder.order = folder.apps.map(item => String(item.id));
+        folder.dragApp = id;
+        folder.dropRank = folder.order.indexOf(id);
+        folder.dragLift = Qt.point(rect.x + rect.width / 2 - point.x, rect.y + rect.height / 2 - point.y);
+        folder.dragInside = false;
+        folder.dragTaken = false;
+        folder.delays = {};
+        folder.dragging = true;
+        dragProxy.Drag.mimeData = { "text/uri-list": url + "\r\n" };
+        dragProxy.Drag.imageSource = grab ? grab.url : "";
+        dragProxy.Drag.hotSpot = Qt.point(point.x - rect.x, point.y - rect.y);
+        folder.dragStarted({
+            file: folder.file,
+            app: id,
+            url: url,
+            group: folder.source ? String(folder.source.itemUrl || "") : "",
+            image: grab ? grab.image : String(app.icon || ""),
+            icon: rect,
+            press: point
+        });
+        dragProxy.Drag.active = true;
+        dragProxy.Drag.startDrag(Qt.MoveAction | Qt.CopyAction);
+        folder.endDrag();
+    }
+
+    function endDrag(): void {
+        exitClose.stop();
+        reorderTimer.stop();
+        const inside = folder.dragInside;
+        if (inside) {
+            folder.applyReorder();
+            KernoraSystem.AppGroups.reorder(folder.file, folder.order);
+        }
+        folder.dragging = false;
+        folder.dragEnded();
+        if (inside || !folder.dragTaken || !folder.shown) {
+            folder.dragApp = "";
+            folder.order = [];
+            folder.delays = {};
+        }
+        if (inside) {
+            Qt.callLater(folder.refresh);
+        } else if (folder.dragTaken) {
+            folder.close();
+        }
+    }
+
+    function hover(x: real, y: real): void {
+        const cx = x + folder.dragLift.x;
+        const cy = y + folder.dragLift.y + folder.scrollY;
+        const col = Math.max(0, Math.min(folder.columns - 1, Math.round((cx - folder.padSide - folder.cellW / 2) / (folder.cellW + folder.gap))));
+        const row = Math.max(0, Math.min(folder.rows - 1, Math.round((cy - folder.padTop - folder.cellH / 2) / (folder.cellH + folder.gap))));
+        const rank = Math.min(folder.count - 1, row * folder.columns + col);
+        if (rank !== folder.dropRank) {
+            folder.dropRank = rank;
+            reorderTimer.restart();
+        }
+    }
+
+    function applyReorder(): void {
+        const empty = folder.order.indexOf(folder.dragApp);
+        const target = folder.dropRank;
+        if (empty < 0 || target < 0 || empty === target) {
+            return;
+        }
+        const next = folder.order.slice();
+        next.splice(empty, 1);
+        next.splice(target, 0, folder.dragApp);
+        const delays = {};
+        const step = empty < target ? 1 : -1;
+        let delay = 0;
+        let amount = 30;
+        for (let i = empty + step; i !== target + step; i += step) {
+            delays[folder.order[i]] = delay;
+            delay += amount;
+            amount *= 0.9;
+        }
+        folder.delays = delays;
+        folder.order = next;
+    }
+
+    function leave(): void {
+        if (!folder.dragging || !folder.opening) {
+            return;
+        }
+        reorderTimer.stop();
+        const next = folder.order.filter(id => id !== folder.dragApp);
+        next.push(folder.dragApp);
+        folder.delays = {};
+        folder.order = next;
+        folder.dropRank = next.length - 1;
+        folder.close();
     }
 
     function cellPoint(index: int): point {
@@ -326,6 +463,10 @@ FocusScope {
         }
         folder.source = item;
         folder.file = data.file;
+        folder.dragApp = "";
+        folder.order = [];
+        folder.delays = {};
+        folder.pending = "";
         folder.info = data;
         folder.scrollY = 0;
         if (item.labelArea && item.labelArea.font) {
@@ -363,6 +504,13 @@ FocusScope {
         clock.stop();
         menu.close();
         launchFallback.stop();
+        exitClose.stop();
+        reorderTimer.stop();
+        if (!folder.dragging) {
+            folder.dragApp = "";
+            folder.order = [];
+            folder.delays = {};
+        }
         folder.settled = true;
         folder.opening = false;
         folder.launching = false;
@@ -375,16 +523,24 @@ FocusScope {
     }
 
     function refresh(): void {
+        if (folder.dragging) {
+            return;
+        }
         const data = KernoraSystem.AppGroups.group(folder.file);
         if (!data.file || !data.apps || data.apps.length === 0) {
             folder.finish();
             return;
         }
+        const before = folder.count;
+        const end = folder.cardEnd;
         folder.info = data;
         folder.scrollY = Math.min(folder.scrollY, folder.maxScroll);
         if (!folder.measure()) {
             folder.finish();
             return;
+        }
+        if (folder.count === before && folder.opening) {
+            folder.cardEnd = end;
         }
         const keep = {};
         for (const name in folder.channels) {
@@ -442,6 +598,27 @@ FocusScope {
     }
 
     Timer {
+        id: reorderTimer
+        interval: 250
+        onTriggered: folder.applyReorder()
+    }
+
+    Timer {
+        id: exitClose
+        interval: 400
+        onTriggered: folder.leave()
+    }
+
+    Item {
+        id: dragProxy
+        width: folder.iconSize
+        height: folder.iconSize
+        Drag.dragType: Drag.None
+        Drag.supportedActions: Qt.MoveAction | Qt.CopyAction
+        Drag.proposedAction: Qt.MoveAction
+    }
+
+    Timer {
         id: launchFallback
         interval: 3000
         onTriggered: {
@@ -487,6 +664,29 @@ FocusScope {
         shadow.size: Math.round(12 * folder.unit)
         shadow.yOffset: Math.round(2 * folder.unit)
         shadow.color: Qt.rgba(0, 0, 0, (M3.dark ? 0.3 : 0.16) * Math.max(0, 2 * folder.tint - 1))
+
+        DropArea {
+            anchors.fill: parent
+            enabled: folder.dragging && folder.opening
+
+            onEntered: drag => {
+                exitClose.stop();
+                drag.accept(Qt.MoveAction);
+                folder.hover(drag.x, drag.y);
+            }
+            onPositionChanged: drag => folder.hover(drag.x, drag.y)
+            onExited: {
+                reorderTimer.stop();
+                if (folder.dragging) {
+                    exitClose.restart();
+                }
+            }
+            onDropped: drop => {
+                folder.dragInside = true;
+                folder.dragTaken = true;
+                drop.accept(Qt.MoveAction);
+            }
+        }
 
         MouseArea {
             anchors.fill: parent
@@ -537,17 +737,39 @@ FocusScope {
                         required property var modelData
                         required property int index
 
-                        readonly property var origin: folder.starts[index] || ({ x: 0, y: 0, scale: 1, preview: true })
-                        readonly property point cell: folder.cellPoint(index)
-                        readonly property real progress: folder.value("i" + index)
+                        readonly property string app: String(modelData.id)
+                        readonly property int rank: folder.rankOf(app, index)
+                        readonly property bool lifted: folder.dragApp === app
+                        readonly property var origin: folder.starts[rank] || ({ x: 0, y: 0, scale: 1, preview: true })
+                        readonly property point cell: folder.cellPoint(rank)
+                        readonly property real progress: folder.value("i" + rank)
+                        property real slotX: cell.x
+                        property real slotY: cell.y
+                        property real pressX: 0
+                        property real pressY: 0
+
+                        Behavior on slotX {
+                            enabled: folder.dragging
+                            SequentialAnimation {
+                                PauseAnimation { duration: Math.round((folder.delays[tile.app] || 0) * M3.motionScale) }
+                                NumberAnimation { duration: Math.round(230 * M3.motionScale); easing.type: Easing.InOutSine }
+                            }
+                        }
+                        Behavior on slotY {
+                            enabled: folder.dragging
+                            SequentialAnimation {
+                                PauseAnimation { duration: Math.round((folder.delays[tile.app] || 0) * M3.motionScale) }
+                                NumberAnimation { duration: Math.round(230 * M3.motionScale); easing.type: Easing.InOutSine }
+                            }
+                        }
 
                         width: folder.cellW
                         height: folder.cellH
                         transformOrigin: Item.TopLeft
-                        x: origin.x + (cell.x - origin.x) * progress
-                        y: origin.y + (cell.y - origin.y) * progress
+                        x: origin.x + (slotX - origin.x) * progress
+                        y: origin.y + (slotY - origin.y) * progress
                         scale: origin.scale + (1 - origin.scale) * progress
-                        opacity: origin.preview ? 1 : Math.max(0, Math.min(1, folder.value("a" + index)))
+                        opacity: lifted ? 0 : origin.preview ? 1 : Math.max(0, Math.min(1, folder.value("a" + rank)))
 
                         MStateLayer {
                             radius: Math.round(16 * folder.unit)
@@ -586,7 +808,7 @@ FocusScope {
                             maximumLineCount: 1
                             font: folder.labelFont
                             color: M3.surfaceContent
-                            opacity: Math.max(0, Math.min(1, folder.value("l" + tile.index)))
+                            opacity: Math.max(0, Math.min(1, folder.value("l" + tile.rank)))
                             text: String(tile.modelData.name || "")
                         }
 
@@ -594,8 +816,24 @@ FocusScope {
                             id: tileMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            enabled: folder.opening
+                            enabled: folder.opening && !folder.dragging
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onPressed: mouse => {
+                                tile.pressX = mouse.x;
+                                tile.pressY = mouse.y;
+                            }
+                            onReleased: {
+                                if (folder.pending === tile.app) {
+                                    folder.pending = "";
+                                }
+                            }
+                            onPositionChanged: mouse => {
+                                if (!(mouse.buttons & Qt.LeftButton) || folder.dragging
+                                        || Math.abs(mouse.x - tile.pressX) + Math.abs(mouse.y - tile.pressY) < Qt.styleHints.startDragDistance) {
+                                    return;
+                                }
+                                folder.requestDrag(tile, tileIcon, tileMouse, Qt.point(mouse.x, mouse.y));
+                            }
                             onClicked: mouse => {
                                 if (mouse.button === Qt.RightButton) {
                                     menu.app = String(tile.modelData.id);
@@ -674,7 +912,8 @@ FocusScope {
                 icon: "list-remove",
                 text: i18ndc("kernora-appgroup", "@action:inmenu", "Remove from group"),
                 action: () => {
-                    KernoraSystem.AppGroups.takeOut(folder.file, menu.app);
+                    const group = folder.source ? String(folder.source.itemUrl || "") : "";
+                    folder.pulled(group, KernoraSystem.AppGroups.pull(folder.file, menu.app, ""));
                     folder.refresh();
                 }
             }
