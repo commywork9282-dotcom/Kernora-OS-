@@ -16,6 +16,9 @@ Item {
     property url url
     property bool current: false
     property bool labelShown: true
+    property bool dotted: false
+    property string dotShape: "circle"
+    property bool dotSuppressed: false
     readonly property Item iconItem: icon
     readonly property bool held: mouse.held
     readonly property bool draggable: url.toString().startsWith("file:")
@@ -126,6 +129,17 @@ Item {
             target: icon
             property: "scale"
         }
+    }
+
+    MNotificationDot {
+        x: Math.round((root.width - width) / 2)
+        y: 10
+        z: 2
+        width: icon.width
+        height: icon.height
+        shape: root.dotShape
+        dotted: root.dotted
+        suppressed: root.dotSuppressed || (mouse.held && mouse.pressed) || mouse.dragging
     }
 
     FontMetrics {

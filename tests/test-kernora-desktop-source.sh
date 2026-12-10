@@ -2565,13 +2565,19 @@ grep -Fq 'sourceComponent: TaskHoverHint' "$package_root/data/taskmanager/Task.q
   || fail "hovering a taskbar icon still opens the KDE card instead of the Android 17 name hint"
 grep -Fq 'source: "TaskDotOverlay.qml"' "$package_root/data/taskmanager/Task.qml" \
   && ! grep -Fq 'TaskBadgeOverlay' "$package_root/data/taskmanager/Task.qml" \
-  && grep -Fq 'Math.round(0.228 * iconSize)' "$package_root/data/taskmanager/TaskDotOverlay.qml" \
-  && grep -Fq 'color: M3.dark ? M3.accent3_100 : M3.accent3_200' "$package_root/data/taskmanager/TaskDotOverlay.qml" \
-  && grep -Fq 'easing.type: Easing.InOutSine' "$package_root/data/taskmanager/TaskDotOverlay.qml" \
-  && grep -Fq 'NotificationManager.Settings.ShowBadges' "$package_root/data/taskmanager/TaskDotOverlay.qml" \
+  && grep -Fq 'dotted: dots.has(task.appId)' "$package_root/data/taskmanager/TaskDotOverlay.qml" \
+  && grep -Fq 'Math.round(0.228 * iconSize)' "$package_root/data/shell/m3/MNotificationDot.qml" \
+  && grep -Fq 'color: M3.dark ? M3.accent3_100 : M3.accent3_200' "$package_root/data/shell/m3/MNotificationDot.qml" \
+  && grep -Fq 'easing.type: Easing.InOutSine' "$package_root/data/shell/m3/MNotificationDot.qml" \
+  && grep -Fxq 'MNotificationDot MNotificationDot.qml' "$package_root/data/shell/m3/qmldir" \
+  && grep -Fq 'NotificationManager.Settings.ShowBadges' "$package_root/data/ui/NotificationDots.qml" \
+  && grep -Fxq 'NotificationDots 1.0 NotificationDots.qml' "$package_root/data/ui/qmldir" \
+  && grep -Fq 'dotSuppressed: menu.shown && menu.target === tile' "$package_root/data/shell/launcher/contents/ui/DrawerSheet.qml" \
+  && grep -Fq 'suppressed: root.dotSuppressed || (mouse.held && mouse.pressed) || mouse.dragging' "$package_root/data/shell/launcher/contents/ui/DrawerTile.qml" \
+  && grep -Fq 'dotted: homeDots.has(homeDots.entryOf(folderItem.itemUrl))' "$package_root/data/folderview/FolderView.qml" \
   && grep -Fxq 'data/taskmanager/TaskDotOverlay.qml usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui' "$package_root/debian/kernora-desktop.install" \
-  && grep -Fxq 'Files: data/taskmanager/TaskDotOverlay.qml' "$package_root/debian/copyright" \
-  || fail "taskbar icons still show KDE number badges instead of the Pixel notification dot"
+  && grep -Fxq 'Files: data/shell/m3/MNotificationDot.qml data/ui/NotificationDots.qml' "$package_root/debian/copyright" \
+  || fail "app icons still show KDE number badges instead of the Pixel notification dot"
 grep -Fq 'i18nd("kernora-ui", "Remove from taskbar")' "$package_root/data/taskmanager/ContextMenu.qml" \
   && grep -Fq 'i18nd("kernora-ui", "Manage Windows")' "$package_root/data/taskmanager/ContextMenu.qml" \
   && grep -Fq 'popup.openShortcuts(proxy, anchor, systemItems(), deepItems())' "$package_root/data/taskmanager/ContextMenu.qml" \

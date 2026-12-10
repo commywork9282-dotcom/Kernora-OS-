@@ -21,6 +21,7 @@ Flickable {
     property int currentIndex: 0
 
     property Item menu: null
+    property Item dots: null
 
     signal launched()
     signal searchWeb(string text)
@@ -164,6 +165,9 @@ Flickable {
                     url: model.url ?? ""
                     current: root.currentIndex === index
                     labelShown: !(root.menu && root.menu.shown && root.menu.target === appTile && !root.menu.above)
+                    dotted: root.dots ? root.dots.has(root.dots.entryOf(String(model.url ?? ""))) : false
+                    dotShape: root.dots ? root.dots.shape : "circle"
+                    dotSuppressed: !!root.menu && root.menu.shown && root.menu.target === appTile
                     onCurrentChanged: if (current) root.reveal(appTile)
                     onClicked: root.trigger(root.apps, index)
                     onMenuRequested: (x, y, held) => root.menuRequested(appTile, root.apps, index)

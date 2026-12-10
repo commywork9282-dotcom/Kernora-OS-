@@ -39,6 +39,10 @@ FocusScope {
         id: launchHint
     }
 
+    UI.NotificationDots {
+        id: homeDots
+    }
+
     function prepareLaunch(url: var, icon: Item): void {
         if (!KernoraSystem.AppGroups.group(String(url)).file) {
             launchHint.prepare("", url, icon);
@@ -2156,9 +2160,20 @@ FocusScope {
                 }
 
                 delegate: FolderItemDelegate {
+                    id: folderItem
                     readonly property string itemUrl: model.blank ? "" : String(model.url)
                     width: gridView.cellWidth
                     height: gridView.cellHeight
+
+                    MNotificationDot {
+                        parent: folderItem.iconArea
+                        anchors.fill: parent
+                        iconSize: parent ? Math.min(parent.paintedWidth, parent.paintedHeight) : 0
+                        shape: homeDots.shape
+                        dotted: homeDots.has(homeDots.entryOf(folderItem.itemUrl))
+                        suppressed: main.liftedItem === folderItem || (iconMenu.shown && main.frameItem === folderItem)
+                                    || (dir.dragging && folderItem.selected)
+                    }
                 }
 
                 onContentXChanged: {

@@ -17,6 +17,7 @@ LaunchHint 1.0 LaunchHint.qml
 LinearProgress 1.0 LinearProgress.qml
 ListItem 1.0 ListItem.qml
 NavigationItem 1.0 NavigationItem.qml
+NotificationDots 1.0 NotificationDots.qml
 Page 1.0 Page.qml
 RadioRow 1.0 RadioRow.qml
 RoundedClip 1.0 RoundedClip.qml

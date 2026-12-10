@@ -38,6 +38,10 @@ FocusScope {
         id: hint
     }
 
+    UI.NotificationDots {
+        id: dots
+    }
+
     signal requestClose()
     signal dragStarted()
     signal dragFinished()
@@ -344,6 +348,9 @@ FocusScope {
                 current: GridView.isCurrentItem && grid.activeFocus
                 onClicked: sheet.launch(grid.model, index)
                 labelShown: !(menu.shown && menu.target === tile && !menu.above)
+                dotted: dots.has(dots.entryOf(String(model.url ?? "")))
+                dotShape: dots.shape
+                dotSuppressed: menu.shown && menu.target === tile
                 onMenuRequested: (x, y, held) => sheet.showMenu(tile, grid.model, index, model.favoriteId ?? "",
                                                                 String(model.url ?? ""), model.actionList ?? [])
                 onDragStarted: {
@@ -422,6 +429,7 @@ FocusScope {
             cellWidth: sheet.cellWidth
             cellHeight: sheet.cellHeight
             menu: menu
+            dots: dots
             onLaunched: sheet.requestClose()
             onMenuRequested: (tile, model, index) => {
                 const id = String(tile.model.favoriteId ?? "");
