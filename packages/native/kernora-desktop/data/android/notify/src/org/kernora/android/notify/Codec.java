@@ -163,6 +163,7 @@ final class Codec {
                 o.put("channel", channel.getId());
                 o.put("channelName", text(channel.getName()));
                 o.put("channelImportance", channel.getImportance());
+                o.put("blockable", blockable(channel));
             }
             JSONArray replies = new JSONArray();
             List<CharSequence> smart = ranking.getSmartReplies();
@@ -292,6 +293,16 @@ final class Codec {
         p.put("important", person.isImportant());
         p.put("icon", images.icon(context, person.getIcon(), AVATAR));
         return p;
+    }
+
+    private static boolean blockable(NotificationChannel channel) {
+        try {
+            boolean locked = (boolean) NotificationChannel.class.getMethod("isImportanceLockedByCriticalDeviceFunction").invoke(channel);
+            boolean allowed = (boolean) NotificationChannel.class.getMethod("isBlockable").invoke(channel);
+            return !locked || allowed;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return true;
+        }
     }
 
     private static String appIcon(Context context, String pkg, Images.Batch images) {

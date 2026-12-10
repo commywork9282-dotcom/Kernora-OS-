@@ -26,7 +26,7 @@ BUS_NAME = "org.kernora.AndroidNotify"
 OBJECT_PATH = "/org/kernora/AndroidNotify"
 
 HELLO, POST, REMOVE, MEDIA, MEDIA_GONE = 1, 2, 3, 4, 5
-CLICK, ACTION, REPLY, DISMISS, SNOOZE, RESYNC, MEDIA_CONTROL = 1, 2, 3, 4, 5, 6, 7
+CLICK, ACTION, REPLY, DISMISS, SNOOZE, RESYNC, MEDIA_CONTROL, CONTROL = 1, 2, 3, 4, 5, 6, 7, 8
 ONEWAY = 1
 
 ANSWER, DECLINE, HANG_UP = -10, -11, -12
@@ -558,6 +558,8 @@ class Bridge:
             self.send(DISMISS, entry.key)
         elif verb == "snooze":
             self.send(SNOOZE, entry.key, (int(value),))
+        elif verb in ("importance", "app", "settings"):
+            self.send(CONTROL, entry.key, verb, (int(value),))
 
     def media_control(self, key: str, verb: str, value: int) -> None:
         self.send(MEDIA_CONTROL, key, verb, (int(value),))

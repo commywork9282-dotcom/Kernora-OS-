@@ -25,6 +25,8 @@ Window {
     readonly property string desktopEntry: modelInterface ? modelInterface.desktopEntry : ""
     readonly property string notifyRcName: modelInterface ? modelInterface.notifyRcName : ""
     readonly property string appName: modelInterface ? modelInterface.applicationName : ""
+    readonly property var android: modelInterface && modelInterface.android && modelInterface.androidData ? modelInterface.androidData : null
+    readonly property bool channelShown: !!android && !!android.channel && android.channel !== "miscellaneous" && !!android.channelName
 
     readonly property int allFlags: NotificationManager.Settings.ShowPopups | NotificationManager.Settings.ShowInHistory | NotificationManager.Settings.ShowBadges
 
@@ -33,7 +35,7 @@ Window {
     property bool leaving: false
     property real progress: 0
 
-    readonly property bool changed: appSwitch.checked !== savedEnabled
+    readonly property bool changed: appSwitch.checked !== savedEnabled || (channelShown && !channelSwitch.checked)
 
     LayerShell.Window.scope: "notification-blocker"
     LayerShell.Window.layer: LayerShell.Window.LayerOverlay
@@ -70,8 +72,9 @@ Window {
         }
         exitAnim.stop();
         guts = source;
-        savedEnabled = (behavior() & (NotificationManager.Settings.ShowPopups | NotificationManager.Settings.ShowInHistory)) !== 0;
+        savedEnabled = android ? true : (behavior() & (NotificationManager.Settings.ShowPopups | NotificationManager.Settings.ShowInHistory)) !== 0;
         appSwitch.checked = savedEnabled;
+        channelSwitch.checked = true;
         leaving = false;
         progress = 0;
         presented = true;
@@ -82,7 +85,14 @@ Window {
         if (!presented || leaving) {
             return;
         }
-        if (apply && changed && settings && (desktopEntry !== "" || notifyRcName !== "")) {
+        if (apply && changed && android) {
+            if (channelShown && !channelSwitch.checked) {
+                modelInterface.androidCommand("importance", 0, "", 0);
+            }
+            if (!appSwitch.checked) {
+                modelInterface.androidCommand("app", 0, "", 0);
+            }
+        } else if (apply && changed && settings && (desktopEntry !== "" || notifyRcName !== "")) {
             const current = behavior();
             setBehavior(appSwitch.checked ? (current | allFlags) : (current & ~allFlags));
         }
@@ -199,7 +209,7 @@ Window {
         Rectangle {
             id: card
             width: parent.width
-            height: appRow.height + actions.height
+            height: appRow.height + channelRow.height + actions.height
             radius: 28
             color: M3.surfaceContainer
         }
@@ -266,8 +276,57 @@ Window {
         }
 
         Item {
-            id: actions
+            id: channelRow
             y: appRow.height
+            width: parent.width
+            height: visible ? Math.max(48, channelName.implicitHeight + 16) + 16 : 0
+            visible: dialog.channelShown && appSwitch.checked
+
+            Accessible.role: Accessible.CheckBox
+            Accessible.name: channelName.text
+            Accessible.checkable: true
+            Accessible.checked: channelSwitch.checked
+            Accessible.onPressAction: channelSwitch.toggle()
+
+            MStateLayer {
+                radius: 28
+                color: M3.surfaceContent
+                hovered: channelMouse.containsMouse
+                pressed: channelMouse.pressed
+                pressPoint: Qt.point(channelMouse.mouseX, channelMouse.mouseY)
+            }
+
+            MText {
+                id: channelName
+                x: 56 + 8
+                width: parent.width - x - 8 - (channelSwitch.width + 16) - 8
+                anchors.verticalCenter: parent.verticalCenter
+                role: "titleMedium"
+                color: M3.surfaceContent
+                maximumLineCount: 1
+                elide: Text.ElideRight
+                text: dialog.android ? String(dialog.android.channelName || "") : ""
+            }
+
+            MouseArea {
+                id: channelMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: channelSwitch.toggle()
+            }
+
+            MSwitch {
+                id: channelSwitch
+                x: parent.width - 8 - 8 - width
+                anchors.verticalCenter: parent.verticalCenter
+                text: channelName.text
+            }
+        }
+
+        Item {
+            id: actions
+            y: appRow.height + channelRow.height
             width: parent.width
             height: 12 + 48
 
@@ -278,10 +337,10 @@ Window {
                 width: Math.min(200, implicitWidth)
                 text: i18nd("kernora-notifications", "See more")
                 onClicked: {
-                    const source = dialog.modelInterface;
+                    const source = dialog.guts;
                     dialog.finish(false);
                     if (source) {
-                        source.configureClicked();
+                        source.openSettings();
                     }
                 }
             }

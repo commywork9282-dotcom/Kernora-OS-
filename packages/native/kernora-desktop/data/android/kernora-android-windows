@@ -393,6 +393,7 @@ def main() -> int:
                                "wm_focused_root_task:I", "*:S"],
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     current: list[str] = []
+    android("settings", "put", "global", "settings_support_large_screen", "false")
     running = tasks()
     keep_awake(bool(running), current)
     for task_id in running:

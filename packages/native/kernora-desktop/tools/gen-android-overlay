@@ -417,6 +417,7 @@ def notify_manifest() -> Element:
         Element("uses-permission", {"name": text("android.permission.START_ACTIVITIES_FROM_BACKGROUND")}),
         Element("uses-permission", {"name": text("android.permission.QUERY_ALL_PACKAGES")}),
         Element("uses-permission", {"name": text("android.permission.ACCESS_SHORTCUTS")}),
+        Element("uses-permission", {"name": text("android.permission.STATUS_BAR_SERVICE")}),
         Element("application", {"label": text("Kernora"), "hasCode": flag(True)}, [
             Element("service", {
                 "name": text(NOTIFY + ".Listener"),

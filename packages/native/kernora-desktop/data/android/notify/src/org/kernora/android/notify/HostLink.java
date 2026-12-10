@@ -34,6 +34,7 @@ final class HostLink {
     static final int SNOOZE = 5;
     static final int RESYNC = 6;
     static final int MEDIA_CONTROL = 7;
+    static final int CONTROL = 8;
 
     private final Listener listener;
     private final Handler worker;
@@ -236,7 +237,7 @@ final class HostLink {
     private final class Client extends Binder {
         @Override
         protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
-            if (code < CLICK || code > MEDIA_CONTROL) {
+            if (code < CLICK || code > CONTROL) {
                 return super.onTransact(code, data, reply, flags);
             }
             data.enforceInterface(CLIENT);
@@ -266,6 +267,10 @@ final class HostLink {
                 case MEDIA_CONTROL:
                     String verb = data.readString();
                     listener.command("media", key, -1, verb, data.readLong());
+                    break;
+                case CONTROL:
+                    String control = data.readString();
+                    listener.command(control, key, -1, null, data.readLong());
                     break;
                 default:
                     break;

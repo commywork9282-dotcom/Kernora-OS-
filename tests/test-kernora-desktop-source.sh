@@ -1899,6 +1899,12 @@ grep -Fq 'onObjectAdded: (index, object) => object.start()' "$notif_root/global/
   && grep -Fq 'o.put("appIcon", appIcon(context, pkg, images));' "$package_root/data/android/notify/src/org/kernora/android/notify/Codec.java" \
   && grep -Fq 'PixelGlyphs.appIcon(modelInterface.notifyRcName) || modelInterface.androidAppIcon' "$notif_root/components/AppBadge.qml" \
   && grep -Fq 'notificationId: model.notificationId' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'modelInterface.androidCommand("importance", 0, "", chosenSilent ? 2 : 3);' "$notif_root/components/NotificationGuts.qml" \
+  && grep -Fq 'modelInterface.androidCommand("settings", 0, "", 0);' "$notif_root/components/NotificationGuts.qml" \
+  && grep -Fq 'modelInterface.androidCommand("app", 0, "", 0);' "$notif_root/BlockerDialog.qml" \
+  && grep -Fq 'elif verb in ("importance", "app", "settings"):' "$android_notify" \
+  && grep -Fq 'android.permission.STATUS_BAR_SERVICE' "$package_root/tools/gen-android-overlay" \
+  && grep -Fq 'android("settings", "put", "global", "settings_support_large_screen", "false")' "$package_root/data/android/kernora-android-windows" \
   || fail "Android app notifications do not follow Android 17 alert and template rules"
 grep -Fq 'Components.FooterButton {' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'easing.bezierCurve: clearAllButton.shown ? [0.4, 0, 1, 1, 1, 1] : [0, 0, 0.8, 1, 1, 1]' "$notif_root/FullRepresentation.qml" \

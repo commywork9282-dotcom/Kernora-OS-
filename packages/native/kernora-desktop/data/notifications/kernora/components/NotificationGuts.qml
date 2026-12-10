@@ -33,7 +33,8 @@ Item {
 
     readonly property string desktopEntry: modelInterface ? modelInterface.desktopEntry : ""
     readonly property string notifyRcName: modelInterface ? modelInterface.notifyRcName : ""
-    readonly property bool blockable: desktopEntry !== "" || notifyRcName !== ""
+    readonly property var android: modelInterface && modelInterface.android && modelInterface.androidData ? modelInterface.androidData : null
+    readonly property bool blockable: android ? android.blockable !== false : desktopEntry !== "" || notifyRcName !== ""
     property bool savedSilent: false
     property bool chosenSilent: false
 
@@ -68,7 +69,7 @@ Item {
             Globals.activeGuts.hide(null);
         }
         Globals.activeGuts = guts;
-        savedSilent = blockable && !(behavior() & NotificationManager.Settings.ShowPopups);
+        savedSilent = blockable && (android ? Number(android.importance) < 3 : !(behavior() & NotificationManager.Settings.ShowPopups));
         chosenSilent = savedSilent;
         pendingApply = false;
         pendingDismiss = false;
@@ -105,13 +106,22 @@ Item {
 
     function openSettings() {
         hide(null);
-        modelInterface.configureClicked();
+        if (android) {
+            modelInterface.androidCommand("settings", 0, "", 0);
+            if (Globals.plasmoidItem) {
+                Globals.plasmoidItem.expanded = false;
+            }
+        } else {
+            modelInterface.configureClicked();
+        }
     }
 
     function finishClose() {
         if (pendingApply) {
             pendingApply = false;
-            if (blockable && chosenSilent !== savedSilent) {
+            if (blockable && chosenSilent !== savedSilent && android) {
+                modelInterface.androidCommand("importance", 0, "", chosenSilent ? 2 : 3);
+            } else if (blockable && chosenSilent !== savedSilent) {
                 const current = behavior();
                 setBehavior(chosenSilent ? (current & ~NotificationManager.Settings.ShowPopups)
                                          : (current | NotificationManager.Settings.ShowPopups));

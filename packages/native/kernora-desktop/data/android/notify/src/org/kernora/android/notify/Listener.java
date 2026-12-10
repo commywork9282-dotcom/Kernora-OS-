@@ -4,6 +4,7 @@
 package org.kernora.android.notify;
 
 import android.app.Notification;
+import android.app.NotificationChannel;
 import android.app.PendingIntent;
 import android.app.RemoteInput;
 import android.content.ComponentName;
@@ -11,12 +12,16 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.IBinder;
 import android.os.Looper;
+import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
 import java.lang.reflect.Method;
+import java.util.HashMap;
+import java.util.Map;
 
 public class Listener extends NotificationListenerService {
     static final String TAG = "KernoraNotify";
@@ -27,6 +32,7 @@ public class Listener extends NotificationListenerService {
     private HostLink link;
     private Media media;
     private volatile boolean connected;
+    private final Map<String, Integer> importance = new HashMap<>();
 
     @Override
     public void onCreate() {
@@ -75,6 +81,9 @@ public class Listener extends NotificationListenerService {
             ranking = null;
         }
         final Ranking current = ranking;
+        if (current != null) {
+            importance.put(sbn.getKey(), current.getImportance());
+        }
         worker.post(() -> {
             link.post(sbn, current, resync);
             media.track(sbn);
@@ -86,6 +95,7 @@ public class Listener extends NotificationListenerService {
         if (sbn == null || getPackageName().equals(sbn.getPackageName())) {
             return;
         }
+        importance.remove(sbn.getKey());
         worker.post(() -> {
             link.remove(sbn.getKey(), reason);
             media.forget(sbn.getKey());
@@ -94,6 +104,20 @@ public class Listener extends NotificationListenerService {
 
     @Override
     public void onNotificationRankingUpdate(RankingMap rankingMap) {
+        if (rankingMap == null || !connected) {
+            return;
+        }
+        Ranking ranking = new Ranking();
+        for (String key : rankingMap.getOrderedKeys()) {
+            Integer known = importance.get(key);
+            if (known == null || !rankingMap.getRanking(key, ranking) || ranking.getImportance() == known) {
+                continue;
+            }
+            StatusBarNotification sbn = find(key);
+            if (sbn != null) {
+                posted(sbn, rankingMap, true);
+            }
+        }
     }
 
     void resync() {
@@ -173,12 +197,61 @@ public class Listener extends NotificationListenerService {
                 case "snooze":
                     snoozeNotification(key, value);
                     break;
+                case "importance":
+                    setImportance(sbn, (int) value);
+                    break;
+                case "app":
+                    manager("setNotificationsEnabledForPackage", String.class, int.class, boolean.class)
+                            .invoke(notificationManager(), sbn.getPackageName(), sbn.getUid(), value != 0);
+                    break;
+                case "settings":
+                    openSettings(sbn);
+                    break;
                 default:
                     break;
             }
-        } catch (RuntimeException e) {
+        } catch (ReflectiveOperationException | RuntimeException e) {
             Log.w(TAG, verb + " " + key, e);
         }
+    }
+
+    private static Object notificationManager() throws ReflectiveOperationException {
+        IBinder binder = (IBinder) Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, "notification");
+        return Class.forName("android.app.INotificationManager$Stub").getMethod("asInterface", IBinder.class).invoke(null, binder);
+    }
+
+    private static Method manager(String name, Class<?>... types) throws ReflectiveOperationException {
+        return Class.forName("android.app.INotificationManager").getMethod(name, types);
+    }
+
+    private void setImportance(StatusBarNotification sbn, int value) throws ReflectiveOperationException {
+        Ranking ranking = new Ranking();
+        RankingMap map = getCurrentRanking();
+        if (map == null || !map.getRanking(sbn.getKey(), ranking) || ranking.getChannel() == null) {
+            return;
+        }
+        NotificationChannel channel = ranking.getChannel();
+        channel.setImportance(value);
+        NotificationChannel.class.getMethod("lockFields", int.class).invoke(channel, 4);
+        manager("updateNotificationChannelForPackage", String.class, int.class, NotificationChannel.class)
+                .invoke(notificationManager(), sbn.getPackageName(), sbn.getUid(), channel);
+    }
+
+    private void openSettings(StatusBarNotification sbn) {
+        Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+        intent.putExtra(Settings.EXTRA_APP_PACKAGE, sbn.getPackageName());
+        intent.putExtra("app_uid", sbn.getUid());
+        Ranking ranking = new Ranking();
+        RankingMap map = getCurrentRanking();
+        if (map != null && map.getRanking(sbn.getKey(), ranking) && ranking.getChannel() != null) {
+            String channel = ranking.getChannel().getId();
+            Bundle args = new Bundle();
+            args.putString(":settings:fragment_args_key", channel);
+            intent.putExtra(":settings:fragment_args_key", channel);
+            intent.putExtra(":settings:show_fragment_args", args);
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        startActivity(intent);
     }
 
     private void reply(Notification n, int index, String text, boolean choice) {
