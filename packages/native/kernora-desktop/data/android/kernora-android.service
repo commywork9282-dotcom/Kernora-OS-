@@ -3,6 +3,7 @@ Description=Android apps
 PartOf=graphical-session.target
 After=graphical-session.target kernora-android-display.service
 BindsTo=kernora-android-display.service
+Wants=kernora-android-notify.service
 ConditionPathExists=/var/lib/waydroid/waydroid.cfg
 
 [Service]

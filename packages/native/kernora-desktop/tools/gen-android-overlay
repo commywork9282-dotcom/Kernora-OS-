@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""usage: gen-android-overlay OUTPUT.apk [shell]
+"""usage: gen-android-overlay OUTPUT.apk [shell|notify]
 """
 
 from __future__ import annotations
@@ -23,10 +23,17 @@ CERT = PACKAGE / "data" / "android" / "aosp-platform.x509.pem"
 
 OVERLAY = "org.kernora.overlay.caption"
 SHELL_OVERLAY = "org.kernora.overlay.shell"
+NOTIFY = "org.kernora.android.notify"
+NOTIFY_VERSION = 1
+NOTIFY_DEX = PACKAGE / "data" / "android" / "notify" / "classes.dex"
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 STAMP = (2009, 1, 1, 0, 0, 0)
 
 ATTR = {
+    "label": 0x01010001,
+    "name": 0x01010003,
+    "permission": 0x01010006,
+    "exported": 0x01010010,
     "targetPackage": 0x01010021,
     "hasCode": 0x0101000c,
     "priority": 0x0101001c,
@@ -399,6 +406,29 @@ def manifest(package: str = OVERLAY, target: str = "android") -> Element:
     ])
 
 
+def notify_manifest() -> Element:
+    listener = "android.service.notification.NotificationListenerService"
+    return Element("manifest", {
+        "package": text(NOTIFY),
+        "versionCode": number(NOTIFY_VERSION),
+        "versionName": text(str(NOTIFY_VERSION)),
+    }, [
+        Element("uses-sdk", {"minSdkVersion": number(33), "targetSdkVersion": number(29)}),
+        Element("uses-permission", {"name": text("android.permission.START_ACTIVITIES_FROM_BACKGROUND")}),
+        Element("uses-permission", {"name": text("android.permission.QUERY_ALL_PACKAGES")}),
+        Element("application", {"label": text("Kernora"), "hasCode": flag(True)}, [
+            Element("service", {
+                "name": text(NOTIFY + ".Listener"),
+                "label": text("Kernora"),
+                "permission": text("android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"),
+                "exported": flag(True),
+            }, [
+                Element("intent-filter", {}, [Element("action", {"name": text(listener)})]),
+            ]),
+        ]),
+    ])
+
+
 def digest(data: bytes) -> str:
     return base64.b64encode(hashlib.sha256(data).digest()).decode()
 
@@ -430,7 +460,7 @@ def write_apk(path: pathlib.Path, files: dict[str, bytes]) -> None:
             info = zipfile.ZipInfo(name, STAMP)
             info.compress_type = zipfile.ZIP_STORED
             info.create_system = 0
-            if name == "resources.arsc":
+            if name in ("resources.arsc", "classes.dex"):
                 header = 30 + len(name.encode())
                 padding = (4 - (buffer.tell() + header) % 4) % 4
                 info.extra = b"\x00" * padding
@@ -439,10 +469,13 @@ def write_apk(path: pathlib.Path, files: dict[str, bytes]) -> None:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) not in (2, 3) or argv[2:] not in ([], ["shell"]):
+    if len(argv) not in (2, 3) or argv[2:] not in ([], ["shell"], ["notify"]):
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    if argv[2:]:
+    if argv[2:] == ["notify"]:
+        files = {"AndroidManifest.xml": compile_xml(notify_manifest(), lambda *_: 0)}
+        files["classes.dex"] = NOTIFY_DEX.read_bytes()
+    elif argv[2:]:
         table = ShellTable()
         files: dict[str, bytes] = {"AndroidManifest.xml": compile_xml(manifest(SHELL_OVERLAY, "com.android.systemui"), table.resolve)}
         files["resources.arsc"] = table.encode()

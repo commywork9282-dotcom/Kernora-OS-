@@ -47,7 +47,8 @@ if [ "$1" = install ] || [ "$1" = upgrade ]; then
     done
     for file in /usr/bin/waydroid /usr/share/applications/Waydroid.desktop \
             /usr/share/applications/waydroid.app.install.desktop \
-            /usr/share/applications/waydroid.market.desktop; do
+            /usr/share/applications/waydroid.market.desktop \
+            /usr/lib/waydroid/tools/services/notification_manager.py; do
         dpkg-divert --package kernora-desktop --add --rename \
             --divert "$file.waydroid" "$file"
     done

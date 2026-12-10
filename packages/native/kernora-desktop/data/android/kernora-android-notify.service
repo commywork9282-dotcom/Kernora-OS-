@@ -1,0 +1,10 @@
+[Unit]
+Description=Android app notifications
+PartOf=kernora-android.service
+After=kernora-android.service
+ConditionPathExists=/var/lib/waydroid/waydroid.cfg
+
+[Service]
+ExecStart=/usr/libexec/kernora-android-notify
+Restart=on-failure
+RestartSec=3

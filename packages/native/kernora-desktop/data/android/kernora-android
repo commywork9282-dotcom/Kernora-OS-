@@ -11,6 +11,8 @@ overlay_source=/usr/share/kernora/android/KernoraCaption.apk
 overlay_target=$work/overlay/system/product/overlay/KernoraCaption
 shell_overlay_source=/usr/share/kernora/android/KernoraShell.apk
 shell_overlay_target=$work/overlay/system/product/overlay/KernoraShell
+notify_source=/usr/share/kernora/android/KernoraNotify.apk
+notify_target=$work/overlay/system/app/KernoraNotify
 layers_source=/usr/share/kernora/android/libkernora-android-layers.so
 layers_target=$work/overlay/vendor/lib64
 composer_source=/usr/share/kernora/android/zz-kernora-composer.rc
@@ -201,6 +203,10 @@ configure() {
 }
 
 install_overlay() {
+  if [[ -s $notify_source ]]; then
+    install -d -m 0755 "$notify_target"
+    cmp -s "$notify_source" "$notify_target/KernoraNotify.apk" || install -m 0644 "$notify_source" "$notify_target/KernoraNotify.apk"
+  fi
   [[ -s $overlay_source ]] || return 0
   install -d -m 0755 "$overlay_target"
   install -m 0644 "$overlay_source" "$overlay_target/KernoraCaption.apk"

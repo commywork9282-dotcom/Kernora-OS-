@@ -1,0 +1,651 @@
+#!/usr/bin/python3
+# SPDX-FileCopyrightText: 2026 Kernora Developers
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+import configparser
+import json
+import logging
+import os
+import pathlib
+import signal
+import sys
+import time
+
+import dbus
+import dbus.bus
+import dbus.service
+import gbinder
+from dbus.mainloop.glib import DBusGMainLoop
+from gi.repository import GLib
+
+CONFIG = "/var/lib/waydroid/waydroid.cfg"
+SERVICE = "kernoranotify"
+HOST = "org.kernora.android.INotifyHost"
+CLIENT = "org.kernora.android.INotifyClient"
+BUS_NAME = "org.kernora.AndroidNotify"
+OBJECT_PATH = "/org/kernora/AndroidNotify"
+
+HELLO, POST, REMOVE, MEDIA, MEDIA_GONE = 1, 2, 3, 4, 5
+CLICK, ACTION, REPLY, DISMISS, SNOOZE, RESYNC, MEDIA_CONTROL = 1, 2, 3, 4, 5, 6, 7
+ONEWAY = 1
+
+ANSWER, DECLINE, HANG_UP = -10, -11, -12
+REASON_DISMISSED = 2
+
+TEXT = {
+    "en": {"answer": "Answer", "decline": "Decline", "hang_up": "Hang up", "reply": "Reply"},
+    "ru": {"answer": "Ответить", "decline": "Отклонить", "hang_up": "Завершить", "reply": "Ответить"},
+}
+
+CATEGORIES = {
+    "msg": "im.received",
+    "email": "email.arrived",
+    "call": "x-kernora.android.call",
+    "alarm": "x-kernora.android.alarm",
+    "progress": "transfer",
+    "transport": "x-kernora.android.transport",
+}
+
+
+def language() -> str:
+    for variable in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
+        value = os.environ.get(variable, "")
+        if value:
+            code = value.split(":")[0].split(".")[0].split("_")[0]
+            if code in TEXT:
+                return code
+            if code:
+                return "en"
+    return "en"
+
+
+def texts() -> dict:
+    return TEXT[language()]
+
+
+def binder_config() -> tuple[str, str | None, str | None]:
+    parser = configparser.ConfigParser(strict=False, interpolation=None)
+    parser.read(CONFIG, encoding="utf-8")
+    section = parser["waydroid"] if parser.has_section("waydroid") else {}
+    return (section.get("binder", "binder"), section.get("service_manager_protocol"),
+            section.get("binder_protocol"))
+
+
+class Entry:
+    def __init__(self, key: str):
+        self.key = key
+        self.data: dict = {}
+        self.fdo = 0
+        self.shown = False
+
+
+class Bridge:
+    def __init__(self, images: pathlib.Path):
+        self.images = images
+        self.entries: dict[str, Entry] = {}
+        self.by_fdo: dict[int, Entry] = {}
+        self.client = None
+        self.remote = None
+        self.manager = None
+        self.local = None
+        self.presence = 0
+        self.notifications = dbus.Interface(
+            dbus.SessionBus().get_object("org.freedesktop.Notifications", "/org/freedesktop/Notifications"),
+            "org.freedesktop.Notifications")
+        self.notifications.connect_to_signal("ActionInvoked", self.on_action)
+        self.notifications.connect_to_signal("NotificationClosed", self.on_closed)
+        self.notifications.connect_to_signal("NotificationReplied", self.on_replied)
+        self.exported = None
+        self.players = None
+
+    def start(self) -> None:
+        binder, sm_protocol, rpc_protocol = binder_config()
+        device = "/dev/" + binder
+        try:
+            self.manager = gbinder.ServiceManager(device, sm_protocol, rpc_protocol)
+        except TypeError:
+            self.manager = gbinder.ServiceManager(device)
+        self.local = self.manager.new_local_object(HOST, self.handle)
+        self.presence = self.manager.add_presence_handler(self.register)
+        self.register()
+
+    def register(self, *_args) -> None:
+        if not self.manager.is_present():
+            return
+        status = self.manager.add_service_sync(SERVICE, self.local)
+        if status:
+            logging.error("cannot add %s: %s", SERVICE, status)
+        else:
+            logging.info("registered %s", SERVICE)
+
+    def handle(self, request, code, _flags):
+        reader = request.init_reader()
+        reply = self.local.new_reply()
+        try:
+            if code == HELLO:
+                self.hello(reader.read_object())
+            elif code == POST:
+                key = reader.read_string16()
+                payload = reader.read_string16()
+                self.save_images(reader)
+                self.post(key, json.loads(payload))
+            elif code == REMOVE:
+                key = reader.read_string16()
+                _ok, reason = reader.read_int32()
+                self.remove(key, reason)
+            elif code == MEDIA:
+                key = reader.read_string16()
+                payload = reader.read_string16()
+                self.save_images(reader)
+                if self.players:
+                    self.players.update(key, json.loads(payload))
+            elif code == MEDIA_GONE:
+                key = reader.read_string16()
+                if self.players:
+                    self.players.remove(key)
+            else:
+                return reply, -99999
+        except Exception:
+            logging.exception("transaction %s", code)
+        reply.append_int32(0)
+        return reply, 0
+
+    def save_images(self, reader) -> None:
+        _ok, count = reader.read_int32()
+        for _ in range(max(0, count)):
+            name = reader.read_string16()
+            data = reader.read_byte_array()
+            if not name or "/" in name or name.startswith("."):
+                continue
+            path = self.images / name
+            if not path.exists():
+                temporary = path.with_suffix(path.suffix + ".part")
+                temporary.write_bytes(bytes(data))
+                temporary.replace(path)
+
+    def hello(self, remote) -> None:
+        self.remote = remote
+        self.client = gbinder.Client(remote, CLIENT)
+        remote.add_death_handler(self.on_client_death)
+        logging.info("android listener connected")
+        for entry in list(self.entries.values()):
+            self.close(entry)
+        self.entries.clear()
+        self.by_fdo.clear()
+        if self.players:
+            self.players.clear()
+
+    def on_client_death(self, *_args) -> None:
+        logging.info("android listener gone")
+        self.client = None
+        self.remote = None
+        for entry in list(self.entries.values()):
+            self.close(entry)
+        self.entries.clear()
+        self.by_fdo.clear()
+        if self.players:
+            self.players.clear()
+
+    def send(self, code: int, key: str, *values) -> None:
+        if self.client is None:
+            return
+        request = self.client.new_request()
+        if code != RESYNC:
+            request.append_string16(key)
+        for value in values:
+            if isinstance(value, str):
+                request.append_string16(value)
+            elif isinstance(value, tuple):
+                request.append_int64(value[0])
+            else:
+                request.append_int32(int(value))
+        self.client.transact(code, ONEWAY, request, lambda *_: None, lambda *_: None)
+
+    def visible(self, entry: Entry) -> bool:
+        data = entry.data
+        if data.get("media"):
+            return False
+        if data.get("summary"):
+            group = data.get("groupKey", "")
+            return not any(other is not entry and not other.data.get("summary")
+                           and other.data.get("groupKey") == group for other in self.entries.values())
+        return True
+
+    def post(self, key: str, data: dict) -> None:
+        entry = self.entries.get(key)
+        if entry is None:
+            entry = Entry(key)
+            self.entries[key] = entry
+        entry.data = data
+        if not data.get("summary"):
+            group = data.get("groupKey", "")
+            for other in self.entries.values():
+                if other.data.get("summary") and other.data.get("groupKey") == group and other.shown:
+                    self.close(other)
+        if self.visible(entry):
+            self.show(entry)
+        elif entry.shown:
+            self.close(entry)
+
+    def remove(self, key: str, _reason: int) -> None:
+        entry = self.entries.pop(key, None)
+        if entry is None:
+            return
+        self.close(entry)
+
+    def close(self, entry: Entry) -> None:
+        if entry.shown and entry.fdo:
+            self.by_fdo.pop(entry.fdo, None)
+            try:
+                self.notifications.CloseNotification(dbus.UInt32(entry.fdo))
+            except dbus.DBusException as error:
+                logging.warning("close: %s", error)
+        entry.shown = False
+        entry.fdo = 0
+
+    def image(self, name: str) -> str:
+        if not name:
+            return ""
+        path = self.images / name
+        return str(path) if path.exists() else ""
+
+    def summary_body(self, data: dict) -> tuple[str, str]:
+        messages = data.get("messages") or []
+        if messages:
+            last = messages[-1]
+            sender = (last.get("sender") or {}).get("name", "")
+            title = data.get("conversationTitle") or sender or data.get("title", "")
+            body = last.get("text", "")
+            if data.get("groupConversation") and sender and data.get("conversationTitle"):
+                body = f"{sender}: {body}"
+            return title, body
+        lines = data.get("lines") or []
+        title = data.get("title", "")
+        if lines:
+            return data.get("titleBig") or title, "\n".join(lines)
+        return title, data.get("bigText") or data.get("text", "")
+
+    def large_image(self, data: dict) -> str:
+        messages = data.get("messages") or []
+        if messages:
+            if data.get("conversationIcon"):
+                return self.image(data["conversationIcon"])
+            sender = messages[-1].get("sender") or {}
+            if sender.get("icon"):
+                return self.image(sender["icon"])
+        caller = data.get("caller") or {}
+        if caller.get("icon"):
+            return self.image(caller["icon"])
+        return self.image(data.get("largeIcon", ""))
+
+    def show(self, entry: Entry) -> None:
+        data = entry.data
+        title, body = self.summary_body(data)
+        actions: list[str] = []
+        if data.get("hasContent"):
+            actions += ["default", ""]
+        reply_label = ""
+        if data.get("callType"):
+            labels = texts()
+            if data.get("canDecline"):
+                actions += [f"a{DECLINE}", labels["decline"]]
+            if data.get("canHangUp"):
+                actions += [f"a{HANG_UP}", labels["hang_up"]]
+            if data.get("canAnswer"):
+                actions += [f"a{ANSWER}", labels["answer"]]
+        for action in data.get("actions") or []:
+            if action.get("contextual"):
+                continue
+            if action.get("reply") and action.get("freeForm", True) and not reply_label:
+                reply_label = action.get("replyLabel") or action.get("title") or texts()["reply"]
+                actions += ["inline-reply", action.get("title") or texts()["reply"]]
+                continue
+            actions += [f"a{action.get('index', 0)}", action.get("title", "")]
+        importance = int(data.get("importance", 3))
+        hints = {
+            "desktop-entry": dbus.String("waydroid." + data.get("pkg", "")),
+            "resident": dbus.Boolean(True),
+            "transient": dbus.Boolean(False),
+            "urgency": dbus.Byte(2 if data.get("fullScreen") and data.get("category") in ("call", "alarm")
+                                 else (0 if importance <= 2 else 1)),
+            "suppress-sound": dbus.Boolean(importance <= 2 or (entry.shown and data.get("onlyAlertOnce"))),
+            "x-kde-display-appname": dbus.String(data.get("app", "")),
+        }
+        category = CATEGORIES.get(data.get("category", ""))
+        if category:
+            hints["category"] = dbus.String(category)
+        if reply_label:
+            hints["x-kde-reply-placeholder-text"] = dbus.String(reply_label)
+        large = self.large_image(data)
+        if large:
+            hints["image-path"] = dbus.String(large)
+        try:
+            fdo = int(self.notifications.Notify(data.get("app", ""), dbus.UInt32(entry.fdo if entry.shown else 0), "",
+                                                title, body, dbus.Array(actions, signature="s"),
+                                                dbus.Dictionary(hints, signature="sv"), dbus.Int32(0)))
+        except dbus.DBusException as error:
+            logging.warning("notify %s: %s", entry.key, error)
+            return
+        if entry.fdo and entry.fdo != fdo:
+            self.by_fdo.pop(entry.fdo, None)
+        entry.fdo = fdo
+        entry.shown = True
+        self.by_fdo[fdo] = entry
+        if self.exported:
+            self.exported.Changed(dbus.UInt32(fdo))
+
+    def on_action(self, fdo, action) -> None:
+        entry = self.by_fdo.get(int(fdo))
+        if entry is None:
+            return
+        action = str(action)
+        if action == "default":
+            self.send(CLICK, entry.key)
+        elif action.startswith("a"):
+            try:
+                self.send(ACTION, entry.key, int(action[1:]))
+            except ValueError:
+                pass
+
+    def on_replied(self, fdo, text) -> None:
+        entry = self.by_fdo.get(int(fdo))
+        if entry is None:
+            return
+        index = -1
+        for action in entry.data.get("actions") or []:
+            if action.get("reply"):
+                index = int(action.get("index", -1))
+                break
+        self.send(REPLY, entry.key, index, str(text), 0)
+
+    def on_closed(self, fdo, reason) -> None:
+        entry = self.by_fdo.pop(int(fdo), None)
+        if entry is None:
+            return
+        entry.shown = False
+        entry.fdo = 0
+        if int(reason) == REASON_DISMISSED:
+            self.send(DISMISS, entry.key)
+
+    def rich(self, fdo: int) -> str:
+        entry = self.by_fdo.get(fdo)
+        if entry is None:
+            return ""
+        return json.dumps({"fdo": fdo, "folder": str(self.images), **entry.data})
+
+    def command(self, fdo: int, verb: str, index: int, text: str, value: int) -> None:
+        entry = self.by_fdo.get(fdo)
+        if entry is None:
+            return
+        if verb == "click":
+            self.send(CLICK, entry.key)
+        elif verb == "action":
+            self.send(ACTION, entry.key, index)
+        elif verb == "reply":
+            self.send(REPLY, entry.key, index, text, 1 if value else 0)
+        elif verb == "dismiss":
+            self.send(DISMISS, entry.key)
+        elif verb == "snooze":
+            self.send(SNOOZE, entry.key, (int(value),))
+
+    def media_control(self, key: str, verb: str, value: int) -> None:
+        self.send(MEDIA_CONTROL, key, verb, (int(value),))
+
+
+class Exported(dbus.service.Object):
+    def __init__(self, bus, bridge: Bridge):
+        super().__init__(bus, OBJECT_PATH)
+        self.bridge = bridge
+
+    @dbus.service.method(BUS_NAME, in_signature="u", out_signature="s")
+    def Rich(self, fdo):
+        return self.bridge.rich(int(fdo))
+
+    @dbus.service.method(BUS_NAME, in_signature="usisx", out_signature="")
+    def Command(self, fdo, verb, index, text, value):
+        self.bridge.command(int(fdo), str(verb), int(index), str(text), int(value))
+
+    @dbus.service.method(BUS_NAME, in_signature="", out_signature="au")
+    def Notifications(self):
+        return dbus.Array([dbus.UInt32(fdo) for fdo in self.bridge.by_fdo], signature="u")
+
+    @dbus.service.signal(BUS_NAME, signature="u")
+    def Changed(self, fdo):
+        pass
+
+
+PLAYER = "org.mpris.MediaPlayer2"
+PLAYER_IFACE = "org.mpris.MediaPlayer2.Player"
+PROPERTIES = "org.freedesktop.DBus.Properties"
+STATE_STOPPED, STATE_PAUSED, STATE_PLAYING, STATE_BUFFERING = 1, 2, 3, 6
+ACTION_STOP, ACTION_PAUSE, ACTION_PLAY = 1, 2, 4
+ACTION_PREVIOUS, ACTION_NEXT, ACTION_SEEK, ACTION_PLAY_PAUSE = 16, 32, 256, 512
+
+
+class Player(dbus.service.Object):
+    def __init__(self, players, key: str, number: int):
+        self.players = players
+        self.key = key
+        self.data: dict = {}
+        self.base = 0
+        self.received = time.monotonic()
+        self.connection = dbus.bus.BusConnection(dbus.bus.BUS_SESSION)
+        self.name = dbus.service.BusName(f"{PLAYER}.kernora_android_{number}", self.connection)
+        super().__init__(self.connection, "/org/mpris/MediaPlayer2")
+
+    def release(self) -> None:
+        self.remove_from_connection()
+        del self.name
+        self.connection.close()
+
+    def update(self, data: dict) -> None:
+        old = self.properties()
+        self.data = data
+        position = int(data.get("position", 0))
+        if int(data.get("state", 0)) == STATE_PLAYING and int(data.get("updated", 0)) > 0:
+            position += int((int(data.get("now", 0)) - int(data.get("updated", 0))) * float(data.get("speed", 1.0)))
+        self.base = max(0, position)
+        self.received = time.monotonic()
+        new = self.properties()
+        changed = {name: value for name, value in new.items() if old.get(name) != value}
+        if changed:
+            self.PropertiesChanged(PLAYER_IFACE, dbus.Dictionary(changed, signature="sv"), dbus.Array([], signature="s"))
+        if abs(self.position() - self.expected(old)) > 1500000:
+            self.Seeked(dbus.Int64(self.position()))
+
+    def expected(self, old: dict) -> int:
+        return int(old.get("Position", 0))
+
+    def status(self) -> str:
+        state = int(self.data.get("state", 0))
+        if state in (STATE_PLAYING, STATE_BUFFERING) or state >= 4 and state != 7:
+            return "Playing"
+        if state == STATE_PAUSED:
+            return "Paused"
+        return "Stopped"
+
+    def position(self) -> int:
+        position = self.base
+        if self.status() == "Playing":
+            position += int((time.monotonic() - self.received) * 1000 * float(self.data.get("speed", 1.0)))
+        duration = int(self.data.get("duration", 0))
+        if duration > 0:
+            position = min(position, duration)
+        return position * 1000
+
+    def metadata(self) -> dict:
+        data = self.data
+        title = data.get("displayTitle") or data.get("title") or ""
+        artist = data.get("displaySubtitle") or data.get("artist") or ""
+        metadata = {
+            "mpris:trackid": dbus.ObjectPath("/org/kernora/android/track/" + str(abs(hash((title, artist))) % 1000000)),
+            "xesam:title": dbus.String(title),
+            "xesam:artist": dbus.Array([artist] if artist else [], signature="s"),
+            "xesam:album": dbus.String(data.get("album", "")),
+        }
+        duration = int(data.get("duration", 0))
+        if duration > 0:
+            metadata["mpris:length"] = dbus.Int64(duration * 1000)
+        art = self.players.bridge.image(data.get("art", ""))
+        if art:
+            metadata["mpris:artUrl"] = dbus.String("file://" + art)
+        return dbus.Dictionary(metadata, signature="sv")
+
+    def properties(self) -> dict:
+        actions = int(self.data.get("actions", 0))
+        return {
+            "PlaybackStatus": dbus.String(self.status()),
+            "Rate": dbus.Double(1.0),
+            "Metadata": self.metadata(),
+            "Volume": dbus.Double(1.0),
+            "Position": dbus.Int64(self.position()),
+            "MinimumRate": dbus.Double(1.0),
+            "MaximumRate": dbus.Double(1.0),
+            "CanGoNext": dbus.Boolean(bool(actions & ACTION_NEXT)),
+            "CanGoPrevious": dbus.Boolean(bool(actions & ACTION_PREVIOUS)),
+            "CanPlay": dbus.Boolean(bool(actions & (ACTION_PLAY | ACTION_PLAY_PAUSE))),
+            "CanPause": dbus.Boolean(bool(actions & (ACTION_PAUSE | ACTION_PLAY_PAUSE))),
+            "CanSeek": dbus.Boolean(bool(actions & ACTION_SEEK)),
+            "CanControl": dbus.Boolean(True),
+        }
+
+    def root(self) -> dict:
+        entry = self.players.bridge.entries.get(self.key)
+        app = entry.data.get("app", "") if entry else ""
+        return {
+            "CanQuit": dbus.Boolean(False),
+            "CanRaise": dbus.Boolean(True),
+            "HasTrackList": dbus.Boolean(False),
+            "Identity": dbus.String(app or self.data.get("pkg", "")),
+            "DesktopEntry": dbus.String("waydroid." + self.data.get("pkg", "")),
+            "SupportedUriSchemes": dbus.Array([], signature="s"),
+            "SupportedMimeTypes": dbus.Array([], signature="s"),
+        }
+
+    def control(self, verb: str, value: int = 0) -> None:
+        self.players.bridge.media_control(self.key, verb, value)
+
+    @dbus.service.method(PROPERTIES, in_signature="ss", out_signature="v")
+    def Get(self, interface, name):
+        table = self.root() if interface == PLAYER else self.properties()
+        return table[str(name)]
+
+    @dbus.service.method(PROPERTIES, in_signature="s", out_signature="a{sv}")
+    def GetAll(self, interface):
+        table = self.root() if interface == PLAYER else self.properties()
+        return dbus.Dictionary(table, signature="sv")
+
+    @dbus.service.method(PROPERTIES, in_signature="ssv", out_signature="")
+    def Set(self, interface, name, value):
+        pass
+
+    @dbus.service.signal(PROPERTIES, signature="sa{sv}as")
+    def PropertiesChanged(self, interface, changed, invalidated):
+        pass
+
+    @dbus.service.method(PLAYER, in_signature="", out_signature="")
+    def Raise(self):
+        self.players.bridge.send(CLICK, self.key)
+
+    @dbus.service.method(PLAYER, in_signature="", out_signature="")
+    def Quit(self):
+        pass
+
+    @dbus.service.method(PLAYER_IFACE, in_signature="", out_signature="")
+    def Next(self):
+        self.control("next")
+
+    @dbus.service.method(PLAYER_IFACE, in_signature="", out_signature="")
+    def Previous(self):
+        self.control("previous")
+
+    @dbus.service.method(PLAYER_IFACE, in_signature="", out_signature="")
+    def Pause(self):
+        self.control("pause")
+
+    @dbus.service.method(PLAYER_IFACE, in_signature="", out_signature="")
+    def PlayPause(self):
+        self.control("toggle")
+
+    @dbus.service.method(PLAYER_IFACE, in_signature="", out_signature="")
+    def Stop(self):
+        self.control("stop")
+
+    @dbus.service.method(PLAYER_IFACE, in_signature="", out_signature="")
+    def Play(self):
+        self.control("play")
+
+    @dbus.service.method(PLAYER_IFACE, in_signature="x", out_signature="")
+    def Seek(self, offset):
+        self.control("seek", max(0, (self.position() + int(offset)) // 1000))
+
+    @dbus.service.method(PLAYER_IFACE, in_signature="ox", out_signature="")
+    def SetPosition(self, _track, position):
+        self.control("seek", max(0, int(position) // 1000))
+
+    @dbus.service.method(PLAYER_IFACE, in_signature="s", out_signature="")
+    def OpenUri(self, _uri):
+        pass
+
+    @dbus.service.signal(PLAYER_IFACE, signature="x")
+    def Seeked(self, position):
+        pass
+
+
+class Players:
+    def __init__(self, bridge: Bridge):
+        self.bridge = bridge
+        self.players: dict[str, Player] = {}
+        self.counter = 0
+
+    def update(self, key: str, data: dict) -> None:
+        player = self.players.get(key)
+        if player is None:
+            self.counter += 1
+            try:
+                player = Player(self, key, self.counter)
+            except dbus.DBusException as error:
+                logging.warning("player %s: %s", key, error)
+                return
+            self.players[key] = player
+        player.update(data)
+
+    def remove(self, key: str) -> None:
+        player = self.players.pop(key, None)
+        if player is not None:
+            player.release()
+
+    def clear(self) -> None:
+        for key in list(self.players):
+            self.remove(key)
+
+
+def main() -> int:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    if not os.path.exists(CONFIG):
+        return 0
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    images = pathlib.Path(runtime) / "kernora-android-notify"
+    images.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for stale in images.iterdir():
+        if stale.is_file() and time.time() - stale.stat().st_mtime > 86400:
+            stale.unlink(missing_ok=True)
+    DBusGMainLoop(set_as_default=True)
+    bus = dbus.SessionBus()
+    name = dbus.service.BusName(BUS_NAME, bus, do_not_queue=True)
+    bridge = Bridge(images)
+    bridge.exported = Exported(bus, bridge)
+    bridge.players = Players(bridge)
+    bridge.start()
+    loop = GLib.MainLoop()
+    GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGTERM, loop.quit)
+    GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGINT, loop.quit)
+    loop.run()
+    for entry in list(bridge.entries.values()):
+        bridge.close(entry)
+    del name
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

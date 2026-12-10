@@ -189,6 +189,10 @@ data/android/kernora-android-sync.service usr/lib/systemd/user
 data/android/kernora-android-windows usr/libexec
 data/android/kernora-android-display usr/libexec
 data/android/kernora-android-display.service usr/lib/systemd/user
+data/android/kernora-android-notify usr/libexec
+data/android/kernora-android-notify.service usr/lib/systemd/user
+generated/android/KernoraNotify.apk usr/share/kernora/android
+generated/waydroid/tools/services/notification_manager.py usr/lib/waydroid/tools/services
 data/android/wayland-protocols.json usr/share/kernora/android
 data/android/kernora-android-keyboard usr/libexec
 data/android/kernora-android-device usr/libexec

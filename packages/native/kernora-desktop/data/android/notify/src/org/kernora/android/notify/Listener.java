@@ -1,0 +1,232 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+package org.kernora.android.notify;
+
+import android.app.Notification;
+import android.app.PendingIntent;
+import android.app.RemoteInput;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
+import android.service.notification.NotificationListenerService;
+import android.service.notification.StatusBarNotification;
+import android.util.Log;
+
+import java.lang.reflect.Method;
+
+public class Listener extends NotificationListenerService {
+    static final String TAG = "KernoraNotify";
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private HandlerThread thread;
+    private Handler worker;
+    private HostLink link;
+    private Media media;
+    private volatile boolean connected;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        thread = new HandlerThread("kernora-notify");
+        thread.start();
+        worker = new Handler(thread.getLooper());
+        link = new HostLink(this, worker);
+        media = new Media(this, link, worker);
+    }
+
+    @Override
+    public void onDestroy() {
+        connected = false;
+        link.stop();
+        media.stop();
+        thread.quitSafely();
+        super.onDestroy();
+    }
+
+    @Override
+    public void onListenerConnected() {
+        connected = true;
+        link.start();
+    }
+
+    @Override
+    public void onListenerDisconnected() {
+        connected = false;
+        link.stop();
+        media.stop();
+        requestRebind(new ComponentName(this, Listener.class));
+    }
+
+    @Override
+    public void onNotificationPosted(StatusBarNotification sbn, RankingMap rankingMap) {
+        if (sbn == null || getPackageName().equals(sbn.getPackageName())) {
+            return;
+        }
+        Ranking ranking = new Ranking();
+        if (rankingMap == null || !rankingMap.getRanking(sbn.getKey(), ranking)) {
+            ranking = null;
+        }
+        final Ranking current = ranking;
+        worker.post(() -> {
+            link.post(sbn, current);
+            media.track(sbn);
+        });
+    }
+
+    @Override
+    public void onNotificationRemoved(StatusBarNotification sbn, RankingMap rankingMap, int reason) {
+        if (sbn == null || getPackageName().equals(sbn.getPackageName())) {
+            return;
+        }
+        worker.post(() -> {
+            link.remove(sbn.getKey(), reason);
+            media.forget(sbn.getKey());
+        });
+    }
+
+    @Override
+    public void onNotificationRankingUpdate(RankingMap rankingMap) {
+    }
+
+    void resync() {
+        main.post(() -> {
+            if (!connected) {
+                return;
+            }
+            StatusBarNotification[] active;
+            RankingMap rankings;
+            try {
+                active = getActiveNotifications();
+                rankings = getCurrentRanking();
+            } catch (RuntimeException e) {
+                Log.w(TAG, "resync", e);
+                return;
+            }
+            if (active == null) {
+                return;
+            }
+            for (StatusBarNotification sbn : active) {
+                onNotificationPosted(sbn, rankings);
+            }
+        });
+    }
+
+    void command(String verb, String key, int index, String text, long value) {
+        main.post(() -> run(verb, key, index, text, value));
+    }
+
+    private StatusBarNotification find(String key) {
+        try {
+            StatusBarNotification[] found = getActiveNotifications(new String[] {key});
+            return found != null && found.length > 0 ? found[0] : null;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "find " + key, e);
+            return null;
+        }
+    }
+
+    private void run(String verb, String key, int index, String text, long value) {
+        if (!connected) {
+            return;
+        }
+        if ("media".equals(verb)) {
+            worker.post(() -> media.control(key, text, value));
+            return;
+        }
+        StatusBarNotification sbn = find(key);
+        if (sbn == null) {
+            return;
+        }
+        Notification n = sbn.getNotification();
+        try {
+            switch (verb) {
+                case "click":
+                    if (n.contentIntent != null) {
+                        send(n.contentIntent, null);
+                    }
+                    if ((n.flags & Notification.FLAG_AUTO_CANCEL) != 0) {
+                        cancelNotification(key);
+                    }
+                    break;
+                case "action":
+                    PendingIntent special = Codec.specialIntent(n, index);
+                    if (special != null) {
+                        send(special, null);
+                    } else if (n.actions != null && index >= 0 && index < n.actions.length) {
+                        send(n.actions[index].actionIntent, null);
+                    }
+                    break;
+                case "reply":
+                    reply(n, index, text, value != 0);
+                    break;
+                case "dismiss":
+                    cancelNotification(key);
+                    break;
+                case "snooze":
+                    snoozeNotification(key, value);
+                    break;
+                default:
+                    break;
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, verb + " " + key, e);
+        }
+    }
+
+    private void reply(Notification n, int index, String text, boolean choice) {
+        if (n.actions == null) {
+            return;
+        }
+        Notification.Action action = null;
+        if (index >= 0 && index < n.actions.length && n.actions[index].getRemoteInputs() != null) {
+            action = n.actions[index];
+        } else {
+            for (Notification.Action candidate : n.actions) {
+                RemoteInput[] inputs = candidate.getRemoteInputs();
+                if (inputs != null && inputs.length > 0) {
+                    action = candidate;
+                    break;
+                }
+            }
+        }
+        if (action == null || action.actionIntent == null) {
+            return;
+        }
+        RemoteInput[] inputs = action.getRemoteInputs();
+        Bundle results = new Bundle();
+        for (RemoteInput input : inputs) {
+            if (input.getAllowFreeFormInput() || choice) {
+                results.putCharSequence(input.getResultKey(), text);
+                break;
+            }
+        }
+        Intent fill = new Intent();
+        RemoteInput.addResultsToIntent(inputs, fill, results);
+        RemoteInput.setResultsSource(fill, choice ? RemoteInput.SOURCE_CHOICE : RemoteInput.SOURCE_FREE_FORM_INPUT);
+        send(action.actionIntent, fill);
+    }
+
+    private void send(PendingIntent intent, Intent fill) {
+        if (intent == null) {
+            return;
+        }
+        Bundle options = null;
+        try {
+            android.app.ActivityOptions activity = android.app.ActivityOptions.makeBasic();
+            Method allow = android.app.ActivityOptions.class.getMethod("setPendingIntentBackgroundActivityLaunchAllowed", boolean.class);
+            allow.invoke(activity, true);
+            options = activity.toBundle();
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            options = null;
+        }
+        try {
+            intent.send(this, 0, fill, null, null, null, options);
+        } catch (PendingIntent.CanceledException e) {
+            Log.w(TAG, "canceled intent", e);
+        }
+    }
+}

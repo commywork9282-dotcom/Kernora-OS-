@@ -53,6 +53,11 @@ setting secure screensaver_activate_on_sleep 0
 setting global private_dns_mode off
 setting global auto_time_zone 0
 setting global force_resizable_activities 1
+listener=org.kernora.android.notify/org.kernora.android.notify.Listener
+if android pm list packages -s org.kernora.android.notify | tr -d '\r' | grep -qx package:org.kernora.android.notify \
+    && ! android settings get secure enabled_notification_listeners | tr -d '\r' | tr ':' '\n' | grep -qx "$listener"; then
+  android cmd notification allow_listener "$listener" > /dev/null
+fi
 zone=$(timedatectl show -p Timezone --value 2>/dev/null)
 if [[ $zone =~ ^[A-Za-z0-9_+/-]+$ && $(android getprop persist.sys.timezone | tr -d '\r') != "$zone" ]]; then
   android service call alarm 3 s16 "$zone" > /dev/null
