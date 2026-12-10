@@ -34,7 +34,7 @@ Item {
     Loader {
         id: jobIconLoader
         anchors.fill: parent
-        active: modelInterface.jobDetails?.effectiveDestUrl ?? false
+        active: modelInterface.jobOpenUrl !== ""
         sourceComponent: JobIconItem {
             modelInterface: iconItem.modelInterface
         }

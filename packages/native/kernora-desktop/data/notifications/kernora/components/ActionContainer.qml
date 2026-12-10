@@ -20,7 +20,12 @@ Item {
     readonly property color pillInk: M3.accent1_200
     readonly property color pillOutline: M3.dark ? M3.neutral2_400 : M3.neutral2_300
 
+    property var jobButtons: null
+
     readonly property var buttons: {
+        if (jobButtons) {
+            return jobButtons;
+        }
         const list = [];
         const actionNames = (modelInterface.actionNames || []);
         const actionLabels = (modelInterface.actionLabels || []);
@@ -94,6 +99,18 @@ Item {
                 function trigger() {
                     if (modelData.actionName === "inline-reply") {
                         actionContainer.beginReply();
+                        return;
+                    }
+                    if (modelData.actionName === "job-pause") {
+                        actionContainer.modelInterface.suspendJobClicked();
+                        return;
+                    }
+                    if (modelData.actionName === "job-resume") {
+                        actionContainer.modelInterface.resumeJobClicked();
+                        return;
+                    }
+                    if (modelData.actionName === "job-cancel") {
+                        actionContainer.modelInterface.killJobClicked();
                         return;
                     }
                     actionContainer.modelInterface.actionInvoked(modelData.actionName);

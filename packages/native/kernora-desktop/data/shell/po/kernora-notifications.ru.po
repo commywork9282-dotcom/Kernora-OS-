@@ -8,6 +8,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
 msgid "Clear all"
 msgstr "Очистить все"
@@ -51,9 +52,6 @@ msgstr "Закрыть"
 msgid "Notification settings"
 msgstr "Настройки уведомлений"
 
-msgid "Open folder"
-msgstr "Открыть папку"
-
 msgid "Notification history"
 msgstr "История уведомлений"
 
@@ -89,3 +87,42 @@ msgstr "Ещё"
 
 msgid "All %1 notifications"
 msgstr "%1: все уведомления"
+
+msgid "Pause"
+msgstr "Пауза"
+
+msgid "Resume"
+msgstr "Продолжить"
+
+msgid "Cancel"
+msgstr "Отмена"
+
+msgid "Paused"
+msgstr "Приостановлено"
+
+msgid "%1 / %2"
+msgstr "%1 / %2"
+
+msgid "%1 sec left"
+msgid_plural "%1 secs left"
+msgstr[0] "Осталась %1 сек."
+msgstr[1] "Осталось %1 сек."
+msgstr[2] "Осталось %1 сек."
+
+msgid "%1 min left"
+msgid_plural "%1 mins left"
+msgstr[0] "Осталась %1 мин."
+msgstr[1] "Осталось %1 мин."
+msgstr[2] "Осталось %1 мин."
+
+msgid "%1 hour left"
+msgid_plural "%1 hours left"
+msgstr[0] "Остался %1 ч"
+msgstr[1] "Осталось %1 ч"
+msgstr[2] "Осталось %1 ч"
+
+msgid "%1 day left"
+msgid_plural "%1 days left"
+msgstr[0] "Остался %1 дн."
+msgstr[1] "Осталось %1 дн."
+msgstr[2] "Осталось %1 дн."

@@ -73,7 +73,7 @@ Item {
         id: feed
         showExpired: true
         showDismissed: true
-        showJobs: settings.jobsInNotifications
+        showJobs: settings.jobsInNotifications && root.mode === "all"
         sortMode: NotificationManager.Notifications.SortByDate
         groupMode: NotificationManager.Notifications.GroupApplicationsFlat
         blacklistedDesktopEntries: root.mode === "all" ? settings.historyBlacklistedApplications

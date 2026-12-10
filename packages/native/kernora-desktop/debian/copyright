@@ -143,6 +143,16 @@ Comment: The notification top line, relative time format, expand button with
  NotificationTopLineView, NotificationExpandButton, DateTimeView and the
  notification_2025 dimensions).
 
+Files: data/notifications/kernora/components/ProgressLine.qml
+Copyright: 2014-2026 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The notification progress bar sizes and colours and the indeterminate
+ motion are ported from AOSP (notification_template_progress,
+ vector_drawable_progress_indeterminate_horizontal and the
+ progress_indeterminate_horizontal_rect1 and rect2 animators and
+ interpolators).
+
 Files: data/notifications/kernora/components/AospGlyph.qml data/notifications/kernora/components/FooterButton.qml
 Copyright: 2024-2026 The Android Open Source Project
            2026 Kernora Developers
@@ -220,6 +230,12 @@ Comment: Notification small icons as shipped on Pixel with Android 17
  ic_settings_24dp, ic_notifications, ic_timer_white_24dp,
  ic_alarm_white_24dp and ic_stopwatch_white_24dp). Vector drawables are
  converted to SVG, bitmaps are the xxhdpi files.
+
+Files: data/notification-glyphs/ic_download_done.svg
+Copyright: 2026 Kernora Developers
+License: GPL-2+
+Comment: Drawn by Kernora to match the finished download icon in Android
+ notifications.
 
 Files: data/shell/m3/MShortcutPopup.qml data/shell/launcher/contents/ui/DrawerTile.qml
 Copyright: 2016 The Android Open Source Project

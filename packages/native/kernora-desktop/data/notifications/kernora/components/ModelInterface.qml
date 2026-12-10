@@ -133,6 +133,9 @@ QtObject {
     property bool killable
 
     property QtObject jobDetails
+    readonly property string jobOpenUrl: notificationType === NotificationManager.Notifications.JobType
+                                         && jobState === NotificationManager.Notifications.JobStateStopped
+                                         && !jobError && jobDetails ? (jobDetails.effectiveDestUrl || "").toString() : ""
 
     property string configureActionLabel
     property var actionNames: []

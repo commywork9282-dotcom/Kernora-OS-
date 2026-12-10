@@ -30,25 +30,16 @@ MText {
             return modelInterface.chronometerText;
         }
         if (modelInterface.notificationType === NotificationManager.Notifications.JobType) {
-            if (modelInterface.jobState === NotificationManager.Notifications.JobStateSuspended) {
-                if (modelInterface.summary) {
-                    return i18ndc("plasma_applet_org.kde.plasma.notifications", "Job name, e.g. Copying is paused", "%1 (Paused)", modelInterface.summary);
-                }
-            } else if (modelInterface.jobState === NotificationManager.Notifications.JobStateStopped) {
-                if (modelInterface.jobError) {
-                    if (modelInterface.summary) {
-                        return i18ndc("plasma_applet_org.kde.plasma.notifications", "Job name, e.g. Copying has failed", "%1 (Failed)", modelInterface.summary);
-                    } else {
-                        return i18nd("plasma_applet_org.kde.plasma.notifications", "Job Failed");
-                    }
-                } else {
-                    if (modelInterface.summary) {
-                        return i18ndc("plasma_applet_org.kde.plasma.notifications", "Job name, e.g. Copying has finished", "%1 (Finished)", modelInterface.summary);
-                    } else {
-                        return i18nd("plasma_applet_org.kde.plasma.notifications", "Job Finished");
-                    }
+            if (modelInterface.jobOpenUrl !== "") {
+                const name = decodeURIComponent(modelInterface.jobOpenUrl.replace(/\/+$/, "").split("/").pop() || "");
+                if (name) {
+                    return name;
                 }
             }
+            if (modelInterface.jobState === NotificationManager.Notifications.JobStateStopped && modelInterface.jobError && !modelInterface.summary) {
+                return i18nd("plasma_applet_org.kde.plasma.notifications", "Job Failed");
+            }
+            return modelInterface.summary || modelInterface.applicationName;
         }
         if (modelInterface.summary && modelInterface.summary.toLocaleLowerCase().trim() != modelInterface.applicationName.toLocaleLowerCase().trim()) {
             return modelInterface.summary;

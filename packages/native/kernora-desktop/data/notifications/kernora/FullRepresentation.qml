@@ -1086,6 +1086,7 @@ PlasmaExtras.Representation {
                     id: silentHeader
 
                     readonly property bool clearable: {
+                        silentModel.activeJobsCount;
                         for (let row = 0; row < root.silentRows; ++row) {
                             if (silentModel.data(silentModel.index(row, 0), NotificationManager.Notifications.ClosableRole)) {
                                 return true;
@@ -1256,6 +1257,7 @@ PlasmaExtras.Representation {
                         clip: silentDelegate.gutsShown || silentDelegate.morphing
                         magnet: silentMagnet
                         draggable: !silentDelegate.gutsShown && !fullRep.clearing
+                                   && (silentCard.model.type !== NotificationManager.Notifications.JobType || silentCard.clearable)
                         onDismissRequested: silentModel.close(silentModel.index(silentCard.index, 0))
 
                         background: Rectangle {
@@ -1281,6 +1283,8 @@ PlasmaExtras.Representation {
                                 if (button === Qt.RightButton) {
                                     const pos = silentDelegate.mapFromItem(silentCard, eventPoint.position.x, eventPoint.position.y);
                                     silentDelegate.openMenu(pos.x, pos.y);
+                                } else if (silentDelegate.modelInterface.jobOpenUrl !== "") {
+                                    silentDelegate.modelInterface.openUrl(silentDelegate.modelInterface.jobOpenUrl);
                                 } else if (silentCard.model.hasDefaultAction) {
                                     silentModel.invokeDefaultAction(silentModel.index(silentCard.index, 0));
                                 }
@@ -1313,16 +1317,37 @@ PlasmaExtras.Representation {
                                 configureActionLabel: silentCard.model.configureActionLabel || ""
                                 actionNames: silentCard.model.actionNames || []
                                 actionLabels: silentCard.model.actionLabels || []
+                                jobState: silentCard.model.jobState || 0
+                                percentage: silentCard.model.percentage || 0
+                                jobError: silentCard.model.jobError || 0
+                                suspendable: !!silentCard.model.suspendable
+                                killable: !!silentCard.model.killable
+                                jobDetails: silentCard.model.jobDetails || null
 
                                 onBodyClicked: {
-                                    if (silentCard.model.hasDefaultAction) {
+                                    if (jobOpenUrl !== "") {
+                                        openUrl(jobOpenUrl);
+                                    } else if (silentCard.model.hasDefaultAction) {
                                         silentModel.invokeDefaultAction(silentModel.index(silentCard.index, 0));
                                     }
                                 }
                                 onCloseClicked: silentModel.close(silentModel.index(silentCard.index, 0))
                                 onConfigureClicked: Globals.configureApp(silentCard.model.desktopEntry || "", silentCard.model.notifyRcName || "")
                                 onActionInvoked: actionName => silentModel.invokeAction(silentModel.index(silentCard.index, 0), actionName)
-                                onOpenUrl: url => Qt.openUrlExternally(url)
+                                onOpenUrl: url => {
+                                    Qt.openUrlExternally(url);
+                                    if (notificationType === NotificationManager.Notifications.JobType) {
+                                        silentModel.close(silentModel.index(silentCard.index, 0));
+                                    }
+                                }
+                                onFileActionInvoked: action => {
+                                    if (action.objectName === "movetotrash" || action.objectName === "deletefile") {
+                                        silentModel.close(silentModel.index(silentCard.index, 0));
+                                    }
+                                }
+                                onSuspendJobClicked: silentModel.suspendJob(silentModel.index(silentCard.index, 0))
+                                onResumeJobClicked: silentModel.resumeJob(silentModel.index(silentCard.index, 0))
+                                onKillJobClicked: silentModel.killJob(silentModel.index(silentCard.index, 0))
                             }
                         }
 
@@ -1476,6 +1501,8 @@ PlasmaExtras.Representation {
                                 list.setGroupExpanded(delegate.index, !model.isGroupExpanded);
                             } else if (delegate.groupFolded) {
                                 list.setGroupExpanded(historyModel.groupIndex(historyModel.index(delegate.index, 0)).row, true);
+                            } else if (delegateLoader.modelInterface.jobOpenUrl !== "") {
+                                delegateLoader.modelInterface.openUrl(delegateLoader.modelInterface.jobOpenUrl);
                             } else if (model.hasDefaultAction) {
                                 historyModel.invokeDefaultAction(historyModel.index(delegate.index, 0));
                                 delegateLoader.expire();

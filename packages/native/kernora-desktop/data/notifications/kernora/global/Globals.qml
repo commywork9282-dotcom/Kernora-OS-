@@ -253,7 +253,7 @@ QtObject {
         blacklistedNotifyRcNames: notificationSettings.popupBlacklistedServices
         whitelistedDesktopEntries: globals.inhibited ? notificationSettings.doNotDisturbPopupWhitelistedApplications : []
         whitelistedNotifyRcNames: globals.inhibited ? notificationSettings.doNotDisturbPopupWhitelistedServices : []
-        showJobs: notificationSettings.jobsInNotifications
+        showJobs: notificationSettings.jobsInNotifications && !(plasmoid && plasmoid.location === PlasmaCore.Types.TopEdge)
         sortMode: NotificationManager.Notifications.SortByTypeAndUrgency
         sortOrder: Qt.AscendingOrder
         groupMode: NotificationManager.Notifications.GroupDisabled

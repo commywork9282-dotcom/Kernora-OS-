@@ -23,11 +23,11 @@ RowLayout {
     property bool withApp: false
 
     readonly property bool titleTruncated: titleLabel.truncated
-    readonly property string timeText: remainingText() || shortTime
+    readonly property string remaining: remainingText()
     property string shortTime: ""
 
     readonly property string leadText: header ? modelInterface.applicationName : (title || modelInterface.applicationName)
-    readonly property var parts: [withApp && title ? modelInterface.applicationName : "", modelInterface.originText, modelInterface.showWhen ? timeText : ""].filter(part => part && part.length > 0)
+    readonly property var parts: [withApp && title ? modelInterface.applicationName : "", modelInterface.originText, remaining, modelInterface.showWhen ? shortTime : ""].filter(part => part && part.length > 0)
 
     spacing: 0
 
@@ -37,9 +37,7 @@ RowLayout {
 
     function generateTime() {
         const time = modelInterface.time;
-        if (!time || isNaN(time.getTime())
-                || modelInterface.jobState === NotificationManager.Notifications.JobStateRunning
-                || modelInterface.jobState === NotificationManager.Notifications.JobStateSuspended) {
+        if (!time || isNaN(time.getTime())) {
             return "";
         }
 
@@ -82,18 +80,15 @@ RowLayout {
             return "";
         }
         if (eta < 60) {
-            return i18ndcp("plasma_applet_org.kde.plasma.notifications", "seconds remaining, keep short",
-                           "%1 s remaining", "%1 s remaining", Math.round(eta));
+            return i18ndp("kernora-notifications", "%1 sec left", "%1 secs left", Math.round(eta));
         }
         if (eta < 60 * 60) {
-            return i18ndcp("plasma_applet_org.kde.plasma.notifications", "minutes remaining, keep short",
-                           "%1 min remaining", "%1 min remaining", Math.round(eta / 60));
+            return i18ndp("kernora-notifications", "%1 min left", "%1 mins left", Math.round(eta / 60));
         }
-        if (eta < 60 * 60 * 5) {
-            return i18ndcp("plasma_applet_org.kde.plasma.notifications", "hours remaining, keep short",
-                           "%1 h remaining", "%1 h remaining", Math.round(eta / 60 / 60));
+        if (eta < 24 * 60 * 60) {
+            return i18ndp("kernora-notifications", "%1 hour left", "%1 hours left", Math.round(eta / 60 / 60));
         }
-        return "";
+        return i18ndp("kernora-notifications", "%1 day left", "%1 days left", Math.round(eta / 60 / 60 / 24));
     }
 
     Component.onCompleted: updateTime()

@@ -41,7 +41,7 @@ PlasmoidItem {
         || Plasmoid.location === PlasmaCore.Types.BottomEdge
         || Plasmoid.location === PlasmaCore.Types.LeftEdge)
 
-    readonly property int effectiveStatus: historyModel.activeJobsCount > 0
+    readonly property int effectiveStatus: historyModel.activeJobsCount > 0 || silentModel.activeJobsCount > 0
                      || historyModel.unreadNotificationsCount > 0
                      || Globals.inhibited ? PlasmaCore.Types.ActiveStatus
                                           : PlasmaCore.Types.PassiveStatus
@@ -119,7 +119,7 @@ PlasmoidItem {
         id: historyModel
         showExpired: true
         showDismissed: true
-        showJobs: notificationSettings.jobsInNotifications
+        showJobs: notificationSettings.jobsInNotifications && Plasmoid.location !== PlasmaCore.Types.TopEdge
         sortMode: NotificationManager.Notifications.SortByDate
         groupMode: NotificationManager.Notifications.GroupApplicationsFlat
         groupLimit: 5
@@ -217,7 +217,7 @@ PlasmoidItem {
         id: silentModel
         showExpired: true
         showDismissed: true
-        showJobs: false
+        showJobs: notificationSettings.jobsInNotifications && Plasmoid.location === PlasmaCore.Types.TopEdge
         showNotifications: Plasmoid.location === PlasmaCore.Types.TopEdge
         sortMode: NotificationManager.Notifications.SortByDate
         groupMode: NotificationManager.Notifications.GroupDisabled
@@ -253,6 +253,7 @@ PlasmoidItem {
 
     readonly property bool hasClearable: {
         historyModel.activeJobsCount;
+        silentModel.activeJobsCount;
         return clearableIn(historyModel, root.historyRows) || clearableIn(silentModel, root.silentRows);
     }
 

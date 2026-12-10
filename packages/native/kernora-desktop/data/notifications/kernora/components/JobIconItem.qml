@@ -1,50 +1,46 @@
 /*
     SPDX-FileCopyrightText: 2019 Kai Uwe Broulik <kde@privat.broulik.de>
     SPDX-FileCopyrightText: 2024 Marco Martin <mart@kde.org>
+    SPDX-FileCopyrightText: 2026 Kernora Developers
     SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 */
 
 import QtQuick
-import QtQuick.Layouts
-import QtQml
 
-import org.kde.plasma.components as PlasmaComponents3
 import org.kde.kirigami as Kirigami
 
 import org.kde.plasma.private.notifications as Notifications
+
+import org.kernora.m3
 
 Item {
     id: jobDragIconItem
 
     property ModelInterface modelInterface
 
-    readonly property bool shown: jobDragIcon.valid
+    readonly property bool shown: modelInterface.jobOpenUrl !== ""
     readonly property alias dragging: jobDragArea.dragging
-
-    Notifications.FileInfo {
-        id: fileInfo
-        url: modelInterface.jobDetails?.totalFiles === 1 ? modelInterface.jobDetails?.effectiveDestUrl : ""
-    }
 
     Notifications.FileMenu {
         id: otherFileActionsMenu
-        url: modelInterface.jobDetails?.effectiveDestUrl
-        onActionTriggered: modelInterface.fileActionInvoked(action)
+        url: jobDragIconItem.modelInterface.jobOpenUrl
+        onActionTriggered: action => jobDragIconItem.modelInterface.fileActionInvoked(action)
     }
 
-    Kirigami.Icon {
+    Rectangle {
         id: jobDragIcon
         anchors.fill: parent
+        radius: width / 2
+        color: "#607d8b"
 
-        active: jobDragArea.hovered
-        opacity: busyIndicator.running ? 0.6 : 1
-        source: !fileInfo.error ? fileInfo.iconName : ""
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: Kirigami.Units.longDuration
-                easing.type: Easing.InOutQuad
-            }
+        Kirigami.Icon {
+            anchors.centerIn: parent
+            width: 24
+            height: 24
+            isMask: true
+            roundToIconSize: false
+            color: "white"
+            source: PixelGlyphs.downloadDone
         }
 
         DraggableFileArea {
@@ -52,28 +48,14 @@ Item {
             anchors.fill: parent
 
             dragParent: jobDragIcon
-            dragUrl: modelInterface.jobDetails?.effectiveDestUrl
-            dragPixmap: jobDragIcon.source
+            dragUrl: jobDragIconItem.modelInterface.jobOpenUrl
+            dragPixmap: "folder-download"
 
-            onActivated: modelInterface.openUrl(modelInterface.jobDetails?.effectiveDestUrl)
-            onContextMenuRequested: (pos) => {
+            onActivated: jobDragIconItem.modelInterface.openUrl(jobDragIconItem.modelInterface.jobOpenUrl)
+            onContextMenuRequested: pos => {
                 otherFileActionsMenu.visualParent = this;
                 otherFileActionsMenu.open(pos.x, pos.y);
             }
-        }
-    }
-
-    PlasmaComponents3.BusyIndicator {
-        id: busyIndicator
-        anchors.centerIn: parent
-        running: fileInfo.busy && !delayBusyTimer.running
-        visible: running
-
-        Timer {
-            id: delayBusyTimer
-            interval: 500
-            repeat: false
-            running: fileInfo.busy
         }
     }
 }

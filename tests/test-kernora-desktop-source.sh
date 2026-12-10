@@ -192,11 +192,21 @@ grep -Fxq 'SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", ATTRS{class}=="0x03*", TA
   && grep -Fxq 'data/drivers/kernora-ddc.conf usr/lib/modules-load.d' "$package_root/debian/kernora-desktop.install" \
   || fail "external monitor brightness over DDC/CI has no access to the I2C buses"
 
-jobitem="$package_root/data/notifications/kernora/components/JobItem.qml"
-grep -Fq 'url: jobItem.totalFiles !== 1 ? modelInterface.jobDetails?.effectiveDestUrl ?? "" : ""' "$jobitem" \
-  && grep -Fq 'folderInfo.openAction.trigger();' "$jobitem" \
-  && grep -Fq 'modelInterface.fileActionInvoked(folderInfo.openAction);' "$jobitem" \
-  || fail "Open Containing Folder in job popups is lost when the popup closes"
+jobroot="$package_root/data/notifications"
+grep -Fq 'showJobs: notificationSettings.jobsInNotifications && Plasmoid.location === PlasmaCore.Types.TopEdge' "$jobroot/main.qml" \
+  && grep -Fq 'showJobs: notificationSettings.jobsInNotifications && Plasmoid.location !== PlasmaCore.Types.TopEdge' "$jobroot/main.qml" \
+  && grep -Fq 'showJobs: notificationSettings.jobsInNotifications && !(plasmoid && plasmoid.location === PlasmaCore.Types.TopEdge)' "$jobroot/kernora/global/Globals.qml" \
+  && grep -Fq 'showJobs: settings.jobsInNotifications && root.mode === "all"' "$package_root/data/shell/datetime/contents/ui/NotificationIcons.qml" \
+  && grep -Fq 'onKillJobClicked: silentModel.killJob(silentModel.index(silentCard.index, 0))' "$jobroot/kernora/FullRepresentation.qml" \
+  && grep -Fq 'silentDelegate.modelInterface.openUrl(silentDelegate.modelInterface.jobOpenUrl);' "$jobroot/kernora/FullRepresentation.qml" \
+  && grep -Fq 'Components.ProgressLine {' "$jobroot/kernora/delegates/DelegateCard.qml" \
+  && grep -Fq 'jobButtons: card.jobButtons' "$jobroot/kernora/delegates/DelegateCard.qml" \
+  && grep -Fq 'modelInterface.suspendJobClicked();' "$jobroot/kernora/components/ActionContainer.qml" \
+  && grep -Fq 'duration: 2000' "$jobroot/kernora/components/ProgressLine.qml" \
+  && grep -Fq 'return i18ndp("kernora-notifications", "%1 min left", "%1 mins left", Math.round(eta / 60));' "$jobroot/kernora/components/TopLine.qml" \
+  && [ ! -e "$jobroot/kernora/components/JobItem.qml" ] \
+  && grep -Fq 'Files: data/notifications/kernora/components/ProgressLine.qml' "$package_root/debian/copyright" \
+  || fail "file transfers are not silent Pixel progress notifications"
 [[ -x "$drivers/kernora-hardware" && -x "$drivers/kernora-driver-job" ]] \
   || fail "the hardware scanner or driver job is not executable"
 grep -Fq 'ExecStart=/usr/libexec/kernora-driver-job run' "$drivers/kernora-driver-job.service" \
@@ -1864,9 +1874,6 @@ grep -Fq 'DelegateCard {' "$notif_root/delegates/DelegatePopup.qml" \
   && grep -Fq 'shadeOpen: globals.shadeOpen' "$notif_root/global/Globals.qml" \
   && grep -Fq 'if (shadeOpen || isSnoozed(entry) || timerState === "running" || timerState === "paused") {' "$notif_root/HeadsUpWindow.qml" \
   && grep -Fq 'mi.dismissClicked();' "$notif_root/HeadsUpWindow.qml" \
-  && grep -Fq 'Layout.maximumWidth: implicitWidth' "$notif_root/components/JobItem.qml" \
-  && grep -Fq 'visible: !!modelInterface.jobDetails?.hasDetails' "$notif_root/components/JobItem.qml" \
-  && grep -Fq 'msgstr "Открыть папку"' "$package_root/data/shell/po/kernora-notifications.ru.po" \
   && grep -Fq 'msgstr "Настройки уведомлений"' "$package_root/data/shell/po/kernora-notifications.ru.po" \
   && grep -Fq 'Files: data/notifications/kernora/components/TopLine.qml' "$package_root/debian/copyright" \
   || fail "notifications do not look like Android 17"

@@ -16,6 +16,7 @@ Kirigami.SelectableLabel {
     id: bodyLabel
 
     property ModelInterface modelInterface
+    property string content: modelInterface.body
 
     Layout.fillWidth: true
     Layout.alignment: Qt.AlignTop
@@ -30,7 +31,7 @@ Kirigami.SelectableLabel {
 
     wrapMode: TextEdit.Wrap
 
-    text: "<style>a { color: " + M3.primary + "; }</style>" + modelInterface.body
+    text: "<style>a { color: " + M3.primary + "; }</style>" + bodyLabel.content
 
     selectByMouse: !Kirigami.Settings.tabletMode
 

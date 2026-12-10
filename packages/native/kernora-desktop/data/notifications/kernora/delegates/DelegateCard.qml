@@ -37,21 +37,67 @@ BaseDelegate {
     readonly property bool hasTitle: summary.text !== ""
     readonly property bool hasImage: rightIcon.visible
     readonly property bool hasFooter: footerLoader.sourceComponent !== null
-    readonly property bool hasActions: !isJob && !hasUrls
-                                       && ((modelInterface.actionNames || []).length > 0 || modelInterface.hasReplyAction)
+    readonly property bool jobRunning: isJob && modelInterface.jobState === NotificationManager.Notifications.JobStateRunning
+    readonly property bool jobPaused: isJob && modelInterface.jobState === NotificationManager.Notifications.JobStateSuspended
+    readonly property bool jobActive: jobRunning || jobPaused
+    readonly property var jobButtons: {
+        if (!jobActive) {
+            return null;
+        }
+        const list = [];
+        if (modelInterface.suspendable) {
+            list.push(jobPaused ? { actionName: "job-resume", label: i18nd("kernora-notifications", "Resume") }
+                                : { actionName: "job-pause", label: i18nd("kernora-notifications", "Pause") });
+        }
+        if (modelInterface.killable) {
+            list.push({ actionName: "job-cancel", label: i18nd("kernora-notifications", "Cancel") });
+        }
+        return list;
+    }
+    readonly property string jobText: {
+        if (!isJob) {
+            return "";
+        }
+        const details = modelInterface.jobDetails;
+        if (jobPaused) {
+            return i18nd("kernora-notifications", "Paused");
+        }
+        if (jobRunning) {
+            if (details && details.totalBytes > 0) {
+                return i18nd("kernora-notifications", "%1 / %2", byteSize(details.processedBytes || 0), byteSize(details.totalBytes));
+            }
+            return modelInterface.body;
+        }
+        if (modelInterface.jobError) {
+            return modelInterface.body;
+        }
+        const done = i18nd("kernora-notifications", "Done");
+        return details && details.totalBytes > 0 ? done + " \u2022 " + byteSize(details.totalBytes) : done;
+    }
+
+    function byteSize(bytes: real): string {
+        return Qt.locale().formattedDataSize(bytes, 2, Locale.DataSizeSIFormat);
+    }
+    readonly property bool hasText: isJob ? jobText !== "" : hasBodyText
+    readonly property bool jobIndeterminate: jobRunning && modelInterface.percentage < 1
+                                             && !(modelInterface.jobDetails?.processedBytes > 0 && modelInterface.jobDetails?.totalBytes > 0)
+                                             && !(modelInterface.jobDetails?.processedFiles > 0)
+    readonly property bool hasActions: isJob ? (jobButtons || []).length > 0
+                                             : !hasUrls && ((modelInterface.actionNames || []).length > 0 || modelInterface.hasReplyAction)
 
     readonly property real collapsedTopWidth: width - 56 - (hasImage ? 100 : 44)
     readonly property bool titleTruncated: collapsedTop.implicitWidth > collapsedTopWidth + 0.5
-    readonly property bool expandable: (hasBodyText && collapsedText.truncated) || titleTruncated || (hasActions && (!headsUp || hasTitle))
+    readonly property bool expandable: (hasText && (collapsedText.truncated || jobRunning)) || titleTruncated || (hasActions && (!headsUp || hasTitle))
     readonly property bool effectiveExpanded: expanded && expandable && !single
-    readonly property bool secondLine: hasBodyText || hasFooter
+    readonly property bool secondLine: hasText || hasFooter || jobRunning
     readonly property bool showActions: hasActions && !single && (headsUp || effectiveExpanded || emphasized)
     readonly property real fullOpacity: single ? 0 : 1
 
-    readonly property real baseHeight: hasBodyText && !timer ? 44 : 40
-    readonly property real expandedContentBottom: hasBodyText ? bodyBox.y + bodyBox.height
-                                                              : hasTitle && !conversation ? summary.y + summary.height : 16
-    readonly property real contentBottom: effectiveExpanded ? expandedContentBottom : (hasBodyText ? 44 : 20)
+    readonly property real baseHeight: (hasText || jobRunning) && !timer ? 44 : 40
+    readonly property real expandedTextBottom: hasText ? bodyBox.y + bodyBox.height
+                                                       : hasTitle && !conversation ? summary.y + summary.height : 16
+    readonly property real expandedContentBottom: jobRunning ? expandedTextBottom + 23 : expandedTextBottom
+    readonly property real contentBottom: effectiveExpanded ? expandedContentBottom : (hasText ? 44 : 20)
     readonly property real footerY: contentBottom + 12
     readonly property real actionsY: emphasized ? (effectiveExpanded ? expandedContentBottom + 12 : 50)
                                                 : effectiveExpanded ? expandedContentBottom : baseHeight - 4
@@ -157,8 +203,8 @@ BaseDelegate {
         y: card.timer ? 20 : 22
         width: card.width - 56 - (card.hasImage ? 100 : 0)
         height: 20
-        opacity: card.effectiveExpanded ? 0 : card.fullOpacity
-        visible: card.hasBodyText && opacity > 0
+        opacity: card.effectiveExpanded || card.jobRunning ? 0 : card.fullOpacity
+        visible: card.hasText && opacity > 0
         MorphFade on opacity {}
         role: "bodyMedium"
         color: card.modelInterface.contentColor
@@ -167,7 +213,21 @@ BaseDelegate {
         wrapMode: Text.NoWrap
         maximumLineCount: 1
         verticalAlignment: Text.AlignTop
-        text: (card.modelInterface.body || "").replace(/<br\s*\/?>|\n/gi, " ")
+        text: ((card.isJob ? card.jobText : card.modelInterface.body) || "").replace(/<br\s*\/?>|\n/gi, " ")
+    }
+
+    Components.ProgressLine {
+        id: collapsedProgress
+        x: 56
+        y: 20
+        width: card.width - 56 - (card.hasImage ? 100 : 0)
+        height: 20
+        opacity: card.jobRunning && !card.effectiveExpanded ? card.fullOpacity : 0
+        visible: opacity > 0
+        MorphFade on opacity {}
+        value: card.modelInterface.percentage / 100
+        indeterminate: card.jobIndeterminate
+        trackColor: Qt.alpha(card.modelInterface.contentColor, 0.26)
     }
 
     Components.TopLine {
@@ -206,7 +266,7 @@ BaseDelegate {
                 : bodyLabel.implicitHeight
         clip: true
         opacity: card.effectiveExpanded ? 1 : 0
-        visible: opacity > 0 && card.hasBodyText
+        visible: opacity > 0 && card.hasText
         MorphFade on opacity {}
 
         Components.Body {
@@ -214,8 +274,22 @@ BaseDelegate {
             width: parent.width
             color: card.modelInterface.contentColor
             modelInterface: card.modelInterface
+            content: card.isJob ? card.jobText : card.modelInterface.body
             Accessible.ignored: true
         }
+    }
+
+    Components.ProgressLine {
+        x: 56
+        y: card.expandedTextBottom + 8
+        width: card.width - 56
+        height: 15
+        opacity: card.jobRunning && card.effectiveExpanded ? 1 : 0
+        visible: opacity > 0
+        MorphFade on opacity {}
+        value: card.modelInterface.percentage / 100
+        indeterminate: card.jobIndeterminate
+        trackColor: Qt.alpha(card.modelInterface.contentColor, 0.26)
     }
 
     Components.Icon {
@@ -316,6 +390,7 @@ BaseDelegate {
         indent: 56
         replyInset: 16
         emphasized: card.emphasized
+        jobButtons: card.jobButtons
         opacity: card.showActions ? 1 : 0
         visible: opacity > 0
         MorphFade on opacity {}

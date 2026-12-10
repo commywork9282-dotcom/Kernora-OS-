@@ -20,19 +20,10 @@ Loader {
     visible: active && sourceComponent !== null
 
     sourceComponent: {
-        if (modelInterface.notificationType === NotificationManager.Notifications.JobType) {
-            return jobComponent;
-        } else if (modelInterface.urls.length > 0) {
-            return thumbnailComponent
+        if (modelInterface.notificationType !== NotificationManager.Notifications.JobType && modelInterface.urls.length > 0) {
+            return thumbnailComponent;
         }
         return null;
-    }
-
-    Component {
-        id: jobComponent
-        JobItem {
-            modelInterface: footerLoader.modelInterface
-        }
     }
 
     Component {
