@@ -2583,7 +2583,6 @@ grep -Fq 'source: "TaskDotOverlay.qml"' "$package_root/data/taskmanager/Task.qml
   && grep -Fq 'Accessible.name: dots ? dots.label(dotEntry, name) : name' "$package_root/data/shell/launcher/contents/ui/DrawerTile.qml" \
   && grep -Fq 'Accessible.name: homeDots.label(homeDots.entryOf(itemUrl), name)' "$package_root/data/folderview/FolderView.qml" \
   && grep -Fq 'dotSuppressed: menu.shown && menu.target === tile' "$package_root/data/shell/launcher/contents/ui/DrawerSheet.qml" \
-  && grep -Fq 'suppressed: root.dotSuppressed || (mouse.held && mouse.pressed) || mouse.dragging' "$package_root/data/shell/launcher/contents/ui/DrawerTile.qml" \
   && grep -Fq ': homeDots.has(homeDots.entryOf(itemUrl))' "$package_root/data/folderview/FolderView.qml" \
   && grep -Fq 'readonly property bool dotted: groupItem ? groupEntries.some(entry => homeDots.has(entry))' "$package_root/data/folderview/FolderView.qml" \
   && grep -Fq 'accept: cell.groupItem && groupCreate.placed === cell ? groupCreate.grow : 0' "$package_root/data/folderview/FolderView.qml" \
@@ -2593,6 +2592,9 @@ grep -Fq 'source: "TaskDotOverlay.qml"' "$package_root/data/taskmanager/Task.qml
   && grep -Fq 'dotted: folder.dots !== null && folder.dots.has(folder.dots.entryOf(String(tile.modelData.id || "")))' "$package_root/data/folderview/GroupFolder.qml" \
   && grep -Fq 'folder.closedAnimated(item);' "$package_root/data/folderview/GroupFolder.qml" \
   && grep -Fq 'cellDot.popIn();' "$package_root/data/folderview/FolderView.qml" \
+  && grep -Fq 'suppressed: root.dotSuppressed || root.launching || (mouse.held && mouse.pressed) || mouse.dragging' "$package_root/data/shell/launcher/contents/ui/DrawerTile.qml" \
+  && grep -Fq 'tile.markLaunching();' "$package_root/data/shell/launcher/contents/ui/DrawerSheet.qml" \
+  && grep -Fq 'tile.markLaunching();' "$package_root/data/shell/launcher/contents/ui/DrawerResults.qml" \
   && grep -Fq 'suppressed: folder.launching && folder.launchedApp === String(tile.modelData.id)' "$package_root/data/folderview/GroupFolder.qml" \
   && grep -Fq '|| (dir.dragging && cell.selected) || main.launchedIcon === cell.iconArea' "$package_root/data/folderview/FolderView.qml" \
   && grep -Fq 'interval: Math.max(1, Math.round(500 * M3.motionScale))' "$package_root/data/folderview/FolderView.qml" \

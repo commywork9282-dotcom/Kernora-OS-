@@ -68,6 +68,7 @@ FocusScope {
         const tile = model === grid.model && index >= 0 ? grid.itemAtIndex(index) : null;
         if (tile) {
             hint.prepare(tile.model.favoriteId, tile.model.url, tile.iconItem);
+            tile.markLaunching();
         }
         if (model && index >= 0 && model.trigger(index, "", null)) {
             sheet.requestClose();

@@ -66,6 +66,7 @@ Flickable {
         const tile = model === apps && row >= 0 ? appTiles.itemAt(row) : null;
         if (tile) {
             hint.prepare(tile.model.favoriteId, tile.model.url, tile.iconItem);
+            tile.markLaunching();
         }
         if (model && row >= 0 && model.trigger(row, "", null)) {
             root.launched();

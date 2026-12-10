@@ -18,6 +18,7 @@ Item {
     property bool labelShown: true
     property Item dots: null
     property bool dotSuppressed: false
+    property bool launching: false
     property string dotShape: dots ? dots.shape : "circle"
     readonly property string dotEntry: dots ? dots.entryOf(url.toString()) : ""
     readonly property Item iconItem: icon
@@ -26,6 +27,13 @@ Item {
     readonly property real liftScale: (icon.width + 6) / icon.width
 
     signal clicked()
+
+    function markLaunching(): void {
+        if (M3.motionScale > 0) {
+            launching = true;
+            launchReset.restart();
+        }
+    }
     signal menuRequested(real x, real y, bool held)
     signal dragStarted()
     signal dragFinished(bool dropped)
@@ -140,7 +148,13 @@ Item {
         height: icon.height
         shape: root.dotShape
         dotted: !!root.dots && root.dots.has(root.dotEntry)
-        suppressed: root.dotSuppressed || (mouse.held && mouse.pressed) || mouse.dragging
+        suppressed: root.dotSuppressed || root.launching || (mouse.held && mouse.pressed) || mouse.dragging
+    }
+
+    Timer {
+        id: launchReset
+        interval: Math.max(1, Math.round(500 * M3.motionScale))
+        onTriggered: root.launching = false
     }
 
     FontMetrics {
