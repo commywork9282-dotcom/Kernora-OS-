@@ -247,6 +247,7 @@ FocusScope {
     property var uninstalling: null
     property var groupDrag: null
     property var groupDragged: null
+    property var groupMenu: null
     property var pendingPlaces: []
 
     Binding {
@@ -464,6 +465,47 @@ FocusScope {
             homeSnackbar.show(message, i18nd("kernora-ui", "Undo"),
                               () => KernoraSystem.AppGroups.restore(drag.file, drag.app, String(result.trash), Number(result.index)));
         }
+    }
+
+    function openGroupMenu(): void {
+        const app = main.groupMenu;
+        main.groupMenu = null;
+        const info = main.heldEntry && main.heldEntry.url === app.url ? main.heldEntry.info : null;
+        if (!info || !info.app) {
+            return;
+        }
+        const system = [];
+        const deep = [];
+        const launcher = LauncherState.launcher;
+        const tasks = launcher ? launcher.taskManager() : null;
+        const id = String(info.id || "");
+        if (tasks && id.length > 0) {
+            const launcherUrl = "applications:" + id;
+            system.push(tasks.hasLauncher(launcherUrl)
+                ? { icon: "window-unpin", text: i18nd("kernora-ui", "Remove from taskbar"), collapsible: true,
+                    action: () => tasks.removeLauncher(launcherUrl) }
+                : { icon: "window-pin", text: i18nd("kernora-ui", "Add to taskbar"), collapsible: true,
+                    action: () => tasks.addLauncher(launcherUrl) });
+        }
+        if (launcher && id.length > 0) {
+            system.push({ icon: "dialog-information", text: i18nd("kernora-ui", "App info"), collapsible: true,
+                          action: () => launcher.showAppInfo(id) });
+        }
+        system.push({ icon: "window-close", text: i18ndc("kernora-ui", "menu item that takes an app off the home screen", "Remove"),
+                      action: () => {
+                          main.discardGrouped({ file: app.file, app: app.id, group: app.group, url: app.url },
+                                              i18nd("kernora-ui", "Item removed."));
+                          groupFolder.close();
+                      } });
+        for (const action of info.actions || []) {
+            const named = String(action.icon || "").length > 0;
+            deep.push({ deep: true, themed: named, icon: named ? action.icon : app.icon, text: String(action.name || action.id),
+                        action: () => {
+                            launcherHelper.connectSource("/usr/libexec/kernora-home-entry run " + main.quoted(app.url) + " " + main.quoted(action.id));
+                            groupFolder.close();
+                        } });
+        }
+        groupFolder.openMenu(system, deep);
     }
 
     function springCell(x: real, y: real): var {
@@ -1309,6 +1351,9 @@ FocusScope {
             if (main.iconHeld && main.liftedItem && String(main.liftedItem.itemUrl) === url && !iconMenu.shown) {
                 main.openIconMenu(main.liftedItem);
             }
+            if (main.groupMenu && main.groupMenu.url === url) {
+                main.openGroupMenu();
+            }
         }
     }
 
@@ -1671,7 +1716,10 @@ FocusScope {
         }
         onDragStarted: drag => main.groupDragStart(drag)
         onDragEnded: main.groupDragEnd()
-        onPulled: (group, result) => main.placeLast(result, positioner.indexForUrl(group))
+        onMenuRequested: app => {
+            main.groupMenu = app;
+            main.requestEntry(app.url);
+        }
         onClosed: {
             if (main.homeView) {
                 scrollArea.forceActiveFocus();

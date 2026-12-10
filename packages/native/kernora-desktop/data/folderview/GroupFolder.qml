@@ -37,6 +37,8 @@ FocusScope {
     property bool dragInside: false
     property bool dragTaken: false
     property string pending: ""
+    property Item menuTile: null
+    property Item menuIcon: null
     property point dragLift: Qt.point(0, 0)
     property int dropRank: -1
     property var delays: ({})
@@ -50,7 +52,7 @@ FocusScope {
     signal closedAnimated(Item item)
     signal dragStarted(var drag)
     signal dragEnded()
-    signal pulled(string group, var result)
+    signal menuRequested(var app)
 
     readonly property real unit: iconSize / 56
     readonly property real cellW: Math.round(80 * unit)
@@ -167,7 +169,7 @@ FocusScope {
             return;
         }
         folder.pending = "";
-        menu.close();
+        popup.closeNow();
         const url = "file://" + encodeURI(String(app.path));
         folder.order = folder.apps.map(item => String(item.id));
         folder.dragApp = id;
@@ -192,6 +194,32 @@ FocusScope {
         dragProxy.Drag.active = true;
         dragProxy.Drag.startDrag(Qt.MoveAction | Qt.CopyAction);
         folder.endDrag();
+    }
+
+    function requestMenu(tile: Item, icon: Item): void {
+        if (!folder.opening || folder.dragging || folder.launching || !tile.modelData.path) {
+            return;
+        }
+        folder.menuTile = tile;
+        folder.menuIcon = icon;
+        folder.menuRequested({
+            file: folder.file,
+            id: String(tile.modelData.id),
+            url: "file://" + encodeURI(String(tile.modelData.path)),
+            icon: String(tile.modelData.icon || ""),
+            group: folder.source ? String(folder.source.itemUrl || "") : ""
+        });
+    }
+
+    function openMenu(system: var, deep: var): void {
+        const tile = folder.menuTile;
+        const icon = folder.menuIcon;
+        if (!tile || !icon || !folder.opening || folder.dragging) {
+            return;
+        }
+        const iconRect = icon.mapToItem(popup, 0, 0, icon.width, icon.height);
+        const cell = tile.mapToItem(popup, 0, 0, tile.width, tile.height);
+        popup.openShortcuts(tile, Qt.rect(cell.x, iconRect.y, cell.width, iconRect.height), system, deep);
     }
 
     function endDrag(): void {
@@ -489,7 +517,7 @@ FocusScope {
         if (!folder.shown || !folder.opening) {
             return;
         }
-        menu.close();
+        popup.close();
         if (nameField.activeFocus) {
             nameField.commit();
         }
@@ -502,7 +530,7 @@ FocusScope {
 
     function finish(): void {
         clock.stop();
-        menu.close();
+        popup.closeNow();
         launchFallback.stop();
         exitClose.stop();
         reorderTimer.stop();
@@ -786,6 +814,11 @@ FocusScope {
                             y: folder.iconTop
                             size: folder.iconSize
                             name: String(tile.modelData.icon || "")
+                            scale: popup.shown && popup.target === tile ? (folder.iconSize + 6) / folder.iconSize : 1
+
+                            Behavior on scale {
+                                NumberAnimation { duration: Math.max(1, Math.round(150 * M3.motionScale)) }
+                            }
                         }
 
                         MNotificationDot {
@@ -818,6 +851,12 @@ FocusScope {
                             hoverEnabled: true
                             enabled: folder.opening && !folder.dragging
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            pressAndHoldInterval: 300
+                            onPressAndHold: mouse => {
+                                if (mouse.button === Qt.LeftButton) {
+                                    folder.requestMenu(tile, tileIcon);
+                                }
+                            }
                             onPressed: mouse => {
                                 tile.pressX = mouse.x;
                                 tile.pressY = mouse.y;
@@ -836,8 +875,7 @@ FocusScope {
                             }
                             onClicked: mouse => {
                                 if (mouse.button === Qt.RightButton) {
-                                    menu.app = String(tile.modelData.id);
-                                    menu.openAt(tile, mouse.x, mouse.y);
+                                    folder.requestMenu(tile, tileIcon);
                                     return;
                                 }
                                 folder.launch(tile.modelData, tileIcon);
@@ -901,22 +939,14 @@ FocusScope {
         }
     }
 
-    MMenu {
-        id: menu
-
-        property string app: ""
-
-        parent: folder
-        items: [
-            {
-                icon: "list-remove",
-                text: i18ndc("kernora-appgroup", "@action:inmenu", "Remove from group"),
-                action: () => {
-                    const group = folder.source ? String(folder.source.itemUrl || "") : "";
-                    folder.pulled(group, KernoraSystem.AppGroups.pull(folder.file, menu.app, ""));
-                    folder.refresh();
-                }
+    MShortcutPopup {
+        id: popup
+        anchors.fill: parent
+        z: 10
+        onClosed: {
+            if (folder.shown && folder.opening) {
+                folder.forceActiveFocus();
             }
-        ]
+        }
     }
 }

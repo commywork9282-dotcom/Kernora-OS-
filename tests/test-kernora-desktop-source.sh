@@ -2644,6 +2644,10 @@ grep -Fq 'dragProxy.Drag.startDrag(Qt.MoveAction | Qt.CopyAction);' "$package_ro
   && grep -Fq 'KernoraSystem.AppGroups.pull(drag.file, drag.app, targetUrl)' "$package_root/data/folderview/FolderView.qml" \
   && grep -Fq 'main.place(String(result.last), home, true);' "$package_root/data/folderview/FolderView.qml" \
   && grep -Fq 'KernoraSystem.AppGroups.restore(drag.file, drag.app, String(result.trash), Number(result.index))' "$package_root/data/folderview/FolderView.qml" \
+  && grep -Fq 'popup.openShortcuts(tile, Qt.rect(cell.x, iconRect.y, cell.width, iconRect.height), system, deep);' "$package_root/data/folderview/GroupFolder.qml" \
+  && grep -Fq 'pressAndHoldInterval: 300' "$package_root/data/folderview/GroupFolder.qml" \
+  && ! grep -Fq 'MMenu {' "$package_root/data/folderview/GroupFolder.qml" \
+  && grep -Fq 'groupFolder.openMenu(system, deep);' "$package_root/data/folderview/FolderView.qml" \
   || fail "apps can't be dragged out of a group or reordered like Pixel folders"
 grep -Fq 'i18nd("kernora-ui", "Remove from taskbar")' "$package_root/data/taskmanager/ContextMenu.qml" \
   && grep -Fq 'i18nd("kernora-ui", "Manage Windows")' "$package_root/data/taskmanager/ContextMenu.qml" \
