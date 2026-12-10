@@ -1850,8 +1850,8 @@ grep -Fq 'readonly property bool bar: Plasmoid.location === PlasmaCore.Types.Top
 notif_root="$data_root/notifications/kernora"
 grep -Fq 'DelegateCard {' "$notif_root/delegates/DelegatePopup.qml" \
   && grep -Fq 'headsUp: true' "$notif_root/delegates/DelegatePopup.qml" \
-  && grep -Fq 'readonly property bool expandable: hasTitle || (hasText && (collapsedText.truncated || jobRunning)) || (hasActions && !headsUp)' "$notif_root/delegates/DelegateCard.qml" \
-  && grep -Fq 'readonly property real baseHeight: jobRunning ? 37 : 40' "$notif_root/delegates/DelegateCard.qml" \
+  && grep -Fq 'readonly property bool expandable: hasTitle || (hasText && (collapsedText.truncated || barRunning)) || (hasActions && !headsUp)' "$notif_root/delegates/DelegateCard.qml" \
+  && grep -Fq 'readonly property real baseHeight: barRunning ? 37 : 40' "$notif_root/delegates/DelegateCard.qml" \
   && grep -Fq 'readonly property bool showNumber: number > 1' "$notif_root/components/ExpandButton.qml" \
   && grep -Fq 'number >= 100 ? "99+" : String(number)' "$notif_root/components/ExpandButton.qml" \
   && grep -Fq 'return i18nd("kernora-notifications", "now");' "$notif_root/components/TopLine.qml" \
@@ -1863,7 +1863,7 @@ grep -Fq 'DelegateCard {' "$notif_root/delegates/DelegatePopup.qml" \
   && grep -Fq 'number: delegate.groupCount' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'expanded: delegate.position === 0' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'NotificationManager.Notifications.IsInGroupRole' "$notif_root/FullRepresentation.qml" \
-  && grep -Fq 'blocks.sort((a, b) => (b.colorized ? 1 : 0) - (a.colorized ? 1 : 0) || (b.promoted ? 1 : 0) - (a.promoted ? 1 : 0) || (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || stable(a, b));' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'blocks.sort((a, b) => (b.colorized ? 1 : 0) - (a.colorized ? 1 : 0) || (b.promoted ? 1 : 0) - (a.promoted ? 1 : 0) || (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || (b.people ? 1 : 0) - (a.people ? 1 : 0) || stable(a, b));' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'function blockKey(source, row): string {' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'const held = root.expanded ? view.heldOrder : null;' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'block.children.sort(stable);' "$notif_root/FullRepresentation.qml" \
@@ -1878,6 +1878,22 @@ grep -Fq 'DelegateCard {' "$notif_root/delegates/DelegatePopup.qml" \
   && grep -Fq 'msgstr "Настройки уведомлений"' "$package_root/data/shell/po/kernora-notifications.ru.po" \
   && grep -Fq 'Files: data/notifications/kernora/components/TopLine.qml' "$package_root/debian/copyright" \
   || fail "notifications do not look like Android 17"
+
+android_notify="$package_root/data/android/kernora-android-notify"
+grep -Fq 'onObjectAdded: (index, object) => object.start()' "$notif_root/global/Globals.qml" \
+  && grep -Fq 'admitted(!data || data.peek === true);' "$notif_root/HeadsUpEntry.qml" \
+  && grep -Fq 'member: "Rich",' "$notif_root/components/ModelInterface.qml" \
+  && grep -Fq 'Qt.callLater(() => root.replying = false);' "$notif_root/components/ModelInterface.qml" \
+  && grep -Fq 'group.showAvatar = root.groupConversation && !group.self;' "$notif_root/components/AndroidMessages.qml" \
+  && grep -Fq 'readonly property bool facePile: pile.length === 2' "$notif_root/components/ConversationIcon.qml" \
+  && grep -Fq 'readonly property color declineColor: M3.dark ? "#e66a5e" : "#d93025"' "$notif_root/components/ActionContainer.qml" \
+  && grep -Fq 'Files: data/notifications/kernora/components/CallGlyph.qml' "$package_root/debian/copyright" \
+  && grep -Fq 'entry.peek = entry.audible and importance >= IMPORTANCE_HIGH and not data.get("summary")' "$android_notify" \
+  && grep -Fq 'dbus.Dictionary(hints, signature="sv"), dbus.Int32(-1)))' "$android_notify" \
+  && grep -Fq 'follow_name_owner_changes=True' "$android_notify" \
+  && grep -Fq 'json.put("resync", true);' "$package_root/data/android/notify/src/org/kernora/android/notify/HostLink.java" \
+  && grep -Fq 'android.permission.ACCESS_SHORTCUTS' "$package_root/tools/gen-android-overlay" \
+  || fail "Android app notifications do not follow Android 17 alert and template rules"
 grep -Fq 'Components.FooterButton {' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'easing.bezierCurve: clearAllButton.shown ? [0.4, 0, 1, 1, 1, 1] : [0, 0, 0.8, 1, 1, 1]' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'onTapped: fullRep.openNotificationHistory()' "$notif_root/FullRepresentation.qml" \
@@ -2048,7 +2064,8 @@ cmp -s <(python3 "$package_root/tools/gen-android-overlay" "$overlay/again.apk" 
   || fail "the caption overlay is not reproducible"
 rm -rf "$overlay"
 for script in preinst postrm; do
-  grep -Fq '/usr/share/applications/waydroid.market.desktop; do' "$package_root/debian/kernora-desktop.$script" \
+  grep -Fq '/usr/share/applications/waydroid.market.desktop \' "$package_root/debian/kernora-desktop.$script" \
+    && grep -Fq '/usr/lib/waydroid/tools/services/notification_manager.py; do' "$package_root/debian/kernora-desktop.$script" \
     && grep -Fq -- '--divert "$file.waydroid" "$file"' "$package_root/debian/kernora-desktop.$script" \
     || fail "$script does not divert Waydroid's command and entries"
 done

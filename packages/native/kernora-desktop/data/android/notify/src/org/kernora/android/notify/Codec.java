@@ -10,8 +10,11 @@ import android.app.Person;
 import android.app.RemoteInput;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.LauncherApps;
 import android.content.pm.PackageManager;
+import android.content.pm.ShortcutInfo;
 import android.graphics.Bitmap;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
 import android.os.Bundle;
 import android.os.Parcelable;
@@ -96,11 +99,17 @@ final class Codec {
         Icon bigLarge = e.getParcelable(Notification.EXTRA_LARGE_ICON_BIG);
         o.put("largeIconBig", images.icon(context, bigLarge, ICON));
         o.put("picture", picture(context, e, images));
+        o.put("pictureCollapsed", e.getBoolean("android.showBigPictureWhenCollapsed"));
+        o.put("largeIconBigSet", e.containsKey(Notification.EXTRA_LARGE_ICON_BIG));
 
         o.put("conversationTitle", text(e.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)));
         o.put("groupConversation", e.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION));
         Icon conversationIcon = e.getParcelable("android.conversationIcon");
-        o.put("conversationIcon", images.icon(context, conversationIcon, AVATAR));
+        String conversationImage = images.icon(context, conversationIcon, AVATAR);
+        if (conversationImage.isEmpty() && ranking != null) {
+            conversationImage = shortcutIcon(context, ranking.getConversationShortcutInfo(), images);
+        }
+        o.put("conversationIcon", conversationImage);
         Person self = e.getParcelable(Notification.EXTRA_MESSAGING_PERSON);
         o.put("self", person(context, self, images));
         o.put("messages", messages(context, e.getParcelableArray(Notification.EXTRA_MESSAGES), images));
@@ -120,6 +129,7 @@ final class Codec {
         o.put("canAnswer", e.getParcelable("android.answerIntent") != null);
         o.put("canDecline", e.getParcelable("android.declineIntent") != null);
         o.put("canHangUp", e.getParcelable("android.hangUpIntent") != null);
+        o.put("video", e.getBoolean("android.callIsVideo"));
 
         o.put("media", e.getParcelable(Notification.EXTRA_MEDIA_SESSION) != null);
         int[] compact = e.getIntArray(Notification.EXTRA_COMPACT_ACTIONS);
@@ -140,6 +150,13 @@ final class Codec {
             o.put("badge", ranking.canShowBadge());
             o.put("suspended", ranking.isSuspended());
             o.put("lastAlerted", ranking.getLastAudiblyAlertedMillis());
+            Boolean interruptive = flag(ranking, "isInterruptive");
+            if (interruptive == null) {
+                interruptive = flag(ranking, "visuallyInterruptive");
+            }
+            if (interruptive != null) {
+                o.put("interruptive", interruptive.booleanValue());
+            }
             NotificationChannel channel = ranking.getChannel();
             if (channel != null) {
                 o.put("channel", channel.getId());
@@ -156,6 +173,28 @@ final class Codec {
             o.put("smartReplies", replies);
         }
         return o;
+    }
+
+    private static String shortcutIcon(Context context, ShortcutInfo info, Images.Batch images) {
+        if (info == null) {
+            return "";
+        }
+        try {
+            LauncherApps launcher = context.getSystemService(LauncherApps.class);
+            Drawable drawable = launcher != null ? launcher.getShortcutIconDrawable(info, 0) : null;
+            return drawable != null ? images.drawable(drawable, AVATAR) : "";
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
+    private static Boolean flag(Ranking ranking, String name) {
+        try {
+            Object value = Ranking.class.getMethod(name).invoke(ranking);
+            return value instanceof Boolean ? (Boolean) value : null;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return null;
+        }
     }
 
     static PendingIntent specialIntent(Notification n, int index) {
@@ -202,6 +241,8 @@ final class Codec {
             a.put("semantic", action.getSemanticAction());
             a.put("contextual", action.isContextual());
             a.put("auth", action.isAuthenticationRequired());
+            Bundle extras = action.getExtras();
+            a.put("priority", extras != null && extras.getBoolean("key_action_priority"));
             RemoteInput[] inputs = action.getRemoteInputs();
             if (inputs != null && inputs.length > 0) {
                 RemoteInput input = inputs[0];

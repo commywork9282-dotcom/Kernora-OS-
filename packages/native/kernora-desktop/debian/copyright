@@ -162,6 +162,13 @@ Comment: The shade footer (history, clear all and settings buttons), the
  are ported from AOSP SystemUI (notification_2025_footer, notif_footer_btn_*,
  empty_shade_view, ic_trophy, FooterView and EmptyShadeView).
 
+Files: data/notifications/kernora/components/CallGlyph.qml
+Copyright: 2021-2026 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The answer and decline phone glyphs are the AOSP ic_call_answer and
+ ic_call_decline vector paths used by Notification.CallStyle.
+
 Files: data/notifications/kernora/components/ConversationIcon.qml
 Copyright: 2020-2026 The Android Open Source Project
            2026 Kernora Developers

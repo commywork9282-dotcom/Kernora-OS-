@@ -253,6 +253,11 @@ PlasmaExtras.Representation {
         return String(source.data(source.index(row, 0), NotificationManager.Notifications.CategoryRole) || "");
     }
 
+    function people(source, row): bool {
+        const entry = String(source.data(source.index(row, 0), NotificationManager.Notifications.DesktopEntryRole) || "");
+        return entry.startsWith("waydroid.") && category(source, row) === "im.received";
+    }
+
     function blockKey(source, row): string {
         const index = source.index(row, 0);
         if (source.data(index, NotificationManager.Notifications.IsGroupRole)) {
@@ -326,6 +331,7 @@ PlasmaExtras.Representation {
                 stamp: stamp(source, row),
                 critical: source.data(source.index(row, 0), NotificationManager.Notifications.UrgencyRole) === NotificationManager.Notifications.CriticalUrgency,
                 colorized: !source.data(source.index(row, 0), NotificationManager.Notifications.IsGroupRole) && category(source, row) === "x-kernora.timer.expired",
+                people: !source.data(source.index(row, 0), NotificationManager.Notifications.IsGroupRole) && people(source, row),
                 children: []
             };
             ++row;
@@ -338,12 +344,16 @@ PlasmaExtras.Representation {
                     ++row;
                     continue;
                 }
+                child.people = people(source, row);
                 block.children.push(child);
                 block.stamp = Math.max(block.stamp, child.stamp);
                 block.critical = block.critical || source.data(source.index(row, 0), NotificationManager.Notifications.UrgencyRole) === NotificationManager.Notifications.CriticalUrgency;
                 ++row;
             }
             block.children.sort(stable);
+            if (block.children.length > 0) {
+                block.people = block.children.every(child => child.people);
+            }
             if (promoted) {
                 promotedGroup = block.row;
                 if ((source.data(source.index(block.row, 0), NotificationManager.Notifications.GroupChildrenCountRole) || 0) < 3) {
@@ -353,7 +363,7 @@ PlasmaExtras.Representation {
             block.open = Boolean(source.data(source.index(block.row, 0), NotificationManager.Notifications.IsGroupExpandedRole));
             blocks.push(block);
         }
-        blocks.sort((a, b) => (b.colorized ? 1 : 0) - (a.colorized ? 1 : 0) || (b.promoted ? 1 : 0) - (a.promoted ? 1 : 0) || (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || stable(a, b));
+        blocks.sort((a, b) => (b.colorized ? 1 : 0) - (a.colorized ? 1 : 0) || (b.promoted ? 1 : 0) - (a.promoted ? 1 : 0) || (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || (b.people ? 1 : 0) - (a.people ? 1 : 0) || stable(a, b));
         const rows = [];
         const order = {};
         for (const block of blocks) {
@@ -1298,6 +1308,7 @@ PlasmaExtras.Representation {
                             opacity: silentCard.swipeFade * (1 - Math.min(1, silentCard.clearProgress * (silentCard.width + 4) / Math.max(1, silentCard.width) / 0.6))
                             modelInterface: Components.ModelInterface {
                                 notificationType: silentCard.model.type
+                                notificationId: silentCard.model.notificationId
                                 inHistory: true
                                 revealButtons: silentHover.hovered
                                 applicationName: silentCard.model.applicationName
@@ -1989,6 +2000,7 @@ PlasmaExtras.Representation {
 
                                 readonly property Components.ModelInterface modelInterface: Components.ModelInterface {
                                     notificationType: model.type
+                                    notificationId: model.notificationId
 
                                     inGroup: model.isInGroup
                                     inHistory: true

@@ -44,4 +44,34 @@ QtObject {
 
     signal expired
     signal hoverEntered
+    signal admitted(bool peek)
+
+    property bool gated: false
+    property Timer gateTimer: Timer {
+        interval: 400
+        onTriggered: entry.decide()
+    }
+    property Connections gateWatch: Connections {
+        target: entry.modelInterface
+        enabled: entry.gated
+        function onAndroidLoaded() {
+            entry.decide();
+        }
+    }
+
+    function start() {
+        if (!modelInterface.android || modelInterface.androidReady) {
+            decide();
+            return;
+        }
+        gated = true;
+        gateTimer.start();
+    }
+
+    function decide() {
+        gated = false;
+        gateTimer.stop();
+        const data = modelInterface.android ? modelInterface.androidData : null;
+        admitted(!data || data.peek === true);
+    }
 }

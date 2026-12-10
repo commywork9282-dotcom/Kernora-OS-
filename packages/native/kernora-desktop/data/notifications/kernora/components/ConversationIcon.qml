@@ -19,9 +19,13 @@ Item {
     property bool badged: true
     property QtObject appIcon: null
 
-    readonly property string name: modelInterface ? (modelInterface.summary || modelInterface.applicationName || "") : ""
-    readonly property string symbol: {
-        const pure = name.replace(/[\s\u0000-\u001f\u007f-\u00a0\u2000-\u200f\u2028-\u202f\u3000\ufeff]/g, "");
+    property string personName: ""
+    property var personIcon: undefined
+    readonly property string name: personName !== "" ? personName : modelInterface ? (modelInterface.summary || modelInterface.applicationName || "") : ""
+    readonly property string symbol: symbolFor(name)
+
+    function symbolFor(text) {
+        const pure = String(text || "").replace(/[\s\u0000-\u001f\u007f-\u00a0\u2000-\u200f\u2028-\u202f\u3000\ufeff]/g, "");
         if (pure.length === 0) {
             return "";
         }
@@ -84,23 +88,103 @@ Item {
                        unchannel(0.0557 * nx - 0.2040 * ny + 1.0570 * nz), 1);
     }
 
-    readonly property color avatarColor: {
+    function colorFor(text) {
         const base = M3.primary;
         const lum = luminance(base);
-        let shift = Math.abs(javaHash(name)) % 5 / 4 - 0.5;
+        let shift = Math.abs(javaHash(String(text || ""))) % 5 / 4 - 0.5;
         shift += Math.max(0.3 - lum, 0);
         shift -= Math.max(0.3 - (1 - lum), 0);
         return shifted(base, Math.trunc(shift * 60));
     }
+
+    readonly property color avatarColor: colorFor(name)
+    readonly property var pile: {
+        const data = personName === "" && modelInterface ? modelInterface.androidData : null;
+        if (!data || !data.groupConversation || data.conversationIcon || data.largeIcon) {
+            return [];
+        }
+        const keys = [];
+        const out = [];
+        const messages = data.messages || [];
+        for (let i = messages.length - 1; i >= 0 && out.length < 2; --i) {
+            const sender = messages[i].sender || {};
+            const key = sender.key || sender.name || "";
+            if (!sender.name || keys.indexOf(key) >= 0) {
+                continue;
+            }
+            keys.push(key);
+            out.push({ name: sender.name, icon: modelInterface.androidImage(sender.icon || "") });
+        }
+        if (out.length === 0) {
+            return [];
+        }
+        if (out.length === 1) {
+            out.push({ name: "", icon: "" });
+        }
+        return out;
+    }
+    readonly property bool facePile: pile.length === 2
     readonly property bool darkText: luminance(avatarColor) > 0.5
 
     implicitWidth: 40
     implicitHeight: 40
 
+    Repeater {
+        model: root.facePile ? [1, 0] : []
+
+        Item {
+            id: face
+
+            required property int modelData
+            readonly property var person: root.pile[modelData]
+            readonly property color tint: root.colorFor(person.name)
+
+            x: modelData === 0 ? 0 : 16
+            y: modelData === 0 ? 16 : 0
+            width: 24
+            height: 24
+
+            Rectangle {
+                x: -2
+                y: -2
+                width: 28
+                height: 28
+                radius: width / 2
+                visible: face.modelData === 0
+                color: root.ringColor
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                radius: width / 2
+                visible: !facePicture.valid
+                color: face.tint
+
+                Text {
+                    anchors.fill: parent
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    font.family: M3.bodyMedium.family
+                    font.pixelSize: 12
+                    renderType: Text.QtRendering
+                    color: root.luminance(face.tint) > 0.5 ? "black" : "white"
+                    text: root.symbolFor(face.person.name)
+                }
+            }
+
+            Picture {
+                id: facePicture
+                anchors.fill: parent
+                radius: width / 2
+                source: face.person.icon || null
+            }
+        }
+    }
+
     Rectangle {
         anchors.fill: parent
         radius: width / 2
-        visible: !root.hasPicture
+        visible: !root.hasPicture && !root.facePile
         color: root.symbol === "" ? Qt.alpha(root.avatarColor, 0.125) : root.avatarColor
 
         Text {
@@ -137,7 +221,7 @@ Item {
         id: picture
         anchors.fill: parent
         radius: width / 2
-        source: root.modelInterface ? root.modelInterface.icon : null
+        source: root.personIcon !== undefined ? root.personIcon : root.modelInterface ? root.modelInterface.icon : null
     }
 
     Item {

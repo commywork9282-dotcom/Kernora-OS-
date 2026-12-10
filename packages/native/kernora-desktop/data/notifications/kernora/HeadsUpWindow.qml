@@ -480,7 +480,7 @@ Window {
         "body", "accessibleDescription", "icon", "iconName", "urls", "urgency", "jobState", "percentage",
         "jobError", "suspendable", "killable", "configureActionLabel", "actionNames", "actionLabels",
         "hasDefaultAction", "hasReplyAction", "replyActionLabel", "replyPlaceholderText", "replySubmitButtonText",
-        "replySubmitButtonIconName"
+        "replySubmitButtonIconName", "androidData", "androidDataId", "androidReady", "notificationId"
     ]
 
     property Component frozenComponent: Component {

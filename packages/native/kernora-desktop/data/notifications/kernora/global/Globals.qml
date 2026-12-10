@@ -394,6 +394,7 @@ QtObject {
 
             modelInterface {
                 notificationType: model.type
+                notificationId: model.notificationId
 
                 applicationName: model.applicationName
                 applicationIconSource: model.applicationIconName
@@ -521,6 +522,13 @@ QtObject {
             }
 
             onHoverEntered: model.read = true
+            onAdmitted: peek => {
+                if (peek) {
+                    globals.headsUp.add(entry);
+                } else {
+                    Qt.callLater(() => globals.headsUp.release(entry));
+                }
+            }
             onExpired: {
                 if (model.transient) {
                     popupNotificationsModel.expire(popupNotificationsModel.index(index, 0))
@@ -557,7 +565,7 @@ QtObject {
                 popupNotificationsModel.stopTimeout(popupNotificationsModel.index(index, 0));
             }
         }
-        onObjectAdded: (index, object) => globals.headsUp.add(object)
+        onObjectAdded: (index, object) => object.start()
         onObjectRemoved: (index, object) => {
             popupNotificationsModel.startTimeout(object.notificationId);
             globals.headsUp.remove(object);

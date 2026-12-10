@@ -30,11 +30,18 @@ CLICK, ACTION, REPLY, DISMISS, SNOOZE, RESYNC, MEDIA_CONTROL = 1, 2, 3, 4, 5, 6,
 ONEWAY = 1
 
 ANSWER, DECLINE, HANG_UP = -10, -11, -12
-REASON_DISMISSED = 2
+REASON_EXPIRED, REASON_DISMISSED = 1, 2
+IMPORTANCE_DEFAULT, IMPORTANCE_HIGH = 3, 4
+VISUAL = ("title", "titleBig", "text", "bigText", "subText", "summaryText", "lines", "messages",
+          "picture", "callType", "caller", "verification")
 
 TEXT = {
-    "en": {"answer": "Answer", "decline": "Decline", "hang_up": "Hang up", "reply": "Reply"},
-    "ru": {"answer": "Ответить", "decline": "Отклонить", "hang_up": "Завершить", "reply": "Ответить"},
+    "en": {"answer": "Answer", "video": "Video", "decline": "Decline", "hang_up": "Hang Up", "reply": "Reply",
+           "you": "You", "incoming": "Incoming call", "ongoing": "Ongoing call",
+           "screening": "Screening an incoming call"},
+    "ru": {"answer": "Ответить", "video": "Видео", "decline": "Отклонить", "hang_up": "Завершить", "reply": "Ответить",
+           "you": "Вы", "incoming": "Входящий вызов", "ongoing": "Текущий вызов",
+           "screening": "Фильтрация входящего вызова"},
 }
 
 CATEGORIES = {
@@ -77,6 +84,12 @@ class Entry:
         self.data: dict = {}
         self.fdo = 0
         self.shown = False
+        self.serial = 0
+        self.peek = False
+        self.audible = False
+        self.alerted = 0
+        self.pending: list[str] = []
+        self.spinner = False
 
 
 class Bridge:
@@ -89,14 +102,36 @@ class Bridge:
         self.manager = None
         self.local = None
         self.presence = 0
+        bus = dbus.SessionBus()
         self.notifications = dbus.Interface(
-            dbus.SessionBus().get_object("org.freedesktop.Notifications", "/org/freedesktop/Notifications"),
+            bus.get_object("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                           follow_name_owner_changes=True),
             "org.freedesktop.Notifications")
+        bus.watch_name_owner("org.freedesktop.Notifications", self.on_server)
+        self.server = ""
         self.notifications.connect_to_signal("ActionInvoked", self.on_action)
         self.notifications.connect_to_signal("NotificationClosed", self.on_closed)
         self.notifications.connect_to_signal("NotificationReplied", self.on_replied)
         self.exported = None
         self.players = None
+
+    def on_server(self, owner) -> None:
+        owner = str(owner)
+        if not owner:
+            return
+        previous, self.server = self.server, owner
+        if not previous or owner == previous:
+            return
+        logging.info("notification server restarted")
+        self.by_fdo.clear()
+        for entry in self.entries.values():
+            entry.shown = False
+            entry.fdo = 0
+            entry.audible = False
+            entry.peek = False
+        for entry in list(self.entries.values()):
+            if self.visible(entry):
+                self.show(entry)
 
     def start(self) -> None:
         binder, sm_protocol, rpc_protocol = binder_config()
@@ -211,11 +246,47 @@ class Bridge:
                            and other.data.get("groupKey") == group for other in self.entries.values())
         return True
 
+    def interruptive(self, old: dict, new: dict) -> bool:
+        if "interruptive" in new:
+            return bool(new["interruptive"])
+        if any(old.get(name) != new.get(name) for name in VISUAL):
+            return True
+        finished = new.get("progressMax", 0) and new.get("progress", 0) >= new.get("progressMax", 0)
+        return bool(finished) and old.get("progress") != new.get("progress")
+
+    def alerts(self, entry: Entry, old: dict | None, data: dict) -> None:
+        importance = int(data.get("importance", IMPORTANCE_DEFAULT))
+        fresh = old is None or not entry.shown
+        allowed = (not data.get("resync") and not data.get("media") and not data.get("suspended")
+                   and (fresh or (not data.get("onlyAlertOnce") and self.interruptive(old, data))))
+        entry.audible = allowed and importance >= IMPORTANCE_DEFAULT
+        entry.peek = entry.audible and importance >= IMPORTANCE_HIGH and not data.get("summary")
+        if entry.audible:
+            entry.alerted = int(time.time() * 1000)
+        elif data.get("resync") and int(data.get("lastAlerted", 0)) > 0:
+            entry.alerted = int(data["lastAlerted"])
+
+    def settle_pending(self, entry: Entry, data: dict) -> None:
+        if not entry.pending:
+            return
+        own = {message.get("text", "") for message in data.get("messages") or []
+               if not (message.get("sender") or {}).get("name")}
+        own.update(item.get("text", "") if isinstance(item, dict) else str(item)
+                   for item in data.get("remoteHistory") or [])
+        entry.pending = [text for text in entry.pending if text not in own]
+        entry.spinner = False
+
     def post(self, key: str, data: dict) -> None:
         entry = self.entries.get(key)
+        old = None
         if entry is None:
             entry = Entry(key)
             self.entries[key] = entry
+        else:
+            old = entry.data
+        self.alerts(entry, old, data)
+        self.settle_pending(entry, data)
+        entry.serial += 1
         entry.data = data
         if not data.get("summary"):
             group = data.get("groupKey", "")
@@ -249,16 +320,37 @@ class Bridge:
         path = self.images / name
         return str(path) if path.exists() else ""
 
-    def summary_body(self, data: dict) -> tuple[str, str]:
+    def self_name(self, data: dict) -> str:
+        return (data.get("self") or {}).get("name") or texts()["you"]
+
+    def other_name(self, data: dict) -> str:
+        for message in reversed(data.get("messages") or []):
+            name = (message.get("sender") or {}).get("name", "")
+            if name:
+                return name
+        return ""
+
+    def summary_body(self, data: dict, pending: list[str] | None = None) -> tuple[str, str]:
         messages = data.get("messages") or []
-        if messages:
+        if messages or pending:
+            group = bool(data.get("groupConversation"))
+            title = (data.get("titleBig") or data.get("conversationTitle") or ("" if group else self.other_name(data))
+                     or data.get("title", ""))
+            if pending:
+                return title, f"{self.self_name(data)}: {pending[-1]}"
             last = messages[-1]
             sender = (last.get("sender") or {}).get("name", "")
-            title = data.get("conversationTitle") or sender or data.get("title", "")
-            body = last.get("text", "")
-            if data.get("groupConversation") and sender and data.get("conversationTitle"):
+            body = last.get("text", "") or ""
+            if not sender:
+                body = f"{self.self_name(data)}: {body}"
+            elif group or sender != title:
                 body = f"{sender}: {body}"
             return title, body
+        call = int(data.get("callType", 0) or 0)
+        if call:
+            caller = (data.get("caller") or {}).get("name") or data.get("title", "")
+            default = {1: "incoming", 2: "ongoing", 3: "screening"}.get(call, "")
+            return caller, data.get("text") or (texts()[default] if default else "")
         lines = data.get("lines") or []
         title = data.get("title", "")
         if lines:
@@ -268,39 +360,59 @@ class Bridge:
     def large_image(self, data: dict) -> str:
         messages = data.get("messages") or []
         if messages:
-            if data.get("conversationIcon"):
-                return self.image(data["conversationIcon"])
-            sender = messages[-1].get("sender") or {}
-            if sender.get("icon"):
-                return self.image(sender["icon"])
+            for name in ("conversationIcon", "largeIcon"):
+                if data.get(name):
+                    return self.image(data[name])
+            if data.get("groupConversation"):
+                return ""
+            for message in reversed(messages):
+                sender = message.get("sender") or {}
+                if sender.get("name"):
+                    return self.image(sender.get("icon", ""))
+            return ""
         caller = data.get("caller") or {}
         if caller.get("icon"):
             return self.image(caller["icon"])
+        if data.get("picture") and (data.get("pictureCollapsed") or not data.get("largeIcon")):
+            return self.image(data["picture"])
         return self.image(data.get("largeIcon", ""))
+
+    def buttons(self, data: dict) -> tuple[list[tuple[str, str, str]], str]:
+        labels = texts()
+        found = [action for action in data.get("actions") or [] if not action.get("contextual")]
+        call = bool(data.get("callType"))
+        system = call and any(action.get("priority") for action in found)
+        result: list[tuple[str, str, str]] = []
+        if call and not system:
+            if data.get("canDecline"):
+                result.append((f"a{DECLINE}", labels["decline"], "decline"))
+            elif data.get("canHangUp"):
+                result.append((f"a{HANG_UP}", labels["hang_up"], "decline"))
+        reply_label = ""
+        priorities = [action for action in found if action.get("priority")]
+        for action in found:
+            name = f"a{action.get('index', 0)}"
+            role = ""
+            if action.get("priority"):
+                role = "answer" if action is priorities[-1] and len(priorities) > 1 else "decline"
+            if action.get("reply") and action.get("freeForm", True) and not reply_label:
+                reply_label = action.get("replyLabel") or action.get("title") or labels["reply"]
+                result.append(("inline-reply", action.get("title") or labels["reply"], "reply"))
+                continue
+            result.append((name, action.get("title", ""), role))
+        if call and not system and data.get("canAnswer"):
+            result.append((f"a{ANSWER}", labels["video" if data.get("video") else "answer"], "answer"))
+        return result, reply_label
 
     def show(self, entry: Entry) -> None:
         data = entry.data
-        title, body = self.summary_body(data)
+        title, body = self.summary_body(data, entry.pending)
         actions: list[str] = []
         if data.get("hasContent"):
             actions += ["default", ""]
-        reply_label = ""
-        if data.get("callType"):
-            labels = texts()
-            if data.get("canDecline"):
-                actions += [f"a{DECLINE}", labels["decline"]]
-            if data.get("canHangUp"):
-                actions += [f"a{HANG_UP}", labels["hang_up"]]
-            if data.get("canAnswer"):
-                actions += [f"a{ANSWER}", labels["answer"]]
-        for action in data.get("actions") or []:
-            if action.get("contextual"):
-                continue
-            if action.get("reply") and action.get("freeForm", True) and not reply_label:
-                reply_label = action.get("replyLabel") or action.get("title") or texts()["reply"]
-                actions += ["inline-reply", action.get("title") or texts()["reply"]]
-                continue
-            actions += [f"a{action.get('index', 0)}", action.get("title", "")]
+        buttons, reply_label = self.buttons(data)
+        for name, label, _role in buttons:
+            actions += [name, label]
         importance = int(data.get("importance", 3))
         hints = {
             "desktop-entry": dbus.String("waydroid." + data.get("pkg", "")),
@@ -308,10 +420,12 @@ class Bridge:
             "transient": dbus.Boolean(False),
             "urgency": dbus.Byte(2 if data.get("fullScreen") and data.get("category") in ("call", "alarm")
                                  else (0 if importance <= 2 else 1)),
-            "suppress-sound": dbus.Boolean(importance <= 2 or (entry.shown and data.get("onlyAlertOnce"))),
+            "suppress-sound": dbus.Boolean(not entry.audible),
             "x-kde-display-appname": dbus.String(data.get("app", "")),
         }
-        category = CATEGORIES.get(data.get("category", ""))
+        category = "im.received" if data.get("conversation") else CATEGORIES.get(data.get("category", ""))
+        if category == "im.received" and not data.get("conversation"):
+            category = "x-kernora.android.message"
         if category:
             hints["category"] = dbus.String(category)
         if reply_label:
@@ -322,9 +436,12 @@ class Bridge:
         try:
             fdo = int(self.notifications.Notify(data.get("app", ""), dbus.UInt32(entry.fdo if entry.shown else 0), "",
                                                 title, body, dbus.Array(actions, signature="s"),
-                                                dbus.Dictionary(hints, signature="sv"), dbus.Int32(0)))
+                                                dbus.Dictionary(hints, signature="sv"), dbus.Int32(-1)))
         except dbus.DBusException as error:
-            logging.warning("notify %s: %s", entry.key, error)
+            if error.get_dbus_name() == "org.freedesktop.Notifications.Error.ExcessNotificationGeneration":
+                GLib.timeout_add(1100, self.retry, entry.key, entry.serial)
+            else:
+                logging.warning("notify %s: %s", entry.key, error)
             return
         if entry.fdo and entry.fdo != fdo:
             self.by_fdo.pop(entry.fdo, None)
@@ -333,6 +450,12 @@ class Bridge:
         self.by_fdo[fdo] = entry
         if self.exported:
             self.exported.Changed(dbus.UInt32(fdo))
+
+    def retry(self, key: str, serial: int) -> bool:
+        entry = self.entries.get(key)
+        if entry is not None and entry.serial == serial and not entry.shown and self.visible(entry):
+            self.show(entry)
+        return False
 
     def on_action(self, fdo, action) -> None:
         entry = self.by_fdo.get(int(fdo))
@@ -356,9 +479,23 @@ class Bridge:
             if action.get("reply"):
                 index = int(action.get("index", -1))
                 break
-        self.send(REPLY, entry.key, index, str(text), 0)
+        self.sent(entry, index, str(text), 0)
+
+    def sent(self, entry: Entry, index: int, text: str, choice: int) -> None:
+        self.send(REPLY, entry.key, index, text, choice)
+        if not text.strip():
+            return
+        entry.pending.append(text)
+        entry.spinner = True
+        entry.audible = False
+        entry.peek = False
+        entry.serial += 1
+        if self.visible(entry):
+            self.show(entry)
 
     def on_closed(self, fdo, reason) -> None:
+        if int(reason) == REASON_EXPIRED:
+            return
         entry = self.by_fdo.pop(int(fdo), None)
         if entry is None:
             return
@@ -370,8 +507,21 @@ class Bridge:
     def rich(self, fdo: int) -> str:
         entry = self.by_fdo.get(fdo)
         if entry is None:
+            if fdo > 0 and self.client is not None:
+                GLib.idle_add(self.orphan, fdo)
             return ""
-        return json.dumps({"fdo": fdo, "folder": str(self.images), **entry.data})
+        return json.dumps({**entry.data, "fdo": fdo, "folder": str(self.images), "serial": entry.serial,
+                           "peek": entry.peek, "audible": entry.audible, "alertedAt": entry.alerted,
+                           "pending": entry.pending, "spinner": entry.spinner, "selfName": self.self_name(entry.data),
+                           "roles": {name: role for name, _label, role in self.buttons(entry.data)[0] if role}})
+
+    def orphan(self, fdo: int) -> bool:
+        if fdo not in self.by_fdo:
+            try:
+                self.notifications.CloseNotification(dbus.UInt32(fdo))
+            except dbus.DBusException:
+                pass
+        return False
 
     def command(self, fdo: int, verb: str, index: int, text: str, value: int) -> None:
         entry = self.by_fdo.get(fdo)
@@ -382,7 +532,7 @@ class Bridge:
         elif verb == "action":
             self.send(ACTION, entry.key, index)
         elif verb == "reply":
-            self.send(REPLY, entry.key, index, text, 1 if value else 0)
+            self.sent(entry, index, text, 1 if value else 0)
         elif verb == "dismiss":
             self.send(DISMISS, entry.key)
         elif verb == "snooze":
@@ -429,14 +579,14 @@ class Player(dbus.service.Object):
         self.data: dict = {}
         self.base = 0
         self.received = time.monotonic()
-        self.connection = dbus.bus.BusConnection(dbus.bus.BUS_SESSION)
-        self.name = dbus.service.BusName(f"{PLAYER}.kernora_android_{number}", self.connection)
-        super().__init__(self.connection, "/org/mpris/MediaPlayer2")
+        self.bus = dbus.bus.BusConnection(dbus.bus.BUS_SESSION)
+        self.name = dbus.service.BusName(f"{PLAYER}.kernora_android_{number}", self.bus)
+        super().__init__(self.bus, "/org/mpris/MediaPlayer2")
 
     def release(self) -> None:
         self.remove_from_connection()
         del self.name
-        self.connection.close()
+        self.bus.close()
 
     def update(self, data: dict) -> None:
         old = self.properties()

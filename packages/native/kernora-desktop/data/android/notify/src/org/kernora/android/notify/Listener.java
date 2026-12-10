@@ -63,6 +63,10 @@ public class Listener extends NotificationListenerService {
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn, RankingMap rankingMap) {
+        posted(sbn, rankingMap, false);
+    }
+
+    private void posted(StatusBarNotification sbn, RankingMap rankingMap, boolean resync) {
         if (sbn == null || getPackageName().equals(sbn.getPackageName())) {
             return;
         }
@@ -72,7 +76,7 @@ public class Listener extends NotificationListenerService {
         }
         final Ranking current = ranking;
         worker.post(() -> {
-            link.post(sbn, current);
+            link.post(sbn, current, resync);
             media.track(sbn);
         });
     }
@@ -110,7 +114,7 @@ public class Listener extends NotificationListenerService {
                 return;
             }
             for (StatusBarNotification sbn : active) {
-                onNotificationPosted(sbn, rankings);
+                posted(sbn, rankings, true);
             }
         });
     }

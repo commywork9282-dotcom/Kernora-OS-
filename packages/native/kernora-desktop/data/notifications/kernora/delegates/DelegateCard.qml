@@ -11,6 +11,7 @@ import QtQuick.Layouts
 import org.kde.notificationmanager as NotificationManager
 
 import org.kernora.m3
+import org.kernora.ui
 
 import "../components" as Components
 import "../global"
@@ -30,6 +31,21 @@ BaseDelegate {
     cardMenuOpen: guts.shown
 
     readonly property bool conversation: modelInterface.conversation
+    readonly property var android: modelInterface.androidData
+    readonly property bool androidChat: !!android && (modelInterface.androidMessages.length > 0 || (android.pending || []).length > 0)
+    readonly property bool androidPicture: !!android && !!android.picture && !androidChat
+    readonly property bool androidProgress: !!android && !androidChat
+                                            && ((android.progressMax || 0) > 0 || !!android.progressIndeterminate)
+    readonly property real androidProgressValue: androidProgress && (android.progressMax || 0) > 0
+                                                 ? Math.max(0, Math.min(1, (android.progress || 0) / android.progressMax)) : 0
+    readonly property bool callStyle: {
+        const roles = android ? (android.roles || {}) : {};
+        return Object.keys(roles).some(name => roles[name] === "answer" || roles[name] === "decline");
+    }
+    readonly property bool pills: emphasized || callStyle
+    readonly property bool barRunning: jobRunning || androidProgress
+    readonly property bool barIndeterminate: jobRunning ? jobIndeterminate : androidProgress && !!android.progressIndeterminate
+    readonly property real barValue: jobRunning ? modelInterface.percentage / 100 : androidProgressValue
     readonly property bool timer: modelInterface.timerState !== ""
     readonly property bool emphasized: modelInterface.colorized && hasActions
     readonly property bool isJob: modelInterface.notificationType === NotificationManager.Notifications.JobType
@@ -85,19 +101,22 @@ BaseDelegate {
     readonly property bool hasActions: isJob ? (jobButtons || []).length > 0
                                              : !hasUrls && ((modelInterface.actionNames || []).length > 0 || modelInterface.hasReplyAction)
 
-    readonly property bool expandable: hasTitle || (hasText && (collapsedText.truncated || jobRunning)) || (hasActions && !headsUp)
+    readonly property bool expandable: hasTitle || (hasText && (collapsedText.truncated || barRunning)) || (hasActions && !headsUp)
+                                       || androidPicture || (androidChat && messages.implicitHeight > 20)
     readonly property bool effectiveExpanded: expanded && expandable && !single
-    readonly property bool secondLine: hasText || hasFooter || jobRunning
+    readonly property bool secondLine: hasText || hasFooter || barRunning
     readonly property bool showActions: hasActions && !single && (headsUp || effectiveExpanded || emphasized)
     readonly property real fullOpacity: single ? 0 : 1
 
-    readonly property real baseHeight: jobRunning ? 37 : 40
-    readonly property real expandedTextBottom: hasText ? bodyBox.y + bodyBox.height
-                                                       : hasTitle && !conversation ? summary.y + summary.height : 16
-    readonly property real expandedContentBottom: jobRunning ? expandedTextBottom + 23 : expandedTextBottom
+    readonly property real baseHeight: barRunning ? 37 : 40
+    readonly property real titleBottom: hasTitle && !conversation ? summary.y + summary.height : 16
+    readonly property real expandedTextBottom: androidChat ? messages.y + messages.height
+                                              : hasText ? bodyBox.y + bodyBox.height : titleBottom
+    readonly property real expandedBarBottom: jobRunning || (androidProgress && !hasText) ? expandedTextBottom + 23 : expandedTextBottom
+    readonly property real expandedContentBottom: androidPicture ? bigPicture.y + bigPicture.height : expandedBarBottom
     readonly property real contentBottom: effectiveExpanded ? expandedContentBottom : (hasText ? 44 : 20)
     readonly property real footerY: contentBottom + 12
-    readonly property real actionsY: emphasized ? (effectiveExpanded ? expandedContentBottom + 12 : 50)
+    readonly property real actionsY: pills ? (effectiveExpanded ? expandedContentBottom + 12 : 50)
                                                 : effectiveExpanded ? expandedContentBottom : baseHeight - 4
 
     body: bodyLabel
@@ -113,7 +132,7 @@ BaseDelegate {
             return 20;
         }
         if (showActions) {
-            return actionsY + actions.implicitHeight - (emphasized ? 3 : 10);
+            return actionsY + actions.implicitHeight - (pills ? 3 : 10);
         }
         if (hasFooter) {
             return footerY + footerLoader.height;
@@ -176,7 +195,7 @@ BaseDelegate {
     }
 
     Loader {
-        active: card.conversation && card.showIcon
+        active: card.conversation && (card.showIcon || card.androidChat)
         visible: active
         sourceComponent: Components.ConversationIcon {
             modelInterface: card.modelInterface
@@ -186,7 +205,7 @@ BaseDelegate {
     Components.TopLine {
         id: collapsedTop
         x: 56
-        y: !card.secondLine ? 10 : card.jobRunning ? 3 : card.timer ? 0 : 1
+        y: !card.secondLine ? 10 : card.barRunning ? 3 : card.timer ? 0 : 1
         width: card.width - 56 - (card.hasImage ? 100 : card.expandable ? 44 : 0)
         opacity: card.effectiveExpanded ? 0 : card.fullOpacity
         visible: opacity > 0
@@ -201,7 +220,7 @@ BaseDelegate {
         y: 20
         width: card.width - 56 - (card.hasImage ? 100 : 0)
         height: 20
-        opacity: card.effectiveExpanded || card.jobRunning ? 0 : card.fullOpacity
+        opacity: card.effectiveExpanded || card.barRunning ? 0 : card.fullOpacity
         visible: card.hasText && opacity > 0
         MorphFade on opacity {}
         role: "bodyMedium"
@@ -220,11 +239,11 @@ BaseDelegate {
         y: 23
         width: card.width - 56 - (card.hasImage ? 100 : 0)
         height: 20
-        opacity: card.jobRunning && !card.effectiveExpanded ? card.fullOpacity : 0
+        opacity: card.barRunning && !card.effectiveExpanded ? card.fullOpacity : 0
         visible: opacity > 0
         MorphFade on opacity {}
-        value: card.modelInterface.percentage / 100
-        indeterminate: card.jobIndeterminate
+        value: card.barValue
+        indeterminate: card.barIndeterminate
         trackColor: Qt.alpha(card.modelInterface.contentColor, 0.26)
     }
 
@@ -236,8 +255,8 @@ BaseDelegate {
         opacity: card.effectiveExpanded ? 1 : 0
         visible: opacity > 0
         MorphFade on opacity {}
-        header: !card.conversation
-        withApp: card.conversation
+        header: !card.conversation || card.androidChat
+        withApp: card.conversation && !card.androidChat
         modelInterface: card.modelInterface
         title: summary.text
     }
@@ -249,7 +268,7 @@ BaseDelegate {
         width: card.width - 56 - (card.hasImage ? 100 : 0)
         maximumLineCount: 2
         opacity: card.effectiveExpanded ? 1 : 0
-        visible: opacity > 0 && text !== "" && !card.conversation
+        visible: opacity > 0 && text !== "" && (!card.conversation || card.androidChat)
         MorphFade on opacity {}
         modelInterface: card.modelInterface
     }
@@ -257,13 +276,14 @@ BaseDelegate {
     Item {
         id: bodyBox
         x: 56
-        y: card.hasTitle && !card.conversation ? summary.y + summary.implicitHeight + (card.timer ? 0 : 8) : 22
+        y: (card.hasTitle && !card.conversation ? summary.y + summary.implicitHeight + (card.timer ? 0 : 8) : 22)
+           + (card.androidProgress ? 23 : 0)
         width: card.width - 56
         height: card.modelInterface.maximumLineCount > 0
                 ? Math.min(bodyLabel.implicitHeight, 20 * card.modelInterface.maximumLineCount)
                 : bodyLabel.implicitHeight
         clip: true
-        opacity: card.effectiveExpanded ? 1 : 0
+        opacity: card.effectiveExpanded && !card.androidChat ? 1 : 0
         visible: opacity > 0 && card.hasText
         MorphFade on opacity {}
 
@@ -277,16 +297,51 @@ BaseDelegate {
         }
     }
 
+    Components.AndroidMessages {
+        id: messages
+        x: 0
+        y: (summary.visible ? summary.y + summary.implicitHeight : 22) + (leadHidden ? 2 : 16)
+        width: card.width
+        opacity: card.androidChat && card.effectiveExpanded ? 1 : 0
+        visible: card.androidChat && opacity > 0
+        MorphFade on opacity {}
+        modelInterface: card.modelInterface
+    }
+
+    RoundedClip {
+        id: bigPicture
+        x: 56
+        y: card.expandedBarBottom + 13
+        width: card.width - 56
+        height: card.androidPicture ? Math.min(284, Math.round(width * aspect)) : 0
+        readonly property real aspect: pictureImage.status === Image.Ready && pictureImage.implicitWidth > 0
+                                       ? pictureImage.implicitHeight / pictureImage.implicitWidth : 9 / 16
+        radius: 16
+        opacity: card.androidPicture && card.effectiveExpanded ? 1 : 0
+        visible: card.androidPicture && opacity > 0
+        MorphFade on opacity {}
+
+        Image {
+            id: pictureImage
+            anchors.fill: parent
+            source: card.androidPicture ? card.modelInterface.androidImage(card.android.picture) : ""
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            smooth: true
+            mipmap: true
+        }
+    }
+
     Components.ProgressLine {
         x: 56
-        y: card.expandedTextBottom + 8
+        y: card.androidProgress ? card.titleBottom + 8 : card.expandedTextBottom + 8
         width: card.width - 56
         height: 15
-        opacity: card.jobRunning && card.effectiveExpanded ? 1 : 0
+        opacity: card.barRunning && card.effectiveExpanded ? 1 : 0
         visible: opacity > 0
         MorphFade on opacity {}
-        value: card.modelInterface.percentage / 100
-        indeterminate: card.jobIndeterminate
+        value: card.barValue
+        indeterminate: card.barIndeterminate
         trackColor: Qt.alpha(card.modelInterface.contentColor, 0.26)
     }
 
@@ -296,6 +351,7 @@ BaseDelegate {
         y: -4
         modelInterface: card.modelInterface
         suppressed: card.conversation || (card.showIcon && badge.showsPicture)
+                    || (card.androidPicture && card.effectiveExpanded && !!card.android.largeIconBigSet && !card.android.largeIconBig)
         opacity: card.fullOpacity
         MorphFade on opacity {}
     }
@@ -387,7 +443,7 @@ BaseDelegate {
         width: card.width + 32
         indent: 56
         replyInset: 16
-        emphasized: card.emphasized
+        emphasized: card.pills
         jobButtons: card.jobButtons
         opacity: card.showActions ? 1 : 0
         visible: opacity > 0

@@ -9,6 +9,7 @@ import QtQuick
 
 import org.kde.kirigami as Kirigami
 import org.kde.notificationmanager as NotificationManager
+import org.kde.plasma.workspace.dbus as DBus
 
 import org.kernora.m3
 
@@ -43,7 +44,15 @@ QtObject {
     property var icon
     property string iconName
     property string category
-    readonly property bool conversation: category === "im" || category.startsWith("im.")
+    property var notificationId: 0
+    readonly property bool android: desktopEntry.startsWith("waydroid.")
+    property var androidData: null
+    property real androidDataId: 0
+    property bool androidReady: !android
+    readonly property var androidMessages: androidData ? (androidData.messages || []) : []
+    readonly property bool conversation: androidData ? androidMessages.length > 0 || (androidData.pending || []).length > 0
+                                                       || (androidData.callType || 0) > 0
+                                                     : category === "im" || category.startsWith("im.")
         || (hasReplyAction && !!icon && (typeof icon !== "string" || icon.startsWith("/") || icon.startsWith("file:")))
     readonly property string timerState: category.startsWith("x-kernora.timer.") ? category.slice(16) : ""
     readonly property bool colorized: timerState === "expired"
@@ -108,7 +117,8 @@ QtObject {
     }
 
     function refreshAlerted() {
-        const at = alertTime instanceof Date && !isNaN(alertTime.getTime()) ? alertTime.getTime() : 0;
+        const at = androidData ? Number(androidData.alertedAt || 0)
+                               : alertTime instanceof Date && !isNaN(alertTime.getTime()) ? alertTime.getTime() : 0;
         const left = at > 0 && timerState === "" && notificationType !== NotificationManager.Notifications.JobType ? at + 30000 - Date.now() : 0;
         alertedRecently = left > 0;
         if (left > 0) {
@@ -120,6 +130,7 @@ QtObject {
     }
 
     onAlertTimeChanged: refreshAlerted()
+    onAndroidDataChanged: refreshAlerted()
     onTimerStateChanged: refreshAlerted()
     onNotificationTypeChanged: refreshAlerted()
 
@@ -170,6 +181,98 @@ QtObject {
     signal openUrl(string url)
     signal fileActionInvoked(QtObject action)
     signal forceActiveFocusRequested
+
+    signal androidLoaded
+
+    function refreshAndroid() {
+        const id = Number(notificationId) || 0;
+        if (!android || id <= 0) {
+            return;
+        }
+        const reply = DBus.SessionBus.asyncCall({
+            service: "org.kernora.AndroidNotify",
+            path: "/org/kernora/AndroidNotify",
+            iface: "org.kernora.AndroidNotify",
+            member: "Rich",
+            arguments: [new DBus.uint32(id)],
+            signature: "(u)"
+        });
+        reply.finished.connect(() => {
+            if (!root || (Number(root.notificationId) || 0) !== id) {
+                return;
+            }
+            let data = null;
+            if (!reply.isError) {
+                const value = reply.value;
+                const text = String(value !== null && typeof value === "object" ? value.value : value);
+                try {
+                    data = text ? JSON.parse(text) : null;
+                } catch (error) {
+                    data = null;
+                }
+            }
+            if (data || root.androidDataId !== id) {
+                root.androidData = data;
+                root.androidDataId = id;
+            }
+            root.androidReady = true;
+            root.androidLoaded();
+        });
+    }
+
+    function androidImage(name: string): string {
+        return name && androidData && androidData.folder ? "file://" + androidData.folder + "/" + name : "";
+    }
+
+    function androidCommand(verb: string, index: int, text: string, value: real) {
+        const id = Number(notificationId) || 0;
+        if (!android || id <= 0) {
+            return;
+        }
+        DBus.SessionBus.asyncCall({
+            service: "org.kernora.AndroidNotify",
+            path: "/org/kernora/AndroidNotify",
+            iface: "org.kernora.AndroidNotify",
+            member: "Command",
+            arguments: [new DBus.uint32(id), new DBus.string(verb), new DBus.int32(index), new DBus.string(text), new DBus.int64(value)],
+            signature: "(usisx)"
+        });
+    }
+
+    property Connections replySent: Connections {
+        target: root
+        function onReplied() {
+            Qt.callLater(() => root.replying = false);
+        }
+    }
+
+    property Timer androidRefresh: Timer {
+        interval: 0
+        onTriggered: root.refreshAndroid()
+    }
+
+    onNotificationIdChanged: {
+        if (androidData && androidDataId !== (Number(notificationId) || 0)) {
+            androidData = null;
+        }
+        androidRefresh.restart();
+    }
+    onDesktopEntryChanged: androidRefresh.restart()
+    onTimeChanged: {
+        if (android) {
+            androidRefresh.restart();
+        }
+    }
+    onSummaryChanged: {
+        if (android) {
+            androidRefresh.restart();
+        }
+    }
+    onBodyChanged: {
+        if (android) {
+            androidRefresh.restart();
+        }
+    }
 
     signal suspendJobClicked
     signal resumeJobClicked

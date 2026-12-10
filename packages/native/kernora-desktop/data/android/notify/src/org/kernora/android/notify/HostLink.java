@@ -125,7 +125,7 @@ final class HostLink {
         }
     }
 
-    void post(StatusBarNotification sbn, Ranking ranking) {
+    void post(StatusBarNotification sbn, Ranking ranking, boolean resync) {
         if (host == null) {
             return;
         }
@@ -134,6 +134,9 @@ final class HostLink {
         try {
             Images.Batch batch = images.batch();
             json = Codec.encode(listener, sbn, ranking, batch);
+            if (resync) {
+                json.put("resync", true);
+            }
             fresh = batch.fresh();
         } catch (Exception e) {
             Log.w(Listener.TAG, "encode " + sbn.getKey(), e);

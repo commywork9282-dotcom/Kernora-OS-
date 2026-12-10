@@ -21,6 +21,10 @@ Item {
     readonly property color pillOutline: M3.dark ? M3.neutral2_400 : M3.neutral2_300
 
     property var jobButtons: null
+    readonly property var roles: modelInterface && modelInterface.androidData ? (modelInterface.androidData.roles || ({})) : ({})
+    readonly property color declineColor: M3.dark ? "#e66a5e" : "#d93025"
+    readonly property color answerColor: M3.dark ? "#5dba80" : "#1d873b"
+    readonly property color callInk: M3.dark ? Qt.rgba(0, 0, 0, 0.87) : "white"
 
     readonly property var buttons: {
         if (jobButtons) {
@@ -191,39 +195,59 @@ Item {
                 Keys.onSpacePressed: pill.trigger()
                 Keys.onReturnPressed: pill.trigger()
 
+                readonly property string callRole: actionContainer.roles[modelData.actionName] || ""
+                readonly property bool filled: callRole === "answer" || callRole === "decline"
+                readonly property color ink: filled ? actionContainer.callInk : actionContainer.pillInk
+
                 function trigger() {
+                    if (modelData.actionName === "inline-reply") {
+                        actionContainer.beginReply();
+                        return;
+                    }
                     actionContainer.modelInterface.actionInvoked(modelData.actionName);
                 }
 
                 Rectangle {
                     anchors.fill: parent
                     radius: height / 2
-                    color: "transparent"
-                    border.width: 1
+                    color: pill.callRole === "answer" ? actionContainer.answerColor
+                         : pill.callRole === "decline" ? actionContainer.declineColor : "transparent"
+                    border.width: pill.filled ? 0 : 1
                     border.color: actionContainer.pillOutline
                 }
 
                 MStateLayer {
                     radius: height / 2
-                    color: actionContainer.pillInk
+                    color: pill.ink
                     hovered: pillMouse.containsMouse
                     pressed: pillMouse.pressed
                     focused: pill.activeFocus
                     pressPoint: Qt.point(pillMouse.mouseX, pillMouse.mouseY)
                 }
 
-                MText {
-                    id: pillLabel
-                    anchors {
-                        fill: parent
-                        leftMargin: 16
-                        rightMargin: 16
+                Row {
+                    anchors.centerIn: parent
+                    width: Math.min(implicitWidth, pill.width - 32)
+                    spacing: 8
+
+                    CallGlyph {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: pill.filled
+                        answer: pill.callRole === "answer"
+                        color: pill.ink
                     }
-                    role: "bodyMedium"
-                    color: actionContainer.pillInk
-                    horizontalAlignment: Text.AlignHCenter
-                    maximumLineCount: 1
-                    text: pill.modelData.label
+
+                    MText {
+                        id: pillLabel
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, pill.width - 32 - (pill.filled ? 28 : 0))
+                        role: "bodyMedium"
+                        color: pill.ink
+                        horizontalAlignment: Text.AlignHCenter
+                        maximumLineCount: 1
+                        elide: Text.ElideRight
+                        text: pill.modelData.label
+                    }
                 }
 
                 MouseArea {
