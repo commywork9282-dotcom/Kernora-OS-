@@ -1637,9 +1637,11 @@ grep -Fq '"kernora-bar-notifications"' "$package_root/tools/symbols_map.py" \
   && grep -Fq 'msgid "Time and Date"' "$package_root/data/shell/po/plasma_applet_org.kernora.datetime.ru.po" \
   && grep -Fq 'entry name="panelShape"' "$package_root/data/shell/launcher/contents/config/main.xml" \
   && grep -Fq 'square: Plasmoid.configuration.buttonShape !== "round"' "$package_root/data/shell/launcher/contents/ui/main.qml" \
-  && grep -Fq 'anchors.topMargin: underStatusBar ? 20 : 0' "$data_root/folderview/FolderView.qml" \
-  && grep -Fq 'root.availableScreenRect.y > 0' "$data_root/folderview/FolderView.qml" \
   || fail "the status bar does not look like Googlebook"
+grep -Fq 'return main.homeCellWidth;' "$data_root/folderview/FolderView.qml" \
+  && grep -Fq 'return main.homeCellHeight;' "$data_root/folderview/FolderView.qml" \
+  && grep -Fq 'Math.floor(homeRect.height / iconCellHeight)' "$data_root/folderview/FolderView.qml" \
+  || fail "home icons and widgets do not share one grid like Pixel"
 grep -Fq 'readonly property string itemUrl: model.blank ? "" : String(model.url)' "$data_root/folderview/FolderView.qml" \
   && grep -Fq 'launcherHelper.connectSource("/usr/bin/kernora-appgroup drop "' "$data_root/folderview/FolderView.qml" \
   && grep -Fq 'if (row !== -1 && main.groupDrop(gridView.itemAt(dropPos.x, dropPos.y), event.mimeData)) {' "$data_root/folderview/FolderView.qml" \

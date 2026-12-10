@@ -737,8 +737,11 @@ FocusScope {
     }
 
     readonly property rect homeRect: root.availableScreenRect ? root.availableScreenRect : Qt.rect(0, 0, 0, 0)
-    readonly property int homeColumns: Math.max(4, Math.round(homeRect.width / 144))
-    readonly property int homeRows: Math.max(4, Math.round(homeRect.height / 100))
+    readonly property real iconCellWidth: Math.max(gridView.iconSize + 2 * Kirigami.Units.gridUnit + 2 * Kirigami.Units.smallSpacing,
+                                                  Kirigami.Units.iconSizes.small * ((Plasmoid.configuration.labelWidth * 2) + 4) + Kirigami.Units.gridUnit / 2)
+    readonly property real iconCellHeight: gridView.iconSize + Kirigami.Units.gridUnit + Kirigami.Units.smallSpacing * 3
+    readonly property int homeColumns: Math.max(4, Math.min(Math.round(homeRect.width / 144), Math.floor(homeRect.width / iconCellWidth)))
+    readonly property int homeRows: Math.max(4, Math.min(Math.round(homeRect.height / 100), Math.floor(homeRect.height / iconCellHeight)))
     readonly property real homeCellWidth: homeRect.width > 0 ? Math.floor(homeRect.width / homeColumns) : 144
     readonly property real homeCellHeight: homeRect.height > 0 ? Math.floor(homeRect.height / homeRows) : 100
     readonly property int homeGap: 8
@@ -899,6 +902,111 @@ FocusScope {
     onHomeCellHeightChanged: widgetTidy.restart()
 
     property bool homeSteady: false
+
+    KernoraSystem.ConfigEntry {
+        id: oneGrid
+        file: "kernorarc"
+        group: "Home"
+        key: "oneGrid"
+        defaultValue: false
+    }
+
+    property var gridLegacy: null
+
+    function readGridLegacy(): var {
+        const data = Plasmoid.configuration.positions;
+        const text = Array.isArray(data) ? data.join(",") : String(data || "");
+        if (text.length === 0) {
+            return null;
+        }
+        try {
+            return JSON.parse(text);
+        } catch (error) {
+            return null;
+        }
+    }
+
+    function migrateGrid(): void {
+        if (oneGrid.value === true || String(oneGrid.value) === "true" || !main.homeView || !main.homeSteady
+                || dir.status !== Folder.FolderModel.Ready || positioner.rowCount() === 0 || main.homeCellWidth <= 0) {
+            return;
+        }
+        oneGrid.value = true;
+        const legacy = main.gridLegacy;
+        main.gridLegacy = null;
+        const screen = Plasmoid.containment.screenGeometry;
+        const entry = legacy ? legacy[Math.round(screen.width) + "x" + Math.round(screen.height)] : null;
+        if (!Array.isArray(entry) || entry.length < 5 || gridView.flow !== GridView.FlowLeftToRight
+                || gridView.effectiveLayoutDirection === Qt.RightToLeft || sortMode !== -1) {
+            return;
+        }
+        const columns = main.homeColumns;
+        const rows = main.homeRows;
+        const oldColumns = Number(entry[1]);
+        const oldHeight = main.homeRect.height - 20;
+        const oldIcon = gridView.iconSize + Kirigami.Units.gridUnit * Plasmoid.configuration.textLines + Kirigami.Units.smallSpacing * 3;
+        const oldRows = Math.max(1, Math.floor(oldHeight / oldIcon));
+        const oldCellWidth = oldColumns > 0 ? Math.floor(main.homeRect.width / oldColumns) : main.homeCellWidth;
+        const oldCellHeight = oldIcon + Math.floor((oldHeight - oldRows * oldIcon) / oldRows);
+        const taken = new Set();
+        const wanted = [];
+        for (let i = 2; i + 2 < entry.length; i += 3) {
+            const from = positioner.indexForUrl(String(entry[i]));
+            if (from < 0) {
+                continue;
+            }
+            const x = (Number(entry[i + 2]) + 0.5) * oldCellWidth;
+            const y = 20 + (Number(entry[i + 1]) + 0.5) * oldCellHeight;
+            const column = Math.max(0, Math.min(columns - 1, Math.floor(x / main.homeCellWidth)));
+            const row = Math.max(0, Math.min(rows - 1, Math.floor(y / main.homeCellHeight)));
+            let best = -1;
+            let distance = Infinity;
+            for (let r = 0; r < rows; ++r) {
+                for (let c = 0; c < columns; ++c) {
+                    const index = r * columns + c;
+                    const d = Math.abs(r - row) + Math.abs(c - column);
+                    if (!taken.has(index) && d < distance) {
+                        best = index;
+                        distance = d;
+                    }
+                }
+            }
+            if (best < 0) {
+                continue;
+            }
+            taken.add(best);
+            wanted.push({ url: String(entry[i]), to: best });
+        }
+        if (wanted.length === 0) {
+            return;
+        }
+        const park = Math.max(positioner.rowCount(), rows * columns) + columns;
+        const first = [];
+        wanted.forEach((place, k) => first.push(positioner.indexForUrl(place.url), park + k));
+        positioner.move(first);
+        const second = [];
+        wanted.forEach(place => {
+            const from = positioner.indexForUrl(place.url);
+            if (from >= 0 && from !== place.to) {
+                second.push(from, place.to);
+            }
+        });
+        if (second.length > 0) {
+            positioner.move(second);
+        }
+        dir.clearSelection();
+        iconLayout.remember();
+        gridView.forceLayout();
+    }
+
+    onHomeSteadyChanged: Qt.callLater(main.migrateGrid)
+
+    Connections {
+        target: dir
+        function onListingCompleted() {
+            Qt.callLater(main.migrateGrid);
+        }
+    }
 
     onHomeRectChanged: {
         main.homeSteady = false;
@@ -2540,11 +2648,7 @@ FocusScope {
         FocusScope {
             id: scrollArea
 
-            readonly property bool underStatusBar: root.isContainment && main.isRootView
-                && !!root.availableScreenRect && root.availableScreenRect.y > 0
-
             anchors.fill: parent
-            anchors.topMargin: underStatusBar ? 20 : 0
 
             focus: true
 
@@ -2631,6 +2735,9 @@ FocusScope {
                 }
 
                 cellWidth: {
+                    if (main.homeView && !root.useListViewMode && main.homeRect.width > 0) {
+                        return main.homeCellWidth;
+                    }
                     if (root.useListViewMode) {
                         return gridView.width - (verticalScrollBar.visible ? verticalScrollBar.width : 0);
                     } else {
@@ -2646,6 +2753,9 @@ FocusScope {
                 }
 
                 cellHeight: {
+                    if (main.homeView && !root.useListViewMode && main.homeRect.height > 0) {
+                        return main.homeCellHeight;
+                    }
                     if (root.useListViewMode) {
                         return Math.ceil((Math.max(Kirigami.Units.iconSizes.sizeForLabels, iconSize)
                             + Math.max(highlightItemSvg.margins.top + highlightItemSvg.margins.bottom,
@@ -2690,6 +2800,14 @@ FocusScope {
                     width: gridView.cellWidth
                     height: gridView.cellHeight
                     Accessible.name: homeDots.label(homeDots.entryOf(itemUrl), name)
+
+                    Binding {
+                        target: cell.label
+                        property: "maximumLineCount"
+                        value: 1
+                        when: main.homeView && cell.label !== null
+                        restoreMode: Binding.RestoreBindingOrValue
+                    }
 
                     onItemUrlChanged: cell.readGroup()
                     onItemIconChanged: cell.readGroup()
@@ -3387,6 +3505,9 @@ FocusScope {
         }
         if (main.homeView) {
             widgetTidy.restart();
+        }
+        if (oneGrid.value !== true && String(oneGrid.value) !== "true") {
+            main.gridLegacy = main.readGridLegacy();
         }
     }
 }
