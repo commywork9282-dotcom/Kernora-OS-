@@ -51,10 +51,22 @@ FocusScope {
         id: homeDots
     }
 
+    property Item launchedIcon: null
+
     function prepareLaunch(url: var, icon: Item): void {
         if (!KernoraSystem.AppGroups.group(String(url)).file) {
             launchHint.prepare("", url, icon);
+            if (launchHint.appId("", url).length > 0 && icon && icon.visible && M3.motionScale > 0) {
+                main.launchedIcon = icon;
+                launchDotTimer.restart();
+            }
         }
+    }
+
+    Timer {
+        id: launchDotTimer
+        interval: Math.max(1, Math.round(500 * M3.motionScale))
+        onTriggered: main.launchedIcon = null
     }
 
     property alias view: gridView
@@ -2366,7 +2378,7 @@ FocusScope {
                         dotted: cell.dotted
                         accept: cell.groupItem && groupCreate.placed === cell ? groupCreate.grow : 0
                         suppressed: main.liftedItem === cell || (iconMenu.shown && main.frameItem === cell)
-                                    || (dir.dragging && cell.selected)
+                                    || (dir.dragging && cell.selected) || main.launchedIcon === cell.iconArea
                     }
                 }
 
