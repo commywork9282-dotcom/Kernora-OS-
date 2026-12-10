@@ -189,8 +189,7 @@ SettingsPage {
             onToggled: on => page.set("notificationSoundsInhibited", !on)
         }
         ListItem {
-            title: i18n("Badges on app icons")
-            subtitle: i18n("Count unread notifications on the taskbar")
+            title: i18n("Notification dot on app icon")
             icon: "notification-active"
             iconStyle: "plain"
             checkable: true

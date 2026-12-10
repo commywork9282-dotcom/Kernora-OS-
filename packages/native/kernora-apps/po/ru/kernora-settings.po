@@ -2910,12 +2910,8 @@ msgid "Notification sounds"
 msgstr "Звуки уведомлений"
 
 #: apps/settings/qml/pages/NotificationsPage.qml:188
-msgid "Badges on app icons"
-msgstr "Счётчики на значках приложений"
-
-#: apps/settings/qml/pages/NotificationsPage.qml:189
-msgid "Count unread notifications on the taskbar"
-msgstr "Число непрочитанных уведомлений на панели задач"
+msgid "Notification dot on app icon"
+msgstr "Значок уведомления на значке приложения"
 
 #: apps/settings/qml/pages/NotificationsPage.qml:203
 msgid "Choose which apps may show notifications"

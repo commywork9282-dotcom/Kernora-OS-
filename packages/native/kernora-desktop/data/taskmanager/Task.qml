@@ -603,9 +603,8 @@ PlasmaCore.ToolTipArea {
                  - adjustMargin(false, parent.height, taskFrame.margins.bottom))
 
         asynchronous: true
-        active: height >= Kirigami.Units.iconSizes.small
-                && task.smartLauncherItem && task.smartLauncherItem.countVisible
-        source: "TaskBadgeOverlay.qml"
+        active: height >= Kirigami.Units.iconSizes.small && !task.inPopup && task.appId !== ""
+        source: "TaskDotOverlay.qml"
 
         function adjustMargin(isVertical: bool, size: real, margin: real): real {
             if (!size) {

@@ -151,6 +151,7 @@ data/systemmonitor/main.qml usr/share/plasma/plasmoids/org.kde.plasma.systemmoni
 data/systemmonitor/main.xml usr/share/plasma/plasmoids/org.kde.plasma.systemmonitor/contents/config
 data/taskmanager/KernoraWindowThumbnail.qml usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui
 data/taskmanager/TaskHoverHint.qml usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui
+data/taskmanager/TaskDotOverlay.qml usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui
 data/taskmanager/ManageWindows.qml usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui
 generated/plymouth/kernora usr/share/plymouth/themes
 data/plymouth/plymouthd.defaults usr/share/plymouth

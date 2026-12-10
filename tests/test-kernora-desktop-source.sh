@@ -2563,6 +2563,15 @@ grep -Fq 'sourceComponent: TaskHoverHint' "$package_root/data/taskmanager/Task.q
   && grep -Fq 'color: M3.surfaceContainer' "$package_root/data/taskmanager/TaskHoverHint.qml" \
   && grep -Fxq 'data/taskmanager/TaskHoverHint.qml usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui' "$package_root/debian/kernora-desktop.install" \
   || fail "hovering a taskbar icon still opens the KDE card instead of the Android 17 name hint"
+grep -Fq 'source: "TaskDotOverlay.qml"' "$package_root/data/taskmanager/Task.qml" \
+  && ! grep -Fq 'TaskBadgeOverlay' "$package_root/data/taskmanager/Task.qml" \
+  && grep -Fq 'Math.round(0.228 * iconSize)' "$package_root/data/taskmanager/TaskDotOverlay.qml" \
+  && grep -Fq 'color: M3.dark ? M3.accent3_100 : M3.accent3_200' "$package_root/data/taskmanager/TaskDotOverlay.qml" \
+  && grep -Fq 'easing.type: Easing.InOutSine' "$package_root/data/taskmanager/TaskDotOverlay.qml" \
+  && grep -Fq 'NotificationManager.Settings.ShowBadges' "$package_root/data/taskmanager/TaskDotOverlay.qml" \
+  && grep -Fxq 'data/taskmanager/TaskDotOverlay.qml usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui' "$package_root/debian/kernora-desktop.install" \
+  && grep -Fxq 'Files: data/taskmanager/TaskDotOverlay.qml' "$package_root/debian/copyright" \
+  || fail "taskbar icons still show KDE number badges instead of the Pixel notification dot"
 grep -Fq 'i18nd("kernora-ui", "Remove from taskbar")' "$package_root/data/taskmanager/ContextMenu.qml" \
   && grep -Fq 'i18nd("kernora-ui", "Manage Windows")' "$package_root/data/taskmanager/ContextMenu.qml" \
   && grep -Fq 'popup.openShortcuts(proxy, anchor, systemItems(), deepItems())' "$package_root/data/taskmanager/ContextMenu.qml" \

@@ -253,6 +253,14 @@ Comment: The Manage windows card, its sizes, placement and animations are
  ported from Launcher3 ManageWindowsTaskbarShortcut and WM Shell
  ManageWindowsViewContainer.
 
+Files: data/taskmanager/TaskDotOverlay.qml
+Copyright: 2017 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The notification dot on taskbar icons, its size, place on the icon
+ shape, colour, shadow and scale animation are ported from Launcher3
+ (DotRenderer, ShadowGenerator and BubbleTextView).
+
 Files: data/folderview/SpringLoaded.qml
 Copyright: 2021-2026 The Android Open Source Project
            2026 Kernora Developers
