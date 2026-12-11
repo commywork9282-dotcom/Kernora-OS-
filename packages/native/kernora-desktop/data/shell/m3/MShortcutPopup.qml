@@ -17,8 +17,8 @@ Item {
     readonly property real itemWidth: 216
     readonly property real itemHeight: 52
     readonly property real gap: 2
-    readonly property real outerRadius: 28
-    readonly property real innerRadius: 4
+    readonly property real outerRadius: 24
+    readonly property real innerRadius: 0
     readonly property real arrowWidth: 12
     readonly property real arrowHeight: 10
     readonly property real arrowCenter: 26
@@ -430,6 +430,7 @@ Item {
                             readonly property real topRadius: first ? root.outerRadius : root.innerRadius
                             readonly property real bottomRadius: last ? root.outerRadius : root.innerRadius
                             readonly property bool deep: !!modelData.deep
+                            readonly property real textStart: deep ? 54 : 44
 
                             y: index * root.itemHeight
                             width: root.menuWidth
@@ -496,8 +497,8 @@ Item {
                                 }
 
                                 MText {
-                                    x: root.rtl ? 14 : 54
-                                    width: parent.width - 54 - 14
+                                    x: root.rtl ? 14 : row.textStart
+                                    width: parent.width - row.textStart - 14
                                     anchors.verticalCenter: parent.verticalCenter
                                     role: "labelLarge"
                                     text: row.modelData.text
