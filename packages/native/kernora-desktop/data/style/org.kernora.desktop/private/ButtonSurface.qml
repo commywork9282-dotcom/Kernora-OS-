@@ -14,7 +14,7 @@ Item {
     property T.AbstractButton control
     property string variant: "tonal"
     property real restRadius: height / 2
-    property real pressedRadius: Math.min(restRadius, 10)
+    property real pressedRadius: Math.min(restRadius, height < 48 ? 8 : height < 80 ? 12 : 16)
 
     implicitWidth: 40
     implicitHeight: 36

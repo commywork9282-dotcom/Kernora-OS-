@@ -62,7 +62,7 @@ Item {
     Kirigami.ShadowedRectangle {
         id: container
         anchors.fill: parent
-        radius: M3.classic ? M3.radius("button", height) : Math.max(0, height / 2 + (12 - height / 2) * pressMorph.value)
+        radius: M3.classic ? M3.radius("button", height) : Math.max(0, height / 2 + ((height < 48 ? 8 : height < 80 ? 12 : 16) - height / 2) * pressMorph.value)
         color: root.containerColor
         border.width: root.variant === "outlined" ? 1 : 0
         border.color: M3.outlineVariant
