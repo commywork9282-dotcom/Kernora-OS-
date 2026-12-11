@@ -27,6 +27,9 @@ Item {
     property bool dragged: false
     property point pressPoint: Qt.point(width / 2, height / 2)
     property bool rippleEnabled: true
+    property real pressedOpacity: M3.statePressed + 0.02
+    property int growDuration: M3.durationLong2
+    property var growEasing: M3.easingEmphasizedDecelerate
 
     Rectangle {
         anchors.fill: parent
@@ -129,14 +132,14 @@ Item {
             property: "size"
             from: wave.finalSize * 0.2
             to: wave.finalSize
-            duration: M3.durationLong2
+            duration: root.growDuration
             easing.type: Easing.Bezier
-            easing.bezierCurve: M3.easingEmphasizedDecelerate
+            easing.bezierCurve: root.growEasing
         }
         NumberAnimation {
             target: wave
             property: "opacity"
-            to: M3.statePressed + 0.02
+            to: root.pressedOpacity
             duration: M3.durationShort2
         }
     }
