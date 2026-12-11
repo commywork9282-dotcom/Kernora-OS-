@@ -22,7 +22,7 @@ Item {
     property bool iconClickable: false
     readonly property int outerRadius: googlebook ? trackHeight / 2 : Math.min(12, trackHeight / 2)
     readonly property int innerRadius: 2
-    readonly property int gap: 6
+    readonly property int gap: trackHeight >= 32 ? 6 : 4
     readonly property bool iconInTrack: trackHeight >= 32
 
     readonly property bool pressed: mouse.pressed

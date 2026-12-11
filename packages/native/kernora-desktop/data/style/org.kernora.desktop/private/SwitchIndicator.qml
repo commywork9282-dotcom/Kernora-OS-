@@ -13,35 +13,62 @@ Item {
 
     property T.AbstractButton control
 
+    function mix(a: color, b: color, t: real): color {
+        return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t);
+    }
+
     implicitWidth: 52
     implicitHeight: 32
-    opacity: control.enabled ? 1 : M3.stateDisabledContent + 0.1
+    opacity: M3.classic && !control.enabled ? M3.stateDisabledContent + 0.1 : 1
 
     readonly property bool on: control.checked
-    readonly property real position: travel.value
+    readonly property bool live: control.enabled
+    property real travelled: 0
+    readonly property real position: travelled
 
-    MSpring {
+    function slideTo(to: real): void {
+        travel.stop();
+        if (M3.motionScale <= 0) {
+            travelled = to;
+            return;
+        }
+        travel.from = travelled;
+        travel.to = to;
+        travel.start();
+    }
+
+    NumberAnimation {
         id: travel
-        dampingRatio: 0.72
-        response: M3.springSpatialFastResponse
+        target: indicator
+        property: "travelled"
+        duration: M3.durationMedium1
+        easing.type: Easing.InOutSine
     }
 
     Connections {
         target: indicator.control
         function onVisualPositionChanged(): void {
             if (indicator.control.pressed) {
-                travel.jumpTo(indicator.control.visualPosition);
+                travel.stop();
+                indicator.travelled = indicator.control.visualPosition;
             } else {
-                travel.animateTo(indicator.control.visualPosition, travel.velocity);
+                indicator.slideTo(indicator.control.visualPosition);
             }
         }
         function onPressedChanged(): void {
             if (!indicator.control.pressed) {
-                travel.animateTo(indicator.control.visualPosition, travel.velocity);
+                indicator.slideTo(indicator.control.visualPosition);
             }
         }
     }
-    Component.onCompleted: travel.jumpTo(control.visualPosition)
+    Component.onCompleted: travelled = control.visualPosition
+
+    readonly property color uncheckedTrack: live ? M3.surfaceContainerHighest : M3.withAlpha(M3.surfaceContainerHighest, 0.12)
+    readonly property color checkedTrack: live ? M3.primary : M3.withAlpha(M3.surfaceContent, 0.12)
+    readonly property color uncheckedThumb: live ? M3.outline : M3.withAlpha(M3.outline, 0.38)
+    readonly property color checkedThumb: live ? M3.primaryContent : M3.withAlpha(M3.surface, 0.38)
+    readonly property color checkedIcon: live ? M3.primary : M3.withAlpha(M3.surfaceContent, 0.12)
+    readonly property color outlineColour: live ? M3.outline : M3.withAlpha(M3.surfaceContent, 0.12)
 
     Rectangle {
         id: track
@@ -52,12 +79,12 @@ Item {
         radius: height / 2
         color: M3.classic
             ? (indicator.on ? M3.withAlpha(M3.secondary, 0.5) : M3.withAlpha(M3.surfaceContent, 0.38))
-            : indicator.on ? M3.primary : M3.surfaceContainerHighest
-        border.width: indicator.on || M3.classic ? 0 : 2
-        border.color: M3.outline
+            : indicator.mix(indicator.uncheckedTrack, indicator.checkedTrack, indicator.position)
+        border.width: M3.classic ? 0 : 2
+        border.color: M3.withAlpha(indicator.outlineColour, indicator.outlineColour.a * (1 - indicator.position))
 
         Behavior on color {
-            enabled: M3.motionScale > 0
+            enabled: M3.motionScale > 0 && M3.classic
             ColorAnimation {
                 duration: M3.durationShort4
                 easing.type: Easing.Bezier
@@ -78,13 +105,13 @@ Item {
         Rectangle {
             anchors.fill: parent
             radius: width / 2
-            color: indicator.on ? M3.primary : M3.surfaceContent
-            opacity: indicator.control.pressed ? M3.statePressed
+            color: M3.classic && indicator.on ? M3.primary : M3.surfaceContent
+            opacity: indicator.control.pressed ? (M3.classic ? M3.statePressed : 0.12)
                    : indicator.control.visualFocus ? M3.stateFocus
                    : indicator.control.hovered ? M3.stateHover : 0
             Behavior on opacity {
                 enabled: M3.motionScale > 0
-                NumberAnimation { duration: M3.durationShort4 }
+                NumberAnimation { duration: indicator.control.pressed ? M3.durationMedium1 : M3.durationLong1 }
             }
         }
 
@@ -101,39 +128,40 @@ Item {
             shadow.color: Qt.rgba(0, 0, 0, 0.35)
             color: M3.classic
                 ? (indicator.on ? M3.secondary : M3.dark ? "#bdbdbd" : "#fafafa")
-                : indicator.on
-                ? (indicator.control.hovered || indicator.control.pressed ? M3.primaryContainer : M3.primaryContent)
-                : (indicator.control.hovered || indicator.control.pressed ? M3.surfaceVariantContent : M3.outline)
+                : indicator.mix(indicator.uncheckedThumb, indicator.checkedThumb, indicator.position)
 
             Behavior on width {
                 enabled: M3.motionScale > 0
-                NumberAnimation { duration: M3.durationShort3 }
+                NumberAnimation {
+                    duration: M3.durationShort2
+                    easing.type: Easing.Bezier
+                    easing.bezierCurve: M3.easingStandard
+                }
             }
             Behavior on height {
                 enabled: M3.motionScale > 0
-                NumberAnimation { duration: M3.durationShort3 }
+                NumberAnimation {
+                    duration: M3.durationShort2
+                    easing.type: Easing.Bezier
+                    easing.bezierCurve: M3.easingStandard
+                }
             }
             Behavior on color {
-                enabled: M3.motionScale > 0
+                enabled: M3.motionScale > 0 && M3.classic
                 ColorAnimation { duration: M3.durationShort4 }
             }
 
-            MIcon {
+            Kirigami.Icon {
                 anchors.centerIn: parent
-                size: 16
-                source: "window-close"
-                color: M3.surfaceContainerHighest
-                opacity: Math.max(0, 1 - indicator.position * 2)
-                visible: opacity > 0 && !M3.classic
-            }
-
-            MIcon {
-                anchors.centerIn: parent
-                size: 16
-                source: "checkmark"
-                color: M3.primaryContainerContent
-                opacity: Math.max(0, indicator.position * 2 - 1)
-                visible: opacity > 0 && !M3.classic
+                width: 16
+                height: 16
+                roundToIconSize: false
+                isMask: true
+                animated: false
+                smooth: true
+                source: indicator.on ? "checkmark" : "window-close"
+                color: indicator.mix(M3.surfaceContainerHighest, indicator.checkedIcon, indicator.position)
+                visible: !M3.classic
             }
         }
     }

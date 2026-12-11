@@ -94,7 +94,7 @@ Item {
             radius: container.radius
             color: root.contentColor
             hovered: mouse.containsMouse
-            pressed: mouse.pressed
+            pressed: mouse.pressed && (M3.classic || (root.containerColor.a === 0 && root.variant !== "outlined"))
             focused: root.activeFocus
             pressPoint: Qt.point(mouse.mouseX, mouse.mouseY)
         }

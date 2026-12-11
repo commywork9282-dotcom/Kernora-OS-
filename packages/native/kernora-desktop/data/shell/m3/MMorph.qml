@@ -8,8 +8,8 @@ import QtQuick
 MSpring {
     property bool active: false
 
-    dampingRatio: M3.springExpressiveFastDamping
-    response: M3.springExpressiveFastResponse
+    dampingRatio: M3.springSpatialFastDamping
+    response: M3.springSpatialFastResponse
 
     onActiveChanged: animateTo(active ? 1 : 0)
     Component.onCompleted: jumpTo(active ? 1 : 0)

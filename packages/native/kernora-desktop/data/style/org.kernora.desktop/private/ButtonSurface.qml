@@ -88,7 +88,7 @@ Item {
             color: surface.contentColor
             visible: surface.control.enabled
             hovered: surface.control.hovered
-            pressed: surface.control.down
+            pressed: surface.control.down && (M3.classic || (!surface.hasContainer && surface.variant !== "outlined"))
             focused: surface.control.visualFocus
             pressPoint: Qt.point(surface.control.pressX - surface.x, surface.control.pressY - surface.y)
         }

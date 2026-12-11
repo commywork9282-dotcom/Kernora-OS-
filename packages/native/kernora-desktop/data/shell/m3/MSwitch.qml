@@ -20,10 +20,14 @@ Item {
         return scheme && scheme[name] ? scheme[name] : fallback;
     }
 
+    function mix(a: color, b: color, t: real): color {
+        return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t);
+    }
+
     implicitWidth: 52
     implicitHeight: 32
     activeFocusOnTab: true
-    opacity: enabled ? 1 : 0.38
+    opacity: M3.classic && !enabled ? 0.38 : 1
 
     Accessible.role: Accessible.CheckBox
     Accessible.name: text
@@ -39,15 +43,39 @@ Item {
     Keys.onSpacePressed: toggle()
     Keys.onReturnPressed: toggle()
 
-    readonly property real position: travel.value
-    onCheckedChanged: if (!mouse.dragging) travel.animateTo(checked ? 1 : 0, travel.velocity)
-    Component.onCompleted: travel.jumpTo(checked ? 1 : 0)
+    property real travelled: 0
+    readonly property real position: travelled
 
-    MSpring {
-        id: travel
-        dampingRatio: 0.72
-        response: M3.springSpatialFastResponse
+    function slideTo(to: real): void {
+        travel.stop();
+        if (M3.motionScale <= 0) {
+            travelled = to;
+            return;
+        }
+        travel.from = travelled;
+        travel.to = to;
+        travel.start();
     }
+
+    onCheckedChanged: if (!mouse.dragging) slideTo(checked ? 1 : 0)
+    Component.onCompleted: travelled = checked ? 1 : 0
+
+    NumberAnimation {
+        id: travel
+        target: root
+        property: "travelled"
+        duration: M3.durationMedium1
+        easing.type: Easing.InOutSine
+    }
+
+    readonly property color uncheckedTrack: enabled ? tone("surfaceContainerHighest", M3.surfaceContainerHighest)
+        : M3.withAlpha(tone("surfaceContainerHighest", M3.surfaceContainerHighest), 0.12)
+    readonly property color checkedTrack: enabled ? tone("primary", M3.primary) : M3.withAlpha(tone("onSurface", M3.surfaceContent), 0.12)
+    readonly property color uncheckedThumb: enabled ? tone("outline", M3.outline) : M3.withAlpha(tone("outline", M3.outline), 0.38)
+    readonly property color checkedThumb: enabled ? tone("onPrimary", M3.primaryContent) : M3.withAlpha(tone("surface", M3.surface), 0.38)
+    readonly property color uncheckedIcon: tone("surfaceContainerHighest", M3.surfaceContainerHighest)
+    readonly property color checkedIcon: enabled ? tone("primary", M3.primary) : M3.withAlpha(tone("onSurface", M3.surfaceContent), 0.12)
+    readonly property color outlineColour: enabled ? tone("outline", M3.outline) : M3.withAlpha(tone("onSurface", M3.surfaceContent), 0.12)
 
     Rectangle {
         id: track
@@ -57,12 +85,13 @@ Item {
         radius: height / 2
         color: M3.classic
             ? (root.checked ? M3.withAlpha(M3.secondary, 0.5) : M3.withAlpha(M3.surfaceContent, 0.38))
-            : root.inverted ? root.tone("onPrimary", M3.primaryContent) : root.checked ? root.tone("primary", M3.primary)
-            : root.tone("surfaceContainerHighest", M3.surfaceContainerHighest)
-        border.width: root.checked || root.inverted || M3.classic ? 0 : 2
-        border.color: root.tone("outline", M3.outline)
+            : root.inverted ? root.tone("onPrimary", M3.primaryContent)
+            : root.mix(root.uncheckedTrack, root.checkedTrack, root.position)
+        border.width: root.inverted || M3.classic ? 0 : 2
+        border.color: M3.withAlpha(root.outlineColour, root.outlineColour.a * (1 - root.position))
 
         Behavior on color {
+            enabled: M3.classic
             ColorAnimation {
                 duration: M3.durationShort4
                 easing.type: Easing.Bezier
@@ -82,12 +111,12 @@ Item {
         Rectangle {
             anchors.fill: parent
             radius: width / 2
-            color: root.checked ? root.tone("primary", M3.primary) : root.tone("onSurface", M3.surfaceContent)
-            opacity: mouse.pressed ? M3.statePressed
+            color: M3.classic && root.checked ? M3.primary : root.tone("onSurface", M3.surfaceContent)
+            opacity: mouse.pressed ? (M3.classic ? M3.statePressed : 0.12)
                    : root.activeFocus ? M3.stateFocus
                    : mouse.containsMouse ? M3.stateHover : 0
             Behavior on opacity {
-                NumberAnimation { duration: M3.durationShort4 }
+                NumberAnimation { duration: mouse.pressed ? M3.durationMedium1 : M3.durationLong1 }
             }
         }
 
@@ -100,33 +129,41 @@ Item {
             radius: diameter / 2
             color: M3.classic
                 ? (root.checked ? M3.secondary : M3.dark ? "#bdbdbd" : "#fafafa")
-                : root.inverted ? (root.checked ? root.tone("primary", M3.primary) : M3.withAlpha(root.tone("primary", M3.primary), 0.55))
-                : root.checked
-                ? (mouse.containsMouse || mouse.pressed ? root.tone("primaryContainer", M3.primaryContainer) : root.tone("onPrimary", M3.primaryContent))
-                : (mouse.containsMouse || mouse.pressed ? root.tone("onSurfaceVariant", M3.surfaceVariantContent) : root.tone("outline", M3.outline))
+                : root.inverted ? root.mix(M3.withAlpha(root.tone("primary", M3.primary), 0.55), root.tone("primary", M3.primary), root.position)
+                : root.mix(root.uncheckedThumb, root.checkedThumb, root.position)
             shadow.size: M3.classic ? 3 : 0
             shadow.yOffset: M3.classic ? 1 : 0
             shadow.color: Qt.rgba(0, 0, 0, 0.35)
-            Behavior on width { NumberAnimation { duration: M3.durationShort3 } }
-            Behavior on height { NumberAnimation { duration: M3.durationShort3 } }
-            Behavior on color { ColorAnimation { duration: M3.durationShort4 } }
-
-            MIcon {
-                anchors.centerIn: parent
-                size: 16
-                source: "window-close"
-                color: root.inverted ? root.tone("onPrimary", M3.primaryContent) : root.tone("surfaceContainerHighest", M3.surfaceContainerHighest)
-                opacity: Math.max(0, 1 - root.position * 2)
-                visible: opacity > 0 && !M3.classic
+            Behavior on width {
+                NumberAnimation {
+                    duration: M3.durationShort2
+                    easing.type: Easing.Bezier
+                    easing.bezierCurve: M3.easingStandard
+                }
+            }
+            Behavior on height {
+                NumberAnimation {
+                    duration: M3.durationShort2
+                    easing.type: Easing.Bezier
+                    easing.bezierCurve: M3.easingStandard
+                }
+            }
+            Behavior on color {
+                enabled: M3.classic
+                ColorAnimation { duration: M3.durationShort4 }
             }
 
-            MIcon {
+            Kirigami.Icon {
                 anchors.centerIn: parent
-                size: 16
-                source: "checkmark"
-                color: root.inverted ? root.tone("onPrimary", M3.primaryContent) : root.tone("onPrimaryContainer", M3.primaryContainerContent)
-                opacity: Math.max(0, root.position * 2 - 1)
-                visible: opacity > 0 && !M3.classic
+                width: 16
+                height: 16
+                roundToIconSize: false
+                isMask: true
+                animated: false
+                smooth: true
+                source: root.checked ? "checkmark" : "window-close"
+                color: root.inverted ? root.tone("onPrimary", M3.primaryContent) : root.mix(root.uncheckedIcon, root.checkedIcon, root.position)
+                visible: !M3.classic
             }
         }
     }
@@ -159,7 +196,8 @@ Item {
             }
             if (dragging) {
                 const span = track.width - track.height;
-                travel.jumpTo(Math.max(0, Math.min(1, startPosition + dx / span)));
+                travel.stop();
+                root.travelled = Math.max(0, Math.min(1, startPosition + dx / span));
             }
         }
         onReleased: {
@@ -173,11 +211,11 @@ Item {
                 root.checked = wanted;
                 root.toggled();
             }
-            travel.animateTo(root.checked ? 1 : 0, 0);
+            root.slideTo(root.checked ? 1 : 0);
         }
         onCanceled: {
             dragging = false;
-            travel.animateTo(root.checked ? 1 : 0, 0);
+            root.slideTo(root.checked ? 1 : 0);
         }
     }
 }

@@ -13,7 +13,7 @@ T.Slider {
     readonly property real track: M3.classic ? 4 : 16
     readonly property real handleLength: M3.classic ? 20 : 44
     readonly property real handleThickness: M3.classic ? 20 : control.pressed ? 2 : 4
-    readonly property real gap: M3.classic ? 0 : 6
+    readonly property real gap: M3.classic ? 0 : 4
     readonly property int stops: control.stepSize > 0 ? Math.round((control.to - control.from) / control.stepSize) + 1 : 0
     readonly property bool showStops: stops > 1 && stops <= 21
     readonly property real length: control.horizontal ? control.availableWidth : control.availableHeight

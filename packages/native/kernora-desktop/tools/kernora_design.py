@@ -433,6 +433,7 @@ TYPE_OVERRIDES = {
 }
 
 GOOGLE_SANS_TRACKING = {
+    "displayLarge": 0.0,
     "titleMedium": 0.0,
     "titleSmall": 0.0,
     "bodyLarge": 0.0,
@@ -441,6 +442,10 @@ GOOGLE_SANS_TRACKING = {
     "labelLarge": 0.0,
     "labelMedium": 0.1,
     "labelSmall": 0.1,
+}
+
+GOOGLE_SANS_EMPHASIZED_TRACKING = {
+    "bodySmall": 0.0,
 }
 
 CLASSIC_BUTTON_TRACKING = 1.25
@@ -459,6 +464,7 @@ def emphasized_type_style(style: str, generation: str | None = None) -> tuple[fl
     size, line, weight, tracking = type_style(style, generation)
     if TYPEFACES[generation] == "Google Sans Flex":
         weight = min(1000, weight + 100)
+        tracking = GOOGLE_SANS_EMPHASIZED_TRACKING.get(style, tracking)
     elif generation == "md3":
         weight = 500 if weight < 500 else 700
     return size, line, weight, tracking
@@ -483,13 +489,15 @@ MOTION_DURATION = {
     "long4": 600,
     "extraLong1": 700,
     "extraLong2": 800,
+    "extraLong3": 900,
+    "extraLong4": 1000,
 }
 
 MOTION_EASING = {
     "standard": (0.2, 0.0, 0.0, 1.0),
     "standardAccelerate": (0.3, 0.0, 1.0, 1.0),
     "standardDecelerate": (0.0, 0.0, 0.0, 1.0),
-    "emphasized": (0.2, 0.0, 0.0, 1.0),
+    "emphasized": (0.05, 0.0, 0.133333, 0.06, 0.166666, 0.4, 0.208333, 0.82, 0.25, 1.0),
     "emphasizedAccelerate": (0.3, 0.0, 0.8, 0.15),
     "emphasizedDecelerate": (0.05, 0.7, 0.1, 1.0),
     "legacy": (0.4, 0.0, 0.2, 1.0),
@@ -506,10 +514,15 @@ CLASSIC_EASING = {
 }
 
 SPRING = {
-    "spatialDefault": (0.9, 0.7),
-    "spatialFast": (0.9, 0.35),
-    "expressiveFast": (0.6, 0.222),
-    "expressiveDefault": (0.8, 0.322),
+    "spatialFast": (0.9, 0.1679),
+    "spatialDefault": (0.9, 0.2375),
+    "spatialSlow": (0.9, 0.3628),
+    "effectsFast": (1.0, 0.1019),
+    "effectsDefault": (1.0, 0.1571),
+    "effectsSlow": (1.0, 0.2221),
+    "expressiveFast": (0.6, 0.2221),
+    "expressiveDefault": (0.8, 0.3223),
+    "expressiveSlow": (0.8, 0.4443),
 }
 
 
