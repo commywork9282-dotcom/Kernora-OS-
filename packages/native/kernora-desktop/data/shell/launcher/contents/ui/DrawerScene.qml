@@ -19,7 +19,8 @@ FocusScope {
     property real areaWidth: width
     property real areaHeight: height
 
-    readonly property real scrimOpacity: M3.dark ? 0.55 : 0
+    readonly property bool pixel: !M3.classic
+    readonly property real scrimOpacity: pixel ? (M3.dark ? 0.64 : 0.32) : M3.dark ? 0.55 : 0
     property QtObject blur: null
     readonly property bool frosted: blur !== null && blur.available
 
@@ -36,7 +37,9 @@ FocusScope {
         }
         if (blur) {
             blur.window = Qt.binding(() => scene.Window.window);
-            blur.rect = Qt.binding(() => Qt.rect(sheet.x, sheet.y, sheet.width, sheet.height));
+            blur.radius = Qt.binding(() => scene.pixel ? 0 : 28);
+            blur.rect = Qt.binding(() => scene.pixel ? Qt.rect(0, 0, scene.width, scene.height)
+                                                     : Qt.rect(sheet.x, sheet.y, sheet.width, sheet.height));
             blur.enabled = Qt.binding(() => scene.windowShown && scene.reveal > 0.02 && scene.width > 1);
         }
     }
@@ -79,7 +82,7 @@ FocusScope {
         target: scene
         property: "reveal"
         to: 1
-        duration: M3.durationMedium4
+        duration: scene.pixel ? 300 : M3.durationMedium4
         easing.type: Easing.Bezier
         easing.bezierCurve: M3.easingEmphasizedDecelerate
     }
@@ -88,7 +91,7 @@ FocusScope {
         target: scene
         property: "reveal"
         to: 0
-        duration: M3.durationShort4
+        duration: scene.pixel ? 250 : M3.durationShort4
         easing.type: Easing.Bezier
         easing.bezierCurve: M3.easingEmphasizedAccelerate
         onFinished: scene.leftScreen()
@@ -112,11 +115,12 @@ FocusScope {
     DrawerSheet {
         id: sheet
 
-        height: Math.min(760, Math.round(scene.areaHeight * 0.8))
-        width: Math.min(scene.areaWidth - 32, Math.round(height / 1.19))
+        height: scene.pixel ? Math.min(664, Math.round(scene.areaHeight * 0.8)) : Math.min(760, Math.round(scene.areaHeight * 0.8))
+        width: scene.pixel ? Math.min(scene.areaWidth, 848) : Math.min(scene.areaWidth - 32, Math.round(height / 1.19))
         x: Math.round((scene.areaWidth - width) / 2)
-        y: scene.areaHeight - height - 12 + Math.round((1 - scene.reveal) * 56)
-        opacity: Math.min(1, scene.reveal * 1.6)
+        y: scene.pixel ? scene.areaHeight - height + Math.round((1 - scene.reveal) * height)
+                       : scene.areaHeight - height - 12 + Math.round((1 - scene.reveal) * 56)
+        opacity: scene.pixel ? 1 : Math.min(1, scene.reveal * 1.6)
         focus: true
 
         launcher: scene.launcher

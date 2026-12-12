@@ -22,6 +22,7 @@ Item {
     property string dotShape: dots ? dots.shape : "circle"
     readonly property string dotEntry: dots ? dots.entryOf(url.toString()) : ""
     readonly property Item iconItem: icon
+    readonly property bool pixel: !M3.classic
     readonly property bool held: mouse.held
     readonly property bool draggable: url.toString().startsWith("file:")
     readonly property real liftScale: (icon.width + 6) / icon.width
@@ -124,10 +125,10 @@ Item {
 
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: shift.x
-        y: 10 + shift.y
+        y: (root.pixel ? 12 : 10) + shift.y
         z: 1
-        width: 44
-        height: 44
+        width: root.pixel ? 60 : 44
+        height: root.pixel ? 60 : 44
         source: root.iconSource
         animated: false
         roundToIconSize: false
@@ -166,13 +167,13 @@ Item {
     Text {
         id: label
 
-        readonly property int baseSize: Math.round(12 * M3.scale)
+        readonly property int baseSize: Math.round((root.pixel ? 14 : 12) * M3.scale)
         readonly property int minSize: Math.round(10 * M3.scale)
         readonly property real widestWord: metrics.font.pixelSize > 0
             ? Math.max(1, ...root.name.split(/\s+/).map(word => metrics.advanceWidth(word))) : 1
         readonly property int fitSize: Math.floor(baseSize * width / widestWord)
 
-        y: 10 + icon.height + 6
+        y: root.pixel ? 12 + icon.height + 10 : 10 + icon.height + 6
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.leftMargin: 2
@@ -180,12 +181,12 @@ Item {
         text: root.name
         color: M3.surfaceContent
         font.family: M3.bodySmall.family
-        font.pixelSize: Math.max(minSize, Math.min(baseSize, fitSize))
+        font.pixelSize: root.pixel ? baseSize : Math.max(minSize, Math.min(baseSize, fitSize))
         font.weight: Font.Normal
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignTop
-        wrapMode: fitSize < minSize ? Text.Wrap : Text.WordWrap
-        maximumLineCount: 2
+        wrapMode: root.pixel ? Text.NoWrap : fitSize < minSize ? Text.Wrap : Text.WordWrap
+        maximumLineCount: root.pixel ? 1 : 2
         elide: Text.ElideRight
         lineHeight: 1.1
         renderType: Text.QtRendering

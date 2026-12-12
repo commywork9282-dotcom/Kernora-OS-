@@ -8,6 +8,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import org.kde.kirigami as Kirigami
 import org.kernora.ui as UI
+import org.kde.plasma.private.kicker as Kicker
 import "m3"
 
 FocusScope {
@@ -21,10 +22,12 @@ FocusScope {
     readonly property alias query: input.text
     readonly property string trimmedQuery: query.trim()
     readonly property bool searching: trimmedQuery.length > 0
+    readonly property bool pixel: !M3.classic
     readonly property int columns: 6
-    readonly property int sidePadding: 16
-    readonly property int cellWidth: Math.floor((width - sidePadding * 2) / columns)
-    readonly property int cellHeight: 96
+    readonly property int sidePadding: pixel ? 24 : 16
+    readonly property real cellWidth: pixel ? (width - sidePadding * 2) / columns : Math.floor((width - sidePadding * 2) / columns)
+    readonly property int cellHeight: pixel ? 156 : 96
+    readonly property int suggestionCount: pixel ? Math.min(columns, suggestedModel.count) : 0
 
     property var letters: []
     property bool dragging: false
@@ -45,6 +48,12 @@ FocusScope {
     signal requestClose()
     signal dragStarted()
     signal dragFinished()
+
+    Kicker.RecentUsageModel {
+        id: suggestedModel
+        ordering: 1
+        shownItems: Kicker.RecentUsageModel.OnlyApps
+    }
 
     function prepare(byKey: bool): void {
         settle.restart();
@@ -173,26 +182,41 @@ FocusScope {
     Kirigami.ShadowedRectangle {
         anchors.fill: parent
         radius: 28
-        color: sheet.frosted ? M3.withAlpha(M3.surfaceContainerHigh, M3.dark ? 0.72 : 0.62) : M3.surfaceContainerHighest
-        border.width: sheet.frosted ? 1 : 0
+        corners.topLeftRadius: 28
+        corners.topRightRadius: 28
+        corners.bottomLeftRadius: sheet.pixel ? 0 : 28
+        corners.bottomRightRadius: sheet.pixel ? 0 : 28
+        color: sheet.pixel ? M3.withAlpha(M3.surfaceContainerLow, sheet.frosted ? 0.8 : 1)
+             : sheet.frosted ? M3.withAlpha(M3.surfaceContainerHigh, M3.dark ? 0.72 : 0.62) : M3.surfaceContainerHighest
+        border.width: sheet.frosted && !sheet.pixel ? 1 : 0
         border.color: M3.withAlpha(M3.surfaceContainerLowest, 0.45)
-        shadow.size: sheet.frosted ? 0 : 28
+        shadow.size: sheet.frosted || sheet.pixel ? 0 : 28
         shadow.yOffset: 8
         shadow.color: Qt.rgba(0, 0, 0, M3.dark ? 0.4 : 0.2)
     }
 
     Rectangle {
+        visible: sheet.pixel
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 16
+        width: 32
+        height: 4
+        radius: 2
+        color: M3.surfaceContent
+    }
+
+    Rectangle {
         id: searchPill
-        x: 28
-        y: 40
-        width: parent.width - 56
+        x: sheet.pixel ? 0 : 28
+        y: sheet.pixel ? 43 : 40
+        width: sheet.pixel ? parent.width : parent.width - 56
         height: 48
         radius: 24
-        color: M3.dark ? M3.surfaceContainer : M3.withAlpha(M3.surfaceContainerLowest, sheet.frosted ? 0.9 : 1)
+        color: sheet.pixel ? "transparent" : M3.dark ? M3.surfaceContainer : M3.withAlpha(M3.surfaceContainerLowest, sheet.frosted ? 0.9 : 1)
 
         Kirigami.Icon {
             id: browserIcon
-            x: 14
+            x: sheet.pixel ? 60 : 14
             anchors.verticalCenter: parent.verticalCenter
             width: 24
             height: 24
@@ -203,11 +227,12 @@ FocusScope {
         TextInput {
             id: input
             anchors.left: browserIcon.right
-            anchors.leftMargin: 14
+            anchors.leftMargin: sheet.pixel ? 25 : 14
             anchors.right: clearButton.visible ? clearButton.left : parent.right
-            anchors.rightMargin: clearButton.visible ? 4 : 20
+            anchors.rightMargin: clearButton.visible ? 4 : sheet.pixel ? 60 : 20
             anchors.verticalCenter: parent.verticalCenter
-            font: M3.bodyLarge
+            font.family: M3.bodyLarge.family
+            font.pixelSize: sheet.pixel ? Math.round(20 * M3.scale) : M3.bodyLarge.pixelSize
             color: M3.surfaceContent
             selectionColor: M3.primary
             selectedTextColor: M3.primaryContent
@@ -251,6 +276,7 @@ FocusScope {
             MText {
                 anchors.verticalCenter: parent.verticalCenter
                 role: "bodyLarge"
+                font.pixelSize: input.font.pixelSize
                 text: i18n("Search web and more")
                 color: M3.surfaceVariantContent
                 visible: input.text.length === 0 && !input.preeditText
@@ -260,7 +286,7 @@ FocusScope {
         MIconButton {
             id: clearButton
             anchors.right: parent.right
-            anchors.rightMargin: 4
+            anchors.rightMargin: sheet.pixel ? 44 : 4
             anchors.verticalCenter: parent.verticalCenter
             icon: "edit-clear"
             text: i18n("Clear search")
@@ -303,7 +329,7 @@ FocusScope {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 16
+        anchors.bottomMargin: sheet.pixel ? 0 : 16
         clip: true
 
         GridView {
@@ -312,8 +338,8 @@ FocusScope {
             anchors.fill: parent
             anchors.leftMargin: sheet.sidePadding
             anchors.rightMargin: sheet.sidePadding
-            topMargin: 20
-            bottomMargin: 4
+            topMargin: sheet.pixel ? 15 : 20
+            bottomMargin: sheet.pixel ? 16 : 4
             visible: opacity > 0
             opacity: sheet.searching ? 0 : 1
             Behavior on opacity {
@@ -323,6 +349,54 @@ FocusScope {
             }
 
             model: sheet.appsModel
+            header: Item {
+                width: grid.width
+                height: sheet.suggestionCount > 0 ? 151 : 0
+                visible: height > 0
+
+                Row {
+                    Repeater {
+                        id: suggestions
+                        model: sheet.pixel ? suggestedModel : null
+
+                        delegate: DrawerTile {
+                            id: suggestion
+                            required property int index
+                            required property var model
+                            visible: index < sheet.columns
+                            width: visible ? sheet.cellWidth : 0
+                            height: 104
+                            name: model.display ?? ""
+                            iconSource: model.decoration ?? ""
+                            url: model.url ?? ""
+                            onClicked: sheet.launch(suggestedModel, index)
+                            labelShown: !(menu.shown && menu.target === suggestion && !menu.above)
+                            onMenuRequested: (x, y, held) => {
+                                const id = String(model.favoriteId ?? "");
+                                sheet.showMenu(suggestion, suggestedModel, index, id.startsWith("applications:") ? id.slice(13) : id,
+                                               String(model.url ?? ""), model.actionList ?? []);
+                            }
+                            onDragStarted: {
+                                menu.close();
+                                sheet.dragging = true;
+                                sheet.dragStarted();
+                            }
+                            onDragFinished: dropped => {
+                                sheet.dragging = false;
+                                sheet.dragFinished();
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 121
+                    width: 128
+                    height: 2
+                    color: M3.surfaceContent
+                }
+            }
             cellWidth: sheet.cellWidth
             cellHeight: sheet.cellHeight
             currentIndex: -1
@@ -464,8 +538,10 @@ FocusScope {
             anchors.right: parent.right
             anchors.rightMargin: 0
             anchors.top: parent.top
-            anchors.topMargin: 16
+            anchors.topMargin: sheet.pixel ? 27 : 16
             anchors.bottom: parent.bottom
+            anchors.bottomMargin: sheet.pixel ? 4 : 0
+            pixel: sheet.pixel
             flickable: sheet.searching ? results : grid
             letterAt: sheet.searching ? null : sheet.letterAt
         }

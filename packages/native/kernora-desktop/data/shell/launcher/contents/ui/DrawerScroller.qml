@@ -11,11 +11,12 @@ Item {
 
     property Flickable flickable: null
     property var letterAt: null
+    property bool pixel: false
 
     readonly property bool scrollable: flickable !== null && flickable.contentHeight > flickable.height + 1
     readonly property real travel: flickable ? Math.max(1, flickable.contentHeight + flickable.topMargin + flickable.bottomMargin - flickable.height) : 1
     readonly property real progress: flickable ? Math.max(0, Math.min(1, (flickable.contentY - flickable.originY + flickable.topMargin) / travel)) : 0
-    readonly property real thumbLength: Math.max(48, Math.min(height, height * (flickable ? flickable.visibleArea.heightRatio : 1)))
+    readonly property real thumbLength: pixel ? 52 : Math.max(48, Math.min(height, height * (flickable ? flickable.visibleArea.heightRatio : 1)))
     readonly property bool dragging: mouse.pressed
     property string letter: ""
 
@@ -33,21 +34,21 @@ Item {
     Rectangle {
         id: track
         anchors.right: parent.right
-        anchors.rightMargin: 6
+        anchors.rightMargin: root.pixel ? 0 : 6
         width: 6
         height: parent.height
         radius: 3
-        color: M3.withAlpha(M3.surfaceContent, 0.1)
+        color: M3.withAlpha(M3.surfaceContent, root.pixel ? 0.12 : 0.1)
     }
 
     Rectangle {
         id: thumb
         anchors.horizontalCenter: track.horizontalCenter
         y: root.progress * (root.height - height)
-        width: 6
+        width: root.pixel ? 8 : 6
         height: root.thumbLength
-        radius: 3
-        color: M3.surfaceContent
+        radius: width / 2
+        color: root.pixel ? M3.primaryContainerContent : M3.surfaceContent
     }
 
     Rectangle {
