@@ -13,10 +13,11 @@ Desktop.Dialog {
     id: control
 
     padding: 24
+    topPadding: M3.classic || !control.header || !control.header.visible ? 24 : 16
     transformOrigin: Item.Center
 
     T.Overlay.modal: Rectangle {
-        color: M3.withAlpha(M3.scrim, 0.32)
+        color: M3.withAlpha(M3.scrim, M3.classic ? 0.32 : 0.6)
         Behavior on opacity {
             enabled: M3.motionScale > 0
             OpacityAnimator {
@@ -65,13 +66,37 @@ Desktop.Dialog {
         shadow.color: Qt.rgba(0, 0, 0, M3.classic ? shadowSpec.opacity : M3.dark ? 0.5 : 0.2)
     }
 
-    header: Kirigami.Heading {
-        text: control.title
-        level: 1
-        visible: control.title
-        elide: Text.ElideRight
-        color: M3.surfaceContent
-        padding: 24
-        bottomPadding: 0
+    footer: DialogButtonBox {
+        visible: count > 0
+    }
+
+    header: Item {
+        visible: control.title.length > 0
+        implicitHeight: M3.classic ? classicTitle.implicitHeight : pixelTitle.implicitHeight
+
+        Kirigami.Heading {
+            id: classicTitle
+            visible: M3.classic
+            width: parent.width
+            text: control.title
+            level: 1
+            elide: Text.ElideRight
+            color: M3.surfaceContent
+            padding: 24
+            bottomPadding: 0
+        }
+
+        MText {
+            id: pixelTitle
+            visible: !M3.classic
+            width: parent.width
+            role: "headlineSmall"
+            text: control.title
+            elide: Text.ElideRight
+            color: M3.surfaceContent
+            leftPadding: 24
+            rightPadding: 24
+            topPadding: 20
+        }
     }
 }

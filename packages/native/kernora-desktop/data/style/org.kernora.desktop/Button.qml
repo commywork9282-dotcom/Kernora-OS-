@@ -55,7 +55,7 @@ T.Button {
         id: surface
         control: control
         implicitWidth: control.iconOnly ? 36 : 64
-        implicitHeight: 36
+        implicitHeight: control.inButtonBox && !M3.classic ? 40 : 36
         variant: control.highlighted || (control.checkable && control.checked) || control.mainAction
             ? "filled"
             : control.flat ? "text" : control.inButtonBox && !M3.classic ? "outlined" : "tonal"

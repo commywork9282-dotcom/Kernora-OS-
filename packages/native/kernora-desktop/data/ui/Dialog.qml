@@ -34,6 +34,7 @@ QQC2.Popup {
     dim: true
     focus: true
     padding: 24
+    topPadding: M3.classic ? 24 : 20
     closePolicy: QQC2.Popup.CloseOnEscape | QQC2.Popup.CloseOnPressOutside
     transformOrigin: QQC2.Popup.Center
 
@@ -45,7 +46,7 @@ QQC2.Popup {
     }
 
     QQC2.Overlay.modal: Rectangle {
-        color: M3.withAlpha(M3.scrim, 0.4)
+        color: M3.withAlpha(M3.scrim, M3.classic ? 0.4 : 0.6)
         Behavior on opacity { NumberAnimation { duration: M3.durationMedium1 } }
     }
 
@@ -73,20 +74,22 @@ QQC2.Popup {
 
         MIcon {
             Layout.alignment: Qt.AlignHCenter
-            visible: root.icon.length > 0
+            visible: M3.classic && root.icon.length > 0
             size: 24
             source: root.icon
             color: root.destructive ? M3.error : M3.secondary
         }
         MText {
+            id: heading
             Layout.fillWidth: true
             role: "headlineSmall"
             text: root.title
             visible: text.length > 0
             wrapMode: Text.Wrap
-            horizontalAlignment: root.icon.length > 0 ? Text.AlignHCenter : Text.AlignLeft
+            horizontalAlignment: M3.classic && root.icon.length > 0 ? Text.AlignHCenter : Text.AlignLeft
         }
         MText {
+            id: message
             Layout.fillWidth: true
             role: "bodyMedium"
             text: root.text
@@ -98,7 +101,10 @@ QQC2.Popup {
         }
         ColumnLayout {
             id: body
+            readonly property string fieldStyle: M3.classic ? "filled" : "underline"
             Layout.fillWidth: true
+            Layout.topMargin: !M3.classic && (heading.visible || message.visible) ? -8 : 0
+            visible: M3.classic || children.length > 0
             spacing: 8
         }
         RowLayout {
@@ -115,7 +121,7 @@ QQC2.Popup {
             }
             MButton {
                 text: root.acceptText
-                variant: root.destructive ? "danger" : M3.classic ? "text" : "filled"
+                variant: M3.classic ? (root.destructive ? "danger" : "text") : "filled"
                 visible: root.showAccept
                 enabled: root.acceptEnabled
                 onClicked: root.accept()

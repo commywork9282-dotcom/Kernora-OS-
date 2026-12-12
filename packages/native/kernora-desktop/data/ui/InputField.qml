@@ -20,6 +20,14 @@ ColumnLayout {
     property string icon
     signal accepted()
 
+    readonly property bool underline: {
+        for (let p = root.parent; p; p = p.parent) {
+            if (p.fieldStyle !== undefined) {
+                return p.fieldStyle === "underline";
+            }
+        }
+        return false;
+    }
     readonly property bool floated: input.activeFocus || input.text.length > 0
     readonly property bool hasError: errorText.length > 0
     property bool revealed: false
@@ -33,10 +41,10 @@ ColumnLayout {
     Rectangle {
         id: field
         Layout.fillWidth: true
-        implicitHeight: 56
-        radius: M3.classic ? M3.cornerField : 12
-        color: M3.surfaceContainerHighest
-        border.width: input.activeFocus || root.hasError ? 2 : 0
+        implicitHeight: root.underline ? 32 : 56
+        radius: root.underline ? 0 : M3.classic ? M3.cornerField : 12
+        color: root.underline ? "transparent" : M3.surfaceContainerHighest
+        border.width: !root.underline && (input.activeFocus || root.hasError) ? 2 : 0
         border.color: root.hasError ? M3.error : M3.primary
 
         MouseArea {
@@ -54,11 +62,21 @@ ColumnLayout {
             source: root.icon
         }
 
+        Rectangle {
+            visible: root.underline
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: input.activeFocus || root.hasError ? 2 : 1
+            color: root.hasError ? M3.error : input.activeFocus ? M3.primary : M3.surfaceVariantContent
+        }
+
         MText {
             id: floating
-            x: root.icon.length > 0 ? 44 : 16
-            y: root.floated ? 8 : (field.height - height) / 2
-            role: root.floated ? "bodySmall" : "bodyLarge"
+            x: root.underline ? input.x : root.icon.length > 0 ? 44 : 16
+            y: root.underline ? input.y : root.floated ? 8 : (field.height - height) / 2
+            visible: !root.underline || input.text.length === 0
+            role: root.floated && !root.underline ? "bodySmall" : "bodyLarge"
             text: root.label
             color: root.hasError ? M3.error : (input.activeFocus ? M3.primary : M3.surfaceVariantContent)
             Behavior on y { NumberAnimation { duration: M3.durationShort4; easing.type: Easing.Bezier; easing.bezierCurve: M3.easingStandard } }
@@ -68,9 +86,9 @@ ColumnLayout {
             id: input
             anchors.left: parent.left
             anchors.right: reveal.visible ? reveal.left : parent.right
-            anchors.leftMargin: root.icon.length > 0 ? 44 : 16
-            anchors.rightMargin: 12
-            y: root.label.length > 0 ? 26 : (field.height - height) / 2
+            anchors.leftMargin: root.underline ? 0 : root.icon.length > 0 ? 44 : 16
+            anchors.rightMargin: root.underline ? 0 : 12
+            y: root.underline ? field.height - 12 - baselineOffset : root.label.length > 0 ? 26 : (field.height - height) / 2
             font: M3.bodyLarge
             renderType: Text.QtRendering
             color: M3.surfaceContent
@@ -99,11 +117,16 @@ ColumnLayout {
 
     MText {
         Layout.fillWidth: true
-        Layout.leftMargin: 16
+        Layout.leftMargin: root.underline ? 0 : 16
         role: "bodySmall"
         text: root.hasError ? root.errorText : root.supportingText
         visible: text.length > 0
         color: root.hasError ? M3.error : M3.surfaceVariantContent
         wrapMode: Text.Wrap
+    }
+
+    Item {
+        visible: root.underline
+        implicitHeight: 11
     }
 }

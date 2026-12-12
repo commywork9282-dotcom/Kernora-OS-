@@ -6,6 +6,7 @@ CheckBox 1.0 CheckBox.qml
 CheckDelegate 1.0 CheckDelegate.qml
 ComboBox 1.0 ComboBox.qml
 Dialog 1.0 Dialog.qml
+DialogButtonBox 1.0 DialogButtonBox.qml
 ItemDelegate 1.0 ItemDelegate.qml
 Menu 1.0 Menu.qml
 MenuItem 1.0 MenuItem.qml
