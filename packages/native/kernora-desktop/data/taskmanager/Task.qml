@@ -19,6 +19,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.plasma.private.taskmanager as TaskManagerApplet
 import org.kde.plasma.plasmoid
 import org.kde.plasma.workspace.dbus as DBus
+import org.kde.taskmanager as TaskManager
 import org.kernora.m3
 
 import "code/layoutmetrics.js" as LayoutMetrics
@@ -43,7 +44,7 @@ PlasmaCore.ToolTipArea {
     Layout.fillHeight: !inPopup
     Layout.maximumWidth: tasksRoot.vertical
         ? -1
-        : ((model.IsLauncher && !tasks.iconsOnly) ? tasksRoot.height / taskList.rows : LayoutMetrics.preferredMaxWidth())
+        : ((model.IsLauncher && !tasks.iconsOnly) ? tasksRoot.height / taskList.rows : LayoutMetrics.preferredMaxWidth()) + dividerSpace
     Layout.maximumHeight: tasksRoot.vertical ? LayoutMetrics.preferredMaxHeight() : -1
 
     required property var model
@@ -80,6 +81,20 @@ PlasmaCore.ToolTipArea {
         && task.contextMenu?.status !== PlasmaExtras.Menu.Open && hintText !== ""
 
     readonly property bool pixelDock: !inPopup && !M3.classic && !tasksRoot.vertical
+    readonly property bool pinnedTask: {
+        void tasksModel.launcherList;
+        return tasksModel.launcherPosition(model.LauncherUrlWithoutIcon) >= 0;
+    }
+    readonly property bool afterPinned: {
+        void tasksModel.launcherList;
+        void tasksModel.count;
+        if (!pixelDock || pinnedTask || index < 1) {
+            return false;
+        }
+        const previous = tasksModel.makeModelIndex(index - 1);
+        return tasksModel.launcherPosition(tasksModel.data(previous, TaskManager.AbstractTasksModel.LauncherUrlWithoutIcon)) >= 0;
+    }
+    readonly property real dividerSpace: afterPinned ? 32 : 0
     readonly property bool highlighted: (inPopup && activeFocus) || (!inPopup && containsMouse)
         || (task.contextMenu && task.contextMenu.status === PlasmaExtras.Menu.Open)
         || (!!tasksRoot.groupDialog && tasksRoot.groupDialog.visualParent === task)
@@ -512,7 +527,10 @@ PlasmaCore.ToolTipArea {
         active: task.hintShown
         sourceComponent: TaskHoverHint {
             text: task.hintText
-            target: backend.globalRect(task)
+            target: {
+                const area = backend.globalRect(task);
+                return Qt.rect(area.x + task.dividerSpace, area.y, area.width - task.dividerSpace, area.height);
+            }
             area: Qt.rect(task.Screen.virtualX, task.Screen.virtualY, task.Screen.width, task.Screen.height)
             edge: Plasmoid.location
         }
@@ -654,6 +672,7 @@ PlasmaCore.ToolTipArea {
                 PropertyChanges {
                     target: iconBox
                     anchors.leftMargin: 0
+                    anchors.horizontalCenterOffset: task.dividerSpace / 2
                     width: Math.min(task.parent.minimumWidth, tasks.height)
                         - adjustMargin(true, task.width, taskFrame.margins.left)
                         - adjustMargin(true, task.width, taskFrame.margins.right)
@@ -663,11 +682,21 @@ PlasmaCore.ToolTipArea {
     }
 
     Rectangle {
+        visible: task.afterPinned
+        width: 4
+        height: 24
+        radius: 2
+        x: 16 - width / 2
+        y: Math.round((task.height - height) / 2)
+        color: M3.withAlpha(M3.outlineVariant, 0.5)
+    }
+
+    Rectangle {
         visible: task.pixelDock && model.IsWindow && !model.IsStartup
         width: model.IsMinimized ? 6 : 12
         height: 2
         radius: 1
-        x: Math.round((task.width - width) / 2)
+        x: Math.round((task.width + task.dividerSpace - width) / 2)
         y: Math.round(task.height / 2 + 22 + 4)
         color: model.IsMinimized ? M3.outline : M3.tertiary
     }
