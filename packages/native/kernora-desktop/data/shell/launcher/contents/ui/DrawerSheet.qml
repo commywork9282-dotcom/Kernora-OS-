@@ -338,7 +338,8 @@ FocusScope {
             anchors.fill: parent
             anchors.leftMargin: sheet.sidePadding
             anchors.rightMargin: sheet.sidePadding
-            topMargin: sheet.pixel ? 15 : 20
+            anchors.topMargin: sheet.pixel ? 15 : 0
+            topMargin: sheet.pixel ? 0 : 20
             bottomMargin: sheet.pixel ? 16 : 4
             visible: opacity > 0
             opacity: sheet.searching ? 0 : 1

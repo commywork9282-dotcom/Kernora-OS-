@@ -115,7 +115,7 @@ FocusScope {
     DrawerSheet {
         id: sheet
 
-        height: scene.pixel ? Math.min(664, Math.round(scene.areaHeight * 0.8)) : Math.min(760, Math.round(scene.areaHeight * 0.8))
+        height: scene.pixel ? Math.min(664, Math.round(scene.Screen.height * 0.8), scene.areaHeight) : Math.min(760, Math.round(scene.areaHeight * 0.8))
         width: scene.pixel ? Math.min(scene.areaWidth, 848) : Math.min(scene.areaWidth - 32, Math.round(height / 1.19))
         x: Math.round((scene.areaWidth - width) / 2)
         y: scene.pixel ? scene.areaHeight - height + Math.round((1 - scene.reveal) * height)

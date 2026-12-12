@@ -173,7 +173,7 @@ Item {
             ? Math.max(1, ...root.name.split(/\s+/).map(word => metrics.advanceWidth(word))) : 1
         readonly property int fitSize: Math.floor(baseSize * width / widestWord)
 
-        y: root.pixel ? 12 + icon.height + 10 : 10 + icon.height + 6
+        y: root.pixel ? 12 + icon.height + 14 : 10 + icon.height + 6
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.leftMargin: 2
