@@ -27,7 +27,7 @@ namespace Kernora
 namespace
 {
 
-constexpr qreal HeaderHeight = 40;
+constexpr qreal HeaderHeight = 48;
 constexpr qreal ChipStart = 12;
 constexpr qreal ChipIconStart = 6;
 constexpr qreal IconSize = 24;
@@ -35,12 +35,12 @@ constexpr qreal NameStart = 8;
 constexpr qreal NameMaxWidth = 130;
 constexpr qreal ChevronSize = 16;
 constexpr qreal ChevronMargin = 8;
-constexpr qreal ButtonWidth = 40;
+constexpr qreal ButtonWidth = 48;
 constexpr qreal ButtonMarginEnd = 8;
-constexpr qreal MaximizeIconSize = 20;
+constexpr qreal MaximizeIconSize = 24;
 constexpr qreal ChipInsetVertical = 4;
-constexpr qreal ButtonInsetVertical = 4;
-constexpr qreal ButtonInsetHorizontal = 6;
+constexpr qreal ButtonInsetVertical = 8;
+constexpr qreal ButtonInsetHorizontal = 8;
 constexpr qreal ButtonRadius = 16;
 constexpr int HoverAlpha = 28;
 constexpr int PressedAlpha = 38;
