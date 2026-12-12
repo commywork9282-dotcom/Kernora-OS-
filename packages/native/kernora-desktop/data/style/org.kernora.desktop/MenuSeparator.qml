@@ -18,17 +18,16 @@ T.MenuSeparator {
 
     width: parent?.width
 
-    topPadding: M3.classic ? 4 : 0
-    bottomPadding: M3.classic ? 4 : 0
+    topPadding: 4
+    bottomPadding: 4
     hoverEnabled: false
     focusPolicy: Qt.NoFocus
 
     contentItem: Item {
         implicitWidth: 112
-        implicitHeight: M3.classic ? 1 : 10
+        implicitHeight: 1
 
         Rectangle {
-            visible: M3.classic
             anchors.fill: parent
             color: M3.outlineVariant
         }

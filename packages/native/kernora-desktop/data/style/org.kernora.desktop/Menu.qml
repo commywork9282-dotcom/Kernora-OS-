@@ -14,61 +14,27 @@ Desktop.Menu {
     id: control
 
     horizontalPadding: 0
-    verticalPadding: M3.classic ? 12 : 4
+    verticalPadding: M3.classic ? 12 : 8
     delegate: MenuItem {}
     transformOrigin: Item.TopLeft
 
-    function visibleNeighbour(index: int, step: int): var {
-        for (let i = index + step; i >= 0 && i < control.count; i += step) {
-            const item = control.itemAt(i);
-            if (item && item.visible && item.height > 0) {
-                return item;
-            }
-        }
-        return null;
-    }
+    readonly property bool withIcons: !!control.contentItem && !!control.contentItem.hasIcons
+    readonly property real cornerRadius: withIcons ? 28 : 4
 
-    function placeOf(item: Item, revision: int): int {
-        for (let i = 0; i < control.count; ++i) {
-            if (control.itemAt(i) !== item) {
-                continue;
-            }
-            const before = visibleNeighbour(i, -1);
-            const after = visibleNeighbour(i, 1);
-            const first = !before || before instanceof T.MenuSeparator;
-            const last = !after || after instanceof T.MenuSeparator;
-            return first && last ? 0 : first ? 1 : last ? 3 : 2;
-        }
-        return 0;
-    }
-
-    readonly property var groups: {
-        const revision = control.count + (control.contentItem ? control.contentItem.contentHeight : 0);
-        const out = [];
-        let y = 0;
-        let start = -1;
+    function edgeOf(item: Item, revision: int): int {
+        let first = null;
+        let last = null;
         for (let i = 0; i < control.count && revision >= 0; ++i) {
-            const item = control.itemAt(i);
-            if (!item || !item.visible || item.height <= 0) {
+            const entry = control.itemAt(i);
+            if (!entry || !entry.visible || entry.height <= 0 || entry instanceof T.MenuSeparator) {
                 continue;
             }
-            if (item instanceof T.MenuSeparator) {
-                if (start >= 0) {
-                    out.push({ y: start, height: y - start });
-                }
-                start = -1;
-                y += item.height;
-                continue;
+            if (!first) {
+                first = entry;
             }
-            if (start < 0) {
-                start = y;
-            }
-            y += item.height;
+            last = entry;
         }
-        if (start >= 0) {
-            out.push({ y: start, height: y - start });
-        }
-        return out;
+        return (item === first ? 1 : 0) | (item === last ? 2 : 0);
     }
 
     enter: Transition {
@@ -123,30 +89,14 @@ Desktop.Menu {
             shadow.color: Qt.rgba(0, 0, 0, M3.dark ? 0.45 : 0.18)
         }
 
-        Repeater {
-            model: M3.classic ? [] : control.groups
-
-            delegate: Kirigami.ShadowedRectangle {
-                id: group
-                required property var modelData
-                required property int index
-                readonly property int groupCount: control.groups.length
-                readonly property real topCorner: groupCount === 1 || index === 0 ? 16 : 8
-                readonly property real bottomCorner: groupCount === 1 || index === groupCount - 1 ? 16 : 8
-
-                x: 0
-                y: control.topPadding - (control.contentItem ? control.contentItem.contentY : 0) + modelData.y - 4
-                width: parent.width
-                height: modelData.height + 8
-                color: M3.surfaceContainerLow
-                corners.topLeftRadius: topCorner
-                corners.topRightRadius: topCorner
-                corners.bottomLeftRadius: bottomCorner
-                corners.bottomRightRadius: bottomCorner
-                shadow.yOffset: 2
-                shadow.size: 8
-                shadow.color: Qt.rgba(0, 0, 0, M3.dark ? 0.4 : 0.16)
-            }
+        Kirigami.ShadowedRectangle {
+            visible: !M3.classic
+            anchors.fill: parent
+            radius: control.cornerRadius
+            color: control.withIcons ? M3.surfaceContainerHigh : M3.surfaceContainer
+            shadow.yOffset: 2
+            shadow.size: 8
+            shadow.color: Qt.rgba(0, 0, 0, M3.dark ? 0.4 : 0.16)
         }
     }
 }
