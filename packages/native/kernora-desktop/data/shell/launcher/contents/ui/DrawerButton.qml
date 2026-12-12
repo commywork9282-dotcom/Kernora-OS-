@@ -14,33 +14,32 @@ Item {
     signal pressed()
     signal clicked()
 
-    implicitWidth: 72
-    implicitHeight: 40
+    implicitWidth: 48
+    implicitHeight: 48
 
     Accessible.role: Accessible.Button
     Accessible.name: i18n("Applications")
 
-    Rectangle {
-        id: pill
+    Item {
+        id: button
         anchors.centerIn: parent
-        width: 72
-        height: 40
-        radius: height / 2
-        color: root.active ? M3.primary : M3.surfaceContainerHighest
+        width: 48
+        height: 48
 
-        Behavior on color {
-            ColorAnimation {
-                duration: M3.durationMedium2
-                easing.type: Easing.Bezier
-                easing.bezierCurve: M3.easingEmphasized
-            }
+        MStateLayer {
+            radius: width / 2
+            color: M3.surfaceContent
+            hovered: mouse.containsMouse
+            pressed: mouse.pressed
+            pressPoint: Qt.point(mouse.mouseX - button.x, mouse.mouseY - button.y)
         }
 
-        MIcon {
-            anchors.centerIn: parent
-            size: 24
-            source: "start-here-kde-symbolic"
-            color: root.active ? M3.primaryContent : M3.surfaceVariantContent
+        Item {
+            id: glyph
+            x: 2
+            y: 2
+            width: 44
+            height: 44
             scale: mouse.pressed ? 0.9 : 1
 
             Behavior on scale {
@@ -50,14 +49,43 @@ Item {
                     easing.bezierCurve: M3.easingStandard
                 }
             }
-        }
 
-        MStateLayer {
-            radius: pill.radius
-            color: root.active ? M3.primaryContent : M3.surfaceContent
-            hovered: mouse.containsMouse
-            pressed: mouse.pressed
-            pressPoint: Qt.point(mouse.mouseX - pill.x, mouse.mouseY - pill.y)
+            Repeater {
+                model: [Qt.point(9.67, 9.68), Qt.point(23.9, 9.68), Qt.point(9.67, 23.91)]
+
+                Rectangle {
+                    required property point modelData
+                    x: modelData.x
+                    y: modelData.y
+                    width: 9.77
+                    height: 9.77
+                    radius: width / 2
+                    color: M3.surfaceVariantContent
+                    antialiasing: true
+                }
+            }
+
+            Rectangle {
+                x: 23.91
+                y: 23.91
+                width: 9.76
+                height: 9.76
+                radius: width / 2
+                color: "transparent"
+                border.width: 2
+                border.color: M3.surfaceVariantContent
+                antialiasing: true
+            }
+
+            Rectangle {
+                x: 33.8 - width / 2
+                y: 33.8 - height / 2
+                width: 6.37
+                height: 2
+                rotation: 45
+                color: M3.surfaceVariantContent
+                antialiasing: true
+            }
         }
     }
 

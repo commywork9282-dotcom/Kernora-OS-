@@ -79,6 +79,7 @@ PlasmaCore.ToolTipArea {
         && !dragHandler.active && !moveAnim.running && !tasksRoot.groupDialog
         && task.contextMenu?.status !== PlasmaExtras.Menu.Open && hintText !== ""
 
+    readonly property bool pixelDock: !inPopup && !M3.classic && !tasksRoot.vertical
     readonly property bool highlighted: (inPopup && activeFocus) || (!inPopup && containsMouse)
         || (task.contextMenu && task.contextMenu.status === PlasmaExtras.Menu.Open)
         || (!!tasksRoot.groupDialog && tasksRoot.groupDialog.visualParent === task)
@@ -520,6 +521,8 @@ PlasmaCore.ToolTipArea {
     KSvg.FrameSvgItem {
         id: frame
 
+        opacity: task.pixelDock ? 0 : 1
+
         anchors {
             fill: parent
 
@@ -618,7 +621,11 @@ PlasmaCore.ToolTipArea {
         Kirigami.Icon {
             id: icon
 
-            anchors.fill: parent
+            anchors.fill: task.pixelDock ? undefined : parent
+            anchors.centerIn: task.pixelDock ? parent : undefined
+            width: 44
+            height: 44
+            roundToIconSize: !task.pixelDock
 
             active: task.highlighted
             enabled: true
@@ -653,6 +660,16 @@ PlasmaCore.ToolTipArea {
                 }
             }
         ]
+    }
+
+    Rectangle {
+        visible: task.pixelDock && model.IsWindow && !model.IsStartup
+        width: model.IsMinimized ? 6 : 12
+        height: 2
+        radius: 1
+        x: Math.round((task.width - width) / 2)
+        y: Math.round(task.height / 2 + 22 + 4)
+        color: model.IsMinimized ? M3.outline : M3.tertiary
     }
 
     PlasmaComponents3.Label {

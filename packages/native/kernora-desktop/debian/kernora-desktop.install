@@ -104,6 +104,8 @@ data/kwin-effects/kernorarecents usr/share/kwin/effects
 data/kwin-outline/outline.qml usr/share/kwin/outline/kernora
 data/kconf_update/kernora-recents.upd usr/share/kconf_update
 data/kconf_update/kernora-recents.sh usr/share/kconf_update
+data/kconf_update/kernora-pixel-taskbar.upd usr/share/kconf_update
+data/kconf_update/kernora-pixel-taskbar.py usr/share/kconf_update
 generated/librewolf/theme@kernora.os.xpi usr/share/librewolf/distribution/extensions
 data/librewolf/kernora.js usr/share/librewolf/browser/defaults/preferences
 generated/librewolf/userChrome.css usr/share/kernora/librewolf

@@ -38,6 +38,8 @@ Item {
     readonly property bool squarePanel: launcherApplet !== null && String(launcherApplet.configuration?.panelShape ?? "square") !== "round"
     readonly property bool whiteDock: !statusBar && !M3.dark && launcherApplet !== null
         && String(launcherApplet.configuration?.menuStyle ?? "googlebook") !== "classic"
+    readonly property bool pixelDock: !statusBar && squarePanel && !M3.classic
+        && String(launcherApplet?.configuration?.menuStyle ?? "googlebook") !== "classic"
     onSquarePanelChanged: adjustPrefix()
 
     readonly property bool needsFit: (statusBar && (panel.thickness < 28 || panel.thickness > 48))
@@ -217,6 +219,12 @@ Item {
         }
     }
 
+    Rectangle {
+        visible: root.pixelDock && floatingness === 0
+        anchors.fill: floatingTranslucentItem
+        color: M3.surface
+    }
+
     Keys.onEscapePressed: {
         root.parent.focus = false
     }
@@ -227,7 +235,7 @@ Item {
     property bool floating: panel.floating
     property bool hasCompositing: KWindowSystem.isPlatformX11 ? KX11Extras.compositingActive : true
     readonly property bool screenCovered: touchingWindow && panel.visibilityMode == Panel.Global.NormalPanel
-    property var stateTriggers: [floating, screenCovered, isOpaque, isAdaptive, isTransparent, hasCompositing, containment, statusBar, whiteDock]
+    property var stateTriggers: [floating, screenCovered, isOpaque, isAdaptive, isTransparent, hasCompositing, containment, statusBar, whiteDock, pixelDock]
     onStateTriggersChanged: {
         let opaqueApplets = false
         let floatingApplets = false
@@ -252,7 +260,7 @@ Item {
             opaqueApplets = false
             panelOpacity = 0
         }
-        if (whiteDock) {
+        if (whiteDock || pixelDock) {
             panelOpacity = 1
             opaqueApplets = true
         }

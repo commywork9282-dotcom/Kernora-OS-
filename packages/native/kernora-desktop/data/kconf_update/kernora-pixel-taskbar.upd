@@ -1,0 +1,4 @@
+Version=6
+
+Id=kernora_pixel_taskbar
+Script=kernora-pixel-taskbar.py,python3

@@ -26,9 +26,8 @@ function addWidget(plugin, shortcut) {
     return widget;
 }
 
-var launcher = addWidget("org.kernora.launcher", "Alt+Space");
-
 panel.addWidget("org.kde.plasma.panelspacer");
+var launcher = addWidget("org.kernora.launcher", "Alt+Space");
 panel.addWidget("org.kde.plasma.icontasks");
 panel.addWidget("org.kde.plasma.panelspacer");
 
