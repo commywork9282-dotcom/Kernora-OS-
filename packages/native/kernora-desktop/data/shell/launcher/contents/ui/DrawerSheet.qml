@@ -30,6 +30,7 @@ FocusScope {
     readonly property int suggestionCount: pixel ? Math.min(columns, suggestedModel.count) : 0
 
     property var letters: []
+    property var sections: []
     property bool dragging: false
 
     Timer {
@@ -60,7 +61,9 @@ FocusScope {
         menu.closeNow();
         input.clear();
         grid.currentIndex = -1;
+        fastScroller.halt();
         grid.positionViewAtBeginning();
+        fastScroller.reattach();
         results.currentIndex = 0;
         if (byKey) {
             input.forceActiveFocus();
@@ -103,6 +106,18 @@ FocusScope {
             list.push(name.length > 0 ? name.charAt(0).toLocaleUpperCase() : "");
         }
         letters = list;
+        const starts = [];
+        for (let i = 0; i < list.length; ++i) {
+            const first = list[i];
+            const name = first === "Ё" ? "Е" : /\d/.test(first) ? "#" : first.toLowerCase() === first ? "∙" : first;
+            if (starts.length === 0 || starts[starts.length - 1].name !== name) {
+                starts.push({ name: name, index: i });
+            }
+        }
+        if (starts.length > 0) {
+            starts.push({ name: starts[starts.length - 1].name, index: -1 });
+        }
+        sections = starts;
     }
 
     function letterAt(fraction: real): string {
@@ -310,6 +325,7 @@ FocusScope {
     }
 
     function scrollGrid(dy: real): void {
+        fastScroller.halt();
         const top = grid.originY - grid.topMargin;
         const bottom = Math.max(top, grid.originY + grid.contentHeight + grid.bottomMargin - grid.height);
         grid.contentY = Math.max(top, Math.min(bottom, grid.contentY + dy));
@@ -422,6 +438,7 @@ FocusScope {
                 iconSource: model.decoration ?? ""
                 url: model.url ?? ""
                 current: GridView.isCurrentItem && grid.activeFocus
+                spotlight: fastScroller.spotlight === index
                 onClicked: sheet.launch(grid.model, index)
                 labelShown: !(menu.shown && menu.target === tile && !menu.above)
                 dots: appDots
@@ -537,14 +554,25 @@ FocusScope {
 
         DrawerScroller {
             anchors.right: parent.right
-            anchors.rightMargin: 0
             anchors.top: parent.top
-            anchors.topMargin: sheet.pixel ? 27 : 16
+            anchors.topMargin: 16
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: sheet.pixel ? 4 : 0
-            pixel: sheet.pixel
+            visible: !sheet.pixel && scrollable
             flickable: sheet.searching ? results : grid
             letterAt: sheet.searching ? null : sheet.letterAt
+        }
+
+        DrawerFastScroller {
+            id: fastScroller
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.topMargin: 27
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 4
+            visible: sheet.pixel && !sheet.searching && range > 1
+            view: grid
+            sections: sheet.sections
+            columns: sheet.columns
         }
     }
 

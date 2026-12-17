@@ -16,6 +16,7 @@ Item {
     property url url
     property bool current: false
     property bool labelShown: true
+    property bool spotlight: false
     property Item dots: null
     property bool dotSuppressed: false
     property bool launching: false
@@ -38,6 +39,16 @@ Item {
     signal menuRequested(real x, real y, bool held)
     signal dragStarted()
     signal dragFinished(bool dropped)
+
+    z: spotlight ? 1 : 0
+    scale: spotlight ? 1.15 : 1
+
+    Behavior on scale {
+        NumberAnimation {
+            duration: root.ms(root.spotlight ? 225 : 275)
+            easing.type: Easing.InOutSine
+        }
+    }
 
     Accessible.role: Accessible.Button
     Accessible.name: dots ? dots.label(dotEntry, name) : name
