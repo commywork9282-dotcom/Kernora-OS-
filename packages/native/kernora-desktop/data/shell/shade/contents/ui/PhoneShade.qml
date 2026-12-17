@@ -1,0 +1,778 @@
+/*
+    SPDX-FileCopyrightText: 2026 Kernora Developers
+    SPDX-License-Identifier: GPL-2.0-or-later
+*/
+
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+import org.kde.plasma.plasma5support as P5Support
+import org.kernora.bartint
+import "m3"
+
+Item {
+    id: root
+
+    required property QtObject backend
+    required property QtObject controller
+    property string screenName: ""
+    property bool frosted: false
+    property string detail: ""
+    property bool editing: false
+    property string versionText: ""
+
+    readonly property real progress: Math.max(0, Math.min(1, controller.progress))
+    readonly property real expansion: Math.max(0, Math.min(1, controller.expansion))
+    readonly property real visibleHeight: Math.round(height * progress)
+    readonly property color ink: M3.dark ? "#ffffff" : M3.surfaceContent
+
+    readonly property real headerHeight: 48 + 72 * expansion
+    readonly property real sliderTop: 120 + 30
+    readonly property int sliders: (backend.brightnessAvailable ? 1 : 0) + (backend.soundAvailable ? 1 : 0)
+    readonly property real sliderSpace: sliders > 0 ? sliders * 60 - 8 + 30 : 0
+    readonly property real quickTop: 48
+    readonly property real fullTop: sliderTop + sliderSpace
+    readonly property real tilesTop: lerp(quickTop, fullTop, expansion)
+    readonly property bool media: backend.mediaActive
+    readonly property real mediaHeight: 164
+    readonly property bool mediaFits: fullTop + pager.fullHeight + 48 + mediaHeight + 72 <= height
+    readonly property real listTop: quickTop + pager.quickHeight + 16 + (media ? mediaHeight + 16 : 0)
+
+    signal requestClose()
+
+    function lerp(from: real, to: real, at: real): real {
+        return from + (to - from) * at;
+    }
+
+    function span(value: real, from: real, to: real): real {
+        return Math.max(0, Math.min(1, (value - from) / (to - from)));
+    }
+
+    function reset(): void {
+        detail = "";
+        editing = false;
+        pager.goTo(0, false);
+    }
+
+    onProgressChanged: {
+        if (progress <= 0) {
+            reset();
+        }
+    }
+
+    Binding {
+        target: root.controller
+        property: "spreadTravel"
+        value: Math.max(200, root.height - root.listTop)
+    }
+
+    P5Support.DataSource {
+        engine: "executable"
+        connectedSources: [". /etc/os-release; printf '%s\\n' \"$PRETTY_NAME\"; dpkg-query -W -f='${Version}' kernora-desktop"]
+        onNewData: (source, data) => {
+            const lines = String(data.stdout || "").trim().split("\n");
+            root.versionText = lines.length > 1 ? i18nc("system name and build", "%1 (%2)", lines[0], lines[1]) : lines[0];
+            disconnectSource(source);
+        }
+    }
+
+    TileSet {
+        id: tileSet
+        backend: root.backend
+        onDetailRequested: name => root.detail = name
+        onCloseRequested: root.requestClose()
+    }
+
+    component PullHandler: DragHandler {
+        property string mode: ""
+        target: null
+        xAxis.enabled: false
+        dragThreshold: 8
+        grabPermissions: PointerHandler.CanTakeOverFromItems
+            | PointerHandler.CanTakeOverFromHandlersOfDifferentType
+            | PointerHandler.ApprovesTakeOverByAnything
+        onActiveChanged: {
+            if (active) {
+                const down = translation.y > 0;
+                mode = down === root.controller.expanding ? (down ? "" : "shade") : "spread";
+                if (mode === "spread") {
+                    root.controller.beginSpread();
+                } else if (mode === "shade") {
+                    root.controller.beginDrag();
+                }
+                return;
+            }
+            if (mode === "spread") {
+                root.controller.endSpread();
+            } else if (mode === "shade") {
+                root.controller.endDrag();
+            }
+            mode = "";
+        }
+        onTranslationChanged: {
+            if (!active) {
+                return;
+            }
+            if (mode === "spread") {
+                root.controller.spreadTo(translation.y);
+            } else if (mode === "shade") {
+                root.controller.dragTo(-translation.y);
+            }
+        }
+    }
+
+    component NotchHandler: WheelHandler {
+        property real turned: 0
+        property double lastAt: 0
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onWheel: event => {
+            const raw = event.angleDelta.y !== 0 ? event.angleDelta.y : event.pixelDelta.y * 2;
+            const delta = event.inverted ? -raw : raw;
+            if (delta * turned < 0) {
+                turned = 0;
+            }
+            turned += delta;
+            if (Math.abs(turned) < 120 || Date.now() - lastAt < 250) {
+                return;
+            }
+            lastAt = Date.now();
+            root.notch(turned < 0);
+            turned = 0;
+        }
+    }
+
+    function notch(down: bool): void {
+        if (down) {
+            if (!controller.expanding) {
+                controller.expand();
+            } else {
+                pager.goTo(pager.page + 1, true);
+            }
+        } else if (controller.expanding) {
+            if (pager.page > 0) {
+                pager.goTo(pager.page - 1, true);
+            } else {
+                controller.collapse();
+            }
+        }
+    }
+
+    component Pill: Item {
+        id: pill
+
+        property string icon
+        property string text
+        property color fill: MShade.tile
+        property color content: M3.surfaceContent
+
+        signal clicked()
+
+        width: 40
+        height: 40
+        activeFocusOnTab: visible && enabled
+        Accessible.role: Accessible.Button
+        Accessible.name: text
+        Keys.onReturnPressed: clicked()
+        Keys.onSpacePressed: clicked()
+
+        Rectangle {
+            id: pillShape
+            anchors.fill: parent
+            radius: height / 2
+            color: pill.fill
+
+            MIcon {
+                anchors.centerIn: parent
+                size: 20
+                source: pill.icon
+                color: pill.content
+            }
+            MStateLayer {
+                radius: pillShape.radius
+                color: pill.content
+                hovered: pillMouse.containsMouse
+                pressed: pillMouse.pressed
+                focused: pill.activeFocus
+                pressPoint: Qt.point(pillMouse.mouseX, pillMouse.mouseY)
+            }
+        }
+        MouseArea {
+            id: pillMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: pill.clicked()
+        }
+    }
+
+    Item {
+        id: curtain
+        width: root.width
+        height: root.visibleHeight
+        clip: true
+
+        Rectangle {
+            width: parent.width
+            height: parent.height
+            bottomLeftRadius: 32
+            bottomRightRadius: 32
+            color: root.frosted ? MShade.glass : MShade.solid
+
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.AllButtons
+                onWheel: wheel => wheel.accepted = true
+            }
+        }
+
+        Item {
+            id: stage
+            width: root.width
+            height: root.height
+            readonly property bool shown: root.detail.length === 0 && !root.editing
+            opacity: shown ? 1 : 0
+            visible: opacity > 0
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Math.round(M3.durationMedium2 * M3.motionScale)
+                    easing.type: Easing.Bezier
+                    easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                }
+            }
+
+            NotchHandler {}
+
+            Item {
+                id: upper
+                width: parent.width
+                height: Math.max(0, listPanel.y)
+                clip: root.progress < 1 || root.expansion > 0
+
+                PullHandler {}
+
+                Item {
+                    id: controls
+                    width: parent.width
+                    height: root.height
+                    opacity: root.span(root.expansion, 0.43, 1)
+                    visible: opacity > 0
+                    y: root.tilesTop - root.fullTop
+
+                    Column {
+                        x: 16
+                        y: root.sliderTop
+                        width: parent.width - 32
+                        spacing: 8
+
+                        MSlider {
+                            width: parent.width
+                            visible: root.backend.brightnessAvailable
+                            trackColor: MShade.tile
+                            endDot: false
+                            icon: "kernora-brightness"
+                            text: i18n("Brightness")
+                            from: 0
+                            to: root.backend.brightnessMax
+                            stepSize: Math.max(1, root.backend.brightnessMax / 100)
+                            value: root.backend.brightness
+                            onMoved: value => root.backend.setBrightness(value)
+                        }
+                        MSlider {
+                            width: parent.width
+                            visible: root.backend.soundAvailable
+                            trackColor: MShade.tile
+                            endDot: false
+                            icon: root.backend.volumeIcon
+                            text: i18n("Volume")
+                            from: 0
+                            to: root.backend.volumeMax
+                            stepSize: root.backend.volumeMax / 100
+                            value: root.backend.soundMuted ? 0 : root.backend.volume
+                            onMoved: value => root.backend.setVolume(value)
+                        }
+                    }
+
+                    Item {
+                        id: buildRow
+                        x: 16
+                        y: root.fullTop + pager.fullHeight
+                        width: parent.width - 32
+                        height: 48
+
+                        MText {
+                            anchors.left: parent.left
+                            anchors.right: dots.left
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            role: "bodySmall"
+                            color: M3.surfaceContent
+                            text: root.versionText
+                        }
+
+                        Row {
+                            id: dots
+                            anchors.centerIn: parent
+                            spacing: 4
+                            visible: pager.pages > 1
+
+                            Repeater {
+                                model: pager.pages
+
+                                delegate: Rectangle {
+                                    id: dot
+                                    required property int index
+                                    readonly property real near: Math.max(0, 1 - Math.abs(index - pager.position))
+                                    width: 6 + 6 * near
+                                    height: 6
+                                    radius: 3
+                                    color: M3.withAlpha(M3.surfaceVariantContent, 0.4 + 0.6 * near)
+
+                                    MouseArea {
+                                        anchors.centerIn: parent
+                                        width: parent.width + 4
+                                        height: 32
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: pager.goTo(dot.index, true)
+                                    }
+                                }
+                            }
+                        }
+
+                        Item {
+                            id: editButton
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 48
+                            height: 48
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.Button
+                            Accessible.name: i18n("Edit tiles")
+                            Keys.onReturnPressed: root.editing = true
+                            Keys.onSpacePressed: root.editing = true
+
+                            MIcon {
+                                anchors.centerIn: parent
+                                size: 24
+                                source: "kernora-tiles-edit"
+                                color: M3.surfaceContent
+                            }
+                            MStateLayer {
+                                anchors.margins: 4
+                                radius: 20
+                                color: M3.surfaceContent
+                                hovered: editMouse.containsMouse
+                                pressed: editMouse.pressed
+                                focused: editButton.activeFocus
+                                pressPoint: Qt.point(editMouse.mouseX - 4, editMouse.mouseY - 4)
+                            }
+                            MouseArea {
+                                id: editMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.editing = true
+                            }
+                        }
+                    }
+                }
+
+                TilePager {
+                    id: pager
+                    width: parent.width
+                    y: root.tilesTop
+                    height: implicitHeight
+                    tiles: tileSet.components
+                    entries: editPage.entries
+                    expansion: root.expansion
+                    rows: Math.max(2, Math.min(4, Math.floor((root.height - root.fullTop - 48 - 64 + 8) / 80)))
+                }
+
+                MediaCard {
+                    id: mediaCard
+                    readonly property real quickY: root.quickTop + pager.quickHeight + 16
+                    readonly property real fullY: root.fullTop + pager.fullHeight + 48 + 8
+                    x: 16
+                    y: root.lerp(quickY, fullY, root.expansion)
+                    width: parent.width - 32
+                    backend: root.backend
+                    visible: root.media && opacity > 0
+                    opacity: root.mediaFits ? 1 : 1 - root.span(root.expansion, 0, 0.3)
+                    onRequestClose: root.requestClose()
+                }
+
+                Item {
+                    id: header
+                    width: parent.width
+                    height: root.headerHeight
+                    opacity: root.span(root.progress, 0, 0.5)
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.controller.expanding ? root.controller.collapse() : root.controller.expand()
+                    }
+
+                    MText {
+                        id: clock
+                        readonly property real zoom: root.lerp(14 / 36, 1, root.expansion)
+                        readonly property real smallWidth: implicitWidth * 14 / 36
+                        readonly property real box: Math.max(48, smallWidth)
+                        font: Qt.font({ family: M3.titleSmall.family, weight: M3.titleSmall.weight, pixelSize: 36 })
+                        lineHeightMode: Text.ProportionalHeight
+                        lineHeight: 1
+                        renderType: Text.CurveRendering
+                        color: root.ink
+                        text: root.backend.shortTime
+                        transformOrigin: Item.Left
+                        scale: zoom
+                        x: root.lerp(16 + (box - smallWidth) / 2, 16, root.expansion)
+                        y: root.lerp(24, 56, root.expansion) - height / 2
+                    }
+
+                    MText {
+                        x: 16 + clock.box + 12.6
+                        y: 24 - height / 2 + 48 * root.expansion
+                        role: "titleSmall"
+                        color: root.ink
+                        text: root.backend.shortDate
+                        opacity: 1 - root.span(root.expansion, 0, 0.14)
+                        visible: opacity > 0
+                    }
+
+                    StatusIcons {
+                        anchors.right: parent.right
+                        anchors.rightMargin: 24
+                        y: 24 - height / 2 + 48 * root.expansion
+                        backend: root.backend
+                        ink: root.ink
+                        opacity: 1 - root.span(root.expansion, 0, 0.14)
+                        visible: opacity > 0
+                    }
+
+                    Item {
+                        width: parent.width
+                        height: 18
+                        y: 99 - 72 * (1 - root.expansion)
+                        opacity: root.span(root.expansion, 0.58, 1)
+                        visible: opacity > 0
+
+                        MText {
+                            x: 16
+                            anchors.verticalCenter: parent.verticalCenter
+                            role: "titleSmall"
+                            color: root.ink
+                            text: root.backend.shortDate
+                        }
+                        StatusIcons {
+                            anchors.right: parent.right
+                            anchors.rightMargin: 16
+                            anchors.verticalCenter: parent.verticalCenter
+                            backend: root.backend
+                            ink: root.ink
+                        }
+                    }
+                }
+            }
+
+            Item {
+                id: strip
+                x: 16
+                y: root.height - 16 - height
+                width: parent.width - 32
+                height: 40
+                opacity: Math.min(1, root.expansion / 0.166)
+                visible: opacity > 0
+
+                Item {
+                    id: activeApps
+                    anchors.left: parent.left
+                    anchors.right: settingsPill.left
+                    anchors.rightMargin: 8
+                    height: 40
+                    visible: root.backend.activeApps > 0
+                    activeFocusOnTab: visible
+                    Accessible.role: Accessible.Button
+                    Accessible.name: activeLabel.text
+                    Keys.onReturnPressed: openTasks()
+                    Keys.onSpacePressed: openTasks()
+
+                    function openTasks(): void {
+                        root.requestClose();
+                        root.backend.launch("kernora-taskmanager");
+                    }
+
+                    Rectangle {
+                        id: activeShape
+                        anchors.fill: parent
+                        radius: 20
+                        color: MShade.tile
+
+                        MIcon {
+                            x: 20
+                            anchors.verticalCenter: parent.verticalCenter
+                            size: 20
+                            source: "kernora-shade-info"
+                            color: M3.surfaceContent
+                        }
+                        MText {
+                            id: activeLabel
+                            x: 52
+                            width: parent.width - x - 44
+                            anchors.verticalCenter: parent.verticalCenter
+                            role: "titleSmall"
+                            text: i18np("%1 app is active", "%1 apps are active", root.backend.activeApps)
+                        }
+                        MIcon {
+                            anchors.right: parent.right
+                            anchors.rightMargin: 20
+                            anchors.verticalCenter: parent.verticalCenter
+                            size: 20
+                            source: "arrow-right"
+                            color: M3.surfaceContent
+                        }
+                        MStateLayer {
+                            radius: activeShape.radius
+                            color: M3.surfaceContent
+                            hovered: activeMouse.containsMouse
+                            pressed: activeMouse.pressed
+                            focused: activeApps.activeFocus
+                            pressPoint: Qt.point(activeMouse.mouseX, activeMouse.mouseY)
+                        }
+                    }
+                    MouseArea {
+                        id: activeMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: activeApps.openTasks()
+                    }
+                }
+
+                Pill {
+                    id: settingsPill
+                    anchors.right: powerPill.left
+                    anchors.rightMargin: 8
+                    icon: "kernora-shade-settings"
+                    text: i18n("Settings")
+                    onClicked: {
+                        root.backend.openSettings("");
+                        root.requestClose();
+                    }
+                }
+                Pill {
+                    id: powerPill
+                    anchors.right: parent.right
+                    icon: "system-shutdown"
+                    text: i18n("Power")
+                    fill: M3.primary
+                    content: M3.primaryContent
+                    onClicked: {
+                        root.requestClose();
+                        root.backend.powerMenu();
+                    }
+                }
+            }
+
+            Item {
+                id: listPanel
+                readonly property real fullHeight: root.height - root.listTop
+                readonly property bool scrollable: notificationSlot.guest !== null && notificationSlot.guest.scrollable === true
+                width: parent.width
+                height: fullHeight
+                y: root.lerp(root.listTop * root.progress, root.height, root.expansion)
+                visible: y < root.height
+                opacity: root.span(root.height - y, 0, 64)
+
+                Rectangle {
+                    width: parent.width
+                    height: Math.max(0, Math.min(parent.height, root.visibleHeight - parent.y))
+                    radius: Math.min(32, height / 2)
+                    color: MShade.panel
+                }
+
+                PullHandler {
+                    enabled: !listPanel.scrollable
+                }
+
+                Item {
+                    width: parent.width
+                    height: Math.max(0, Math.min(parent.height, root.visibleHeight - parent.y) - 5)
+                    clip: root.progress < 1 || root.expansion > 0
+
+                    Item {
+                        id: notificationSlot
+                        readonly property Item guest: ShadeState.guests[root.screenName] ?? null
+                        width: listPanel.width
+                        height: listPanel.height
+                        opacity: root.span(root.progress, 0.42, 1)
+
+                        function settle(): void {
+                            if (!guest) {
+                                return;
+                            }
+                            guest.parent = notificationSlot;
+                            guest.x = 0;
+                            guest.y = 0;
+                            guest.width = Qt.binding(() => notificationSlot.width);
+                            guest.height = Qt.binding(() => notificationSlot.height);
+                        }
+
+                        onGuestChanged: settle()
+                        Component.onCompleted: settle()
+                    }
+                }
+
+                Item {
+                    anchors.fill: parent
+
+                    PointHandler {
+                        property bool fromStart: false
+                        property bool fromEnd: false
+                        property string mode: ""
+                        property real origin: 0
+                        enabled: listPanel.scrollable && (active || !root.controller.expanding)
+                        onActiveChanged: {
+                            if (active) {
+                                fromStart = notificationSlot.guest.atStart === true;
+                                fromEnd = notificationSlot.guest.atEnd === true;
+                                origin = point.scenePosition.y;
+                                return;
+                            }
+                            fromStart = false;
+                            fromEnd = false;
+                            if (mode === "shade") {
+                                root.controller.endDrag();
+                            } else if (mode === "spread") {
+                                root.controller.endSpread();
+                            }
+                            mode = "";
+                        }
+                        onPointChanged: {
+                            const dx = point.scenePosition.x - point.scenePressPosition.x;
+                            const dy = point.scenePosition.y - origin;
+                            if (!active) {
+                                return;
+                            }
+                            if (mode === "shade") {
+                                root.controller.dragTo(-dy);
+                            } else if (mode === "spread") {
+                                root.controller.spreadTo(dy);
+                            } else if ((fromStart || fromEnd) && Math.max(Math.abs(dx), Math.abs(dy)) >= 10) {
+                                if (Math.abs(dx) <= Math.abs(dy) && (dy > 0 ? fromStart : fromEnd)) {
+                                    mode = dy > 0 ? "spread" : "shade";
+                                    origin = point.scenePosition.y;
+                                    if (mode === "spread") {
+                                        root.controller.beginSpread();
+                                    } else {
+                                        root.controller.beginDrag();
+                                    }
+                                }
+                                fromStart = false;
+                                fromEnd = false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Flickable {
+            id: detailView
+            property string shown: ""
+            width: root.width
+            height: root.height - 16
+            contentWidth: width
+            contentHeight: detailLoader.y + detailLoader.height + 16
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            opacity: root.detail.length > 0 ? 1 : 0
+            visible: opacity > 0
+            onVisibleChanged: if (!visible) shown = ""
+
+            Connections {
+                target: root
+                function onDetailChanged(): void {
+                    if (root.detail.length > 0) {
+                        detailView.shown = root.detail;
+                        detailView.contentY = 0;
+                    }
+                }
+            }
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Math.round(M3.durationMedium2 * M3.motionScale)
+                    easing.type: Easing.Bezier
+                    easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+                }
+            }
+
+            Loader {
+                id: detailLoader
+                x: 16
+                y: 16
+                width: detailView.width - 32
+                active: detailView.shown.length > 0
+                sourceComponent: detailView.shown === "internet" ? internetPanel : detailView.shown === "bluetooth" ? bluetoothPanel
+                    : detailView.shown === "quickshare" ? quickSharePanel : detailView.shown === "audio" ? audioPanel
+                    : detailView.shown === "keyboard" ? keyboardPanel : null
+            }
+        }
+
+        EditPage {
+            id: editPage
+            width: root.width
+            height: root.height
+            active: root.editing
+            tiles: tileSet.components
+            names: tileSet.names
+            icons: tileSet.icons
+            categories: tileSet.categories
+            defaultLayout: tileSet.defaultLayout
+            onBack: root.editing = false
+        }
+    }
+
+    Component {
+        id: internetPanel
+        InternetPanel {
+            backend: root.backend
+            onBack: root.detail = ""
+            onRequestClose: root.requestClose()
+        }
+    }
+    Component {
+        id: bluetoothPanel
+        BluetoothPanel {
+            backend: root.backend
+            onBack: root.detail = ""
+            onRequestClose: root.requestClose()
+        }
+    }
+    Component {
+        id: quickSharePanel
+        QuickSharePanel {
+            backend: root.backend
+            onBack: root.detail = ""
+            onRequestClose: root.requestClose()
+        }
+    }
+    Component {
+        id: audioPanel
+        AudioPanel {
+            backend: root.backend
+            onBack: root.detail = ""
+            onRequestClose: root.requestClose()
+        }
+    }
+    Component {
+        id: keyboardPanel
+        KeyboardPanel {
+            backend: root.backend
+            onBack: root.detail = ""
+            onRequestClose: root.requestClose()
+        }
+    }
+}

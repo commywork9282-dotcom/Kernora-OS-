@@ -117,7 +117,7 @@ Item {
         if (android) {
             modelInterface.androidCommand("settings", 0, "", 0);
             if (Globals.plasmoidItem) {
-                Globals.plasmoidItem.expanded = false;
+                Globals.plasmoidItem.closeShade();
             }
         } else {
             modelInterface.configureClicked();

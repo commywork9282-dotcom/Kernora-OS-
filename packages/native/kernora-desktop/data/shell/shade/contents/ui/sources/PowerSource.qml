@@ -8,4 +8,9 @@ import org.kde.plasma.private.batterymonitor
 
 PowerProfilesControl {
     readonly property bool saver: isPowerProfileDaemonInstalled && activeProfile === "power-saver"
+    readonly property bool available: isPowerProfileDaemonInstalled && profiles.includes("power-saver")
+
+    function toggle(): void {
+        setProfile(saver ? "balanced" : "power-saver");
+    }
 }

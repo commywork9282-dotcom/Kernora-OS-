@@ -81,10 +81,63 @@ PlasmoidItem {
     switchWidth: Kirigami.Units.gridUnit * 14
     switchHeight: Plasmoid.formFactor === PlasmaCore.Types.Vertical ? 1 : Kirigami.Units.gridUnit * 10
 
-    onExpandedChanged: expanded => {
-        if (!expanded) {
+    readonly property string screenName: root.Screen.name
+    readonly property bool phone: Plasmoid.location === PlasmaCore.Types.TopEdge && ShadeState.screens.includes(screenName)
+    readonly property bool shadeShown: phone ? ShadeState.shown && ShadeState.screen === screenName : root.expanded
+    readonly property bool shadeOpening: phone ? ShadeState.opening && ShadeState.screen === screenName && !ShadeState.quick : root.expanded
+    property Item guest: null
+    property string guestScreen: ""
+
+    function openShade() {
+        if (phone) {
+            ShadeState.requestOpen(screenName);
+        } else {
+            root.expanded = true;
+        }
+    }
+
+    function closeShade() {
+        if (phone) {
+            ShadeState.requestClose();
+        } else {
+            root.expanded = false;
+        }
+    }
+
+    function hostGuest() {
+        if (guest && (!phone || guestScreen !== screenName)) {
+            ShadeState.provide(guestScreen, null);
+            guest.destroy();
+            guest = null;
+        }
+        if (phone && !guest) {
+            guestScreen = screenName;
+            guest = shadeGuest.createObject(root);
+            ShadeState.provide(screenName, guest);
+        }
+    }
+
+    onPhoneChanged: Qt.callLater(hostGuest)
+    onScreenNameChanged: Qt.callLater(hostGuest)
+
+    Component {
+        id: shadeGuest
+        Kernora.FullRepresentation {
+            inShade: true
+        }
+    }
+
+    onShadeShownChanged: {
+        if (!shadeShown) {
             historyModel.lastRead = undefined;
             historyModel.collapseAllGroups();
+        }
+    }
+
+    onExpandedChanged: expanded => {
+        if (expanded && phone) {
+            root.expanded = false;
+            ShadeState.requestToggle(screenName);
         }
     }
 
@@ -109,7 +162,7 @@ PlasmoidItem {
     Connections {
         target: ShadeState
         function onToggleRequested(screen) {
-            if (root.inPanel && screen === root.Screen.name) {
+            if (root.inPanel && !root.phone && screen === root.screenName) {
                 root.expanded = !root.expanded;
             }
         }
@@ -135,7 +188,7 @@ PlasmoidItem {
         }
 
         onCountChanged: {
-            if (count === 0) {
+            if (count === 0 && !root.phone) {
                 closePlasmoid();
             }
         }
@@ -330,10 +383,14 @@ PlasmoidItem {
 
     Component.onCompleted: {
         Globals.adopt(root);
+        hostGuest();
 
         Plasmoid.setInternalAction("configure", configureAction)
     }
     Component.onDestruction: {
+        if (guest) {
+            ShadeState.provide(guestScreen, null);
+        }
         Globals.forget(root);
     }
 }

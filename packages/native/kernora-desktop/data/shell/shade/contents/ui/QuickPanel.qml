@@ -9,8 +9,6 @@ import QtCore
 import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasma5support as P5Support
-import org.kde.plasma.workspace.keyboardlayout as Keyboards
-import org.kernora.system
 import "m3"
 
 ColumnLayout {
@@ -24,11 +22,12 @@ ColumnLayout {
 
     spacing: 12
 
-    Keyboards.KeyboardLayout {
-        id: keyboard
+    TileSet {
+        id: tileSet
+        backend: panel.backend
+        onDetailRequested: name => panel.sheet.detail = name
+        onCloseRequested: panel.sheet.requestClose()
     }
-
-    readonly property var currentLayout: keyboard.layoutsList.length > keyboard.layout ? keyboard.layoutsList[keyboard.layout] : null
 
     P5Support.DataSource {
         id: version
@@ -229,15 +228,10 @@ ColumnLayout {
                 ["quickshare", 2], ["mic", 2], ["dark", 2], ["keyboard", 2]
             ]
             editing: panel.sheet.editing
-            tiles: panel.tileComponents
-            names: panel.tileNames
-            icons: panel.tileIcons
-            categories: [
-                { name: i18n("Connectivity"), icon: "network-wireless-on", tiles: ["internet", "bluetooth", "airplane", "quickshare"] },
-                { name: i18n("Utilities"), icon: "configure", tiles: ["dnd", "screenshot", "sound", "keyboard", "awake"] },
-                { name: i18n("Display"), icon: "display-brightness", tiles: ["dark", "night"] },
-                { name: i18n("Privacy"), icon: "kernora-tiles-privacy", tiles: ["mic"] }
-            ]
+            tiles: tileSet.components
+            names: tileSet.names
+            icons: tileSet.icons
+            categories: tileSet.categories
         }
 
         LayoutEditor {
@@ -314,218 +308,5 @@ ColumnLayout {
         color: M3.surfaceVariantContent
         text: panel.versionText
         elide: Text.ElideRight
-    }
-
-    readonly property var tileNames: ({
-        internet: i18n("Wi-Fi"),
-        bluetooth: i18n("Bluetooth"),
-        screenshot: i18n("Screen capture"),
-        dnd: i18n("Do Not Disturb"),
-        quickshare: i18n("Quick Share"),
-        mic: i18n("Mic access"),
-        dark: i18n("Dark theme"),
-        keyboard: i18n("Keyboard"),
-        sound: i18n("Sound"),
-        night: i18n("Night Light"),
-        airplane: i18n("Airplane Mode"),
-        awake: i18n("Keep Awake")
-    })
-
-    readonly property var tileIcons: ({
-        internet: "network-wireless-on",
-        bluetooth: "bluetooth",
-        screenshot: "kernora-screen-capture",
-        dnd: "dnd",
-        quickshare: "kernora-quickshare",
-        mic: "audio-input-microphone",
-        dark: "kernora-tile-darktheme",
-        keyboard: "input-keyboard",
-        sound: "audio-volume-high",
-        night: "redshift-status-on",
-        airplane: "airplane-mode",
-        awake: "kernora-tile-caffeine"
-    })
-
-    readonly property var tileComponents: ({
-        internet: internetTile,
-        bluetooth: bluetoothTile,
-        screenshot: screenshotTile,
-        dnd: dndTile,
-        quickshare: quickshareTile,
-        mic: micTile,
-        dark: darkTile,
-        keyboard: keyboardTile,
-        sound: soundTile,
-        night: nightTile,
-        airplane: airplaneTile,
-        awake: awakeTile
-    })
-
-    Component {
-        id: internetTile
-        MTile {
-            icon: panel.backend.internetIcon
-            title: panel.backend.wifiAvailable ? i18n("Wi-Fi") : i18n("Internet")
-            subtitle: panel.backend.internetSubtitle
-            available: panel.backend.internetAvailable
-            checked: panel.backend.internetOn
-            hasDetails: true
-            onToggled: panel.backend.internetToggles ? panel.backend.toggleInternet() : panel.sheet.detail = "internet"
-            onDetailsRequested: panel.sheet.detail = "internet"
-        }
-    }
-    Component {
-        id: bluetoothTile
-        MTile {
-            symbol: "bluetooth"
-            icon: panel.backend.btOn ? "bluetooth" : "bluetooth-disabled"
-            iconOn: "kernora-tile-bluetooth-on"
-            title: i18n("Bluetooth")
-            subtitle: panel.backend.btSubtitle
-            available: panel.backend.btAvailable
-            checked: panel.backend.btOn
-            hasDetails: true
-            onToggled: panel.backend.toggleBluetooth()
-            onDetailsRequested: panel.sheet.detail = "bluetooth"
-        }
-    }
-    Component {
-        id: screenshotTile
-        MTile {
-            toggleable: false
-            icon: "kernora-screen-capture"
-            title: i18n("Screen capture")
-            checked: false
-            onToggled: {
-                panel.sheet.requestClose();
-                panel.backend.takeScreenshot();
-            }
-        }
-    }
-    Component {
-        id: dndTile
-        MTile {
-            symbol: "dnd"
-            icon: "dnd"
-            iconOn: "kernora-tile-dnd-on"
-            title: i18n("Do Not Disturb")
-            subtitle: panel.backend.dndOn ? i18n("On") : i18n("Off")
-            available: panel.backend.dndAvailable
-            checked: panel.backend.dndOn
-            hasDetails: true
-            onToggled: panel.backend.toggleDnd()
-            onDetailsRequested: {
-                panel.backend.openSettings("notifications");
-                panel.sheet.requestClose();
-            }
-        }
-    }
-    Component {
-        id: quickshareTile
-        MTile {
-            readonly property string mode: QuickShare.visibility
-            icon: "kernora-quickshare"
-            iconOn: "kernora-tile-quickshare-on"
-            title: i18n("Quick Share")
-            subtitle: !QuickShare.enabled ? i18n("Off")
-                : mode === "temporary" ? i18n("Everyone, %1", QuickShare.visibleFor > 60
-                    ? i18nc("minutes left, short", "%1m", Math.ceil(QuickShare.visibleFor / 60))
-                    : i18nc("seconds left, short", "%1s", Math.max(1, QuickShare.visibleFor)))
-                : mode === "everyone" ? i18n("Everyone")
-                : i18n("Hidden")
-            available: QuickShare.available
-            checked: QuickShare.enabled
-            onToggled: panel.sheet.detail = "quickshare"
-        }
-    }
-    Component {
-        id: micTile
-        MTile {
-            icon: panel.backend.micMuted ? "kernora-tile-mic-off" : "audio-input-microphone"
-            title: i18n("Mic access")
-            subtitle: panel.backend.micMuted ? i18nc("microphone state", "Blocked") : i18nc("microphone state", "Available")
-            available: panel.backend.micAvailable
-            checked: !panel.backend.micMuted
-            onToggled: panel.backend.toggleMic()
-        }
-    }
-    Component {
-        id: darkTile
-        MTile {
-            symbol: "dark"
-            icon: "kernora-tile-darktheme"
-            title: i18n("Dark theme")
-            subtitle: panel.backend.themeBusy ? i18n("Switching…") : ""
-            available: panel.backend.themeAvailable
-            checked: panel.backend.darkOn
-            onToggled: panel.backend.toggleDark()
-        }
-    }
-    Component {
-        id: keyboardTile
-        MTile {
-            toggleable: false
-            icon: "input-keyboard"
-            title: i18n("Keyboard")
-            subtitle: panel.currentLayout ? (panel.currentLayout.longName || panel.currentLayout.displayName || panel.currentLayout.shortName) : ""
-            checked: false
-            onToggled: panel.sheet.detail = "keyboard"
-        }
-    }
-    Component {
-        id: soundTile
-        MTile {
-            icon: panel.backend.soundMuted ? "audio-volume-muted" : "audio-volume-high"
-            title: i18n("Sound")
-            subtitle: panel.backend.soundMuted ? i18n("Muted") : panel.backend.outputName
-            available: panel.backend.soundAvailable
-            checked: !panel.backend.soundMuted
-            hasDetails: true
-            onToggled: panel.backend.toggleMute()
-            onDetailsRequested: panel.sheet.detail = "audio"
-        }
-    }
-    Component {
-        id: nightTile
-        MTile {
-            symbol: "night"
-            icon: "redshift-status-on"
-            iconOn: "kernora-tile-nightlight-on"
-            title: i18n("Night Light")
-            subtitle: panel.backend.nightSubtitle
-            available: panel.backend.nightAvailable
-            checked: panel.backend.nightOn
-            onToggled: {
-                if (panel.backend.nightNeedsSetup) {
-                    panel.sheet.requestClose();
-                }
-                panel.backend.toggleNight();
-            }
-        }
-    }
-    Component {
-        id: airplaneTile
-        MTile {
-            symbol: "airplane"
-            icon: "airplane-mode"
-            iconOn: "kernora-tile-airplane-on"
-            title: i18n("Airplane Mode")
-            subtitle: panel.backend.airplaneOn ? i18n("On") : i18n("Off")
-            available: panel.backend.airplaneAvailable
-            checked: panel.backend.airplaneOn
-            onToggled: panel.backend.toggleAirplane()
-        }
-    }
-    Component {
-        id: awakeTile
-        MTile {
-            icon: "kernora-tile-caffeine"
-            iconOn: "kernora-tile-caffeine-on"
-            title: i18n("Keep Awake")
-            subtitle: panel.backend.awakeOn ? i18n("Sleep blocked") : i18n("Off")
-            available: panel.backend.awakeAvailable
-            checked: panel.backend.awakeOn
-            onToggled: panel.backend.toggleAwake()
-        }
     }
 }

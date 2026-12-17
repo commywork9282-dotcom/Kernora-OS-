@@ -34,15 +34,19 @@ MouseArea {
 
     readonly property bool bar: Plasmoid.location === PlasmaCore.Types.TopEdge
     readonly property bool clear: bar && !(Plasmoid.containmentDisplayHints & PlasmaCore.Types.ContainmentPrefersOpaqueBackground)
-    readonly property color ink: root.expanded ? (bar ? M3.primaryContent : M3.secondaryContainerContent) : clear ? BarTint.ink(Screen.name, "right") : M3.surfaceContent
+    readonly property color ink: root.shadeOpening ? (bar ? M3.primaryContent : M3.secondaryContainerContent) : clear ? BarTint.ink(Screen.name, "right") : M3.surfaceContent
 
     property bool wasExpanded: false
-    onPressed: wasExpanded = root.expanded
+    onPressed: wasExpanded = root.shadeOpening
     onClicked: mouse => {
         if (mouse.button === Qt.MiddleButton) {
             Globals.toggleDoNotDisturbMode();
         } else {
-            root.expanded = !wasExpanded;
+            if (wasExpanded) {
+                root.closeShade();
+            } else {
+                root.openShade();
+            }
         }
     }
 
@@ -54,7 +58,7 @@ MouseArea {
         width: Math.min(compactRoot.bar ? 28 : 40, compactRoot.width, compactRoot.height)
         height: width
         radius: width / 2
-        color: root.expanded ? (compactRoot.bar ? M3.primary : M3.secondaryContainer) : "transparent"
+        color: root.shadeOpening ? (compactRoot.bar ? M3.primary : M3.secondaryContainer) : "transparent"
         Behavior on color {
             ColorAnimation {
                 duration: M3.durationMedium1
@@ -83,8 +87,8 @@ MouseArea {
         readonly property bool indeterminate: compactRoot.jobsPercentage <= 0
         readonly property real sweep: indeterminate ? 90 : Math.min(360, 360 * compactRoot.jobsPercentage / 100)
         readonly property real gap: 2
-        readonly property color arcColor: root.expanded ? compactRoot.ink : M3.primary
-        readonly property color trackColor: root.expanded ? Qt.alpha(compactRoot.ink, 0.3) : M3.secondaryContainer
+        readonly property color arcColor: root.shadeOpening ? compactRoot.ink : M3.primary
+        readonly property color trackColor: root.shadeOpening ? Qt.alpha(compactRoot.ink, 0.3) : M3.secondaryContainer
 
         property real spin: 0
         NumberAnimation on spin {
@@ -139,7 +143,7 @@ MouseArea {
         anchors.fill: container
         iconHeight: compactRoot.jobsCount > 0 ? 12 : 16
         unread: compactRoot.unreadCount > 0
-        tintDot: root.expanded
+        tintDot: root.shadeOpening
         color: compactRoot.ink
         Behavior on iconHeight {
             NumberAnimation {

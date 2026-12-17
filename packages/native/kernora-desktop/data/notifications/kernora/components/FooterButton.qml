@@ -14,6 +14,7 @@ T.AbstractButton {
 
     property string path: ""
     property string description: text
+    property color fill: M3.surfaceContainerHigh
 
     readonly property bool hasGlyph: path !== ""
 
@@ -36,7 +37,7 @@ T.AbstractButton {
                 bottomMargin: 4
             }
             radius: 20
-            color: M3.surfaceContainerHigh
+            color: button.fill
 
             MStateLayer {
                 radius: pill.radius

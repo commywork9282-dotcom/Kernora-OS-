@@ -54,6 +54,8 @@ Item {
         return nightOn ? i18n("On") : i18n("Paused");
     }
     readonly property bool nightNeedsSetup: nightAvailable && !nightLight.enabled
+    readonly property bool nightConstant: nightLight.mode === 3
+    readonly property bool nightPaused: nightLight.inhibited
 
     function toggleNight(): void {
         nightLight.toggleInhibition();

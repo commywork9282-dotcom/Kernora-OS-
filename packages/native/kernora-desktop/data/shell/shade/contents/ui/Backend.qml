@@ -6,11 +6,15 @@
 import QtQuick
 import org.kde.kcmutils as KCMUtils
 import org.kde.plasma.plasma5support as P5Support
+import org.kde.plasma.workspace.dbus as DBus
+import "m3"
 
 Item {
     id: root
 
     visible: false
+
+    property bool phone: false
 
     Loader { id: networkLoader; source: "sources/NetworkSource.qml" }
     Loader { id: bluetoothLoader; source: "sources/BluetoothSource.qml" }
@@ -24,6 +28,10 @@ Item {
     Loader { id: mediaLoader; source: "sources/MediaSource.qml" }
     Loader { id: deviceLoader; source: "sources/DeviceSource.qml" }
     Loader { id: themeLoader; source: "sources/ThemeSource.qml" }
+    Loader { id: effectsLoader; source: "sources/EffectsSource.qml" }
+    Loader { id: hotspotLoader; source: "sources/HotspotSource.qml" }
+    Loader { id: backlightLoader; source: "sources/BacklightSource.qml" }
+    Loader { id: tasksLoader; active: root.phone; source: "sources/TasksSource.qml" }
 
     readonly property var network: networkLoader.item
     readonly property var bluetooth: bluetoothLoader.item
@@ -36,6 +44,10 @@ Item {
     readonly property var notifications: notificationLoader.item
     readonly property var media: mediaLoader.item
     readonly property var theme: themeLoader.item
+    readonly property var effects: effectsLoader.item
+    readonly property var hotspot: hotspotLoader.item
+    readonly property var backlight: backlightLoader.item
+    readonly property int activeApps: tasksLoader.item ? tasksLoader.item.count : 0
 
     property date now: new Date()
     Timer {
@@ -50,6 +62,8 @@ Item {
     readonly property string timeFormat: Qt.locale().timeFormat(Locale.ShortFormat)
         .replace(/[.:]?s+/g, "").replace(/\s+t$/, "").trim()
     readonly property string timeText: Qt.formatTime(now, timeFormat)
+    readonly property string shortTime: timeFormat.includes("H") ? timeText : `${now.getHours() % 12 || 12}:${String(now.getMinutes()).padStart(2, "0")}`
+    readonly property string shortDate: now.toLocaleDateString(Qt.locale(), i18nc("short date in the shade, Qt format", "ddd, MMM d"))
     readonly property string dateText: now.toLocaleDateString(Qt.locale(), "dddd, d MMMM")
 
     readonly property bool hasBattery: battery ? battery.hasBattery : false
@@ -57,6 +71,27 @@ Item {
     readonly property bool pluggedIn: battery ? battery.plugged : false
     readonly property bool batteryDefend: battery ? battery.defend : false
     readonly property bool powerSaver: power ? power.saver : false
+
+    readonly property bool saverAvailable: power ? power.available : false
+    function toggleSaver(): void { power?.toggle(); }
+
+    readonly property bool hotspotAvailable: hotspot ? hotspot.available : false
+    readonly property bool hotspotOn: hotspot ? hotspot.on : false
+    function toggleHotspot(): void { hotspot?.toggle(); }
+
+    readonly property bool backlightAvailable: backlight ? backlight.available : false
+    readonly property bool backlightOn: backlight ? backlight.on : false
+    function toggleBacklight(): void { backlight?.toggle(); }
+
+    readonly property bool invertAvailable: effects ? effects.invertAvailable : false
+    readonly property bool invertOn: effects ? effects.invertOn : false
+    function toggleInvert(): void { effects?.toggleInvert(); }
+
+    readonly property bool colorsAvailable: effects ? effects.colorsAvailable : false
+    readonly property bool colorsOn: effects ? effects.colorsOn : false
+    function toggleColors(): void { effects?.toggleColors(); }
+
+    function refresh(): void { effects?.refresh(); }
 
     readonly property bool canLock: session ? session.canLock : false
     readonly property bool canSuspend: session ? session.canSuspend : false
@@ -118,10 +153,15 @@ Item {
     readonly property bool nightAvailable: display ? display.nightAvailable : false
     readonly property bool nightOn: display ? display.nightOn : false
     readonly property string nightSubtitle: display ? display.nightSubtitle : i18n("Unavailable")
-    readonly property bool nightNeedsSetup: display ? display.nightNeedsSetup : false
+    readonly property bool nightNeedsSetup: display && M3.classic ? display.nightNeedsSetup : false
     function toggleNight(): void {
-        if (display && display.nightNeedsSetup) {
+        if (nightNeedsSetup) {
             openSettings("kcm_nightlight");
+            return;
+        }
+        if (display && !M3.classic && !display.nightPaused && (display.nightNeedsSetup || display.nightConstant)) {
+            const write = "kwriteconfig6 --notify --file kwinrc --group NightColor ";
+            launch(write + "--key Mode Constant && " + write + "--type bool --key Active " + !display.nightOn);
             return;
         }
         display?.toggleNight();
@@ -173,15 +213,24 @@ Item {
         onNewData: sourceName => disconnectSource(sourceName)
     }
 
+    function launch(command: string): void {
+        executable.connectSource(command);
+    }
+
+    function castScreen(): void {
+        DBus.SessionBus.asyncCall({
+            service: "org.kde.kscreen.osdService",
+            path: "/org/kde/kscreen/osdService",
+            iface: "org.kde.kscreen.osdService",
+            member: "showActionSelector"
+        });
+    }
+
     function openQuickShare(): void {
         executable.connectSource("kernora-share");
     }
 
     function openSettings(module: string): void {
-        if (module.length > 0) {
-            KCMUtils.KCMLauncher.openSystemSettings(module);
-        } else {
-            executable.connectSource("systemsettings");
-        }
+        KCMUtils.KCMLauncher.openSystemSettings(module);
     }
 }

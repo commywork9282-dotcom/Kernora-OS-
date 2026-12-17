@@ -3,7 +3,9 @@
     SPDX-License-Identifier: GPL-2.0-or-later
 */
 
+import QtQml
 import QtQuick
+import QtQuick.Window
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
 import "m3"
@@ -18,13 +20,17 @@ PlasmoidItem {
     toolTipMainText: ""
     toolTipSubText: ""
 
+    readonly property bool phone: Plasmoid.location === PlasmaCore.Types.TopEdge && !M3.classic
+
     Backend {
         id: shadeBackend
+        phone: root.phone
     }
 
     ShadeController {
         id: shadeController
         inverted: Plasmoid.location === PlasmaCore.Types.TopEdge
+        phone: root.phone
     }
 
     fullRepresentation: StatusChip {
@@ -32,7 +38,7 @@ PlasmoidItem {
         controller: shadeController
         backend: shadeBackend
         Component.onCompleted: {
-            shade.anchorItem = chip;
+            root.chip = chip;
             mediaPopup.anchor = chip.mediaPill;
         }
         onMediaRequested: mediaPopup.toggle()
@@ -43,11 +49,24 @@ PlasmoidItem {
         backend: shadeBackend
     }
 
-    ShadeWindow {
-        id: shade
-        controller: shadeController
-        backend: shadeBackend
-        anchorItem: null
+    property Item chip: null
+
+    Instantiator {
+        active: !root.phone
+        delegate: ShadeWindow {
+            controller: shadeController
+            backend: shadeBackend
+            anchorItem: root.chip
+        }
+    }
+
+    Instantiator {
+        active: root.phone
+        delegate: PhoneWindow {
+            controller: shadeController
+            backend: shadeBackend
+            screenName: root.chip ? root.chip.Screen.name : ""
+        }
     }
 
     property var glowbar: null

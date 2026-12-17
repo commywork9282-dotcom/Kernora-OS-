@@ -20,6 +20,8 @@ Item {
     property int trackHeight: 40
     property bool googlebook: false
     property bool iconClickable: false
+    property bool endDot: true
+    property color trackColor: googlebook ? (M3.dark ? M3.surfaceContainer : M3.surfaceContainerLowest) : M3.secondaryContainer
     readonly property int outerRadius: googlebook ? trackHeight / 2 : Math.min(12, trackHeight / 2)
     readonly property int innerRadius: 2
     readonly property int gap: trackHeight >= 32 ? 6 : 4
@@ -201,7 +203,7 @@ Item {
             width: root.inactiveWidth
             height: parent.height
             visible: width > 0.5
-            color: root.googlebook ? (M3.dark ? M3.surfaceContainer : M3.surfaceContainerLowest) : M3.secondaryContainer
+            color: root.trackColor
             topLeftRadius: Math.min(root.innerRadius, width / 2)
             bottomLeftRadius: Math.min(root.innerRadius, width / 2)
             topRightRadius: Math.min(root.outerRadius, width / 2)
@@ -215,7 +217,7 @@ Item {
                 anchors.right: parent.right
                 anchors.rightMargin: 8
                 color: M3.primary
-                visible: parent.width > 24 && !root.googlebook && !root.showStops && root.trackHeight >= 24
+                visible: parent.width > 24 && root.endDot && !root.googlebook && !root.showStops && root.trackHeight >= 24
             }
         }
 

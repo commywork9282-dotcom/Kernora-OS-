@@ -21,6 +21,9 @@ Item {
     property bool editing: false
     property bool googlebook: false
     property string category: "Tiles"
+    property string legacyCategory: ""
+    property bool idle: false
+    property var entries: []
     property var history: []
     property string selected: ""
     property bool placing: false
@@ -57,7 +60,7 @@ Item {
     readonly property real inset: 10
     readonly property real editTop: 26
     readonly property real cell: (flow.width - gap * 3) / 4
-    readonly property real tileHeight: M3.classic ? 100 : 64
+    readonly property real tileHeight: M3.classic ? 100 : 72
     readonly property real offerHeight: M3.classic ? 56 : tileHeight
     readonly property var shown: {
         const list = [];
@@ -92,8 +95,42 @@ Item {
         property string layout: ""
     }
 
+    Settings {
+        id: legacy
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kernora-quicksettingsrc"
+        category: grid.legacyCategory.length > 0 ? grid.legacyCategory : grid.category
+        property string layout: ""
+    }
+
     ListModel {
         id: layout
+        onCountChanged: Qt.callLater(grid.publish)
+        onDataChanged: Qt.callLater(grid.publish)
+        onRowsMoved: Qt.callLater(grid.publish)
+    }
+
+    function publish(): void {
+        const rows = [];
+        for (let i = 0; i < layout.count; ++i) {
+            const item = layout.get(i);
+            rows.push({ id: item.tileId, span: item.span });
+        }
+        if (JSON.stringify(rows) !== JSON.stringify(grid.entries)) {
+            grid.entries = rows;
+        }
+    }
+
+    function parse(saved: string): var {
+        const rows = [];
+        const seen = [];
+        for (const entry of saved.split(",")) {
+            const [id, span] = entry.split(":");
+            if (grid.tiles[id] !== undefined && !seen.includes(id)) {
+                seen.push(id);
+                rows.push([id, span === "1" ? 1 : 2]);
+            }
+        }
+        return rows;
     }
 
     Timer {
@@ -108,13 +145,11 @@ Item {
     }
 
     function load(): void {
-        const rows = [];
-        const seen = [];
-        for (const entry of String(store.layout).split(",")) {
-            const [id, span] = entry.split(":");
-            if (grid.tiles[id] !== undefined && !seen.includes(id)) {
-                seen.push(id);
-                rows.push([id, span === "1" ? 1 : 2]);
+        let rows = parse(String(store.layout));
+        if (rows.length === 0 && grid.legacyCategory.length > 0) {
+            rows = parse(String(legacy.layout));
+            if (rows.length > 0) {
+                rows = rows.concat(grid.defaultLayout.filter(([id]) => !rows.some(row => row[0] === id)));
             }
         }
         layout.clear();
@@ -159,7 +194,7 @@ Item {
         if (String(store.layout).length > 0) {
             remember();
         }
-        store.layout = "";
+        store.layout = grid.legacyCategory.length > 0 ? grid.defaultLayout.map(([id, span]) => id + ":" + span).join(",") : "";
         store.sync();
         selected = "";
         placing = false;
@@ -546,14 +581,11 @@ Item {
                     x: -slot.growBefore
                     width: parent.width + slot.growBefore + slot.growAfter
                     height: parent.height
+                    active: !grid.idle
                     sourceComponent: grid.tiles[slot.tileId]
-                    enabled: !grid.editing
                     onLoaded: {
                         item.compact = Qt.binding(() => slot.span === 1);
                         item.editLook = Qt.binding(() => grid.editing);
-                        if (grid.googlebook) {
-                            item.googlebook = true;
-                        }
                     }
                 }
 

@@ -97,7 +97,7 @@ QtObject {
             || plasmoidItem.fullRepresentationItem;
     }
 
-    readonly property bool shadeOpen: plasmoidItem ? plasmoidItem.expanded : false
+    readonly property bool shadeOpen: plasmoidItem ? plasmoidItem.shadeShown : false
 
     property int popupWidth: 360
     property QtObject activeGuts: null
@@ -113,7 +113,7 @@ QtObject {
         statusBarHeight: globals.plasmoid && globals.plasmoid.containment ? Math.max(0, globals.plasmoid.containment.availableScreenRect.y) : 0
         onExpandShade: {
             if (globals.plasmoidItem) {
-                globals.plasmoidItem.expanded = true;
+                globals.plasmoidItem.openShade();
             }
         }
     }
@@ -170,7 +170,7 @@ QtObject {
                 score += 4;
             }
 
-            if (!plasmoidItem.expanded) {
+            if (!plasmoidItem.shadeShown) {
                 ++score;
             }
 
@@ -207,7 +207,7 @@ QtObject {
             KCMUtils.KCMLauncher.openSystemSettings("kcm_notifications");
         }
         if (plasmoidItem) {
-            plasmoidItem.expanded = false;
+            plasmoidItem.closeShade();
         }
     }
 

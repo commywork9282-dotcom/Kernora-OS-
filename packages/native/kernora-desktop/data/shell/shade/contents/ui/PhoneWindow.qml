@@ -1,0 +1,210 @@
+/*
+    SPDX-FileCopyrightText: 2026 Kernora Developers
+    SPDX-License-Identifier: GPL-2.0-or-later
+*/
+
+import QtQuick
+import QtQuick.Window
+import org.kde.plasma.core as PlasmaCore
+import org.kde.plasma.plasmoid
+import org.kernora.bartint
+import "m3"
+
+PlasmaCore.Dialog {
+    id: root
+
+    required property QtObject controller
+    required property QtObject backend
+    property string screenName: ""
+
+    readonly property var containment: Plasmoid.containment
+    readonly property rect screenRect: containment ? containment.screenGeometry : Qt.rect(0, 0, 1280, 800)
+    readonly property rect availableRect: containment && containment.availableScreenRect ? containment.availableScreenRect : Qt.rect(0, 0, screenRect.width, screenRect.height)
+    readonly property int edgeGap: 8
+    readonly property bool opening: controller.opening
+
+    type: PlasmaCore.Dialog.AppletPopup
+    location: PlasmaCore.Types.Floating
+    backgroundHints: PlasmaCore.Dialog.NoBackground
+    hideOnWindowDeactivate: false
+    flags: Qt.WindowStaysOnTopHint
+    visible: controller.shown
+
+    x: screenRect.x
+    y: screenRect.y
+
+    property double openedAt: 0
+    property QtObject blur: null
+    property string registered: ""
+    property bool refreshingBlur: false
+    readonly property color themeMark: M3.surface
+    onThemeMarkChanged: {
+        blurAgain.left = 8;
+        blurAgain.restart();
+    }
+
+    function register(): void {
+        if (registered === screenName) {
+            return;
+        }
+        if (registered.length > 0) {
+            ShadeState.unregister(registered);
+        }
+        registered = screenName;
+        ShadeState.register(screenName);
+    }
+
+    function publish(): void {
+        if (controller.shown) {
+            ShadeState.screen = screenName;
+            ShadeState.shown = true;
+            ShadeState.opening = controller.opening;
+            ShadeState.quick = controller.expanding;
+        } else if (ShadeState.screen === screenName) {
+            ShadeState.shown = false;
+            ShadeState.opening = false;
+            ShadeState.quick = false;
+        }
+    }
+
+    onScreenNameChanged: register()
+
+    Component.onCompleted: {
+        register();
+        try {
+            blur = Qt.createQmlObject("import org.kernora.shell\nWindowBlur {}", root, "ShadeBlur");
+        } catch (error) {
+            blur = null;
+        }
+        if (blur) {
+            blur.window = root;
+            blur.radius = 32;
+            blur.rect = Qt.binding(() => Qt.rect(sheet.x, sheet.y - 40, sheet.width, sheet.visibleHeight + 40));
+            blur.enabled = Qt.binding(() => root.visible && !root.refreshingBlur && sheet.visibleHeight > 1);
+        }
+    }
+    Component.onDestruction: ShadeState.unregister(registered)
+
+    onOpeningChanged: {
+        if (opening) {
+            openedAt = Date.now();
+        }
+        publish();
+    }
+
+    onVisibleChanged: {
+        publish();
+        if (visible) {
+            backend.refresh();
+            requestActivate();
+            sheet.forceActiveFocus();
+        }
+    }
+
+    onWindowDeactivated: {
+        if (!controller.dragging && controller.opening) {
+            controller.close();
+        }
+    }
+
+    mainItem: Item {
+        id: stage
+
+        width: root.screenRect.width
+        height: root.screenRect.height
+
+        Connections {
+            target: root.controller
+            function onExpandingChanged(): void {
+                root.publish();
+            }
+        }
+
+        Connections {
+            target: ShadeState
+            function onToggleRequested(screen: string): void {
+                if (screen !== root.screenName) {
+                    return;
+                }
+                if (root.controller.opening) {
+                    root.controller.close();
+                } else {
+                    root.controller.openTo(false);
+                }
+            }
+            function onOpenRequested(screen: string): void {
+                if (screen === root.screenName) {
+                    root.controller.openTo(false);
+                }
+            }
+            function onCloseRequested(): void {
+                if (root.controller.opening) {
+                    root.controller.close();
+                }
+            }
+        }
+
+        Keys.onEscapePressed: root.back()
+        Keys.onPressed: event => {
+            const modifierOnly = event.key === Qt.Key_Meta || event.key === Qt.Key_Super_L
+                || event.key === Qt.Key_Super_R;
+            const settling = Date.now() - root.openedAt < 400;
+            if ((event.modifiers & Qt.MetaModifier) && !modifierOnly
+                    && !event.isAutoRepeat && !settling) {
+                root.controller.close();
+                event.accepted = true;
+            }
+        }
+
+        Timer {
+            id: blurAgain
+            property int left: 0
+            interval: 300
+            repeat: true
+            onTriggered: {
+                root.refreshingBlur = true;
+                root.refreshingBlur = false;
+                if (--left <= 0) {
+                    stop();
+                }
+            }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            color: M3.scrim
+            opacity: 0.32 * sheet.progress
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: root.controller.close()
+        }
+
+        PhoneShade {
+            id: sheet
+            backend: root.backend
+            controller: root.controller
+            screenName: root.screenName
+            frosted: root.blur !== null && root.blur.available
+            width: Math.min(412, stage.width - 2 * root.edgeGap)
+            height: Math.min(923, root.availableRect.y + root.availableRect.height - root.edgeGap)
+            x: stage.width - width - root.edgeGap
+            onRequestClose: root.controller.close()
+            onHeightChanged: root.controller.travel = height
+            Component.onCompleted: root.controller.travel = height
+            Keys.onEscapePressed: root.back()
+        }
+    }
+
+    function back(): void {
+        if (sheet.editing) {
+            sheet.editing = false;
+        } else if (sheet.detail.length > 0) {
+            sheet.detail = "";
+        } else {
+            controller.close();
+        }
+    }
+}

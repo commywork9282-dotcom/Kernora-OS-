@@ -6,6 +6,7 @@ MMenu MMenu.qml
 MScrollIndicator MScrollIndicator.qml
 MSearchBar MSearchBar.qml
 MSlider MSlider.qml
+singleton MShade MShade.qml
 MSpring MSpring.qml
 MStateLayer MStateLayer.qml
 MSwitch MSwitch.qml

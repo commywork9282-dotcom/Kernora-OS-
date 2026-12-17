@@ -18,7 +18,6 @@ Item {
     property bool available: true
     property bool hasDetails: false
     property bool compact: false
-    property bool googlebook: false
     property bool toggleable: true
 
     readonly property bool bounceOnPress: !M3.classic && toggleable && available && (compact || !split)
@@ -52,8 +51,8 @@ Item {
     signal detailsRequested()
 
     implicitWidth: M3.classic ? 80 : 180
-    implicitHeight: M3.classic ? 100 : 64
-    activeFocusOnTab: true
+    implicitHeight: M3.classic ? 100 : 72
+    activeFocusOnTab: !editLook
 
     Accessible.role: Accessible.CheckBox
     Accessible.name: title
@@ -152,34 +151,22 @@ Item {
     MMorph { id: iconPress; active: mouse.pressed && mouse.onIcon }
 
     readonly property bool split: hasDetails && !compact && available
-    readonly property color offColor: M3.dark ? M3.surfaceContainer : M3.surfaceContainerLowest
-    readonly property bool filled: on && (compact || !split)
-    readonly property color editColor: M3.withAlpha(M3.surface, 0.5)
-    readonly property color editCircle: M3.dark ? M3.withAlpha(M3.surfaceContent, 0.16) : Qt.rgba(1, 1, 1, 0.3)
-    readonly property color bodyColor: editLook ? editColor
-                                     : googlebook ? (filled ? M3.primary : offColor)
-                                     : compact ? (on ? M3.primary : M3.surfaceContainerHighest)
-                                               : (on ? M3.primaryContainer : M3.surfaceContainerHighest)
-    readonly property color bodyContent: editLook ? M3.surfaceContent
-                                       : googlebook ? (filled ? M3.primaryContent : M3.surfaceContent)
-                                       : compact ? (on ? M3.primaryContent : M3.surfaceContent)
-                                                 : (on ? M3.primaryContainerContent : M3.surfaceContent)
-    readonly property color bodySupporting: googlebook ? (filled ? M3.withAlpha(M3.primaryContent, 0.8) : M3.surfaceVariantContent)
-                                          : on ? bodyContent : M3.surfaceVariantContent
-    readonly property color iconBoxColor: editLook ? (hasDetails ? editCircle : M3.withAlpha(M3.surfaceContent, 0))
-                                        : on ? M3.primary : googlebook ? M3.withAlpha(M3.primary, 0) : M3.withAlpha(M3.surfaceContent, 0.1)
-    readonly property color iconColor: compact ? bodyContent : googlebook ? (split ? (on ? M3.primaryContent : M3.surfaceContent) : bodyContent)
-                                                 : on ? M3.primaryContent : M3.surfaceContent
+    readonly property bool filled: on && !split
+    readonly property bool dimmed: !available && !editLook
+    readonly property color bodyColor: dimmed ? MShade.unavailable : filled ? M3.primary : MShade.tile
+    readonly property color bodyContent: dimmed ? MShade.unavailableContent : filled ? M3.primaryContent : M3.surfaceContent
+    readonly property color iconBoxColor: !editLook && on ? M3.primary : MShade.circle
+    readonly property color iconColor: split && on ? M3.primaryContent : bodyContent
+    readonly property string supportingText: dimmed ? (subtitle.length > 0 ? subtitle : i18n("Unavailable")) : subtitle
 
     Rectangle {
         id: container
 
         visible: !M3.classic
         anchors.fill: parent
-        readonly property real rest: height / 2 + ((root.googlebook ? Math.round(height * 0.3) : 20) - height / 2) * onMorph.value
+        readonly property real rest: height / 2 + (24 - height / 2) * onMorph.value
         radius: Math.max(0, rest + (14 - rest) * bodyPress.value)
         color: root.bodyColor
-        opacity: root.available || root.editLook ? 1 : 0.5
 
         Behavior on color {
             ColorAnimation {
@@ -200,12 +187,12 @@ Item {
 
         Rectangle {
             id: iconBox
-            visible: !root.compact && (!root.googlebook || root.split || (root.editLook && root.hasDetails))
-            x: root.googlebook ? 8 : 12
+            visible: root.split || (root.editLook && root.hasDetails && !root.compact)
+            x: 8
             anchors.verticalCenter: parent.verticalCenter
-            width: root.googlebook ? 48 : 40
-            height: width
-            readonly property real rest: width / 2 + ((root.googlebook ? Math.round(width * 0.3) : 12) - width / 2) * onMorph.value
+            width: 56
+            height: 56
+            readonly property real rest: width / 2 + (16 - width / 2) * onMorph.value
             radius: Math.max(0, rest + (8 - rest) * iconPress.value)
             color: root.iconBoxColor
             Behavior on color { ColorAnimation { duration: M3.durationMedium2 } }
@@ -222,8 +209,8 @@ Item {
         Item {
             id: iconSlot
             anchors.centerIn: root.compact ? parent : iconBox
-            width: 24
-            height: 24
+            width: root.compact ? 32 : 28
+            height: width
             scale: root.iconBounce
 
             MAnimatedSymbol {
@@ -232,11 +219,12 @@ Item {
                 symbol: root.symbol
                 on: root.checked && root.available
                 color: root.iconColor
-                size: 24
+                size: iconSlot.width
                 visible: available
             }
             MIcon {
                 anchors.fill: parent
+                size: iconSlot.width
                 visible: !animatedIcon.available
                 source: root.icon
                 color: root.iconColor
@@ -245,6 +233,7 @@ Item {
             }
             MIcon {
                 anchors.fill: parent
+                size: iconSlot.width
                 source: root.iconOn
                 color: root.iconColor
                 visible: root.iconOn.length > 0 && !animatedIcon.available
@@ -258,10 +247,8 @@ Item {
             visible: !root.compact
             transformOrigin: Item.Left
             scale: root.textBounce
-            anchors.left: iconBox.right
-            anchors.leftMargin: 12
-            anchors.right: chevron.visible ? chevron.left : parent.right
-            anchors.rightMargin: chevron.visible ? 0 : 16
+            x: 70
+            width: container.width - x - 8
             anchors.verticalCenter: parent.verticalCenter
             spacing: 0
 
@@ -269,19 +256,19 @@ Item {
                 id: titleClip
                 width: parent.width
                 height: titleText.implicitHeight
-                clip: root.googlebook
+                clip: overflow > 0
                 readonly property real overflow: Math.max(0, titleText.implicitWidth - width)
 
                 MText {
                     id: titleText
-                    width: root.googlebook ? implicitWidth : parent.width
+                    width: implicitWidth
                     role: "titleSmallEmphasized"
                     text: root.title
                     color: root.bodyContent
-                    elide: root.googlebook ? Text.ElideNone : Text.ElideRight
+                    elide: Text.ElideNone
 
                     SequentialAnimation on x {
-                        running: root.googlebook && titleClip.overflow > 0 && mouse.containsMouse
+                        running: titleClip.overflow > 0 && mouse.containsMouse
                         loops: Animation.Infinite
                         onRunningChanged: if (!running) titleText.x = 0
                         PauseAnimation { duration: 600 }
@@ -294,27 +281,10 @@ Item {
             MText {
                 width: parent.width
                 role: "labelMedium"
-                text: root.subtitle
-                color: root.bodySupporting
-                opacity: root.on ? 0.85 : 1
+                text: root.supportingText
+                color: root.bodyContent
+                elide: Text.ElideRight
                 visible: text.length > 0 && !root.editLook
-            }
-        }
-
-        Item {
-            id: chevron
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: 36
-            visible: root.split && !root.googlebook && !root.editLook
-
-            MIcon {
-                anchors.centerIn: parent
-                anchors.horizontalCenterOffset: -4
-                size: 20
-                source: "arrow-right"
-                color: root.bodySupporting
             }
         }
     }
@@ -323,10 +293,10 @@ Item {
         id: mouse
         anchors.fill: parent
         hoverEnabled: true
-        enabled: root.available || root.hasDetails
+        enabled: !root.editLook && (root.available || root.hasDetails)
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         cursorShape: Qt.PointingHandCursor
-        readonly property bool onIcon: !M3.classic && root.split && mouseX < iconBox.x + iconBox.width + 6
+        readonly property bool onIcon: !M3.classic && root.split && mouseX < iconBox.x + iconBox.width
         onClicked: event => {
             if (M3.classic) {
                 const onLabel = root.hasDetails && event.y >= classicLabel.y - 2;

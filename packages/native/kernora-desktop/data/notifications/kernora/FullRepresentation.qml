@@ -32,6 +32,11 @@ import "components" as Components
 PlasmaExtras.Representation {
     id: fullRep
 
+    property bool inShade: false
+    readonly property bool shown: inShade ? root.shadeShown : root.expanded
+    readonly property bool scrollable: list.contentHeight + list.topMargin + list.bottomMargin > list.height + 1
+    readonly property bool atEnd: !scrollable || list.atYEnd
+    readonly property bool atStart: !scrollable || list.atYBeginning
     readonly property bool bar: Plasmoid.location === PlasmaCore.Types.TopEdge
     readonly property int fittedHeight: (header ? header.implicitHeight : 0)
         + (list.count > 0 || root.silentRows > 0 ? list.contentHeight + list.heightLag + 8 : (emptyLoader.item ? emptyLoader.item.implicitHeight : 136) + 8)
@@ -76,14 +81,15 @@ PlasmaExtras.Representation {
     }
 
     Connections {
-        target: root
-        function onExpandedChanged() {
+        target: fullRep
+        function onShownChanged() {
             fullRep.opening = true;
-            if (root.expanded) {
+            if (fullRep.shown) {
                 Globals.headsUp.shadeLocator = fullRep.locate;
                 list.positionViewAtBeginning();
                 list.currentIndex = -1;
                 openingTimer.restart();
+                Qt.callLater(list.toStart);
             } else if (list.promotedId !== null) {
                 regroupAfterClose.restart();
             }
@@ -94,7 +100,7 @@ PlasmaExtras.Representation {
         id: regroupAfterClose
         interval: 500
         onTriggered: {
-            if (!root.expanded) {
+            if (!fullRep.shown) {
                 fullRep.orderNewestFirst(shadeModel, historyModel);
             }
         }
@@ -112,7 +118,7 @@ PlasmaExtras.Representation {
 
     function locate() {
         const win = fullRep.Window.window;
-        if (!root.expanded || !win || !win.visible) {
+        if (!fullRep.shown || !win || !win.visible) {
             return null;
         }
         const kids = list.contentItem.children;
@@ -238,7 +244,7 @@ PlasmaExtras.Representation {
 
     function openNotificationSettings(): void {
         KCMUtils.KCMLauncher.openSystemSettings("kcm_notifications");
-        root.expanded = false;
+        root.closeShade();
     }
 
     function openNotificationHistory(): void {
@@ -317,12 +323,12 @@ PlasmaExtras.Representation {
         ordering = true;
         const main = view === shadeModel;
         let hunId = main && Globals.headsUp.handoffId !== null && !Globals.headsUp.handoffSettled ? Globals.headsUp.handoffId : null;
-        if (main && hunId === null && (root.expanded || regroupAfterClose.running) && list.promotedId !== null) {
+        if (main && hunId === null && (fullRep.shown || regroupAfterClose.running) && list.promotedId !== null) {
             hunId = list.promotedId;
         }
         let promotedGroup = -1;
         let pruned = -1;
-        const held = root.expanded ? view.heldOrder : null;
+        const held = fullRep.shown ? view.heldOrder : null;
         const known = item => held !== null && held[item.key] !== undefined;
         const newer = (a, b) => b.stamp - a.stamp || b.row - a.row;
         const stable = (a, b) => (known(a) ? 1 : 0) - (known(b) ? 1 : 0) || (known(a) ? held[a.key] - held[b.key] : newer(a, b));
@@ -378,7 +384,7 @@ PlasmaExtras.Representation {
                 order[child.key] = rows.length;
             }
         }
-        view.heldOrder = root.expanded ? order : null;
+        view.heldOrder = fullRep.shown ? order : null;
         for (let position = 0; position < rows.length; ++position) {
             let current = position;
             while (current < items.count && items.get(current).model.index !== rows[position]) {
@@ -479,7 +485,7 @@ PlasmaExtras.Representation {
         clearing = false;
         silentHeaderFading = false;
         if (closeAfterClear) {
-            root.expanded = false;
+            root.closeShade();
         }
         Qt.callLater(() => {
             for (const card of leftovers) {
@@ -496,22 +502,22 @@ PlasmaExtras.Representation {
     }
 
     footer: Item {
-        implicitHeight: 8 + footerButtons.implicitHeight + 4
+        id: pageFooter
+        implicitHeight: fullRep.inShade ? 0 : 8 + footerButtons.implicitHeight + 4
 
         Item {
             id: footerButtons
-            anchors {
-                left: parent.left
-                right: parent.right
-                top: parent.top
-                topMargin: 8
-                leftMargin: 4
-                rightMargin: 4
-            }
+            parent: fullRep.inShade ? list.contentItem : pageFooter
+            x: fullRep.inShade ? 0 : 4
+            y: fullRep.inShade ? list.originY + list.contentHeight + list.heightLag + 14 : 8
+            width: (parent ? parent.width : 0) - x * 2
+            height: implicitHeight
+            visible: !fullRep.inShade || list.count > 0 || root.silentRows > 0
             implicitHeight: 48
 
             Components.FooterButton {
                 id: historyButton
+                fill: fullRep.inShade ? MShade.tile : M3.surfaceContainerHigh
                 anchors.left: parent.left
                 path: fullRep.historyPath
                 description: i18nd("kernora-notifications", "Notification history")
@@ -520,6 +526,7 @@ PlasmaExtras.Representation {
 
             Components.FooterButton {
                 id: clearAllButton
+                fill: fullRep.inShade ? MShade.tile : M3.surfaceContainerHigh
                 readonly property bool shown: root.hasClearable
                 anchors {
                     left: historyButton.right
@@ -544,6 +551,7 @@ PlasmaExtras.Representation {
 
             Components.FooterButton {
                 id: settingsButton
+                fill: fullRep.inShade ? MShade.tile : M3.surfaceContainerHigh
                 anchors.right: parent.right
                 path: fullRep.settingsPath
                 description: i18nd("kernora-notifications", "Notification settings")
@@ -557,9 +565,13 @@ PlasmaExtras.Representation {
         id: scrollView
         anchors {
             fill: parent
-            leftMargin: 4
-            rightMargin: 4
+            leftMargin: fullRep.inShade ? 0 : 4
+            rightMargin: fullRep.inShade ? 0 : 4
+            topMargin: fullRep.inShade ? 5 : 0
+            bottomMargin: fullRep.inShade ? 5 : 0
         }
+        leftPadding: fullRep.inShade ? 16 : 0
+        rightPadding: fullRep.inShade ? 16 : 0
         background: null
         focus: true
         T.ScrollBar.vertical.policy: T.ScrollBar.AlwaysOff
@@ -567,11 +579,17 @@ PlasmaExtras.Representation {
         contentItem: ListView {
             id: list
             width: scrollView.availableWidth
+            onClipChanged: {
+                if (fullRep.inShade && clip) {
+                    clip = false;
+                }
+            }
             focus: true
             currentIndex: -1
+            interactive: !fullRep.inShade || fullRep.scrollable
 
-            topMargin: 4
-            bottomMargin: 4
+            topMargin: fullRep.inShade ? 11 : 4
+            bottomMargin: fullRep.inShade ? 73 : 4
             displayMarginEnd: Math.ceil(Math.max(0, -heightLag))
             spacing: M3.slabGap
 
@@ -660,10 +678,18 @@ PlasmaExtras.Representation {
                     list.avoidOverlaps();
                 }
             }
+            function toStart(): void {
+                if (fullRep.inShade && !moving) {
+                    contentY = originY - topMargin;
+                }
+            }
             property real lastContentHeight: 0
             onContentHeightChanged: {
                 const delta = contentHeight - lastContentHeight;
                 lastContentHeight = contentHeight;
+                if (fullRep.opening) {
+                    toStart();
+                }
                 if (Math.abs(delta) > 0.5 && !fullRep.opening && Date.now() - rowsChangedAt < 120) {
                     heightMove.shift(-delta);
                 }
@@ -1173,12 +1199,12 @@ PlasmaExtras.Representation {
 
                         property var heldOrder: null
 
-                        model: fullRep.bar && root.expanded ? silentModel : null
+                        model: fullRep.bar && fullRep.shown ? silentModel : null
 
                         readonly property Connections heldReset: Connections {
-                            target: root
-                            function onExpandedChanged() {
-                                if (!root.expanded) {
+                            target: fullRep
+                            function onShownChanged() {
+                                if (!fullRep.shown) {
                                     silentShade.heldOrder = null;
                                 }
                             }
@@ -1382,12 +1408,12 @@ PlasmaExtras.Representation {
 
                 property var heldOrder: null
 
-                model: root.expanded ? historyModel : null
+                model: fullRep.shown ? historyModel : null
 
                 readonly property Connections heldReset: Connections {
-                    target: root
-                    function onExpandedChanged() {
-                        if (!root.expanded) {
+                    target: fullRep
+                    function onShownChanged() {
+                        if (!fullRep.shown) {
                             shadeModel.heldOrder = null;
                         }
                     }
@@ -1448,7 +1474,7 @@ PlasmaExtras.Representation {
                     readonly property bool overflow: list.overflowRows[model.notificationId] === true
                     property real unfold: overflow ? 0 : 1
                     Behavior on unfold {
-                        enabled: root.expanded && !fullRep.opening
+                        enabled: fullRep.shown && !fullRep.opening
                         NumberAnimation {
                             duration: Math.round(360 * M3.motionScale)
                             easing.type: Easing.BezierSpline
@@ -1472,7 +1498,7 @@ PlasmaExtras.Representation {
                     readonly property real sectionGap: !leaving && !lastInList && position >= 0 && position === fullRep.fgsRows - 1 ? 16 : 0
                     property real gap: sectionGap
                     Behavior on gap {
-                        enabled: root.expanded && !fullRep.opening
+                        enabled: fullRep.shown && !fullRep.opening
                         NumberAnimation {
                             duration: Math.round(200 * M3.motionScale)
                             easing.type: Easing.BezierSpline
@@ -1686,7 +1712,7 @@ PlasmaExtras.Representation {
                             groupAnim.from = grow;
                             groupAnim.to = 0;
                             groupAnim.restart();
-                        } else if (root.expanded && !fullRep.opening && !fullRep.clearing && clearProgress === 0
+                        } else if (fullRep.shown && !fullRep.opening && !fullRep.clearing && clearProgress === 0
                                    && !swiping && swipeFade > 0.99 && opacity > 0 && grow > 0) {
                             ListView.delayRemove = true;
                             appearAnim.stop();
@@ -1725,7 +1751,7 @@ PlasmaExtras.Representation {
                         restoreMode: Binding.RestoreNone
                     }
                     onGroupRowChanged: {
-                        if (!groupRow && root.expanded && !fullRep.opening && !fullRep.clearing && opacity > 0 && M3.motionScale > 0) {
+                        if (!groupRow && fullRep.shown && !fullRep.opening && !fullRep.clearing && opacity > 0 && M3.motionScale > 0) {
                             convertFrom = position;
                             convertShot = {
                                 x: x,
@@ -1750,7 +1776,7 @@ PlasmaExtras.Representation {
                                 delegate.convertShot = null;
                             });
                         }
-                        if (root.expanded && !fullRep.opening && !fullRep.clearing && opacity > 0) {
+                        if (fullRep.shown && !fullRep.opening && !fullRep.clearing && opacity > 0) {
                             appearAnim.stop();
                             swapAnim.restart();
                         } else {
@@ -1923,7 +1949,7 @@ PlasmaExtras.Representation {
                     onWantTopChanged: if (position >= 0) baseTop = wantTop
                     onWantBottomChanged: if (position >= 0) baseBottom = wantBottom
                     Behavior on baseTop {
-                        enabled: root.expanded && !fullRep.opening
+                        enabled: fullRep.shown && !fullRep.opening
                         NumberAnimation {
                             duration: Math.round(200 * M3.motionScale)
                             easing.type: Easing.BezierSpline
@@ -1931,7 +1957,7 @@ PlasmaExtras.Representation {
                         }
                     }
                     Behavior on baseBottom {
-                        enabled: root.expanded && !fullRep.opening
+                        enabled: fullRep.shown && !fullRep.opening
                         NumberAnimation {
                             duration: Math.round(200 * M3.motionScale)
                             easing.type: Easing.BezierSpline
@@ -1941,7 +1967,7 @@ PlasmaExtras.Representation {
                     topPadding: groupFolded ? 0 : 16
                     bottomPadding: groupFolded ? (joinBelow ? 5 : 14) : 16
                     Behavior on topPadding {
-                        enabled: root.expanded && !fullRep.opening
+                        enabled: fullRep.shown && !fullRep.opening
                         NumberAnimation {
                             duration: Math.round(360 * M3.motionScale)
                             easing.type: Easing.BezierSpline
@@ -1949,7 +1975,7 @@ PlasmaExtras.Representation {
                         }
                     }
                     Behavior on bottomPadding {
-                        enabled: root.expanded && !fullRep.opening
+                        enabled: fullRep.shown && !fullRep.opening
                         NumberAnimation {
                             duration: Math.round(360 * M3.motionScale)
                             easing.type: Easing.BezierSpline
@@ -2271,7 +2297,7 @@ PlasmaExtras.Representation {
             Loader {
                 id: emptyLoader
                 x: 0
-                y: 0
+                y: fullRep.inShade ? Math.max(0, (scrollView.height - height) / 2) : 0
                 width: list.width
 
                 active: list.count === 0 && !(fullRep.bar && root.silentRows > 0)

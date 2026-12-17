@@ -34,30 +34,6 @@ Item {
     readonly property bool cameraInUse: bar && cameras.runningCount > 0
     readonly property bool showPrivacy: micInUse || cameraInUse
     readonly property real mediaSpace: (showMedia ? nowPlaying.width + 6 : 0) + (showPrivacy ? privacy.width + 6 : 0)
-    readonly property bool wiredConnected: backend.network ? backend.network.wiredConnected : false
-    readonly property string barNetworkIcon: {
-        if (wiredConnected) {
-            return "kernora-bar-ethernet";
-        }
-        return "kernora-bar-wifi-off";
-    }
-    readonly property int barWifiLevel: {
-        const name = backend.networkIcon;
-        if (wiredConnected || !name.startsWith("network-wireless") || name.includes("offline")
-                || name.includes("disabled") || name.includes("disconnected") || name.includes("available")) {
-            return -1;
-        }
-        if (name.includes("acquiring") || name.includes("none")) {
-            return 0;
-        }
-        const match = name.match(/^network-wireless-(?:connected-|signal-)?(\d+)/);
-        if (match) {
-            const strength = Number(match[1]);
-            return strength >= 100 ? 4 : strength >= 80 ? 3 : strength >= 60 ? 2 : strength >= 40 ? 1 : 0;
-        }
-        return name.includes("weak") ? 1 : name.includes("ok") ? 2 : name.includes("good") ? 3 : 4;
-    }
-    readonly property bool barWifiError: backend.networkIcon.includes("-limited")
     readonly property bool twelveHour: !backend.timeFormat.includes("H")
     readonly property string hourText: {
         const hour = backend.now.getHours();
@@ -133,47 +109,12 @@ Item {
             }
         }
 
-        RowLayout {
+        StatusIcons {
             id: barContent
             anchors.centerIn: parent
-            spacing: 6
             visible: root.bar
-
-            MIcon {
-                size: 18
-                visible: root.backend.dndOn
-                source: "kernora-bar-dnd"
-                color: pill.ink
-            }
-            MIcon {
-                size: 18
-                visible: root.backend.soundMuted && root.backend.soundAvailable
-                source: "kernora-bar-volume-off"
-                color: pill.ink
-            }
-            MIcon {
-                size: 18
-                visible: root.barWifiLevel < 0
-                source: root.barNetworkIcon
-                color: pill.ink
-            }
-            WifiSignal {
-                visible: root.barWifiLevel >= 0
-                level: Math.max(0, root.barWifiLevel)
-                error: root.barWifiError
-                color: pill.ink
-                iconScale: 1.2
-            }
-            UnifiedBattery {
-                Layout.leftMargin: 2
-                visible: root.backend.hasBattery
-                level: root.backend.batteryPercent
-                charging: root.backend.pluggedIn
-                powerSave: root.backend.powerSaver
-                defend: root.backend.batteryDefend
-                darkTheme: pill.ink.hslLightness > 0.5
-                iconScale: 1.2
-            }
+            backend: root.backend
+            ink: pill.ink
 
             transform: Translate {
                 id: iconsShift
@@ -588,6 +529,8 @@ Item {
                 root.controller.endDrag();
             } else if (root.showMedia && mouseX < nowPlaying.x + nowPlaying.width) {
                 root.mediaRequested();
+            } else if (root.controller.phone && !root.controller.opening) {
+                root.controller.openTo(true);
             } else {
                 root.controller.toggle();
             }
