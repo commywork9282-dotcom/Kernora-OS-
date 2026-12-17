@@ -117,7 +117,7 @@ Item {
             anchors.right: actions.left
             anchors.rightMargin: 4
             anchors.verticalCenter: parent.verticalCenter
-            role: "headlineSmallEmphasized"
+            role: "headlineMediumEmphasized"
             color: M3.surfaceContent
             text: i18n("Edit tiles")
             elide: Text.ElideRight
@@ -159,7 +159,7 @@ Item {
                 id: removeAction
                 anchors.verticalCenter: parent.verticalCenter
                 width: removeLabel.implicitWidth + 20
-                height: removeLabel.implicitHeight + 20
+                height: Math.round(removeLabel.implicitHeight * 17.7 / 20) + 20
                 activeFocusOnTab: bar.canRemove
                 Accessible.role: Accessible.Button
                 Accessible.name: removeLabel.text
@@ -217,11 +217,13 @@ Item {
             x: 16
             width: parent.width - 32
             anchors.bottom: parent.bottom
+            anchors.bottomMargin: -1
+            spacing: -1.5
             opacity: 1 - bar.fraction
 
             MText {
                 width: parent.width
-                role: "headlineSmallEmphasized"
+                role: "headlineMediumEmphasized"
                 color: M3.surfaceContent
                 text: i18n("Edit tiles")
                 wrapMode: Text.Wrap

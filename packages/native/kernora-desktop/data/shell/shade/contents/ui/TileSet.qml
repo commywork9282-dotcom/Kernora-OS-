@@ -46,10 +46,10 @@ Item {
 
     readonly property var categories: [
         { name: i18n("Connectivity"), icon: "network-wireless-on", tiles: ["internet", "bluetooth", "airplane", "hotspot", "quickshare", "cast"] },
-        { name: i18n("Utilities"), icon: "configure", tiles: ["dnd", "screenshot", "sound", "saver", "awake", "keyboard", "backlight", "calculator", "notes", "lock"] },
-        { name: i18n("Display"), icon: "display-brightness", tiles: ["dark", "night"] },
-        { name: i18n("Accessibility"), icon: "preferences-desktop-accessibility", tiles: ["font", "colors", "invert"] },
-        { name: i18n("Privacy"), icon: "kernora-tiles-privacy", tiles: ["mic"] }
+        { name: i18n("Utilities"), icon: "configure", tiles: ["dnd", "sound", "saver", "awake", "keyboard", "backlight", "calculator", "notes", "lock"] },
+        { name: i18n("Display"), icon: "display-brightness", tiles: ["dark", "font", "night", "screenshot"] },
+        { name: i18n("Privacy"), icon: "kernora-tiles-privacy", tiles: ["mic"] },
+        { name: i18n("Accessibility"), icon: "preferences-desktop-accessibility", tiles: ["colors", "invert"] }
     ]
 
     readonly property var names: ({

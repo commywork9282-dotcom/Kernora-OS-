@@ -94,8 +94,8 @@ Item {
 
     EditTopBar {
         id: editBar
-        x: 8
-        width: parent.width - 16
+        x: 16
+        width: parent.width - 32
         height: implicitHeight
         z: 1
         grid: tileGrid
@@ -129,6 +129,7 @@ Item {
             category: "PixelTiles"
             legacyCategory: "GooglebookTiles"
             googlebook: true
+            gap: 6
             editing: page.active
             idle: !page.visible
             dragLayer: layer

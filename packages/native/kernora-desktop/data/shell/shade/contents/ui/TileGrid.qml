@@ -57,7 +57,7 @@ Item {
         ["internet", 2], ["bluetooth", 2], ["sound", 2], ["dark", 2], ["dnd", 2], ["night", 2],
         ["quickshare", 2], ["mic", 1], ["airplane", 1], ["awake", 1], ["screenshot", 1]
     ]
-    readonly property real gap: 8
+    property real gap: 8
     readonly property real inset: 10
     readonly property real editTop: 26
     readonly property real cell: (flow.width - gap * 3) / 4
@@ -76,6 +76,9 @@ Item {
         const result = [];
         for (const group of categories) {
             const ids = group.tiles.filter(id => grid.tiles[id] !== undefined);
+            if (!M3.classic) {
+                ids.sort((a, b) => String(grid.names[a]).localeCompare(String(grid.names[b])));
+            }
             known.push(...ids);
             if (ids.length > 0) {
                 result.push({ name: group.name, icon: group.icon, tiles: ids });
@@ -855,7 +858,7 @@ Item {
 
                                             MIcon {
                                                 anchors.centerIn: parent
-                                                size: 24
+                                                size: M3.classic ? 24 : 32
                                                 visible: !offerSymbol.available
                                                 source: grid.icons[offer.modelData] || "configure"
                                                 color: M3.surfaceContent
@@ -863,7 +866,7 @@ Item {
                                             MAnimatedSymbol {
                                                 id: offerSymbol
                                                 anchors.centerIn: parent
-                                                size: 24
+                                                size: M3.classic ? 24 : 32
                                                 symbol: grid.symbols[offer.modelData] || ""
                                                 color: M3.surfaceContent
                                             }
@@ -901,7 +904,7 @@ Item {
                                         MText {
                                             id: offerLabel
                                             anchors.top: offerTile.bottom
-                                            anchors.topMargin: 8
+                                            anchors.topMargin: M3.classic ? 8 : 7
                                             width: parent.width
                                             horizontalAlignment: Text.AlignHCenter
                                             wrapMode: Text.Wrap

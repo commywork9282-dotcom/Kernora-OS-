@@ -27,7 +27,7 @@ Item {
     readonly property real progress: Math.max(0, Math.min(1, controller.progress))
     readonly property real expansion: Math.max(0, Math.min(1, controller.expansion))
     readonly property real visibleHeight: Math.round(height * progress)
-    readonly property color ink: M3.dark ? "#ffffff" : M3.surfaceContent
+    readonly property color ink: M3.dark ? "#ffffff" : "#000000"
     readonly property bool mirrored: brightnessSlider.dragging
     readonly property real mirror: Math.max(0, Math.min(1, mirrorMorph.value))
 
