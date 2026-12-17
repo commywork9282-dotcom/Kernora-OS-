@@ -142,7 +142,7 @@ DialogPage {
             visible: page.cable !== null
             active: true
             clickable: false
-            wraps: true
+            lines: 3
             icon: "kernora-bar-ethernet"
             title: i18n("Ethernet")
             subtitle: networks.wifiAvailable ? i18n("To switch networks, disconnect ethernet") : i18n("Connected")
@@ -189,9 +189,12 @@ DialogPage {
             delegate: DialogRow {
                 required property var modelData
                 width: parent.width
+                lines: 2
                 icon: modelData.icon
                 title: modelData.name
-                subtitle: networks.connecting(modelData) ? i18n("Connecting…") : modelData.uuid.length > 0 ? i18n("Saved") : ""
+                subtitle: networks.connecting(modelData) ? i18n("Connecting…")
+                    : networks.refused[modelData.ssid] ? i18n("Check password and try again")
+                    : modelData.uuid.length > 0 ? i18n("Saved") : ""
                 mark: networks.secured(modelData) ? "object-locked" : ""
                 busy: networks.connecting(modelData)
                 onClicked: page.pick(modelData)

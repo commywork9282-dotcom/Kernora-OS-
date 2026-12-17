@@ -64,11 +64,36 @@ RowLayout {
         source: "kernora-bar-hotspot"
         color: icons.ink
     }
-    MIcon {
-        size: 18
+    Item {
         visible: icons.wiredConnected || (icons.wifiLevel < 0 && !icons.backend.airplaneOn && !icons.backend.hotspotOn)
-        source: icons.wiredConnected ? "kernora-bar-ethernet" : "kernora-bar-wifi-off"
-        color: icons.ink
+        implicitWidth: noInternet.visible ? 20 : 18
+        implicitHeight: 18
+
+        MIcon {
+            size: 18
+            source: icons.wiredConnected ? "kernora-bar-ethernet" : "kernora-bar-wifi-off"
+            color: icons.ink
+        }
+        Item {
+            id: noInternet
+            x: 18.2
+            visible: icons.wiredConnected && icons.backend.networkIcon.includes("-limited")
+
+            Rectangle {
+                y: 7.4
+                width: 1.6
+                height: 6
+                color: icons.ink
+                antialiasing: true
+            }
+            Rectangle {
+                y: 14.8
+                width: 1.6
+                height: 1.6
+                color: icons.ink
+                antialiasing: true
+            }
+        }
     }
     WifiSignal {
         visible: icons.wifiLevel >= 0

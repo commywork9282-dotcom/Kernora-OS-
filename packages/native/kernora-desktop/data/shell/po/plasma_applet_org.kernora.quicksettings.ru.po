@@ -447,3 +447,143 @@ msgstr "Калькулятор"
 
 msgid "Lock screen"
 msgstr "Блокировка экрана"
+
+msgid "Active apps"
+msgstr "Активные приложения"
+
+msgid "These apps are open and running, even when you’re not using them. Stop the ones you don’t need to free up memory."
+msgstr "Эти приложения открыты и работают, даже когда вы их не используете. Остановите ненужные, чтобы освободить память."
+
+msgid "Task Manager"
+msgstr "Диспетчер задач"
+
+msgid "%1 window"
+msgid_plural "%1 windows"
+msgstr[0] "%1 окно"
+msgstr[1] "%1 окна"
+msgstr[2] "%1 окон"
+
+msgid "Stopping…"
+msgstr "Остановка…"
+
+msgid "Stop"
+msgstr "Остановить"
+
+msgid "Connected · %1% battery"
+msgstr "Подключено · заряд %1 %"
+
+msgid "Tap to connect or disconnect a device"
+msgstr "Нажмите, чтобы подключить или отключить устройство."
+
+msgid "Bluetooth is off"
+msgstr "Bluetooth отключён"
+
+msgid "Use Bluetooth"
+msgstr "Использовать Bluetooth"
+
+msgid "Bluetooth settings"
+msgstr "Настройки Bluetooth"
+
+msgid "See all"
+msgstr "Показать все"
+
+msgid "Make smaller"
+msgstr "Уменьшить"
+
+msgid "Make larger"
+msgstr "Увеличить"
+
+msgid "No networks available"
+msgstr "Нет доступных сетей"
+
+msgid "Wi-Fi is off"
+msgstr "Wi-Fi отключён"
+
+msgid "Tap a network to connect"
+msgstr "Чтобы подключиться к сети, нажмите на её название."
+
+msgid "Searching for networks…"
+msgstr "Поиск сетей…"
+
+msgid "No other networks available"
+msgstr "Нет других доступных сетей"
+
+msgid "Turn off airplane mode"
+msgstr "Отключить режим полёта"
+
+msgid "Share Wi‑Fi"
+msgstr "Поделиться Wi‑Fi"
+
+msgid "To switch networks, disconnect ethernet"
+msgstr "Чтобы переключиться между сетями, отключите кабель Ethernet."
+
+msgid "Show password"
+msgstr "Показать пароль"
+
+msgid "Tap a layout to switch to it"
+msgstr "Нажмите на раскладку, чтобы включить её."
+
+msgid "QR code"
+msgstr "QR-код"
+
+msgid "Pause the animation"
+msgstr "Приостановить анимацию"
+
+msgid "Modes"
+msgstr "Режимы"
+
+msgctxt "state of a mode"
+msgid "On"
+msgstr "Включено"
+
+msgctxt "state of a mode"
+msgid "Off"
+msgstr "Отключено"
+
+msgctxt "the previous page"
+msgid "Previous"
+msgstr "Назад"
+
+msgctxt "the next page"
+msgid "Next"
+msgstr "Далее"
+
+msgid "Tap a device to use it"
+msgstr "Нажмите на устройство, чтобы использовать его."
+
+msgctxt "starts a screen capture"
+msgid "Start"
+msgstr "Начать"
+
+msgid "Scan this QR code with another device to join “%1”"
+msgstr "Чтобы подключить другое устройство к сети %1, отсканируйте на нем этот QR-код."
+
+msgid "Scan this QR code to connect to “%1”"
+msgstr "Чтобы подключиться к сети %1, отсканируйте этот QR-код."
+
+msgid "Wi‑Fi password: %1"
+msgstr "Пароль сети Wi-Fi: %1"
+
+msgctxt "kind of Bluetooth device"
+msgid "Headset"
+msgstr "Гарнитура"
+
+msgctxt "kind of Bluetooth device"
+msgid "Audio"
+msgstr "Аудиоустройство"
+
+msgctxt "kind of Bluetooth device"
+msgid "Input"
+msgstr "Устройство ввода"
+
+msgid "Scanning for Wi‑Fi…"
+msgstr "Поиск сетей Wi-Fi…"
+
+msgid "Networks available"
+msgstr "Есть доступные сети"
+
+msgid "Networks unavailable"
+msgstr "Сети недоступны"
+
+msgid "Check password and try again"
+msgstr "Проверьте пароль и повторите попытку"

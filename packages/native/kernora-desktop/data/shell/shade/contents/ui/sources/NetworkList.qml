@@ -14,6 +14,9 @@ Item {
     property var wireless: []
     property var wired: []
     property bool scanning: false
+    property string joining: ""
+    property double joinedAt: 0
+    property var refused: ({})
 
     readonly property bool wifiAvailable: devices.wirelessDeviceAvailable && enabled.wirelessHwEnabled
     readonly property bool wifiOn: enabled.wirelessEnabled
@@ -72,6 +75,8 @@ Item {
             readonly property int signal: model.Signal
             readonly property int securityType: model.SecurityType
             readonly property string icon: model.ConnectionIcon
+            readonly property string deviceState: model.DeviceState ?? ""
+            onDeviceStateChanged: source.watch(this)
         }
         onObjectAdded: rebuild.restart()
         onObjectRemoved: rebuild.restart()
@@ -109,6 +114,39 @@ Item {
                 source.wired = cables;
             }
         }
+    }
+
+    readonly property string needAuth: i18ndc("plasmanetworkmanagement-libs", "description of waiting for authentication network interface state", "Waiting for authorization")
+
+    function watch(row: var): void {
+        if (joining.length === 0 || row.ssid !== joining || row.uuid.length === 0) {
+            return;
+        }
+        if (row.state === PlasmaNM.Enums.Activated) {
+            joining = "";
+        } else if (row.deviceState === needAuth && Date.now() - joinedAt > 1500) {
+            refuse(row);
+        } else if (row.deviceState === needAuth) {
+            stuck.restart();
+        }
+    }
+
+    Timer {
+        id: stuck
+        interval: 2500
+        onTriggered: {
+            const row = source.wireless.find(row => row.ssid === source.joining && row.uuid.length > 0);
+            if (row && row.deviceState === source.needAuth) {
+                source.refuse(row);
+            }
+        }
+    }
+
+    function refuse(row: var): void {
+        const path = row.connectionPath;
+        refused = Object.assign({}, refused, {[joining]: true});
+        joining = "";
+        handler.removeConnection(path);
     }
 
     function same(a: var, b: var): bool {
@@ -199,6 +237,9 @@ Item {
     }
 
     function joinWith(row: var, password: string): void {
+        joining = row.ssid;
+        joinedAt = Date.now();
+        refused = Object.assign({}, refused, {[row.ssid]: false});
         handler.addAndActivateConnection(row.devicePath, row.specificPath, password);
     }
 

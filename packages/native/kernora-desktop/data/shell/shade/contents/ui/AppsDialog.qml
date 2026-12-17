@@ -50,6 +50,7 @@ DialogPage {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 28
                 height: 28
+                roundToIconSize: false
                 source: app.model.decoration
             }
             Column {

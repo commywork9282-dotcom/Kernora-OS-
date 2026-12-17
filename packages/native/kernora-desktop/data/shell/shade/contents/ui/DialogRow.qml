@@ -19,7 +19,7 @@ Item {
     property bool busy: false
     property bool clickable: true
     property bool separated: false
-    property bool wraps: false
+    property int lines: 1
     property int iconSize: 24
     property int startPadding: 20
     property int endPadding: 24
@@ -32,7 +32,7 @@ Item {
     readonly property color supporting: active ? M3.primaryContainerContent : M3.surfaceVariantContent
     readonly property bool hasAction: actionIcon.length > 0
 
-    implicitHeight: Math.max(72, words.height + 24)
+    implicitHeight: Math.max(72, words.height + (lines > 2 ? 24 : 12))
     opacity: enabled ? 1 : 0.38
     activeFocusOnTab: clickable
     Accessible.role: Accessible.Button
@@ -98,8 +98,8 @@ Item {
             role: "bodyMedium"
             text: row.subtitle
             color: row.supporting
-            wrapMode: row.wraps ? Text.Wrap : Text.NoWrap
-            maximumLineCount: row.wraps ? 3 : 1
+            wrapMode: row.lines > 1 ? Text.Wrap : Text.NoWrap
+            maximumLineCount: row.lines
         }
     }
 
