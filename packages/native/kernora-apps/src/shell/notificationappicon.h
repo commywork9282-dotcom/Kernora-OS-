@@ -43,6 +43,7 @@ private:
     QString m_desktopEntry;
     QString m_iconName;
     QImage m_image;
+    QImage m_scaled;
     quint64 m_request = 0;
     bool m_ready = false;
     bool m_headless = false;

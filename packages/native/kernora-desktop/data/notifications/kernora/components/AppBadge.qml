@@ -39,7 +39,9 @@ Item {
 
     Kirigami.Icon {
         id: themeIcon
-        anchors.fill: parent
+        anchors.centerIn: parent
+        width: M3.classic ? parent.width : Math.round(parent.width * 48 / 44)
+        height: width
         source: badge.modelInterface.applicationIconSource || ""
         visible: badge.showsThemeIcon
     }
@@ -82,7 +84,9 @@ Item {
 
     Component.onCompleted: {
         try {
-            const icon = Qt.createQmlObject("import org.kernora.shell\nNotificationAppIcon { anchors.fill: parent }", badge, "NotificationAppIcon");
+            const icon = Qt.createQmlObject("import org.kernora.shell\nNotificationAppIcon { anchors.centerIn: parent }", badge, "NotificationAppIcon");
+            icon.width = Qt.binding(() => M3.classic ? badge.width : Math.round(badge.width * 48 / 44));
+            icon.height = Qt.binding(() => icon.width);
             icon.desktopEntry = Qt.binding(() => badge.modelInterface ? badge.modelInterface.desktopEntry : "");
             if ("iconName" in icon) {
                 icon.iconName = Qt.binding(() => badge.appIconName);

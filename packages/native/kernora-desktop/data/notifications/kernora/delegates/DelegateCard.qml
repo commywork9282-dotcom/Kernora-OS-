@@ -314,7 +314,7 @@ BaseDelegate {
     Components.TopLine {
         id: collapsedTop
         x: 56
-        y: !card.secondLine ? 10 : card.barRunning ? 3 : card.timer ? 0 : 1
+        y: !card.secondLine ? 10 : card.barRunning ? 3 : 0
         width: card.width - 56 - (card.hasImage ? 100 : card.expandable ? 44 : 0)
         opacity: M3.classic ? card.lineShown : 1
         visible: opacity > 0 && (leadOpacity > 0 || partsOpacity > 0 || bulletOpacity > 0)

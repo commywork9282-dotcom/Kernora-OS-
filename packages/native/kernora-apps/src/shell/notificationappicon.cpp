@@ -12,6 +12,7 @@
 #include <QMutexLocker>
 #include <QPainter>
 #include <QPointer>
+#include <QQuickWindow>
 #include <QThreadPool>
 
 #include <KConfig>
@@ -113,9 +114,14 @@ void NotificationAppIcon::paint(QPainter *painter)
     if (!valid()) {
         return;
     }
+    const qreal ratio = window() ? window()->effectiveDevicePixelRatio() : 1;
+    const QSize target = (boundingRect().size() * ratio).toSize();
+    if (!target.isEmpty() && m_scaled.size() != target) {
+        m_scaled = m_image.scaled(target, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    }
     painter->setRenderHint(QPainter::SmoothPixmapTransform);
     painter->setRenderHint(QPainter::Antialiasing);
-    painter->drawImage(boundingRect(), m_image);
+    painter->drawImage(boundingRect(), m_scaled.isNull() ? m_image : m_scaled);
 }
 
 void NotificationAppIcon::componentComplete()
@@ -167,6 +173,7 @@ void NotificationAppIcon::finish(bool headless, const QImage &image)
 {
     m_headless = headless;
     m_image = image;
+    m_scaled = QImage();
     m_ready = true;
     Q_EMIT stateChanged();
     update();

@@ -103,6 +103,7 @@ PlasmaExtras.Representation {
         interval: 500
         onTriggered: {
             if (!fullRep.shown) {
+                list.promotedId = null;
                 fullRep.orderNewestFirst(shadeModel, historyModel);
             }
         }

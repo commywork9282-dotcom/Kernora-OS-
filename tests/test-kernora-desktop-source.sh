@@ -1964,7 +1964,8 @@ grep -Fq 'role: "bodyMedium"' "$notif_root/FullRepresentation.qml" \
   && grep -Fxq 'ShowInHistory=true' "$package_root/data/xdg-plasmanotifyrc/plasmanotifyrc" \
   && grep -Fxq 'data/xdg-plasmanotifyrc/plasmanotifyrc usr/share/kernora/xdg' "$package_root/debian/kernora-desktop.install" \
   || fail "the silent section and notification order are not like Android 17"
-grep -Fq 'NotificationAppIcon { anchors.fill: parent }' "$notif_root/components/AppBadge.qml" \
+grep -Fq 'NotificationAppIcon { anchors.centerIn: parent }' "$notif_root/components/AppBadge.qml" \
+  && grep -Fq 'Math.round(badge.width * 48 / 44)' "$notif_root/components/AppBadge.qml" \
   && grep -Fxq '        color: M3.primary' "$notif_root/components/AppBadge.qml" \
   && ! grep -Fq 'M3.error' "$notif_root/components/AppBadge.qml" \
   && grep -Fq 'color: M3.surfaceContainerHigh' "$notif_root/components/AppBadge.qml" \
