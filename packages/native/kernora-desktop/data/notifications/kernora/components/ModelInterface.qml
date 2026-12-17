@@ -59,8 +59,9 @@ QtObject {
     readonly property bool colorized: timerState === "expired"
     readonly property bool showWhen: timerState === ""
     readonly property string originText: timerState === "" && !android ? originName : ""
-    readonly property string titleRole: M3.classic ? "bodyMedium" : "titleSmallEmphasized"
-    readonly property color contentColor: colorized ? M3.accent1_100 : M3.surfaceContent
+    readonly property string titleRole: M3.classic || timerState !== "" ? "bodyMedium" : "titleSmallEmphasized"
+    readonly property color colorizedFill: M3.classic ? M3.accent1_700 : M3.darkScheme.primaryContainer
+    readonly property color contentColor: colorized ? (M3.classic ? M3.accent1_100 : M3.darkScheme.primaryContainerContent) : M3.surfaceContent
     readonly property color headerColor: colorized ? M3.neutral1_100 : M3.surfaceContent
     readonly property real chronometerSeconds: {
         const match = /^([\u2212-])?(?:(\d+):)?(\d{1,2}):(\d{2})$/.exec(String(summary || "").trim());

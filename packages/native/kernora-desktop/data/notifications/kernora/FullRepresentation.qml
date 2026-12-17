@@ -2041,8 +2041,8 @@ PlasmaExtras.Representation {
                         y: delegate.drawTop - delegate.joinCover
                         height: Math.max(0, (delegate.leaving ? delegate.clipBottom : Math.min(delegate.clipBottom, delegate.drawShift + delegate.height - delegate.gap)) - delegate.drawTop) + delegate.joinCover
                         color: delegate.colorized
-                               ? (fullRep.glassy ? M3.withAlpha(M3.accent1_700, delegate.headsUpLayout ? 1 : 0.9)
-                                                 : M3.layer(M3.accent1_700, Qt.rgba(1, 1, 1, 1), M3.dark ? 0 : 0.06))
+                               ? (fullRep.glassy ? M3.withAlpha(delegateLoader.modelInterface.colorizedFill, delegate.headsUpLayout ? 1 : 0.9)
+                                                 : M3.layer(delegateLoader.modelInterface.colorizedFill, Qt.rgba(1, 1, 1, 1), M3.dark || !M3.classic ? 0 : 0.06))
                                : fullRep.glassy && delegate.headsUpLayout ? M3.surfaceContainer : fullRep.cardColor
                         topLeftRadius: Math.max(delegate.boxClipped ? list.dissolveTopRadius : delegate.baseTop, delegate.swipeTop * delegate.outerRadius)
                         topRightRadius: topLeftRadius

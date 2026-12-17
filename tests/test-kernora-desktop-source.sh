@@ -3072,7 +3072,9 @@ grep -Fxq 'TYPEFACES = {"md1": "Roboto", "md2": "Roboto", "md3": "Google Sans Fl
   && grep -Fq 'weight = min(1000, weight + 100)' "$package_root/tools/kernora_design.py" \
   && grep -Fq 'role: "titleSmallEmphasized"' "$package_root/data/shell/m3/MTile.qml" \
   && grep -Fq 'role: modelInterface.titleRole' "$package_root/data/notifications/kernora/components/Summary.qml" \
-  && grep -Fq 'M3.classic ? "bodyMedium" : "titleSmallEmphasized"' "$package_root/data/notifications/kernora/components/ModelInterface.qml" \
+  && grep -Fq 'M3.classic || timerState !== "" ? "bodyMedium" : "titleSmallEmphasized"' "$package_root/data/notifications/kernora/components/ModelInterface.qml" \
+  && grep -Fq 'onFill ? contrastOnDark(M3.primary, modelInterface.colorizedFill, 4.5) : M3.primary' "$package_root/data/notifications/kernora/components/ActionContainer.qml" \
+  && grep -Fq 'readonly property color colorizedFill: M3.classic ? M3.accent1_700 : M3.darkScheme.primaryContainer' "$package_root/data/notifications/kernora/components/ModelInterface.qml" \
   && [[ $(grep -c 'role: "labelLargeEmphasized"' "$package_root/data/shell/datetime/contents/ui/main.qml") == 2 ]] \
   && grep -Fq 'fonts-google-sans (>= 1.0)' "$package_root/debian/control" \
   && ! grep -Fq 'font.family: "Roboto"' "$package_root/data/sddm-theme/kernora/Main.qml" \

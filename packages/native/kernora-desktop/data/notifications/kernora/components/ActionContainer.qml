@@ -17,8 +17,42 @@ Item {
     property real indent: 0
     property real replyInset: 0
     property bool emphasized: false
-    readonly property color pillInk: M3.accent1_200
-    readonly property color pillOutline: M3.dark ? M3.neutral2_400 : M3.neutral2_300
+    readonly property bool onFill: modelInterface !== null && modelInterface.colorized
+    readonly property color pillInk: M3.classic ? M3.accent1_200 : onFill ? contrastOnDark(M3.primary, modelInterface.colorizedFill, 4.5) : M3.primary
+    readonly property color pillOutline: M3.classic ? (M3.dark ? M3.neutral2_400 : M3.neutral2_300)
+        : onFill ? contrastOnDark(M3.outlineVariant, modelInterface.colorizedFill, 3) : M3.outlineVariant
+
+    function luminance(c: color): real {
+        const lin = v => v < 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+    }
+
+    function contrast(a: color, b: color): real {
+        const la = luminance(a) + 0.05;
+        const lb = luminance(b) + 0.05;
+        return Math.max(la, lb) / Math.min(la, lb);
+    }
+
+    function contrastOnDark(ink: color, fill: color, ratio: real): color {
+        if (luminance(fill) > 0.17912878474 || contrast(ink, fill) >= ratio) {
+            return ink;
+        }
+        const hue = Math.max(0, ink.hslHue);
+        const saturation = ink.hslSaturation;
+        let low = ink.hslLightness;
+        let high = 1;
+        let found = ink;
+        for (let i = 0; i < 15 && high - low > 0.00001; ++i) {
+            const lightness = (low + high) / 2;
+            found = Qt.hsla(hue, saturation, lightness, 1);
+            if (contrast(found, fill) > ratio) {
+                high = lightness;
+            } else {
+                low = lightness;
+            }
+        }
+        return found;
+    }
 
     property var jobButtons: null
     readonly property var roles: modelInterface && modelInterface.androidData ? (modelInterface.androidData.roles || ({})) : ({})
@@ -241,7 +275,7 @@ Item {
                         id: pillLabel
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.min(implicitWidth, pill.width - 32 - (pill.filled ? 28 : 0))
-                        role: actionContainer.modelInterface.titleRole
+                        role: M3.classic ? actionContainer.modelInterface.titleRole : "titleSmallEmphasized"
                         color: pill.ink
                         horizontalAlignment: Text.AlignHCenter
                         maximumLineCount: 1

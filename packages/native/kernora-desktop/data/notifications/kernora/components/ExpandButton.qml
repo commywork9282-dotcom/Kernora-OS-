@@ -19,11 +19,13 @@ Item {
 
     readonly property bool showNumber: number > 1
     readonly property string numberText: number >= 100 ? "99+" : String(number)
+    readonly property color colorizedFill: M3.darkScheme.primaryContainer
     readonly property color pillColor: M3.classic
         ? (colorized ? M3.layer(M3.accent1_700, Qt.rgba(1, 1, 1, 1), 0.015)
                      : M3.layer(M3.surfaceContainerHigh, M3.dark ? M3.primaryFixed : M3.primary, 0.12))
-        : M3.layer(colorized ? M3.accent1_700 : M3.surfaceContainerHigh, M3.dark ? M3.accent1_100 : M3.accent1_600, M3.dark ? 0.102 : 0.149)
-    readonly property color glyphColor: colorized ? M3.neutral1_100 : M3.surfaceContent
+        : M3.layer(colorized ? colorizedFill : M3.surfaceContainerHigh, M3.dark ? M3.accent1_100 : M3.accent1_600, M3.dark ? 0.102 : 0.149)
+    readonly property color glyphColor: !colorized ? M3.surfaceContent
+        : M3.classic ? M3.neutral1_100 : M3.layer(colorizedFill, Qt.rgba(1, 1, 1, 1), 0.9)
     readonly property string expandPath: "M5.41,8.59L4.0,10.0l8.0,8.0 8.0,-8.0 -1.41,-1.41L12.0,15.17z"
     readonly property string collapsePath: "M18.59,15.41L20.0,14.0l-8.0,-8.0 -8.0,8.0 1.41,1.41L12.0,8.83z"
 
