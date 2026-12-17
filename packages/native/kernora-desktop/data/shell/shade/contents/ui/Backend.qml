@@ -143,7 +143,15 @@ Item {
     readonly property string btSubtitle: bluetooth ? bluetooth.subtitle : i18n("Unavailable")
     readonly property string btDevice: bluetooth ? bluetooth.device : ""
     readonly property string btStatus: bluetooth ? bluetooth.status : ""
+    readonly property bool btAutoOn: bluetooth ? bluetooth.autoOn : false
     function toggleBluetooth(): void { bluetooth?.toggle(); }
+    function setBluetoothAutoOn(enable: bool): void { bluetooth?.setAutoOn(enable); }
+    Binding {
+        target: root.bluetooth
+        property: "wakeAllowed"
+        value: root.phone && !root.airplaneOn
+        when: root.bluetooth !== null
+    }
 
     readonly property bool micAvailable: audio ? audio.micAvailable : false
     readonly property bool micMuted: audio ? audio.micMuted : true

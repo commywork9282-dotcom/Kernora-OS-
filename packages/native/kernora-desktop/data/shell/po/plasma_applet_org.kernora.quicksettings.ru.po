@@ -140,7 +140,11 @@ msgid "Screenshot"
 msgstr "Снимок экрана"
 
 msgid "%1% battery"
-msgstr "Заряд %1%"
+msgstr "Заряд: %1 %"
+
+msgctxt "charge of a connected Bluetooth device"
+msgid "%1% battery"
+msgstr "Уровень заряда: %1 %"
 
 msgid "Airplane mode"
 msgstr "Режим полёта"
@@ -191,7 +195,7 @@ msgid "No paired devices yet."
 msgstr "Пока нет сопряжённых устройств."
 
 msgid "Pair new device"
-msgstr "Новое устройство"
+msgstr "Подключить устройство"
 
 msgid "Password"
 msgstr "Пароль"
@@ -469,8 +473,29 @@ msgstr "Остановка…"
 msgid "Stop"
 msgstr "Остановить"
 
-msgid "Connected · %1% battery"
-msgstr "Подключено · заряд %1 %"
+msgctxt "a known Bluetooth device"
+msgid "Saved"
+msgstr "Сохранено"
+
+msgctxt "a Bluetooth device that plays sound"
+msgid "Active"
+msgstr "Используется"
+
+msgid "Active. %1% battery."
+msgstr "Используется, заряд: %1 %"
+
+msgctxt "all Bluetooth devices"
+msgid "See all"
+msgstr "Все"
+
+msgid "Automatically turn on tomorrow"
+msgstr "Включить автоматически завтра"
+
+msgid "Bluetooth will turn on tomorrow morning"
+msgstr "Bluetooth включится завтра утром."
+
+msgid "Features like Quick Share use Bluetooth"
+msgstr "Bluetooth нужен, например, для Quick Share."
 
 msgid "Tap to connect or disconnect a device"
 msgstr "Нажмите, чтобы подключить или отключить устройство."

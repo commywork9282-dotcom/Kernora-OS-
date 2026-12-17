@@ -16,10 +16,22 @@ DialogPage {
     signal requestClose()
 
     readonly property Sources.BluetoothList list: Sources.BluetoothList {}
+    readonly property string changes: list.paired.map(device => device.address + list.rank(device) + list.busy(device)).join() + list.on
+    property bool opened: false
+    property bool switching: false
 
     function openSettings(): void {
         backend.openSettings("bluetooth");
         requestClose();
+    }
+
+    function setPower(enable: bool): void {
+        if (switching || enable === list.on) {
+            return;
+        }
+        switching = true;
+        giveUp.restart();
+        list.setPower(enable);
     }
 
     function status(device: var): string {
@@ -27,22 +39,52 @@ DialogPage {
             return device.connected ? i18n("Disconnecting…") : i18n("Connecting…");
         }
         if (!device.connected) {
-            return i18n("Saved");
+            return i18nc("a known Bluetooth device", "Saved");
         }
-        return device.battery ? i18n("Connected · %1% battery", device.battery.percentage) : i18n("Connected");
+        const charge = device.battery ? device.battery.percentage : -1;
+        if (list.playing(device)) {
+            return charge < 0 ? i18nc("a Bluetooth device that plays sound", "Active") : i18n("Active. %1% battery.", charge);
+        }
+        return charge < 0 ? i18n("Connected") : i18nc("charge of a connected Bluetooth device", "%1% battery", charge);
     }
 
     title: i18n("Bluetooth")
     subtitle: list.on ? i18n("Tap to connect or disconnect a device") : i18n("Bluetooth is off")
+    subtitleColor: M3.surfaceContent
     progressShown: true
+    progressRunning: switching || settle.running
     bodyMargin: 16
+    bodyMinimum: 350 - foot
+
+    onChangesChanged: {
+        if (opened) {
+            settle.restart();
+        }
+    }
+    Component.onCompleted: opened = true
+
+    Connections {
+        target: page.list
+        function onOnChanged(): void {
+            page.switching = false;
+        }
+    }
+    Timer {
+        id: settle
+        interval: 1500
+    }
+    Timer {
+        id: giveUp
+        interval: 8000
+        onTriggered: page.switching = false
+    }
 
     DialogRow {
         width: parent.width
         implicitHeight: 68
         titleRole: "bodyLarge"
         title: i18n("Use Bluetooth")
-        onClicked: page.list.setPower(!page.list.on)
+        onClicked: page.setPower(!page.list.on)
 
         MSwitch {
             anchors.right: parent.right
@@ -50,8 +92,9 @@ DialogPage {
             anchors.verticalCenter: parent.verticalCenter
             text: i18n("Use Bluetooth")
             checked: page.list.on
+            enabled: !page.switching
             onToggled: {
-                page.list.setPower(checked);
+                page.setPower(checked);
                 checked = Qt.binding(() => page.list.on);
             }
         }
@@ -60,40 +103,100 @@ DialogPage {
     Column {
         width: parent.width
         visible: page.list.on
-        spacing: 4
 
         Repeater {
             model: page.list.on ? page.list.paired.slice(0, 3) : []
 
-            delegate: DialogRow {
+            delegate: Item {
+                id: slot
                 required property var modelData
                 width: parent.width
-                active: modelData.connected
-                busy: page.list.busy(modelData)
-                separated: true
-                icon: page.list.icon(modelData)
-                title: modelData.name
-                subtitle: page.status(modelData)
-                actionIcon: "configure"
-                actionText: i18n("Bluetooth settings")
-                onClicked: page.list.toggle(modelData)
-                onActionClicked: page.openSettings()
+                height: 76
+
+                DialogRow {
+                    width: parent.width
+                    active: page.list.playing(slot.modelData)
+                    waiting: page.list.busy(slot.modelData)
+                    separated: true
+                    iconSize: 36
+                    iconGap: 20
+                    iconColor: M3.surfaceVariantContent
+                    supporting: content
+                    icon: page.list.icon(slot.modelData)
+                    title: slot.modelData.name
+                    subtitle: page.status(slot.modelData)
+                    actionIcon: "configure"
+                    actionText: i18n("Bluetooth settings")
+                    onClicked: page.list.press(slot.modelData)
+                    onActionClicked: page.openSettings()
+                }
             }
         }
         DialogRow {
             width: parent.width
             implicitHeight: 64
             visible: page.list.paired.length > 3
+            startPadding: 26
+            iconGap: 26
             icon: "go-next"
-            title: i18n("See all")
+            title: i18nc("all Bluetooth devices", "See all")
             onClicked: page.openSettings()
         }
         DialogRow {
             width: parent.width
             implicitHeight: 64
+            startPadding: 26
+            iconGap: 26
             icon: "list-add"
             title: i18n("Pair new device")
             onClicked: page.openSettings()
+        }
+    }
+
+    Column {
+        width: parent.width
+        visible: !page.list.on
+
+        DialogRow {
+            width: parent.width
+            implicitHeight: 68
+            titleRole: "bodyLarge"
+            title: i18n("Automatically turn on tomorrow")
+            onClicked: page.backend.setBluetoothAutoOn(!page.backend.btAutoOn)
+
+            MSwitch {
+                anchors.right: parent.right
+                anchors.rightMargin: 24
+                anchors.verticalCenter: parent.verticalCenter
+                text: i18n("Automatically turn on tomorrow")
+                checked: page.backend.btAutoOn
+                onToggled: {
+                    page.backend.setBluetoothAutoOn(checked);
+                    checked = Qt.binding(() => page.backend.btAutoOn);
+                }
+            }
+        }
+        Item {
+            width: 1
+            height: 20
+        }
+        MIcon {
+            x: 20
+            size: 24
+            source: "dialog-information"
+            color: M3.outline
+        }
+        Item {
+            width: 1
+            height: 20
+        }
+        MText {
+            x: 20
+            width: parent.width - 44
+            role: "bodyMedium"
+            wrapMode: Text.Wrap
+            maximumLineCount: 4
+            text: page.backend.btAutoOn ? i18n("Bluetooth will turn on tomorrow morning") : i18n("Features like Quick Share use Bluetooth")
         }
     }
 }

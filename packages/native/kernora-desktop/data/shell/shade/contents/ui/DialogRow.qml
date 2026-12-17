@@ -17,10 +17,13 @@ Item {
     property string mark
     property bool active: false
     property bool busy: false
+    property bool waiting: false
     property bool clickable: true
     property bool separated: false
     property int lines: 1
     property int iconSize: 24
+    property int iconGap: 16
+    property color iconColor: content
     property int startPadding: 20
     property int endPadding: 24
     property string titleRole: "bodyMedium"
@@ -29,7 +32,7 @@ Item {
     signal actionClicked()
 
     readonly property color content: active ? M3.primaryContainerContent : M3.surfaceContent
-    readonly property color supporting: active ? M3.primaryContainerContent : M3.surfaceVariantContent
+    property color supporting: active ? M3.primaryContainerContent : M3.surfaceVariantContent
     readonly property bool hasAction: actionIcon.length > 0
 
     implicitHeight: Math.max(72, words.height + (lines > 2 ? 24 : 12))
@@ -38,22 +41,22 @@ Item {
     Accessible.role: Accessible.Button
     Accessible.name: title
     Accessible.description: subtitle
-    Accessible.onPressAction: if (clickable) clicked()
-    Keys.onReturnPressed: if (clickable) clicked()
-    Keys.onSpacePressed: if (clickable) clicked()
+    Accessible.onPressAction: if (clickable && !waiting) clicked()
+    Keys.onReturnPressed: if (clickable && !waiting) clicked()
+    Keys.onSpacePressed: if (clickable && !waiting) clicked()
 
     Rectangle {
         id: surface
         anchors.fill: parent
         radius: 20
-        color: row.active ? M3.primaryContainer : "transparent"
+        color: row.waiting ? Qt.alpha(M3.surfaceContent, 0.12) : row.active ? M3.primaryContainer : "transparent"
         Behavior on color { ColorAnimation { duration: M3.durationShort4 } }
 
         MStateLayer {
             radius: surface.radius
             color: row.content
-            hovered: row.clickable && mouse.containsMouse
-            pressed: row.clickable && mouse.pressed
+            hovered: row.clickable && !row.waiting && mouse.containsMouse
+            pressed: row.clickable && !row.waiting && mouse.pressed
             focused: row.activeFocus
             pressPoint: Qt.point(mouse.mouseX, mouse.mouseY)
         }
@@ -63,7 +66,7 @@ Item {
         id: mouse
         anchors.fill: parent
         hoverEnabled: true
-        enabled: row.clickable
+        enabled: row.clickable && !row.waiting
         cursorShape: Qt.PointingHandCursor
         onClicked: row.clicked()
     }
@@ -75,13 +78,13 @@ Item {
         size: row.iconSize
         source: row.icon
         visible: row.icon.length > 0
-        color: row.content
+        color: row.iconColor
     }
 
     Column {
         id: words
         anchors.left: parent.left
-        anchors.leftMargin: glyph.visible ? row.startPadding + row.iconSize + 16 : row.startPadding
+        anchors.leftMargin: glyph.visible ? row.startPadding + row.iconSize + row.iconGap : row.startPadding
         anchors.right: end.left
         anchors.rightMargin: end.width > 0 ? 16 : 0
         anchors.verticalCenter: parent.verticalCenter
@@ -131,7 +134,6 @@ Item {
             width: 1
             height: 38
             color: row.content
-            opacity: 0.8
         }
         Item {
             id: action

@@ -3,11 +3,17 @@
     SPDX-License-Identifier: GPL-2.0-or-later
 */
 
+import QtCore
 import QtQuick
 import org.kde.bluezqt as BluezQt
 
-QtObject {
+Item {
     id: root
+
+    visible: false
+
+    property bool wakeAllowed: false
+    property bool autoOn: true
 
     readonly property bool available: BluezQt.Manager.bluetoothBlocked || BluezQt.Manager.adapters.length > 0
     readonly property bool on: BluezQt.Manager.bluetoothOperational
@@ -57,8 +63,55 @@ QtObject {
         return "";
     }
 
+    function tomorrow(): double {
+        const date = new Date();
+        date.setDate(date.getDate() + 1);
+        date.setHours(5, 0, 0, 0);
+        return date.getTime();
+    }
+
+    function plan(): void {
+        store.setValue("turnOnAt", wakeAllowed && autoOn && available && !on ? String(tomorrow()) : "0");
+    }
+
+    function setAutoOn(enable: bool): void {
+        autoOn = enable;
+        store.setValue("autoOn", enable);
+        plan();
+    }
+
+    onOnChanged: {
+        if (on || available) {
+            plan();
+        }
+    }
+
+    Component.onCompleted: autoOn = String(store.value("autoOn", "true")) === "true"
+
+    Settings {
+        id: store
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kernora-quicksettingsrc"
+        category: "Bluetooth"
+    }
+
+    Timer {
+        interval: 60000
+        repeat: true
+        triggeredOnStart: true
+        running: root.wakeAllowed && root.autoOn && root.available && !root.on
+        onTriggered: {
+            const at = Number(store.value("turnOnAt", "0"));
+            if (at > 0 && Date.now() >= at) {
+                root.setPower(true);
+            }
+        }
+    }
+
     function toggle(): void {
-        const enable = !on;
+        setPower(!on);
+    }
+
+    function setPower(enable: bool): void {
         BluezQt.Manager.bluetoothBlocked = !enable;
         BluezQt.Manager.adapters.forEach(adapter => {
             adapter.powered = enable;

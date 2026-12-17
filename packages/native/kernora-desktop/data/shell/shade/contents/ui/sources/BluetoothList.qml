@@ -4,7 +4,10 @@
 */
 
 import QtQuick
+import QtQml
 import org.kde.bluezqt as BluezQt
+import org.kde.plasma.private.volume as PA
+import org.kernora.bartint
 
 QtObject {
     id: source
@@ -14,8 +17,57 @@ QtObject {
     readonly property bool on: manager.bluetoothOperational
     readonly property var paired: Array.from(manager.devices)
         .filter(device => device.paired)
-        .sort((a, b) => (b.connected - a.connected) || a.name.localeCompare(b.name))
+        .sort((a, b) => (rank(a) - rank(b)) || a.name.localeCompare(b.name))
     property var pending: ({})
+
+    readonly property Instantiator outputs: Instantiator {
+        model: PA.SinkModel {}
+        delegate: QtObject {
+            required property var model
+            readonly property string name: String(model.Name || "").toLowerCase()
+            readonly property bool chosen: model.Default === true
+            function choose(): void {
+                ShadeState.muffle();
+                model.PulseObject.default = true;
+            }
+        }
+    }
+
+    function output(device: var): var {
+        if (!device.connected) {
+            return null;
+        }
+        const address = device.address.toLowerCase().replace(/:/g, "_");
+        for (let i = 0; i < outputs.count; i++) {
+            const item = outputs.objectAt(i);
+            if (item && item.name.includes(address)) {
+                return item;
+            }
+        }
+        return null;
+    }
+
+    function playing(device: var): bool {
+        const item = output(device);
+        return item !== null && item.chosen;
+    }
+
+    function rank(device: var): int {
+        if (!device.connected) {
+            return 3;
+        }
+        const item = output(device);
+        return item === null ? 2 : item.chosen ? 0 : 1;
+    }
+
+    function press(device: var): void {
+        const item = output(device);
+        if (item !== null && !item.chosen) {
+            item.choose();
+        } else {
+            toggle(device);
+        }
+    }
 
     function setPower(enable: bool): void {
         manager.bluetoothBlocked = !enable;

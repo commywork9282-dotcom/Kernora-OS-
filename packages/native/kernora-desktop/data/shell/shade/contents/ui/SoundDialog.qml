@@ -7,6 +7,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import org.kde.plasma.private.volume as PA
+import org.kernora.bartint
 import "m3"
 
 DialogPage {
@@ -48,7 +49,10 @@ DialogPage {
             title: model.Description || model.Name || ""
             subtitle: model.Default ? i18n("In use") : ""
             active: model.Default === true
-            onClicked: model.PulseObject.default = true
+            onClicked: {
+                ShadeState.muffle();
+                model.PulseObject.default = true;
+            }
         }
     }
     Heading {
@@ -65,7 +69,10 @@ DialogPage {
             title: model.Description || model.Name || ""
             subtitle: model.Default ? i18n("In use") : ""
             active: model.Default === true
-            onClicked: model.PulseObject.default = true
+            onClicked: {
+                ShadeState.muffle();
+                model.PulseObject.default = true;
+            }
         }
     }
 }

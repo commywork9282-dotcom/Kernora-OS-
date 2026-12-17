@@ -16,6 +16,8 @@ FocusScope {
     property real limit: 800
     property real bodyMargin: 16
     property real bodyGap: 16
+    property real bodyMinimum: 0
+    property color subtitleColor: M3.surfaceVariantContent
     property string confirmText: i18n("Done")
     property string neutralText: ""
     property string secondText: ""
@@ -38,7 +40,7 @@ FocusScope {
 
     readonly property real head: header.height
     readonly property real foot: 8 + 48 + 18
-    readonly property real natural: head + column.implicitHeight + foot
+    readonly property real natural: head + Math.max(column.implicitHeight, bodyMinimum) + foot
 
     implicitHeight: Math.min(natural, limit)
     height: implicitHeight
@@ -69,7 +71,7 @@ FocusScope {
             width: parent.width - 48
             visible: text.length > 0
             role: "bodyMedium"
-            color: M3.surfaceVariantContent
+            color: page.subtitleColor
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             maximumLineCount: 6
