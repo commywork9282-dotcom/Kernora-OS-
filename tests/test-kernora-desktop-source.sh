@@ -2700,7 +2700,10 @@ grep -Fq 'i18nd("plasmashellprivateplugin", "Download New Plasma Widgets")' "$pa
   && grep -Fq '.filter(action => !action.separator && action.text.length > 0 && action.text !== store)' "$package_root/data/explorer/WidgetExplorer.qml" \
   && grep -Fq 'readonly property real widestRow' "$package_root/data/shell/m3/MMenu.qml" \
   || fail "the widgets menu still offers the KDE store or clips its labels"
-grep -Fq 'readonly property real thumbY: (1 - level) * (height - thumb)' "$package_root/data/osd/KernoraOsdItem.qml" \
+grep -Fq 'readonly property real thumbY: (1 - level) * (height - slot) + (slot - thumb) / 2' "$package_root/data/osd/KernoraOsdItem.qml" \
+  && grep -Fq 'readonly property real inset: M3.classic ? 0 : slot / 2' "$package_root/data/osd/KernoraOsdItem.qml" \
+  && grep -Fq 'ShadeState.requestVolume(' "$package_root/data/osd/KernoraOsdItem.qml" \
+  && grep -Fq 'VolumeSheet {' "$package_root/data/shell/shade/contents/ui/PhoneWindow.qml" \
   && grep -Fq 'KCMUtils.KCMLauncher.openSystemSettings("sound");' "$package_root/data/osd/KernoraOsdItem.qml" \
   && grep -Fq 'type: PlasmaCore.Dialog.CriticalNotification' "$package_root/data/osd/Osd.qml" \
   && grep -Fq 'property bool visible: false' "$package_root/data/osd/Osd.qml" \
@@ -3062,6 +3065,7 @@ grep -Fxq 'PAD_SIDE = 20' "$package_root/tools/gen-aurorae-theme" \
 grep -Fxq 'TYPEFACES = {"md1": "Roboto", "md2": "Roboto", "md3": "Google Sans Flex"}' "$package_root/tools/kernora_design.py" \
   && grep -Fq 'readonly property string typeface: [{faces}][tokens.generationIndex]' "$package_root/tools/gen-qml-tokens" \
   && grep -Fq 'opsz\": {pick(style, 0, emphasized)}, \"ROND\": 100' "$package_root/tools/gen-qml-tokens" \
+  && grep -Fq 'opsz\": {pick(style, 0)}, \"ROND\": 2 }' "$package_root/tools/gen-qml-tokens" \
   && grep -Fq 'weight = min(1000, weight + 100)' "$package_root/tools/kernora_design.py" \
   && grep -Fq 'role: "titleSmallEmphasized"' "$package_root/data/shell/m3/MTile.qml" \
   && grep -Fq 'role: modelInterface.titleRole' "$package_root/data/notifications/kernora/components/Summary.qml" \

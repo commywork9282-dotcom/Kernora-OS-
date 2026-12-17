@@ -68,6 +68,10 @@ Item {
         }
     }
 
+    function floatSound(source: Item): void {
+        dialog.show("audio", soundPage, source, true);
+    }
+
     function dismissDetail(): void {
         dialog.hide();
     }

@@ -112,7 +112,7 @@ PlasmaCore.Dialog {
                     lineHeight: Math.round(20 * hint.dp)
                     verticalAlignment: Text.AlignVCenter
                     color: M3.surfaceContent
-                    font: Qt.font({ family: M3.typeface, pixelSize: Math.round(14 * hint.dp), weight: 400, variableAxes: { "opsz": 14 } })
+                    font: Qt.font({ family: M3.typeface, pixelSize: Math.round(14 * hint.dp), weight: 400, variableAxes: { "opsz": 14, "ROND": 2 } })
                 }
             }
 

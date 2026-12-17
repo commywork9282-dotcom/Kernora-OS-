@@ -25,6 +25,7 @@ QtObject {
     signal toggleRequested(string screen)
     signal openRequested(string screen)
     signal closeRequested()
+    signal volumeRequested(string screen)
 
     function requestToggle(screen: string): void {
         toggleRequested(screen);
@@ -32,6 +33,14 @@ QtObject {
 
     function requestOpen(screen: string): void {
         openRequested(screen);
+    }
+
+    function requestVolume(screen: string): bool {
+        if (screens.length === 0) {
+            return false;
+        }
+        volumeRequested(screens.includes(screen) ? screen : screens[0]);
+        return true;
     }
 
     function requestClose(): void {

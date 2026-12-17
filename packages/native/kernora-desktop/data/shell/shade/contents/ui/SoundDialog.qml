@@ -324,8 +324,8 @@ FocusScope {
                     }
                     MSlider {
                         id: slider
-                        x: 17.5
-                        width: parent.width - 35
+                        x: 15.5
+                        width: parent.width - 31
                         height: 54
                         visible: output.current
                         trackHeight: 32

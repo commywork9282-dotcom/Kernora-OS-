@@ -100,6 +100,14 @@ Comment: The Wi-Fi signal shapes, dimmed parts, no-internet cut-out and
  sizes are ported from AOSP SettingsLib (ic_wifi_0..3 and their error
  variants) and SystemUI (WifiIcons and ModernStatusBarWifiView).
 
+Files: data/osd/KernoraOsdItem.qml data/shell/shade/contents/ui/VolumeSheet.qml
+Copyright: 2024-2026 The Android Open Source Project
+           2026 Kernora Developers
+License: GPL-2+
+Comment: The sizes, spacing, springs and overscroll of the volume panel and the
+ layout of the volume sheet follow AOSP SystemUI (volume dialog and volume
+ panel, originally Apache-2.0).
+
 Files: data/platform-symbols/*.svg
 Copyright: 2014-2025 The Android Open Source Project
 License: Apache-2.0

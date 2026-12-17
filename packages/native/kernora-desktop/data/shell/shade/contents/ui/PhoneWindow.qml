@@ -28,7 +28,7 @@ PlasmaCore.Dialog {
     backgroundHints: PlasmaCore.Dialog.NoBackground
     hideOnWindowDeactivate: false
     flags: Qt.WindowStaysOnTopHint
-    visible: controller.shown || sheet.floating
+    visible: controller.shown || sheet.floating || volume.shown
 
     x: screenRect.x
     y: screenRect.y
@@ -88,6 +88,7 @@ PlasmaCore.Dialog {
     onOpeningChanged: {
         if (opening) {
             openedAt = Date.now();
+            volume.hide();
             if (sheet.floating) {
                 sheet.dismissDetail();
             }
@@ -108,6 +109,7 @@ PlasmaCore.Dialog {
         if (sheet.floating) {
             sheet.dismissDetail();
         }
+        volume.hide();
         if (!controller.dragging && controller.opening) {
             controller.close();
         }
@@ -143,6 +145,11 @@ PlasmaCore.Dialog {
                     root.controller.openTo(false);
                 }
             }
+            function onVolumeRequested(screen: string): void {
+                if (screen === root.screenName) {
+                    volume.show();
+                }
+            }
             function onCloseRequested(): void {
                 if (root.controller.opening) {
                     root.controller.close();
@@ -160,6 +167,7 @@ PlasmaCore.Dialog {
                 if (sheet.floating) {
                     sheet.dismissDetail();
                 }
+                volume.hide();
                 root.controller.close();
                 event.accepted = true;
             }
@@ -191,6 +199,21 @@ PlasmaCore.Dialog {
             onClicked: root.controller.close()
         }
 
+        VolumeSheet {
+            id: volume
+            anchors.fill: parent
+            backend: root.backend
+            columnX: sheet.x
+            columnWidth: sheet.width
+            onOutputRequested: source => sheet.floatSound(source)
+            onShownChanged: {
+                if (shown) {
+                    root.requestActivate();
+                    volume.forceActiveFocus();
+                }
+            }
+        }
+
         PhoneShade {
             id: sheet
             backend: root.backend
@@ -200,7 +223,10 @@ PlasmaCore.Dialog {
             width: Math.min(412, stage.width - 2 * root.edgeGap)
             height: Math.min(923, root.availableRect.y + root.availableRect.height - root.edgeGap)
             x: stage.width - width - root.edgeGap
-            onRequestClose: root.controller.close()
+            onRequestClose: {
+                volume.hide();
+                root.controller.close();
+            }
             onHeightChanged: root.controller.travel = height
             Component.onCompleted: root.controller.travel = height
             Keys.onEscapePressed: root.back()
@@ -212,6 +238,8 @@ PlasmaCore.Dialog {
             sheet.editing = false;
         } else if (sheet.detail.length > 0) {
             sheet.backFromDetail();
+        } else if (volume.open) {
+            volume.hide();
         } else {
             controller.close();
         }

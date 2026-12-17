@@ -547,7 +547,7 @@ PlasmaCore.Dialog {
                             width: parent.width - scene.textStart - scene.textEnd
                             anchors.verticalCenter: parent.verticalCenter
                             role: "labelMedium"
-                            font: Qt.font({ family: M3.labelMedium.family, pixelSize: M3.labelMedium.pixelSize, weight: 500, letterSpacing: 0, variableAxes: { "opsz": 12 } })
+                            font: Qt.font({ family: M3.labelMedium.family, pixelSize: M3.labelMedium.pixelSize, weight: 500, letterSpacing: 0, variableAxes: { "opsz": 12, "ROND": 2 } })
                             text: row.modelData.label
                             color: M3.surfaceContent
                             elide: Text.ElideRight

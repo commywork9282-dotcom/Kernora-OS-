@@ -118,7 +118,7 @@ Item {
                 text: "0"
                 font.family: M3.typeface
                 font.pixelSize: Math.max(1, Math.round(clock.fontSize))
-                font.variableAxes: { "wght": flex.axes.weight, "wdth": flex.axes.width, "ROND": flex.rounded ? 100 : 0, "slnt": 0 }
+                font.variableAxes: { "wght": flex.axes.weight, "wdth": flex.axes.width, "ROND": flex.rounded ? 100 : 2, "slnt": 0 }
                 font.features: { "tnum": 1 }
             }
             TextMetrics {
@@ -176,7 +176,7 @@ Item {
                 text: "0"
                 font.family: M3.typeface
                 font.pixelSize: Math.max(1, Math.round(overlap.size))
-                font.variableAxes: { "wght": 1000, "wdth": 100, "ROND": 0 }
+                font.variableAxes: { "wght": 1000, "wdth": 100, "ROND": 2 }
                 font.features: { "tnum": 1 }
             }
             Measure {
@@ -487,7 +487,7 @@ Item {
                 text: "0"
                 font.family: M3.typeface
                 font.pixelSize: Math.max(1, Math.round(dial.unit * 0.74))
-                font.variableAxes: { "wght": 800, "wdth": 100, "ROND": 0 }
+                font.variableAxes: { "wght": 800, "wdth": 100, "ROND": 2 }
             }
             Measure {
                 id: measure

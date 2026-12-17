@@ -119,6 +119,7 @@ Item {
     readonly property int volumePercent: audio ? audio.percent : 0
     readonly property string volumeIcon: audio ? audio.volumeIcon : "audio-volume-muted"
     readonly property string outputName: audio ? audio.outputName : ""
+    readonly property string outputKind: audio ? audio.outputKind : ""
     function setVolume(value: real): void { audio?.setVolume(value); }
     function toggleMute(): void { audio?.toggleMute(); }
 

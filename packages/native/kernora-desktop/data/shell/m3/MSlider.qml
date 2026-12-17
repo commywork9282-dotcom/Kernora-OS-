@@ -24,6 +24,8 @@ Item {
     property bool iconAtEnd: false
     property string symbol
     property int endIconSize: 28
+    property color endIconInk: M3.surfaceContent
+    property color endIconActiveInk: M3.primaryContent
     property color trackColor: googlebook ? (M3.dark ? M3.surfaceContainer : M3.surfaceContainerLowest) : M3.secondaryContainer
     readonly property int outerRadius: googlebook ? trackHeight / 2 : Math.min(12, trackHeight / 2)
     readonly property int innerRadius: 2
@@ -143,9 +145,10 @@ Item {
     readonly property real handleSlot: 4
     readonly property real trackLeft: M3.classic && icon.length > 0 ? 40 : 0
     readonly property real handleX: trackLeft + position * (width - trackLeft - handleSlot)
-    readonly property real activeWidth: Math.max(0, handleX - gap)
-    readonly property real inactiveX: handleX + handleSlot + gap
-    readonly property real inactiveWidth: Math.max(0, width - inactiveX)
+    readonly property real trackInset: M3.classic || googlebook ? 0 : handleSlot / 2
+    readonly property real activeWidth: Math.max(0, handleX - gap - trackInset)
+    readonly property real inactiveX: handleX + handleSlot + gap - trackInset
+    readonly property real inactiveWidth: Math.max(0, trackArea.width - inactiveX)
     readonly property real iconRoom: 12 + 24 + 8
 
     Item {
@@ -208,7 +211,9 @@ Item {
         id: trackArea
         visible: !M3.classic
         anchors.left: parent.left
+        anchors.leftMargin: root.trackInset
         anchors.right: parent.right
+        anchors.rightMargin: root.trackInset
         anchors.verticalCenter: parent.verticalCenter
         height: root.trackHeight
 
@@ -255,7 +260,7 @@ Item {
                 required property int index
                 readonly property real at: Math.min(trackArea.width - root.trackHeight / 2,
                                                     Math.max(root.trackHeight / 2, root.trackLeft + index / (root.stops - 1) * (trackArea.width - root.trackLeft)))
-                readonly property real handleCenter: root.handleX + root.handleSlot / 2
+                readonly property real handleCenter: root.handleX + root.handleSlot / 2 - root.trackInset
                 x: at - 2
                 anchors.verticalCenter: parent.verticalCenter
                 width: 4
@@ -325,12 +330,12 @@ Item {
         EndIcon {
             x: trackArea.width - 20 - width / 2
             shown: trackArea.endIconInactive
-            tint: M3.surfaceContent
+            tint: root.endIconInk
         }
         EndIcon {
             x: root.activeWidth - 20 - width / 2
             shown: trackArea.endIconActive
-            tint: M3.primaryContent
+            tint: root.endIconActiveInk
         }
 
         MIcon {
