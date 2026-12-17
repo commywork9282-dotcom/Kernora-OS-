@@ -6,6 +6,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import org.kde.plasma.plasma5support as P5Support
 import org.kernora.bartint
@@ -52,7 +53,8 @@ Item {
             audio: soundPage,
             keyboard: keyboardPage,
             font: fontPage,
-            apps: appsPage
+            apps: appsPage,
+            power: powerPage
         };
         if (pages[name]) {
             dialog.show(name, pages[name], source);
@@ -207,6 +209,8 @@ Item {
         signal clicked()
 
         readonly property real shapeRadius: pillShape.radius
+        readonly property color shapeColor: fill
+        property bool bare: false
 
         width: 40
         height: 40
@@ -220,7 +224,7 @@ Item {
             id: pillShape
             anchors.fill: parent
             radius: height / 2
-            color: pill.fill
+            color: pill.bare ? "transparent" : pill.fill
 
             MIcon {
                 anchors.centerIn: parent
@@ -237,6 +241,7 @@ Item {
                 color: pill.content
             }
             MStateLayer {
+                visible: !pill.bare
                 radius: pillShape.radius
                 color: pill.content
                 hovered: pillMouse.containsMouse
@@ -254,6 +259,23 @@ Item {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: pill.clicked()
+        }
+    }
+
+    Item {
+        id: underlay
+        width: root.width
+        height: root.height
+        visible: false
+        layer.enabled: dialog.blur > 0
+
+        Rectangle {
+            x: dialog.plate.x
+            y: dialog.plate.y
+            width: dialog.plate.width
+            height: dialog.plate.height
+            radius: dialog.plateRound
+            opacity: dialog.plateFade
         }
     }
 
@@ -284,6 +306,19 @@ Item {
             readonly property bool shown: !root.editing
             opacity: shown ? 1 : 0
             visible: opacity > 0
+            layer.enabled: dialog.blur > 0
+            layer.effect: MultiEffect {
+                blurEnabled: true
+                blurMax: 64
+                blurMultiplier: 0.1
+                blur: dialog.blur
+                autoPaddingEnabled: false
+                maskEnabled: true
+                maskInverted: true
+                maskSource: underlay
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1
+            }
 
             Behavior on opacity {
                 NumberAnimation {
@@ -577,10 +612,7 @@ Item {
                     text: i18n("Power")
                     fill: M3.primary
                     content: M3.primaryContent
-                    onClicked: {
-                        root.requestClose();
-                        root.backend.powerMenu();
-                    }
+                    onClicked: root.openDetail("power", powerPill)
                 }
             }
 
@@ -709,6 +741,13 @@ Item {
         opacity: root.span(root.progress, 0.5, 1)
     }
 
+    Component {
+        id: powerPage
+        PowerDialog {
+            backend: root.backend
+            onRequestClose: root.requestClose()
+        }
+    }
     Component {
         id: internetPage
         InternetDialog {

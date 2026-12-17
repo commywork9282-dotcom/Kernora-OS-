@@ -28,5 +28,7 @@ MClockDate MClockDate.qml
 singleton MClockStyle MClockStyle.qml
 MShortcutPopup MShortcutPopup.qml
 MNotificationDot MNotificationDot.qml
+MPlateShadow MPlateShadow.qml
+MPowerMenu MPowerMenu.qml
 MBouncer MBouncer.qml
 singleton PixelGlyphs PixelGlyphs.qml

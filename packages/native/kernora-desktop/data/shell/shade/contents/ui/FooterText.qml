@@ -16,6 +16,8 @@ Item {
 
     readonly property bool present: text.length > 0
     readonly property real shapeRadius: shape.radius
+    readonly property color shapeColor: MShade.tile
+    property bool bare: false
 
     property string shownIcon
     property string shownText
@@ -86,7 +88,7 @@ Item {
         width: parent.width
         height: 40 * (0.2 + 0.8 * Math.min(1, presence.value))
         radius: height / 2
-        color: MShade.tile
+        color: chip.bare ? "transparent" : chip.shapeColor
         opacity: Math.min(1, presence.value)
         clip: true
 
@@ -119,6 +121,7 @@ Item {
             }
         }
         MStateLayer {
+            visible: !chip.bare
             radius: shape.radius
             color: M3.surfaceContent
             hovered: pointer.containsMouse

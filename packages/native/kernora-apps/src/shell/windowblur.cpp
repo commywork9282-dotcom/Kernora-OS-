@@ -164,5 +164,6 @@ void WindowBlur::apply()
         KWindowEffects::enableBlurBehind(m_window, false);
         return;
     }
+    KWindowEffects::enableBackgroundContrast(m_window, false);
     KWindowEffects::enableBlurBehind(m_window, true, roundedRegion(rect, int(std::round(m_radius))));
 }

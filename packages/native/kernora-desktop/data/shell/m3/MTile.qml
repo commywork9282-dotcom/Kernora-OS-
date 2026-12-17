@@ -56,6 +56,9 @@ Item {
     signal settingsRequested()
 
     readonly property real shapeRadius: container.radius
+    property color shapeColor: bodyColor
+    property bool bare: false
+    Behavior on shapeColor { Fade {} }
 
     function activateLong(): void {
         if (hasDetails && compact && available) {
@@ -187,11 +190,10 @@ Item {
         visible: !M3.classic
         anchors.fill: parent
         radius: Math.min(height / 2, 50 - 26 * onMorph.value)
-        color: root.bodyColor
-
-        Behavior on color { Fade {} }
+        color: root.bare ? "transparent" : root.shapeColor
 
         MStateLayer {
+            visible: !root.bare
             radius: container.radius
             color: root.bodyContent
             hovered: mouse.containsMouse && !mouse.onIcon && !root.dimmed

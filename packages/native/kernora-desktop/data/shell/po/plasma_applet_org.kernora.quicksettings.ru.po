@@ -632,3 +632,6 @@ msgstr "Устройства вывода"
 msgctxt "@title:group sound devices"
 msgid "Input"
 msgstr "Устройства ввода"
+
+msgid "Hibernate"
+msgstr "Гибернация"

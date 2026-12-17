@@ -6,6 +6,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Shapes
 import "m3"
 
 Item {
@@ -20,8 +21,18 @@ Item {
     property real progress: 0
     property real contentFade: 0
     property real sourceFade: 1
+    property real dim: 0
+    readonly property bool blurred: loader.item !== null && loader.item.blurred === true
+    readonly property real blur: blurred ? dim : 0
+    readonly property rect plate: Qt.rect(shell.x, shell.y, shell.width, shell.height)
+    readonly property real plateRound: board.round
+    readonly property real plateFade: board.opacity
     property rect from: Qt.rect(0, 0, 0, 0)
     property real fromRadius: 28
+    readonly property color fromColor: source && source.shapeColor !== undefined ? source.shapeColor : "transparent"
+    readonly property real plateAlpha: loader.item ? loader.item.plateColor.a : 1
+    readonly property real underlayAlpha: plateAlpha >= 1 || sourceFade >= 1 ? 1
+        : 1 - (1 - sourceFade) * (1 - plateAlpha) / (1 - plateAlpha * (1 - sourceFade))
 
     readonly property real pageHeight: loader.item ? loader.item.implicitHeight : 0
     property real shownHeight: 0
@@ -31,13 +42,22 @@ Item {
     property real coverFade: 0
     property real underFade: 1
 
-    readonly property rect window: Qt.rect(sideMargin, (height - shownHeight) / 2, width - 2 * sideMargin, shownHeight)
+    readonly property real pageWidth: loader.item && loader.item.cardWidth !== undefined ? loader.item.cardWidth : width - 2 * sideMargin
+    readonly property real pageShift: loader.item && loader.item.shift !== undefined ? loader.item.shift : 0
+    readonly property rect window: Qt.rect((width - pageWidth) / 2, (height - shownHeight) / 2 + pageShift, pageWidth, shownHeight)
     readonly property rect card: Qt.rect(lerp(window.x, 0, spread), lerp(window.y, 0, spread), lerp(window.width, width, spread), lerp(window.height, height, spread))
 
     visible: name.length > 0
 
     function lerp(a: real, b: real, at: real): real {
         return a + (b - a) * at;
+    }
+
+    Binding {
+        target: host.source
+        property: "bare"
+        value: true
+        when: host.source !== null && host.source.bare !== undefined
     }
 
     function locate(): void {
@@ -101,11 +121,13 @@ Item {
             progress = 1;
             contentFade = 1;
             sourceFade = 0;
+            dim = 1;
             grow.enabled = false;
         } else {
             progress = 0;
             contentFade = 0;
             sourceFade = 1;
+            dim = 0;
             opening.start();
         }
         loader.forceActiveFocus();
@@ -138,6 +160,7 @@ Item {
         progress = 0;
         contentFade = 0;
         sourceFade = 1;
+        dim = 0;
     }
 
     function back(): void {
@@ -150,6 +173,12 @@ Item {
     ParallelAnimation {
         id: opening
         onFinished: grow.enabled = true
+        NumberAnimation {
+            target: host
+            property: "dim"
+            to: 1
+            duration: Math.round(300 * M3.motionScale)
+        }
         NumberAnimation {
             target: host
             property: "progress"
@@ -182,6 +211,12 @@ Item {
     ParallelAnimation {
         id: closing
         onFinished: host.finish()
+        NumberAnimation {
+            target: host
+            property: "dim"
+            to: 0
+            duration: Math.round(300 * M3.motionScale)
+        }
         NumberAnimation {
             target: host
             property: "progress"
@@ -284,12 +319,30 @@ Item {
         }
     }
 
-    Rectangle {
+    Shape {
         anchors.fill: parent
-        bottomLeftRadius: 32
-        bottomRightRadius: 32
-        color: M3.scrim
-        opacity: 0.32 * Math.min(1, host.progress)
+        opacity: 0.6 * host.dim
+        preferredRendererType: Shape.CurveRenderer
+
+        ShapePath {
+            strokeWidth: -1
+            fillColor: M3.scrim
+            fillRule: ShapePath.OddEvenFill
+
+            PathRectangle {
+                width: host.width
+                height: host.height
+                bottomLeftRadius: 32
+                bottomRightRadius: 32
+            }
+            PathRectangle {
+                x: shell.x
+                y: shell.y
+                width: host.blurred ? shell.width : 0
+                height: host.blurred ? shell.height : 0
+                radius: host.blurred ? board.round : 0
+            }
+        }
     }
 
     MouseArea {
@@ -307,8 +360,37 @@ Item {
         width: host.lerp(host.from.width, host.card.width, host.progress)
         height: host.lerp(host.from.height, host.card.height, host.progress)
 
+        MPlateShadow {
+            anchors.fill: parent
+            visible: host.blurred
+            radius: board.round
+            opacity: host.plateFade
+        }
+
+        Item {
+            anchors.fill: parent
+            visible: host.sourceFade > 0 && host.source !== null
+            opacity: host.underlayAlpha
+
+            Rectangle {
+                anchors.fill: parent
+                radius: board.round
+                color: host.fromColor
+            }
+            ShaderEffectSource {
+                width: host.from.width
+                height: host.from.height
+                anchors.centerIn: parent
+                scale: host.from.width > 0 && host.from.height > 0 ? Math.min(shell.width / host.from.width, shell.height / host.from.height) : 1
+                textureSize: Qt.size(Math.ceil(width * 2 * Screen.devicePixelRatio), Math.ceil(height * 2 * Screen.devicePixelRatio))
+                sourceItem: host.source
+                hideSource: host.source !== null
+                live: true
+            }
+        }
+
         Rectangle {
-            id: plate
+            id: board
             readonly property real round: host.lerp(host.fromRadius, loader.item ? loader.item.plateRadius : 28, host.progress)
             anchors.fill: parent
             topLeftRadius: round * (1 - host.spread)
@@ -322,17 +404,6 @@ Item {
                 anchors.fill: parent
                 acceptedButtons: Qt.AllButtons
             }
-        }
-
-        ShaderEffectSource {
-            width: host.from.width
-            height: host.from.height
-            anchors.centerIn: parent
-            sourceItem: host.source
-            hideSource: host.source !== null
-            live: true
-            opacity: host.sourceFade
-            visible: opacity > 0
         }
 
         Item {
@@ -349,6 +420,7 @@ Item {
                 sourceComponent: host.page
                 onLoaded: {
                     item.limit = Qt.binding(() => host.height - 96);
+                    item.focus = true;
                 }
             }
             Connections {
@@ -361,10 +433,10 @@ Item {
 
         Rectangle {
             anchors.fill: parent
-            topLeftRadius: plate.topLeftRadius
-            topRightRadius: plate.topRightRadius
-            bottomLeftRadius: plate.bottomLeftRadius
-            bottomRightRadius: plate.bottomRightRadius
+            topLeftRadius: board.topLeftRadius
+            topRightRadius: board.topRightRadius
+            bottomLeftRadius: board.bottomLeftRadius
+            bottomRightRadius: board.bottomRightRadius
             color: coverLoader.item ? coverLoader.item.background : M3.surfaceBright
             opacity: host.contentFade * host.coverFade
             visible: host.shownCover !== null

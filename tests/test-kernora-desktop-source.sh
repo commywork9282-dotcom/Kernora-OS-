@@ -2481,11 +2481,11 @@ grep -Fq 'function kernoraRecolor()' "$package_root/data/systemmonitor/main.qml"
   && grep -Fq 'org.kde.plasma.systemmonitor/contents/config/main.xml' "$package_root/debian/kernora-desktop.postrm" \
   || fail "system monitor colours ignore the theme"
 grep -Fq 'session.requestReboot()' "$package_root/data/shell/launcher/contents/ui/main.qml" \
-  && grep -Fq 'all.push({ icon: "system-reboot", text: ui("Restart"), run: () => root.rebootRequested() });' "$package_root/data/look-and-feel/org.kernora.desktop/contents/logout/Logout.qml" \
+  && grep -Fq 'all.push({ icon: "kernora-power-restart", text: ui("Restart"), run: () => root.rebootRequested() });' "$package_root/data/look-and-feel/org.kernora.desktop/contents/logout/Logout.qml" \
   || fail "the power menu has no restart"
 grep -Fq 'easing.bezierCurve: M3.easingStandardAccelerate' "$package_root/data/look-and-feel/org.kernora.desktop/contents/logout/Logout.qml" \
   && grep -Fq 'duration: Math.max(1, Math.round(150 * M3.motionScale))' "$package_root/data/look-and-feel/org.kernora.desktop/contents/logout/Logout.qml" \
-  && grep -Fq 'anchors.horizontalCenterOffset: Math.round(20 * (1 - root.entered) - 10 * root.gone)' "$package_root/data/look-and-feel/org.kernora.desktop/contents/logout/Logout.qml" \
+  && grep -Fq '+ Math.round(20 * (1 - root.entered) - 10 * root.gone)' "$package_root/data/look-and-feel/org.kernora.desktop/contents/logout/Logout.qml" \
   && grep -Fq 'onFinished: root.cancelRequested()' "$package_root/data/look-and-feel/org.kernora.desktop/contents/logout/Logout.qml" \
   && grep -Fxq 'maximizeEnabled=false' "$package_root/data/xdg-kwinrc/kwinrc" \
   || fail "the power menu does not leave like on Android 17"

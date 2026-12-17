@@ -601,6 +601,10 @@ PLATFORM: list[tuple[str, str, list[str]]] = [
     ("ic_settings_print", "devices", ["kernora-platform-printer"]),
     ("ic_bt_network_pan", "devices", ["kernora-platform-network"]),
     ("ic_settings_bluetooth", "devices", ["kernora-platform-bluetooth"]),
+    ("ic_lock_lockdown_round", "actions", ["kernora-power-lock"]),
+    ("ic_lock_power_off_round", "actions", ["kernora-power-off"]),
+    ("ic_restart_round", "actions", ["kernora-power-restart"]),
+    ("ic_logout_round", "actions", ["kernora-power-sign-out"]),
 ]
 
 

@@ -98,12 +98,14 @@ Item {
     readonly property bool canLogout: session ? session.canLogout : false
     readonly property bool canReboot: session ? session.canReboot : false
     readonly property bool canShutdown: session ? session.canShutdown : false
+    readonly property bool canHibernate: session ? session.canHibernate : false
     function lock(): void { session?.lock(); }
     function suspend(): void { session?.suspend(); }
     function logout(): void { session?.logout(); }
     function reboot(): void { session?.reboot(); }
     function shutdown(): void { session?.shutdown(); }
     function powerMenu(): void { session?.powerMenu(); }
+    function powerAction(name: string): void { session?.act(name); }
 
     readonly property bool brightnessAvailable: display ? display.brightnessAvailable : false
     readonly property real brightness: display ? display.brightness : 0
