@@ -16,9 +16,12 @@ QtObject {
     readonly property color unavailable: M3.withAlpha(M3.surface, 0.18)
     readonly property color unavailableContent: M3.withAlpha(M3.surfaceVariantContent, 0.38)
 
-    readonly property color glass: M3.dark
-        ? over(M3.withAlpha(M3.accent1_800, 0.32), over(M3.withAlpha(M3.surfaceDim, 0.32), Qt.rgba(0, 0, 0, 0.64)))
-        : over(M3.withAlpha(M3.accent1_100, 0.56), over(M3.withAlpha(M3.surfaceBright, 0.56), Qt.rgba(0, 0, 0, 0.32)))
+    readonly property color base: M3.dark
+        ? over(M3.withAlpha(M3.accent1_800, 0.32), M3.withAlpha(M3.surfaceDim, 0.32))
+        : over(M3.withAlpha(M3.accent1_100, 0.56), M3.withAlpha(M3.surfaceBright, 0.56))
+    readonly property color glass: over(base, Qt.rgba(0, 0, 0, M3.dark ? 0.64 : 0.32))
+    readonly property color plate: over(panel, base)
+    readonly property color sheet: over(panel, circle)
     readonly property color solid: M3.dark ? M3.accent2_800 : M3.accent2_200
 
     function over(top: color, below: color): color {

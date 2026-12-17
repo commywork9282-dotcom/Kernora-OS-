@@ -11,7 +11,7 @@ FocusScope {
 
     required property QtObject backend
     property real limit: 0
-    readonly property color plateColor: MShade.panel
+    readonly property color plateColor: MShade.plate
     readonly property real plateRadius: 28
     readonly property bool blurred: true
     readonly property real cardWidth: menu.implicitWidth

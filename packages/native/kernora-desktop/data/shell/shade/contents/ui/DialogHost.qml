@@ -6,7 +6,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Shapes
+import QtQuick.Window
 import "m3"
 
 Item {
@@ -14,6 +14,8 @@ Item {
 
     property string name: ""
     property bool open: false
+    property bool floating: false
+    property real presence: 1
     property Item source: null
     property Component page: null
     property real sideMargin: 16
@@ -24,9 +26,6 @@ Item {
     property real dim: 0
     readonly property bool blurred: loader.item !== null && loader.item.blurred === true
     readonly property real blur: blurred ? dim : 0
-    readonly property rect plate: Qt.rect(shell.x, shell.y, shell.width, shell.height)
-    readonly property real plateRound: board.round
-    readonly property real plateFade: board.opacity
     property rect from: Qt.rect(0, 0, 0, 0)
     property real fromRadius: 28
     readonly property color fromColor: source && source.shapeColor !== undefined ? source.shapeColor : "transparent"
@@ -106,8 +105,11 @@ Item {
         }
     }
 
-    function show(what: string, component: Component, item: Item): void {
+    function show(what: string, component: Component, item: Item, afloat: bool): void {
         closing.stop();
+        vanishing.stop();
+        presence = 1;
+        floating = afloat;
         opening.stop();
         grow.enabled = false;
         uncover();
@@ -140,19 +142,26 @@ Item {
         open = false;
         opening.stop();
         grow.enabled = false;
-        locate();
         if (M3.motionScale <= 0) {
             finish();
             return;
         }
+        if (floating) {
+            vanishing.start();
+            return;
+        }
+        locate();
         closing.start();
     }
 
     function finish(): void {
         opening.stop();
         closing.stop();
+        vanishing.stop();
         grow.enabled = false;
         open = false;
+        floating = false;
+        presence = 1;
         uncover();
         name = "";
         page = null;
@@ -246,6 +255,15 @@ Item {
         }
     }
 
+    NumberAnimation {
+        id: vanishing
+        target: host
+        property: "presence"
+        to: 0
+        duration: Math.round(90 * M3.motionScale)
+        onFinished: host.finish()
+    }
+
     ParallelAnimation {
         id: covering
         NumberAnimation {
@@ -319,34 +337,21 @@ Item {
         }
     }
 
-    Shape {
-        anchors.fill: parent
-        opacity: 0.6 * host.dim
-        preferredRendererType: Shape.CurveRenderer
-
-        ShapePath {
-            strokeWidth: -1
-            fillColor: M3.scrim
-            fillRule: ShapePath.OddEvenFill
-
-            PathRectangle {
-                width: host.width
-                height: host.height
-                bottomLeftRadius: 32
-                bottomRightRadius: 32
-            }
-            PathRectangle {
-                x: shell.x
-                y: shell.y
-                width: host.blurred ? shell.width : 0
-                height: host.blurred ? shell.height : 0
-                radius: host.blurred ? board.round : 0
-            }
-        }
+    Rectangle {
+        id: shadow
+        readonly property point corner: host.floating ? host.mapFromItem(null, 0, 0) : Qt.point(0, 0)
+        x: corner.x
+        y: corner.y
+        width: host.floating ? host.Window.width : host.width
+        height: host.floating ? host.Window.height : host.height
+        bottomLeftRadius: host.floating ? 0 : 32
+        bottomRightRadius: bottomLeftRadius
+        color: M3.scrim
+        opacity: 0.6 * host.dim * host.presence
     }
 
     MouseArea {
-        anchors.fill: parent
+        anchors.fill: shadow
         acceptedButtons: Qt.AllButtons
         hoverEnabled: true
         onClicked: host.hide()
@@ -359,12 +364,14 @@ Item {
         y: host.lerp(host.from.y, host.card.y, host.progress)
         width: host.lerp(host.from.width, host.card.width, host.progress)
         height: host.lerp(host.from.height, host.card.height, host.progress)
+        opacity: host.presence
+        layer.enabled: host.presence < 1
 
         MPlateShadow {
             anchors.fill: parent
             visible: host.blurred
             radius: board.round
-            opacity: host.plateFade
+            opacity: board.opacity
         }
 
         Item {

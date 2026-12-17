@@ -28,7 +28,7 @@ PlasmaCore.Dialog {
     backgroundHints: PlasmaCore.Dialog.NoBackground
     hideOnWindowDeactivate: false
     flags: Qt.WindowStaysOnTopHint
-    visible: controller.shown
+    visible: controller.shown || sheet.floating
 
     x: screenRect.x
     y: screenRect.y
@@ -88,6 +88,9 @@ PlasmaCore.Dialog {
     onOpeningChanged: {
         if (opening) {
             openedAt = Date.now();
+            if (sheet.floating) {
+                sheet.dismissDetail();
+            }
         }
         publish();
     }
@@ -102,6 +105,9 @@ PlasmaCore.Dialog {
     }
 
     onWindowDeactivated: {
+        if (sheet.floating) {
+            sheet.dismissDetail();
+        }
         if (!controller.dragging && controller.opening) {
             controller.close();
         }
@@ -151,6 +157,9 @@ PlasmaCore.Dialog {
             const settling = Date.now() - root.openedAt < 400;
             if ((event.modifiers & Qt.MetaModifier) && !modifierOnly
                     && !event.isAutoRepeat && !settling) {
+                if (sheet.floating) {
+                    sheet.dismissDetail();
+                }
                 root.controller.close();
                 event.accepted = true;
             }

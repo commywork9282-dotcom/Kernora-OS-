@@ -6,7 +6,6 @@
 */
 
 import QtQuick
-import QtQuick.Shapes
 import org.kde.plasma.private.sessions
 import org.kernora.m3
 
@@ -107,28 +106,10 @@ Item {
         }
     }
 
-    Shape {
+    Rectangle {
         anchors.fill: parent
         opacity: root.shown
-        preferredRendererType: Shape.CurveRenderer
-
-        ShapePath {
-            strokeWidth: -1
-            fillColor: root.backgroundColor
-            fillRule: ShapePath.OddEvenFill
-
-            PathRectangle {
-                width: root.width
-                height: root.height
-            }
-            PathRectangle {
-                x: card.x
-                y: card.y
-                width: root.frosted ? card.width : 0
-                height: root.frosted ? card.height : 0
-                radius: root.frosted ? card.radius : 0
-            }
-        }
+        color: root.backgroundColor
     }
     MouseArea {
         anchors.fill: parent
@@ -149,7 +130,7 @@ Item {
         width: menu.implicitWidth
         height: menu.implicitHeight
         radius: M3.classic ? M3.cornerDialog : 28
-        color: M3.classic ? M3.surfaceContainerLow : root.frosted ? MShade.panel : MShade.over(MShade.panel, MShade.solid)
+        color: M3.classic ? M3.surfaceContainerLow : root.frosted ? MShade.plate : MShade.over(MShade.panel, MShade.solid)
 
         MouseArea {
             anchors.fill: parent

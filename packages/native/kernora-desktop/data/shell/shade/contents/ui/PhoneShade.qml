@@ -20,6 +20,7 @@ Item {
     property string screenName: ""
     property bool frosted: false
     readonly property string detail: dialog.open ? dialog.name : ""
+    readonly property bool floating: dialog.floating
     property bool editing: false
     property string versionText: ""
     property string feedback: ""
@@ -59,8 +60,16 @@ Item {
             power: powerPage
         };
         if (pages[name]) {
-            dialog.show(name, pages[name], source);
+            const afloat = name === "font";
+            dialog.show(name, pages[name], source, afloat);
+            if (afloat) {
+                requestClose();
+            }
         }
+    }
+
+    function dismissDetail(): void {
+        dialog.hide();
     }
 
     function backFromDetail(): void {
@@ -81,7 +90,9 @@ Item {
     }
 
     function reset(): void {
-        dialog.finish();
+        if (!dialog.floating) {
+            dialog.finish();
+        }
         feedbackTimer.stop();
         feedback = "";
         editing = false;
@@ -272,23 +283,6 @@ Item {
     }
 
     Item {
-        id: underlay
-        width: root.width
-        height: root.height
-        visible: false
-        layer.enabled: dialog.blur > 0
-
-        Rectangle {
-            x: dialog.plate.x
-            y: dialog.plate.y
-            width: dialog.plate.width
-            height: dialog.plate.height
-            radius: dialog.plateRound
-            opacity: dialog.plateFade
-        }
-    }
-
-    Item {
         id: curtain
         width: root.width
         height: root.visibleHeight
@@ -323,11 +317,6 @@ Item {
                 blurMultiplier: 0.1
                 blur: dialog.blur
                 autoPaddingEnabled: false
-                maskEnabled: true
-                maskInverted: true
-                maskSource: underlay
-                maskThresholdMin: 0.5
-                maskSpreadAtMin: 1
             }
 
             Behavior on opacity {
@@ -355,6 +344,17 @@ Item {
                     opacity: root.span(root.expansion, 0.43, 1)
                     visible: opacity > 0
                     y: root.tilesTop - root.fullTop
+
+                    Rectangle {
+                        x: 6
+                        y: root.sliderTop - 6
+                        width: parent.width - 12
+                        height: brightnessSlider.height + 12
+                        radius: 24
+                        color: MShade.solid
+                        opacity: root.mirror
+                        visible: !root.mirrored && opacity > 0
+                    }
 
                     Column {
                         x: 16
@@ -754,7 +754,7 @@ Item {
         y: controls.y + root.sliderTop
         width: brightnessSlider.width
         height: brightnessSlider.height
-        visible: root.mirror > 0
+        visible: root.mirrored
 
         Rectangle {
             anchors.fill: parent
@@ -769,7 +769,7 @@ Item {
         ShaderEffectSource {
             anchors.fill: parent
             sourceItem: brightnessSlider
-            hideSource: root.mirror > 0
+            hideSource: root.mirrored
             live: true
         }
     }
@@ -778,7 +778,7 @@ Item {
         id: dialog
         width: root.width
         height: root.height
-        opacity: root.span(root.progress, 0.5, 1)
+        opacity: floating ? 1 : root.span(root.progress, 0.5, 1)
     }
 
     Component {
