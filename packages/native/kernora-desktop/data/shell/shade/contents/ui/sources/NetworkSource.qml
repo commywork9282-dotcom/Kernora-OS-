@@ -76,10 +76,7 @@ Item {
         return list.wireless.length > 0 ? i18n("Networks available") : i18n("Networks unavailable");
     }
 
-    readonly property int wifiLevel: {
-        const signal = wifiRow ? wifiRow.signal : 0;
-        return signal >= 90 ? 4 : signal >= 68 ? 3 : signal >= 46 ? 2 : signal >= 24 ? 1 : 0;
-    }
+    readonly property int wifiLevel: wifiRow ? list.level(wifiRow) : 0
     readonly property bool wifiLimited: wifiRow !== null && !wiredConnected && statusIcon.includes("-limited")
 
     onWifiOnChanged: if (!wifiOn) wifiPhase = ""

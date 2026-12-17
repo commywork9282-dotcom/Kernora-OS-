@@ -2271,6 +2271,20 @@ grep -Fq 'LookAndFeelPackage=org.kernora.desktop' "$tools_root/gen-kdeglobals" \
   || fail "Kernora look-and-feel is not the system default"
 PYTHONDONTWRITEBYTECODE=1 python3 "$tools_root/fetch-symbols" --check >/dev/null \
   || fail "vendored Material Symbols do not match data/symbols.lock"
+PYTHONDONTWRITEBYTECODE=1 python3 - "$package_root" <<'PY' || fail "data/platform-symbols and the PLATFORM list do not match"
+import pathlib
+import sys
+root = pathlib.Path(sys.argv[1])
+sys.path.insert(0, str(root / "tools"))
+import symbols_map
+drawn = {path.stem for path in (root / "data/platform-symbols").glob("*.svg")}
+assert drawn == {name for name, _context, _names in symbols_map.PLATFORM}, drawn
+qml = "".join(path.read_text() for path in (root / "data/shell/shade").rglob("*.qml"))
+known = {icon for _name, _context, icons in symbols_map.PLATFORM for icon in icons}
+import re
+used = set(re.findall(r'"(kernora-platform-[a-z-]+)"', qml))
+assert used <= known, used - known
+PY
 [[ -s "$data_root/symbols/LICENSE" ]] || fail "Material Symbols licence is missing"
 [[ -x "$tools_root/draw-symbols" ]] || fail "draw-symbols is missing"
 grep -Eq '^[0-9a-f]{64}  kernora_quick_share_(fill1_)?24px.svg$' "$data_root/symbols.lock" \

@@ -14,6 +14,8 @@ DialogPage {
 
     title: i18n("Modes")
     bodyMargin: 24
+    titleHeight: 32
+    footGap: 32
     neutralText: i18n("Settings")
     onNeutralClicked: {
         backend.openSettings("notifications");
@@ -39,8 +41,14 @@ DialogPage {
             id: shape
             anchors.fill: parent
             radius: 16
-            color: mode.on ? M3.primary : M3.surfaceVariant
-            Behavior on color { ColorAnimation { duration: M3.durationShort4 } }
+            color: mode.on ? M3.primary : M3.surfaceContainerHighest
+            Behavior on color {
+                ColorAnimation {
+                    duration: M3.durationShort4
+                    easing.type: Easing.Bezier
+                    easing.bezierCurve: M3.easingEmphasizedDecelerate
+                }
+            }
 
             MIcon {
                 x: 16
@@ -62,7 +70,7 @@ DialogPage {
                 }
                 MText {
                     width: parent.width
-                    role: "bodySmall"
+                    role: "bodyMedium"
                     color: mode.content
                     text: mode.on ? i18nc("state of a mode", "On") : i18nc("state of a mode", "Off")
                 }
@@ -70,6 +78,7 @@ DialogPage {
             MStateLayer {
                 radius: shape.radius
                 color: mode.content
+                pressedOpacity: 0.06
                 hovered: modeMouse.containsMouse
                 pressed: modeMouse.pressed
                 focused: mode.activeFocus

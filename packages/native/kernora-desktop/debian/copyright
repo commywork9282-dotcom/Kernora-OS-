@@ -100,6 +100,19 @@ Comment: The Wi-Fi signal shapes, dimmed parts, no-internet cut-out and
  sizes are ported from AOSP SettingsLib (ic_wifi_0..3 and their error
  variants) and SystemUI (WifiIcons and ModernStatusBarWifiView).
 
+Files: data/platform-symbols/*.svg
+Copyright: 2014-2025 The Android Open Source Project
+License: Apache-2.0
+Comment: Icons of the Android dialogs, converted from the AOSP framework,
+ SettingsLib and SystemUI vector drawables by tools/gen-platform-symbols.
+
+Files: data/shell/shade/contents/ui/DialogProgress.qml data/shell/shade/contents/ui/DialogSwitch.qml
+Copyright: 2015-2025 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The sizes, colours and curves of the switch and of the progress line
+ are ported from the AOSP framework and SettingsLib drawables.
+
 Files: data/shell/m3/QsSymbols.js
 Copyright: 2024 The Android Open Source Project
 License: Apache-2.0

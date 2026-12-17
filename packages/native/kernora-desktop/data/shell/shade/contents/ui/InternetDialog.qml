@@ -27,7 +27,7 @@ DialogPage {
     readonly property var current: networks.wireless.find(row => networks.connected(row)) ?? null
     readonly property var cable: networks.wired.find(row => networks.connected(row)) ?? null
     readonly property bool wifi: networks.wifiAvailable && networks.wifiOn
-    readonly property int room: 4 - (current ? 1 : 0) - (cable ? 1 : 0)
+    readonly property int room: 3 - (current ? 1 : 0)
     readonly property var others: wifi ? networks.wireless.filter(row => row !== current) : []
 
     function openSettings(): void {
@@ -109,7 +109,7 @@ DialogPage {
         }
         return networks.scanning ? i18n("Searching for networks…") : current ? i18n("No other networks available") : i18n("No networks available");
     }
-    progressShown: mode === "list"
+    progress: mode === "list" ? "scan" : ""
     progressRunning: wifi && networks.scanning
 
     neutralText: mode === "password" ? i18n("Cancel")
@@ -141,25 +141,25 @@ DialogPage {
             width: parent.width
             visible: page.cable !== null
             active: true
-            clickable: false
-            lines: 3
-            icon: "kernora-bar-ethernet"
+            lines: 2
+            startPadding: 22
+            endPadding: 22
+            textEnd: 7
+            titleRole: "bodyLarge"
+            icon: "kernora-platform-ethernet"
             title: i18n("Ethernet")
             subtitle: networks.wifiAvailable ? i18n("To switch networks, disconnect ethernet") : i18n("Connected")
-            actionIcon: "configure"
-            actionText: i18n("Network settings")
-            onActionClicked: page.openSettings()
+            onClicked: page.openSettings()
         }
         DialogRow {
             width: parent.width
             visible: networks.wifiAvailable
             titleRole: "bodyLarge"
             title: i18n("Wi-Fi")
-            endPadding: 22
             startPadding: 22
-            onClicked: networks.enable(!networks.wifiOn)
+            clickable: false
 
-            MSwitch {
+            DialogSwitch {
                 anchors.right: parent.right
                 anchors.rightMargin: 22
                 anchors.verticalCenter: parent.verticalCenter
@@ -175,13 +175,12 @@ DialogPage {
             width: parent.width
             visible: page.wifi && page.current !== null
             active: true
-            icon: page.current ? page.current.icon : ""
+            wifiLevel: page.current ? networks.level(page.current) : 0
+            wifiError: page.backend.network !== null && page.backend.network.wifiLimited
             title: page.current ? page.current.name : ""
             subtitle: i18n("Connected")
-            actionIcon: "configure"
-            actionText: i18n("Network settings")
+            mark: "kernora-platform-settings"
             onClicked: page.openSettings()
-            onActionClicked: page.openSettings()
         }
         Repeater {
             model: page.others.slice(0, page.room)
@@ -190,12 +189,14 @@ DialogPage {
                 required property var modelData
                 width: parent.width
                 lines: 2
-                icon: modelData.icon
+                wifiLevel: networks.level(modelData)
+                iconColor: M3.outline
+                markColor: M3.surfaceVariantContent
                 title: modelData.name
                 subtitle: networks.connecting(modelData) ? i18n("Connecting…")
                     : networks.refused[modelData.ssid] ? i18n("Check password and try again")
                     : modelData.uuid.length > 0 ? i18n("Saved") : ""
-                mark: networks.secured(modelData) ? "object-locked" : ""
+                mark: networks.secured(modelData) ? "kernora-platform-lock" : ""
                 busy: networks.connecting(modelData)
                 onClicked: page.pick(modelData)
             }
@@ -204,7 +205,7 @@ DialogPage {
             width: parent.width
             implicitHeight: 64
             visible: page.others.length > page.room
-            icon: "go-next"
+            icon: "kernora-platform-more"
             title: i18n("See all")
             onClicked: page.openSettings()
         }

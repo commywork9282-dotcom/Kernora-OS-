@@ -118,6 +118,10 @@ Item {
 
     readonly property string needAuth: i18ndc("plasmanetworkmanagement-libs", "description of waiting for authentication network interface state", "Waiting for authorization")
 
+    function level(row: var): int {
+        return row.signal >= 90 ? 4 : row.signal >= 68 ? 3 : row.signal >= 46 ? 2 : row.signal >= 24 ? 1 : 0;
+    }
+
     function watch(row: var): void {
         if (joining.length === 0 || row.ssid !== joining || row.uuid.length === 0) {
             return;

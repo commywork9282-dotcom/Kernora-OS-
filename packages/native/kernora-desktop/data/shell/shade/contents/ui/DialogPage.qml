@@ -11,13 +11,17 @@ FocusScope {
 
     property string title
     property string subtitle
-    property bool progressShown: false
+    property string progress: ""
     property bool progressRunning: false
+    property bool progressRan: false
     property real limit: 800
     property real bodyMargin: 16
     property real bodyGap: 16
     property real bodyMinimum: 0
     property color subtitleColor: M3.surfaceVariantContent
+    property real subtitleShift: 0
+    property real footGap: 8
+    property real titleHeight: 35
     property string confirmText: i18n("Done")
     property string neutralText: ""
     property string secondText: ""
@@ -31,6 +35,12 @@ FocusScope {
     signal neutralClicked()
     signal secondClicked()
 
+    onProgressRunningChanged: {
+        if (progressRunning) {
+            progressRan = true;
+        }
+    }
+
     property var goBack: null
     property Component cover: null
 
@@ -39,7 +49,7 @@ FocusScope {
     }
 
     readonly property real head: header.height
-    readonly property real foot: 8 + 48 + 18
+    readonly property real foot: footGap + 48 + 18
     readonly property real natural: head + Math.max(column.implicitHeight, bodyMinimum) + foot
 
     implicitHeight: Math.min(natural, limit)
@@ -49,11 +59,12 @@ FocusScope {
         id: header
         width: parent.width
         topPadding: 24
-        bottomPadding: page.progressShown ? 16 : page.bodyGap
+        bottomPadding: page.progress === "scan" ? 16 : page.progress === "busy" ? 21 : page.bodyGap
 
         MText {
             x: 24
             width: parent.width - 48
+            height: implicitHeight - 32 + page.titleHeight
             role: "headlineSmall"
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
@@ -67,8 +78,9 @@ FocusScope {
         }
         MText {
             id: subtitleText
-            x: 24
+            x: 24 + page.subtitleShift
             width: parent.width - 48
+            height: implicitHeight + 1
             visible: text.length > 0
             role: "bodyMedium"
             color: page.subtitleColor
@@ -80,30 +92,21 @@ FocusScope {
         Item {
             width: 1
             height: 16
-            visible: page.progressShown
+            visible: page.progress.length > 0
         }
-        Item {
-            width: parent.width
+        Rectangle {
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: 152
             height: 4
-            visible: page.progressShown
-
-            Rectangle {
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: 152
-                height: 4
-                radius: 2
-                color: M3.surfaceContainerHigh
-                visible: !page.progressRunning
-            }
-            MLinearProgress {
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: 152
-                height: 4
-                wavy: false
-                indeterminate: true
-                trackColor: M3.surfaceContainerHigh
-                visible: page.progressRunning
-            }
+            visible: page.progress === "scan"
+            color: M3.surfaceContainerHigh
+        }
+        DialogProgress {
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: page.progress.length > 0
+            running: page.progressRunning
+            corner: page.progress === "scan" ? 2 : 0
+            rest: page.progress === "scan" && !page.progressRan ? Qt.alpha(M3.outline, M3.dark ? 0.3 : 0.26) : M3.surfaceContainerHigh
         }
     }
 

@@ -30,19 +30,23 @@ Item {
     implicitHeight: size
 
     onOnChanged: play()
-    onSymbolChanged: {
-        clock.stop();
-        phase = on ? "on" : "off";
-        time = current ? current.duration : 0;
-        if (cycling) {
-            play();
-        }
-    }
+    onSymbolChanged: settle()
+    Component.onCompleted: settle()
     onCyclingChanged: {
         if (cycling) {
             play();
         } else if (endless) {
             clock.stop();
+        }
+    }
+
+    function settle(): void {
+        const entry = Library.symbols[symbol];
+        clock.stop();
+        phase = on ? "on" : "off";
+        time = entry ? entry[phase].duration : 0;
+        if (cycling) {
+            play();
         }
     }
 

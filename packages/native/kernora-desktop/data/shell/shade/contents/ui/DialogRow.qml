@@ -10,22 +10,25 @@ Item {
     id: row
 
     property string icon
+    property int wifiLevel: -1
+    property bool wifiError: false
     property string title
     property string subtitle
+    property string mark
+    property color markColor: content
     property string actionIcon
     property string actionText
-    property string mark
     property bool active: false
     property bool busy: false
     property bool waiting: false
     property bool clickable: true
-    property bool separated: false
     property int lines: 1
     property int iconSize: 24
     property int iconGap: 16
     property color iconColor: content
     property int startPadding: 20
     property int endPadding: 24
+    property int textEnd: 37
     property string titleRole: "bodyMedium"
 
     signal clicked()
@@ -33,40 +36,40 @@ Item {
 
     readonly property color content: active ? M3.primaryContainerContent : M3.surfaceContent
     property color supporting: active ? M3.primaryContainerContent : M3.surfaceVariantContent
-    readonly property bool hasAction: actionIcon.length > 0
+    readonly property bool split: actionIcon.length > 0
+    readonly property bool usable: clickable && !waiting
+    readonly property real radius: 28
 
-    implicitHeight: Math.max(72, words.height + (lines > 2 ? 24 : 12))
+    implicitHeight: Math.max(72, words.height)
     opacity: enabled ? 1 : 0.38
     activeFocusOnTab: clickable
     Accessible.role: Accessible.Button
     Accessible.name: title
     Accessible.description: subtitle
-    Accessible.onPressAction: if (clickable && !waiting) clicked()
-    Keys.onReturnPressed: if (clickable && !waiting) clicked()
-    Keys.onSpacePressed: if (clickable && !waiting) clicked()
+    Accessible.onPressAction: if (usable) clicked()
+    Keys.onReturnPressed: if (usable) clicked()
+    Keys.onSpacePressed: if (usable) clicked()
 
     Rectangle {
-        id: surface
         anchors.fill: parent
-        radius: 20
-        color: row.waiting ? Qt.alpha(M3.surfaceContent, 0.12) : row.active ? M3.primaryContainer : "transparent"
-        Behavior on color { ColorAnimation { duration: M3.durationShort4 } }
-
-        MStateLayer {
-            radius: surface.radius
-            color: row.content
-            hovered: row.clickable && !row.waiting && mouse.containsMouse
-            pressed: row.clickable && !row.waiting && mouse.pressed
-            focused: row.activeFocus
-            pressPoint: Qt.point(mouse.mouseX, mouse.mouseY)
-        }
+        radius: row.radius
+        color: row.waiting ? Qt.alpha(M3.surfaceContent, 0.16) : row.active ? M3.primaryContainer : "transparent"
+    }
+    MStateLayer {
+        radius: row.radius
+        color: M3.surfaceContent
+        pressedOpacity: 0.16
+        hovered: row.usable && mouse.containsMouse
+        pressed: row.usable && mouse.pressed
+        focused: row.activeFocus
+        pressPoint: Qt.point(mouse.mouseX, mouse.mouseY)
     }
 
     MouseArea {
         id: mouse
         anchors.fill: parent
         hoverEnabled: true
-        enabled: row.clickable && !row.waiting
+        enabled: row.usable
         cursorShape: Qt.PointingHandCursor
         onClicked: row.clicked()
     }
@@ -80,23 +83,32 @@ Item {
         visible: row.icon.length > 0
         color: row.iconColor
     }
+    WifiSignal {
+        x: row.startPadding
+        anchors.verticalCenter: parent.verticalCenter
+        box: row.iconSize
+        visible: row.wifiLevel >= 0
+        level: Math.max(0, row.wifiLevel)
+        error: row.wifiError
+        color: row.iconColor
+    }
 
     Column {
         id: words
-        anchors.left: parent.left
-        anchors.leftMargin: glyph.visible ? row.startPadding + row.iconSize + row.iconGap : row.startPadding
-        anchors.right: end.left
-        anchors.rightMargin: end.width > 0 ? 16 : 0
+        x: glyph.visible || row.wifiLevel >= 0 ? row.startPadding + row.iconSize + row.iconGap : row.startPadding
+        width: (row.split ? row.width * 0.8 - 10 : row.width - row.endPadding - (end.visible ? end.width : 0) - row.textEnd) - x
         anchors.verticalCenter: parent.verticalCenter
 
         MText {
             width: parent.width
+            height: row.titleRole === "bodyLarge" ? 24 : 21
             role: row.titleRole
             text: row.title
             color: row.content
         }
         MText {
             width: parent.width
+            height: implicitHeight + 1
             visible: text.length > 0
             role: "bodyMedium"
             text: row.subtitle
@@ -108,11 +120,11 @@ Item {
 
     Item {
         id: end
-        anchors.right: parent.right
-        anchors.rightMargin: row.endPadding
+        x: row.width - row.endPadding - width
         anchors.verticalCenter: parent.verticalCenter
-        width: row.busy || row.mark.length > 0 || row.hasAction ? 24 : 0
+        width: 24
         height: 24
+        visible: row.busy || row.mark.length > 0
 
         MCircularProgress {
             anchors.fill: parent
@@ -121,53 +133,54 @@ Item {
             running: visible
         }
         MIcon {
-            anchors.centerIn: parent
-            visible: !row.busy && row.mark.length > 0 && !row.hasAction
+            visible: !row.busy
             size: 24
             source: row.mark
-            color: row.supporting
+            color: row.markColor
         }
-        Rectangle {
-            visible: row.separated && row.hasAction && !row.busy
-            x: -17
+    }
+
+    Rectangle {
+        visible: row.split
+        x: row.width * 0.8
+        anchors.verticalCenter: parent.verticalCenter
+        width: 1
+        height: 38
+        color: row.content
+    }
+    Item {
+        id: action
+        x: row.width * 0.8 + 1
+        width: row.width - x
+        height: row.height
+        visible: row.split
+        activeFocusOnTab: visible
+        Accessible.role: Accessible.Button
+        Accessible.name: row.actionText
+        Keys.onReturnPressed: row.actionClicked()
+        Keys.onSpacePressed: row.actionClicked()
+
+        MStateLayer {
+            color: M3.surfaceContent
+            pressedOpacity: 0.16
+            hovered: actionMouse.containsMouse
+            pressed: actionMouse.pressed
+            focused: action.activeFocus
+            pressPoint: Qt.point(actionMouse.mouseX, actionMouse.mouseY)
+        }
+        MIcon {
+            x: parent.width - row.endPadding - width
             anchors.verticalCenter: parent.verticalCenter
-            width: 1
-            height: 38
+            size: 24
+            source: row.actionIcon
             color: row.content
         }
-        Item {
-            id: action
-            anchors.centerIn: parent
-            width: 40
-            height: 40
-            visible: row.hasAction && !row.busy
-            activeFocusOnTab: visible
-            Accessible.role: Accessible.Button
-            Accessible.name: row.actionText
-            Keys.onReturnPressed: row.actionClicked()
-            Keys.onSpacePressed: row.actionClicked()
-
-            MIcon {
-                anchors.centerIn: parent
-                size: 24
-                source: row.actionIcon
-                color: row.content
-            }
-            MStateLayer {
-                radius: 20
-                color: row.content
-                hovered: actionMouse.containsMouse
-                pressed: actionMouse.pressed
-                focused: action.activeFocus
-                pressPoint: Qt.point(actionMouse.mouseX, actionMouse.mouseY)
-            }
-            MouseArea {
-                id: actionMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: row.actionClicked()
-            }
+        MouseArea {
+            id: actionMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: row.actionClicked()
         }
     }
 }

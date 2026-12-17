@@ -13,6 +13,7 @@ Item {
     property bool error: false
     property color color: "#ffffff"
     property real iconScale: 1
+    property real box: 0
 
     readonly property int drawn: [0, 1, 2, 2, 3][Math.max(0, Math.min(4, level))]
     readonly property real viewportWidth: error ? 18.1 : 16.21
@@ -24,8 +25,8 @@ Item {
     readonly property string cutoutPath: "M15.109,13.5C17.871,13.5 20.109,11.261 20.109,8.5C20.109,5.739 17.871,3.5 15.109,3.5C12.348,3.5 10.109,5.739 10.109,8.5C10.109,11.261 12.348,13.5 15.109,13.5Z"
     readonly property string errorPath: "M15.109,5C14.699,5 14.359,5.34 14.359,5.75L14.359,8.75C14.359,9.16 14.699,9.5 15.109,9.5C15.519,9.5 15.859,9.16 15.859,8.75L15.859,5.75C15.859,5.34 15.519,5 15.109,5ZM15.109,12C15.519,12 15.859,11.66 15.859,11.25C15.859,10.84 15.519,10.5 15.109,10.5C14.699,10.5 14.359,10.84 14.359,11.25C14.359,11.66 14.699,12 15.109,12Z"
 
-    implicitHeight: Math.round(12 * iconScale)
-    implicitWidth: Math.round(implicitHeight * viewportWidth / viewportHeight)
+    implicitHeight: box > 0 ? box : Math.round(12 * iconScale)
+    implicitWidth: box > 0 ? box : Math.round(implicitHeight * viewportWidth / viewportHeight)
 
     onDrawnChanged: canvas.requestPaint()
     onErrorChanged: canvas.requestPaint()
@@ -42,10 +43,13 @@ Item {
         onPaint: {
             const ctx = getContext("2d");
             ctx.reset();
-            const s = height / root.viewportHeight;
+            const s = root.box > 0 ? Math.min(width / root.viewportWidth, height / root.viewportHeight) : height / root.viewportHeight;
             const solid = root.color;
             const dim = Qt.rgba(solid.r, solid.g, solid.b, solid.a * 0.45);
             ctx.save();
+            if (root.box > 0) {
+                ctx.translate((width - s * root.viewportWidth) / 2, (height - s * root.viewportHeight) / 2);
+            }
             ctx.scale(s, s);
             ctx.fillStyle = root.drawn >= 1 ? solid : dim;
             ctx.path = root.dotPath;

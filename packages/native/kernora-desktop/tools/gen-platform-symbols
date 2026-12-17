@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""usage: gen-platform-symbols AOSP_FRAMEWORKS_BASE OUTPUT_DIRECTORY
+"""
+
+from __future__ import annotations
+
+import pathlib
+import sys
+import xml.etree.ElementTree as ET
+
+import symbols_map
+
+ANDROID = "{http://schemas.android.com/apk/res/android}"
+FRAMEWORK = "core/res/res/drawable"
+SYSTEMUI = "packages/SystemUI/res/drawable"
+REFRESHED = "packages/SystemUI/res/flag(com.android.systemui.status_icons_in_compose_refresh)/drawable"
+FOLDERS = (REFRESHED, SYSTEMUI, FRAMEWORK)
+
+
+def locate(root: pathlib.Path, name: str) -> pathlib.Path:
+    for folder in FOLDERS:
+        path = root / folder / f"{name}.xml"
+        if path.exists():
+            return path
+    raise SystemExit(f"{name}: no such drawable in {root}")
+
+
+def compact(value: float) -> str:
+    return f"{value:.4f}".rstrip("0").rstrip(".")
+
+
+def convert(source: pathlib.Path) -> str:
+    vector = ET.parse(source).getroot()
+    width = float(vector.get(ANDROID + "viewportWidth"))
+    height = float(vector.get(ANDROID + "viewportHeight"))
+    side = max(width, height)
+    box = " ".join(compact(value) for value in ((width - side) / 2, (height - side) / 2, side, side))
+    paths = []
+    for node in vector:
+        if node.tag != "path" or node.get(ANDROID + "strokeColor"):
+            raise SystemExit(f"{source.name}: only plain filled paths are supported")
+        data = " ".join(node.get(ANDROID + "pathData").split())
+        rule = ' fill-rule="evenodd"' if node.get(ANDROID + "fillType") == "evenOdd" else ""
+        alpha = node.get(ANDROID + "fillAlpha")
+        opacity = f' fill-opacity="{alpha}"' if alpha else ""
+        paths.append(f'<path d="{data}"{rule}{opacity}/>')
+    body = "".join(paths)
+    return f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="{box}">{body}</svg>\n'
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 3:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    root = pathlib.Path(argv[1])
+    output = pathlib.Path(argv[2])
+    output.mkdir(parents=True, exist_ok=True)
+    for name, _context, _names in symbols_map.PLATFORM:
+        (output / f"{name}.svg").write_text(convert(locate(root, name)), encoding="utf-8")
+    print(f"platform symbols: {len(symbols_map.PLATFORM)} -> {output}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

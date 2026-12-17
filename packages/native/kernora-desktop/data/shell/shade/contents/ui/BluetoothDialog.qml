@@ -19,6 +19,7 @@ DialogPage {
     readonly property string changes: list.paired.map(device => device.address + list.rank(device) + list.busy(device)).join() + list.on
     property bool opened: false
     property bool switching: false
+    property bool wanted: false
 
     function openSettings(): void {
         backend.openSettings("bluetooth");
@@ -29,6 +30,7 @@ DialogPage {
         if (switching || enable === list.on) {
             return;
         }
+        wanted = enable;
         switching = true;
         giveUp.restart();
         list.setPower(enable);
@@ -51,10 +53,12 @@ DialogPage {
     title: i18n("Bluetooth")
     subtitle: list.on ? i18n("Tap to connect or disconnect a device") : i18n("Bluetooth is off")
     subtitleColor: M3.surfaceContent
-    progressShown: true
+    progress: "busy"
     progressRunning: switching || settle.running
     bodyMargin: 16
-    bodyMinimum: 350 - foot
+    bodyMinimum: 145 - foot
+    subtitleShift: 10.5
+    footGap: 9
 
     onChangesChanged: {
         if (opened) {
@@ -84,18 +88,19 @@ DialogPage {
         implicitHeight: 68
         titleRole: "bodyLarge"
         title: i18n("Use Bluetooth")
-        onClicked: page.setPower(!page.list.on)
+        clickable: false
 
-        MSwitch {
+        DialogSwitch {
             anchors.right: parent.right
             anchors.rightMargin: 24
             anchors.verticalCenter: parent.verticalCenter
+            width: 55.6
             text: i18n("Use Bluetooth")
-            checked: page.list.on
+            checked: page.switching ? page.wanted : page.list.on
             enabled: !page.switching
             onToggled: {
                 page.setPower(checked);
-                checked = Qt.binding(() => page.list.on);
+                checked = Qt.binding(() => page.switching ? page.wanted : page.list.on);
             }
         }
     }
@@ -117,7 +122,6 @@ DialogPage {
                     width: parent.width
                     active: page.list.playing(slot.modelData)
                     waiting: page.list.busy(slot.modelData)
-                    separated: true
                     iconSize: 36
                     iconGap: 20
                     iconColor: M3.surfaceVariantContent
@@ -125,7 +129,7 @@ DialogPage {
                     icon: page.list.icon(slot.modelData)
                     title: slot.modelData.name
                     subtitle: page.status(slot.modelData)
-                    actionIcon: "configure"
+                    actionIcon: "kernora-platform-settings"
                     actionText: i18n("Bluetooth settings")
                     onClicked: page.list.press(slot.modelData)
                     onActionClicked: page.openSettings()
@@ -138,7 +142,7 @@ DialogPage {
             visible: page.list.paired.length > 3
             startPadding: 26
             iconGap: 26
-            icon: "go-next"
+            icon: "kernora-platform-more"
             title: i18nc("all Bluetooth devices", "See all")
             onClicked: page.openSettings()
         }
@@ -147,7 +151,7 @@ DialogPage {
             implicitHeight: 64
             startPadding: 26
             iconGap: 26
-            icon: "list-add"
+            icon: "kernora-platform-add"
             title: i18n("Pair new device")
             onClicked: page.openSettings()
         }
@@ -162,12 +166,13 @@ DialogPage {
             implicitHeight: 68
             titleRole: "bodyLarge"
             title: i18n("Automatically turn on tomorrow")
-            onClicked: page.backend.setBluetoothAutoOn(!page.backend.btAutoOn)
+            clickable: false
 
-            MSwitch {
+            DialogSwitch {
                 anchors.right: parent.right
                 anchors.rightMargin: 24
                 anchors.verticalCenter: parent.verticalCenter
+                width: 55.6
                 text: i18n("Automatically turn on tomorrow")
                 checked: page.backend.btAutoOn
                 onToggled: {
@@ -183,7 +188,7 @@ DialogPage {
         MIcon {
             x: 20
             size: 24
-            source: "dialog-information"
+            source: "kernora-platform-info"
             color: M3.outline
         }
         Item {

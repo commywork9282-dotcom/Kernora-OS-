@@ -76,26 +76,59 @@ QtObject {
         }
     }
 
+    function hidIcon(kind: int): string {
+        switch (kind) {
+        case 0x540:
+        case 0x5c0:
+            return "kernora-platform-keyboard";
+        case 0x580:
+            return "kernora-platform-mouse";
+        }
+        return "kernora-platform-controller";
+    }
+
     function icon(device: var): string {
+        switch (device.deviceClass & 0x1f00) {
+        case 0x100:
+            return "kernora-platform-computer";
+        case 0x200:
+            return "kernora-platform-phone";
+        case 0x500:
+            return hidIcon(device.deviceClass & 0x1ffc);
+        case 0x600:
+            return "kernora-platform-printer";
+        }
+        const offers = service => device.uuids.some(uuid => uuid.toLowerCase().startsWith("0000" + service));
+        if (offers("1854") || offers("fdf0")) {
+            return "kernora-platform-hearing-aid";
+        }
+        if (offers("1108") || offers("111e")) {
+            return "kernora-platform-headset";
+        }
+        if (offers("110b")) {
+            return "kernora-platform-headphones";
+        }
         switch (device.type) {
         case BluezQt.Device.Headset:
+            return "kernora-platform-headset";
         case BluezQt.Device.Headphones:
-            return "audio-headphones";
         case BluezQt.Device.AudioVideo:
         case BluezQt.Device.OtherAudio:
-            return "audio-speakers";
+            return "kernora-platform-headphones";
         case BluezQt.Device.Keyboard:
-            return "input-keyboard";
+            return "kernora-platform-keyboard";
         case BluezQt.Device.Mouse:
-            return "input-mouse";
-        case BluezQt.Device.Phone:
-            return "smartphone";
-        case BluezQt.Device.Computer:
-            return "computer";
+            return "kernora-platform-mouse";
         case BluezQt.Device.Joypad:
-            return "preferences-desktop-gaming";
+        case BluezQt.Device.Tablet:
+        case BluezQt.Device.Peripheral:
+            return "kernora-platform-controller";
+        case BluezQt.Device.Phone:
+            return "kernora-platform-phone";
+        case BluezQt.Device.Computer:
+            return "kernora-platform-computer";
         }
-        return "preferences-system-bluetooth";
+        return "kernora-platform-bluetooth";
     }
 
     function busy(device: var): bool {

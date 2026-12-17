@@ -18,7 +18,7 @@ Item {
 
     implicitWidth: Math.max(48, label.implicitWidth + 32)
     implicitHeight: 48
-    opacity: enabled ? 1 : 0.38
+    opacity: enabled ? 1 : 0.3
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.name: text
@@ -35,7 +35,7 @@ Item {
         radius: 18
         color: button.filled ? M3.primary : "transparent"
         border.width: button.filled ? 0 : 1
-        border.color: M3.outlineVariant
+        border.color: M3.primary
 
         MText {
             id: label

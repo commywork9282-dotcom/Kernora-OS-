@@ -577,6 +577,28 @@ APP_ICONS: list[tuple[str, bool, list[str]]] = [
 ]
 
 
+PLATFORM: list[tuple[str, str, list[str]]] = [
+    ("ic_settings_24dp", "actions", ["kernora-platform-settings"]),
+    ("ic_arrow_forward", "actions", ["kernora-platform-more"]),
+    ("ic_add", "actions", ["kernora-platform-add"]),
+    ("ic_remove", "actions", ["kernora-platform-remove"]),
+    ("ic_info_outline", "status", ["kernora-platform-info"]),
+    ("ic_friction_lock_closed", "status", ["kernora-platform-lock"]),
+    ("stat_sys_ethernet_fully", "devices", ["kernora-platform-ethernet"]),
+    ("ic_bt_headphones_a2dp", "devices", ["kernora-platform-headphones"]),
+    ("ic_bt_headset_hfp", "devices", ["kernora-platform-headset"]),
+    ("ic_bt_hearing_aid", "devices", ["kernora-platform-hearing-aid"]),
+    ("ic_bt_laptop", "devices", ["kernora-platform-computer"]),
+    ("ic_bt_misc_hid", "devices", ["kernora-platform-controller"]),
+    ("ic_bt_pointing_hid", "devices", ["kernora-platform-mouse"]),
+    ("ic_lockscreen_ime", "devices", ["kernora-platform-keyboard"]),
+    ("ic_phone", "devices", ["kernora-platform-phone"]),
+    ("ic_settings_print", "devices", ["kernora-platform-printer"]),
+    ("ic_bt_network_pan", "devices", ["kernora-platform-network"]),
+    ("ic_settings_bluetooth", "devices", ["kernora-platform-bluetooth"]),
+]
+
+
 def aliases(names: list[str]) -> list[str]:
     result: list[str] = []
     for name in names:
