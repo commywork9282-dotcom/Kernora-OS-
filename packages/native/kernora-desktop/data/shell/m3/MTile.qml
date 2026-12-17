@@ -13,6 +13,8 @@ Item {
     property string icon
     property string iconOn
     property string symbol
+    property bool symbolOn: checked && available
+    property Component glyph: null
     property string title
     property string subtitle
     property bool checked: false
@@ -49,6 +51,7 @@ Item {
     }
 
     signal toggled()
+    signal flipped()
     signal detailsRequested()
     signal settingsRequested()
 
@@ -76,6 +79,9 @@ Item {
     function activate(): void {
         if (available) {
             toggled();
+            if (compact && toggleable) {
+                flipped();
+            }
         }
     }
 
@@ -164,9 +170,7 @@ Item {
         }
     }
 
-    MMorph { id: onMorph; active: root.on; dampingRatio: M3.springExpressiveDefaultDamping; response: M3.springExpressiveDefaultResponse }
-    MMorph { id: bodyPress; active: mouse.pressed && !mouse.onIcon }
-    MMorph { id: iconPress; active: mouse.pressed && mouse.onIcon }
+    MMorph { id: onMorph; active: root.on; dampingRatio: 1; response: 2 * Math.PI / Math.sqrt(1500) }
 
     readonly property bool split: hasDetails && !compact && available
     readonly property bool filled: on && !split
@@ -182,17 +186,10 @@ Item {
 
         visible: !M3.classic
         anchors.fill: parent
-        readonly property real rest: height / 2 + (24 - height / 2) * onMorph.value
-        radius: Math.max(0, rest + (14 - rest) * bodyPress.value)
+        radius: Math.min(height / 2, 50 - 26 * onMorph.value)
         color: root.bodyColor
 
-        Behavior on color {
-            ColorAnimation {
-                duration: M3.durationMedium2
-                easing.type: Easing.Bezier
-                easing.bezierCurve: M3.easingEmphasized
-            }
-        }
+        Behavior on color { Fade {} }
 
         MStateLayer {
             radius: container.radius
@@ -210,10 +207,9 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: 56
             height: 56
-            readonly property real rest: width / 2 + (16 - width / 2) * onMorph.value
-            radius: Math.max(0, rest + (8 - rest) * iconPress.value)
+            radius: Math.min(width / 2, 50 - 34 * onMorph.value)
             color: root.iconBoxColor
-            Behavior on color { ColorAnimation { duration: M3.durationMedium2 } }
+            Behavior on color { Fade {} }
 
             MStateLayer {
                 radius: iconBox.radius
@@ -231,21 +227,31 @@ Item {
             height: width
             scale: root.iconBounce
 
+            property color ink: root.iconColor
+            Behavior on ink { Fade {} }
+
             MAnimatedSymbol {
                 id: animatedIcon
                 anchors.fill: parent
                 symbol: root.symbol
-                on: root.checked && root.available
-                color: root.iconColor
+                on: root.symbolOn
+                color: iconSlot.ink
                 size: iconSlot.width
-                visible: available
+                visible: available && !drawn.active
+            }
+            Loader {
+                id: drawn
+                anchors.centerIn: parent
+                active: root.glyph !== null && !M3.classic
+                sourceComponent: root.glyph
+                onLoaded: item.color = Qt.binding(() => iconSlot.ink)
             }
             MIcon {
                 anchors.fill: parent
                 size: iconSlot.width
-                visible: !animatedIcon.available
+                visible: !animatedIcon.available && !drawn.active
                 source: root.icon
-                color: root.iconColor
+                color: iconSlot.ink
                 opacity: root.on && root.iconOn.length > 0 ? 0 : 1
                 Behavior on opacity { NumberAnimation { duration: M3.durationShort4 } }
             }
@@ -253,7 +259,7 @@ Item {
                 anchors.fill: parent
                 size: iconSlot.width
                 source: root.iconOn
-                color: root.iconColor
+                color: iconSlot.ink
                 visible: root.iconOn.length > 0 && !animatedIcon.available
                 opacity: root.on ? 1 : 0
                 scale: 0.7 + 0.3 * Math.min(1, onMorph.value)
@@ -266,86 +272,112 @@ Item {
             transformOrigin: Item.Left
             scale: root.textBounce
             x: 70
-            width: container.width - x - 8
+            width: container.width - x - (root.dimmed ? 12 : 8)
             anchors.verticalCenter: parent.verticalCenter
             spacing: 0
 
-            Item {
-                id: titleClip
+            Ticker {
                 width: parent.width
-                height: titleText.implicitHeight
-                readonly property bool overflowing: titleText.implicitWidth > width
-                readonly property real lap: titleText.implicitWidth + width / 3
-                property real shift: 0
-                layer.enabled: overflowing
-                layer.smooth: true
-                layer.effect: MultiEffect {
-                    maskEnabled: true
-                    maskSource: titleMask
-                    maskThresholdMin: 0
-                    maskSpreadAtMin: 1
-                }
-
-                onOverflowingChanged: shift = 0
-
-                MText {
-                    id: titleText
-                    x: -titleClip.shift
-                    width: implicitWidth
-                    role: "titleSmallEmphasized"
-                    text: root.title
-                    color: root.bodyContent
-                    elide: Text.ElideNone
-                }
-                MText {
-                    x: titleClip.lap - titleClip.shift
-                    width: implicitWidth
-                    visible: titleClip.shift > 0
-                    role: "titleSmallEmphasized"
-                    text: root.title
-                    color: root.bodyContent
-                    elide: Text.ElideNone
-                }
-
-                SequentialAnimation {
-                    running: titleClip.overflowing && titleClip.visible && !root.compact && !root.editLook && M3.motionScale > 0
-                    PauseAnimation { duration: 2000 }
-                    NumberAnimation {
-                        target: titleClip
-                        property: "shift"
-                        from: 0
-                        to: titleClip.lap
-                        duration: Math.max(1, Math.round(titleClip.lap / 30 * 1000))
-                    }
-                    PropertyAction { target: titleClip; property: "shift"; value: 0 }
-                }
+                role: "titleSmallEmphasized"
+                text: root.title
             }
-            Item {
-                id: titleMask
-                width: titleClip.width
-                height: titleClip.height
-                visible: false
-                layer.enabled: titleClip.overflowing
-                parent: titleClip.parent.parent
-                Rectangle {
-                    anchors.fill: parent
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: "#ffffffff" }
-                        GradientStop { position: Math.max(0, 1 - 32 / Math.max(33, titleMask.width)); color: "#ffffffff" }
-                        GradientStop { position: 1; color: "#00ffffff" }
-                    }
-                }
-            }
-            MText {
+            Ticker {
                 width: parent.width
                 role: "labelMedium"
                 text: root.supportingText
-                color: root.bodyContent
-                elide: Text.ElideRight
                 visible: text.length > 0 && !root.editLook
             }
         }
+    }
+
+    component Fade: ColorAnimation {
+        duration: Math.round(180 * M3.motionScale)
+        easing.type: Easing.Bezier
+        easing.bezierCurve: [0.2, 0.1, 0.15, 1, 1, 1]
+    }
+
+    component Ticker: Item {
+        id: ticker
+
+        property string text
+        property string role
+        readonly property bool overflowing: first.implicitWidth > width
+        readonly property real lap: first.implicitWidth + width / 3
+        property real shift: 0
+
+        height: first.implicitHeight
+        onTextChanged: {
+            roll.stop();
+            shift = 0;
+            roll.running = Qt.binding(() => wanders);
+        }
+        readonly property bool wanders: overflowing && visible && !root.compact && !root.editLook && M3.motionScale > 0
+        onWandersChanged: if (!wanders) shift = 0
+
+        Item {
+            id: lane
+            anchors.fill: parent
+            layer.enabled: ticker.overflowing
+            layer.smooth: true
+            layer.effect: MultiEffect {
+                maskEnabled: true
+                maskSource: edge
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1
+            }
+
+            MText {
+                id: first
+                x: -ticker.shift
+                width: implicitWidth
+                role: ticker.role
+                text: ticker.text
+                color: root.bodyContent
+                elide: Text.ElideNone
+            }
+            MText {
+                x: ticker.lap - ticker.shift
+                width: implicitWidth
+                visible: ticker.shift > 0
+                role: ticker.role
+                text: ticker.text
+                color: root.bodyContent
+                elide: Text.ElideNone
+            }
+        }
+        Item {
+            id: edge
+            anchors.fill: parent
+            visible: false
+            layer.enabled: ticker.overflowing
+            Rectangle {
+                anchors.fill: parent
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: "#ffffffff" }
+                    GradientStop { position: Math.max(0, 1 - 32 / Math.max(33, edge.width)); color: "#ffffffff" }
+                    GradientStop { position: 1; color: "#00ffffff" }
+                }
+            }
+        }
+        SequentialAnimation {
+            id: roll
+            running: ticker.wanders
+            PauseAnimation { duration: 2000 }
+            NumberAnimation {
+                target: ticker
+                property: "shift"
+                from: 0
+                to: ticker.lap
+                duration: Math.max(1, Math.round(ticker.lap / 30 * 1000))
+            }
+            PropertyAction { target: ticker; property: "shift"; value: 0 }
+        }
+    }
+
+    MFocusRing {
+        corner: container.radius
+        shown: root.activeFocus
     }
 
     MouseArea {
@@ -394,6 +426,24 @@ Item {
     }
 
     PC3.ToolTip.text: root.subtitle.length > 0 ? root.title + " · " + root.subtitle : root.title
-    PC3.ToolTip.visible: root.compact && mouse.containsMouse && !mouse.pressed
+    PC3.ToolTip.visible: M3.classic && root.compact && mouse.containsMouse && !mouse.pressed
     PC3.ToolTip.delay: 600
+
+    Timer {
+        interval: 2000
+        running: !M3.classic && mouse.containsMouse && root.title.length > 0
+        onTriggered: tip.active = true
+    }
+    Loader {
+        id: tip
+        anchors.fill: parent
+        active: false
+        sourceComponent: Item {
+            MTip {
+                text: root.title
+                wanted: mouse.containsMouse
+                onGone: tip.active = false
+            }
+        }
+    }
 }

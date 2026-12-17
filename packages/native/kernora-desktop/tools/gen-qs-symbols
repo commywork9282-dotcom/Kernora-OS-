@@ -28,6 +28,8 @@ SYMBOLS = {
     "font": ("ic_qs_font_scaling", "ic_qs_font_scaling"),
     "notes": ("ic_qs_notes", "ic_qs_notes"),
     "colors": ("ic_qs_color_correction", "ic_qs_color_correction"),
+    "wifi": ("vd_wifi", "ic_wifi_off"),
+    "wifi_connecting": ("ic_wifi_connecting", "ic_wifi_connecting"),
     "power": ("ic_qs_footer_power", "ic_qs_footer_power"),
     "brightness_low": ("ic_brightness_low", "ic_brightness_low"),
     "brightness_medium": ("ic_brightness_medium", "ic_brightness_medium"),
@@ -201,6 +203,8 @@ def animators(resources: Resources, node: ET.Element, start: float, target: str,
         entry.update({"parts": to_parts, "from": from_numbers, "to": to_numbers})
     else:
         entry.update({"from": float(node.get(ANDROID + "valueFrom")), "to": float(node.get(ANDROID + "valueTo"))})
+    if node.get(ANDROID + "repeatCount") == "infinite":
+        entry["loop"] = True
     out.append(entry)
     return offset + duration
 
@@ -217,6 +221,9 @@ def convert(resources: Resources, name: str) -> dict:
     for target in root.findall("target"):
         target_name = target.get(ANDROID + "name")
         animation = None
+        reference = target.get(ANDROID + "animation")
+        if reference:
+            animation = ET.parse(resources.root / "animator" / f"{reference.split('/', 1)[1]}.xml").getroot()
         for attr in target.findall(AAPT + "attr"):
             if attr.get("name") == "android:animation":
                 animation = attr[0]

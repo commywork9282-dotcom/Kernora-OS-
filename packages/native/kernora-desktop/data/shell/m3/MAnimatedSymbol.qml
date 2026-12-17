@@ -23,6 +23,8 @@ Item {
     readonly property var current: available ? Library.symbols[symbol][phase] : null
     property string phase: on ? "on" : "off"
     property real time: current ? current.duration : 0
+    readonly property bool endless: current ? current.timeline.some(step => step.loop === true) : false
+    readonly property bool cycling: endless && visible && M3.motionScale > 0
 
     implicitWidth: size
     implicitHeight: size
@@ -32,6 +34,16 @@ Item {
         clock.stop();
         phase = on ? "on" : "off";
         time = current ? current.duration : 0;
+        if (cycling) {
+            play();
+        }
+    }
+    onCyclingChanged: {
+        if (cycling) {
+            play();
+        } else if (endless) {
+            clock.stop();
+        }
     }
 
     function play(): void {
@@ -41,7 +53,14 @@ Item {
             return;
         }
         if (M3.motionScale <= 0) {
-            time = current.duration;
+            time = endless ? 0 : current.duration;
+            return;
+        }
+        if (endless) {
+            clock.from = 0;
+            clock.to = 3600000;
+            clock.duration = Math.round(3600000 * M3.motionScale);
+            clock.restart();
             return;
         }
         clock.from = 0;
@@ -102,7 +121,12 @@ Item {
                 continue;
             }
             first = false;
-            const progress = bezier(step.easing, step.duration > 0 ? (time - step.start) / step.duration : 1);
+            let part = step.duration > 0 ? (time - step.start) / step.duration : 1;
+            if (step.loop) {
+                part %= 2;
+                part = part > 1 ? 2 - part : part;
+            }
+            const progress = bezier(step.easing, part);
             if (Array.isArray(step.from)) {
                 value = step.from.map((a, i) => a + (step.to[i] - a) * progress);
             } else {
@@ -150,6 +174,9 @@ Item {
     function chainMatrix(chain: var): var {
         const scale = root.size / (current ? current.viewport[0] : 24);
         let matrix = [scale, 0, 0, scale, 0, 0];
+        if (!current) {
+            return matrix;
+        }
         for (const name of chain) {
             const group = current.groups.find(entry => entry.name === name);
             if (group) {

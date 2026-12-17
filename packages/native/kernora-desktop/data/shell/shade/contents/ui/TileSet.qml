@@ -53,7 +53,7 @@ Item {
     ]
 
     readonly property var names: ({
-        internet: i18n("Wi-Fi"),
+        internet: set.backend.wifiAvailable || !set.dialogs ? i18n("Wi-Fi") : i18n("Internet"),
         bluetooth: i18n("Bluetooth"),
         screenshot: i18n("Screen capture"),
         dnd: set.dialogs ? i18n("Modes") : i18n("Do Not Disturb"),
@@ -63,7 +63,7 @@ Item {
         keyboard: i18n("Keyboard"),
         sound: i18n("Sound"),
         night: i18n("Night Light"),
-        airplane: i18n("Airplane Mode"),
+        airplane: i18n("Airplane mode"),
         awake: i18n("Keep Awake"),
         saver: i18n("Battery Saver"),
         cast: i18n("Cast"),
@@ -146,15 +146,28 @@ Item {
         id: internetTile
         MTile {
             id: internetItem
-            icon: !M3.classic && set.backend.internetIcon.startsWith("network-wired") ? "kernora-bar-ethernet" : set.backend.internetIcon
-            title: set.backend.wifiAvailable && !set.backend.wiredOn ? i18n("Wi-Fi") : i18n("Internet")
-            subtitle: set.backend.internetOn ? set.backend.internetSubtitle : ""
+            readonly property QtObject wifi: set.dialogs && set.backend.wifiAvailable ? set.backend.network : null
+            readonly property bool linked: wifi !== null && wifi.wifiPhase.length === 0 && wifi.wifiOn && wifi.wifiRow !== null
+            symbol: !wifi || linked ? "" : wifi.wifiPhase === "scanning" ? "wifi_connecting" : "wifi"
+            symbolOn: wifi !== null && wifi.wifiOn
+            glyph: linked ? wifiGlyph : null
+            icon: linked ? wifi.wifiRow.icon : !M3.classic && set.backend.internetIcon.startsWith("network-wired") ? "kernora-bar-ethernet" : set.backend.internetIcon
+            title: wifi || (set.backend.wifiAvailable && !set.backend.wiredOn) ? i18n("Wi-Fi") : i18n("Internet")
+            subtitle: wifi ? wifi.wifiState : set.backend.internetOn ? set.backend.internetSubtitle : ""
             available: set.backend.internetAvailable
-            checked: set.backend.internetOn
+            checked: wifi ? wifi.wifiActive : set.backend.internetOn
             hasDetails: true
-            onToggled: set.backend.internetToggles ? set.backend.toggleInternet() : set.detailRequested("internet", internetItem)
+            onToggled: wifi ? wifi.tapWifi() : set.backend.internetToggles ? set.backend.toggleInternet() : set.detailRequested("internet", internetItem)
             onDetailsRequested: set.detailRequested("internet", internetItem)
             onSettingsRequested: set.openSettings("network")
+        }
+    }
+    Component {
+        id: wifiGlyph
+        WifiSignal {
+            level: set.backend.network ? set.backend.network.wifiLevel : 4
+            error: set.backend.network ? set.backend.network.wifiLimited : false
+            iconScale: error ? 1.333 : 1.647
         }
     }
     Component {
@@ -314,7 +327,7 @@ Item {
             symbol: "airplane"
             icon: "airplane-mode"
             iconOn: "kernora-tile-airplane-on"
-            title: i18n("Airplane Mode")
+            title: i18n("Airplane mode")
             available: set.backend.airplaneAvailable
             checked: set.backend.airplaneOn
             onToggled: set.backend.toggleAirplane()

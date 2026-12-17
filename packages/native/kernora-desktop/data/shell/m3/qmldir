@@ -12,6 +12,8 @@ MStateLayer MStateLayer.qml
 MSwitch MSwitch.qml
 MText MText.qml
 MTile MTile.qml
+MTip MTip.qml
+MFocusRing MFocusRing.qml
 MShapeEcho MShapeEcho.qml
 MShape MShape.qml
 MLinearProgress MLinearProgress.qml

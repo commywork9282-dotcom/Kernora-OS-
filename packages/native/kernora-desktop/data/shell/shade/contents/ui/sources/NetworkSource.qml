@@ -25,6 +25,122 @@ Item {
         id: handler
     }
 
+    NetworkList {
+        id: list
+        active: false
+        onWirelessChanged: root.resumeWifi()
+    }
+    Timer {
+        id: phaseLimit
+        interval: 10000
+        onTriggered: root.wifiPhase = ""
+    }
+
+    Timer {
+        id: lookAgain
+        interval: 2000
+        onTriggered: {
+            if (root.wifiOn && !root.wifiRow) {
+                list.scan();
+            }
+        }
+    }
+
+    Timer {
+        id: forget
+        interval: 4000
+        onTriggered: {
+            root.pausedUuid = "";
+            root.resumeWifi();
+        }
+    }
+
+    property string wifiPhase: ""
+    property bool resumed: false
+    property string pausedUuid: ""
+    readonly property var wifiRow: list.wireless.find(row => list.connected(row)) ?? null
+    readonly property bool wifiActive: wifiPhase === "scanning" || (wifiPhase !== "pausing" && wifiOn && wifiRow !== null)
+    readonly property string wifiState: {
+        if (wifiPhase === "scanning") {
+            return i18n("Scanning for Wi‑Fi…");
+        }
+        if (wifiPhase !== "pausing" && !wifiOn) {
+            return "";
+        }
+        if (wifiActive) {
+            return wifiRow.ssid;
+        }
+        if (airplaneOn) {
+            return i18n("Airplane mode");
+        }
+        return list.wireless.length > 0 ? i18n("Networks available") : i18n("Networks unavailable");
+    }
+
+    readonly property int wifiLevel: {
+        const signal = wifiRow ? wifiRow.signal : 0;
+        return signal >= 90 ? 4 : signal >= 68 ? 3 : signal >= 46 ? 2 : signal >= 24 ? 1 : 0;
+    }
+    readonly property bool wifiLimited: wifiRow !== null && !wiredConnected && statusIcon.includes("-limited")
+
+    onWifiOnChanged: if (!wifiOn) wifiPhase = ""
+    onWifiRowChanged: {
+        if (wifiPhase === (wifiRow ? "scanning" : "pausing")) {
+            wifiPhase = "";
+            phaseLimit.stop();
+        }
+        if (wifiRow) {
+            pausedUuid = "";
+        }
+    }
+
+    function resumeWifi(): void {
+        if (wifiPhase !== "scanning" || resumed || list.wireless.some(row => list.connecting(row))) {
+            return;
+        }
+        const saved = list.wireless.filter(row => row.uuid.length > 0 && row.signal > 0);
+        const row = pausedUuid.length > 0 ? saved.find(row => row.uuid === pausedUuid) : saved[0];
+        if (row) {
+            resumed = true;
+            pausedUuid = "";
+            list.join(row);
+        }
+    }
+
+    function scanWifi(): void {
+        wifiPhase = "scanning";
+        resumed = false;
+        phaseLimit.restart();
+        list.scan();
+        forget.restart();
+        resumeWifi();
+    }
+
+    function pauseWifi(): void {
+        wifiPhase = "pausing";
+        phaseLimit.restart();
+        const row = wifiRow ?? list.wireless.find(row => list.connecting(row));
+        if (row) {
+            pausedUuid = row.uuid;
+            list.leave(row);
+            lookAgain.restart();
+        }
+    }
+
+    function tapWifi(): void {
+        if (wifiPhase === "pausing") {
+            scanWifi();
+        } else if (wifiPhase === "scanning") {
+            pauseWifi();
+        } else if (!wifiOn) {
+            handler.enableWireless(true);
+            scanWifi();
+        } else if (wifiRow) {
+            pauseWifi();
+        } else {
+            scanWifi();
+        }
+    }
+
     readonly property string statusIcon: connection.connectionIcon
     readonly property bool connecting: connection.connecting
 
@@ -65,13 +181,13 @@ Item {
         && !statusIcon.includes("acquiring")
 
     readonly property bool internetAvailable: wifiAvailable || devices.wiredDeviceAvailable || wiredConnected
-    readonly property bool internetOn: wiredConnected || (wifiAvailable && wifiOn && !airplaneOn)
+    readonly property bool internetOn: wiredConnected || (wifiAvailable && wifiOn)
 
     readonly property string internetIcon: {
         if (wiredConnected) {
             return "network-wired-activated";
         }
-        if (!wifiAvailable || !wifiOn || airplaneOn) {
+        if (!wifiAvailable || !wifiOn) {
             return airplaneOn ? "airplane-mode" : "network-wireless-offline";
         }
         return statusIcon.startsWith("network-wireless") ? statusIcon : "network-wireless";
@@ -84,7 +200,7 @@ Item {
         if (wiredConnected) {
             return wifiConnected && connectionName.length > 0 ? connectionName : i18n("Ethernet");
         }
-        if (airplaneOn) {
+        if (airplaneOn && !wifiOn) {
             return i18n("Airplane mode");
         }
         if (!wifiAvailable) {

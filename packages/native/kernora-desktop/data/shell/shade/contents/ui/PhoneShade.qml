@@ -21,6 +21,7 @@ Item {
     readonly property string detail: dialog.open ? dialog.name : ""
     property bool editing: false
     property string versionText: ""
+    property string feedback: ""
 
     readonly property real progress: Math.max(0, Math.min(1, controller.progress))
     readonly property real expansion: Math.max(0, Math.min(1, controller.expansion))
@@ -68,8 +69,15 @@ Item {
         return Math.max(0, Math.min(1, (value - from) / (to - from)));
     }
 
+    function showFeedback(id: string): void {
+        feedback = id;
+        feedbackTimer.restart();
+    }
+
     function reset(): void {
         dialog.finish();
+        feedbackTimer.stop();
+        feedback = "";
         editing = false;
         pager.goTo(0, false);
     }
@@ -94,6 +102,12 @@ Item {
             root.versionText = lines.length > 1 ? i18nc("system name and build", "%1 (%2)", lines[0], lines[1]) : lines[0];
             disconnectSource(source);
         }
+    }
+
+    Timer {
+        id: feedbackTimer
+        interval: 2000
+        onTriggered: root.feedback = ""
     }
 
     TileSet {
@@ -189,6 +203,8 @@ Item {
 
         signal clicked()
 
+        readonly property real shapeRadius: pillShape.radius
+
         width: 40
         height: 40
         activeFocusOnTab: visible && enabled
@@ -225,6 +241,9 @@ Item {
                 focused: pill.activeFocus
                 pressPoint: Qt.point(pillMouse.mouseX, pillMouse.mouseY)
             }
+        }
+        MFocusRing {
+            corner: 20
         }
         MouseArea {
             id: pillMouse
@@ -344,33 +363,13 @@ Item {
                             text: root.versionText
                         }
 
-                        Row {
+                        PagerDots {
                             id: dots
                             anchors.centerIn: parent
-                            spacing: 4
-                            visible: pager.pages > 1
-
-                            Repeater {
-                                model: pager.pages
-
-                                delegate: Rectangle {
-                                    id: dot
-                                    required property int index
-                                    readonly property real near: Math.max(0, 1 - Math.abs(index - pager.position))
-                                    width: 6 + 6 * near
-                                    height: 6
-                                    radius: 3
-                                    color: M3.withAlpha(M3.surfaceVariantContent, 0.4 + 0.6 * near)
-
-                                    MouseArea {
-                                        anchors.centerIn: parent
-                                        width: parent.width + 4
-                                        height: 32
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: pager.goTo(dot.index, true)
-                                    }
-                                }
-                            }
+                            pages: pager.pages
+                            page: pager.page
+                            position: pager.position
+                            onPageRequested: page => pager.goTo(page, true)
                         }
 
                         Item {
@@ -400,6 +399,9 @@ Item {
                                 focused: editButton.activeFocus
                                 pressPoint: Qt.point(editMouse.mouseX - 4, editMouse.mouseY - 4)
                             }
+                            MFocusRing {
+                                corner: 24
+                            }
                             MouseArea {
                                 id: editMouse
                                 anchors.fill: parent
@@ -417,6 +419,7 @@ Item {
                     y: root.tilesTop
                     height: implicitHeight
                     tiles: tileSet.components
+                    onFlipped: id => root.showFeedback(id)
                     entries: editPage.entries
                     expansion: root.expansion
                     rows: Math.max(2, Math.min(4, Math.floor((root.height - root.fullTop - 48 - 64 + 8) / 80)))
@@ -518,72 +521,36 @@ Item {
                 opacity: Math.min(1, root.expansion / 0.166)
                 visible: opacity > 0
 
-                Item {
+                FooterText {
                     id: activeApps
                     anchors.left: parent.left
-                    anchors.right: settingsPill.left
-                    anchors.rightMargin: 8
-                    height: 40
-                    visible: root.backend.activeApps > 0
-                    activeFocusOnTab: visible
-                    Accessible.role: Accessible.Button
-                    Accessible.name: activeLabel.text
-                    Keys.onReturnPressed: openTasks()
-                    Keys.onSpacePressed: openTasks()
-
-                    readonly property real shapeRadius: 20
-
-                    function openTasks(): void {
-                        root.openDetail("apps", activeApps);
-                    }
-
-                    Rectangle {
-                        id: activeShape
-                        anchors.fill: parent
-                        radius: 20
-                        color: MShade.tile
-
-                        MIcon {
-                            x: 20
-                            anchors.verticalCenter: parent.verticalCenter
-                            size: 20
-                            source: "kernora-shade-info"
-                            color: M3.surfaceContent
-                        }
-                        MText {
-                            id: activeLabel
-                            x: 52
-                            width: parent.width - x - 44
-                            anchors.verticalCenter: parent.verticalCenter
-                            role: "titleSmall"
-                            text: i18np("%1 app is active", "%1 apps are active", root.backend.activeApps)
-                        }
-                        MIcon {
-                            anchors.right: parent.right
-                            anchors.rightMargin: 20
-                            anchors.verticalCenter: parent.verticalCenter
-                            size: 20
-                            source: "arrow-right"
-                            color: M3.surfaceContent
-                        }
-                        MStateLayer {
-                            radius: activeShape.radius
-                            color: M3.surfaceContent
-                            hovered: activeMouse.containsMouse
-                            pressed: activeMouse.pressed
-                            focused: activeApps.activeFocus
-                            pressPoint: Qt.point(activeMouse.mouseX, activeMouse.mouseY)
-                        }
-                    }
-                    MouseArea {
-                        id: activeMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: activeApps.openTasks()
-                    }
+                    room: (counter.visible ? counter.x : settingsPill.x) - 8
+                    icon: root.feedback.length > 0 ? tileSet.icons[root.feedback] : "kernora-shade-info"
+                    text: root.feedback.length > 0 ? tileSet.names[root.feedback]
+                        : root.backend.activeApps > 0 ? i18np("%1 app is active", "%1 apps are active", root.backend.activeApps) : ""
+                    actionable: root.feedback.length === 0
+                    onClicked: root.openDetail("apps", activeApps)
                 }
 
+                Pill {
+                    id: counter
+                    readonly property bool wanted: root.feedback.length > 0 && root.backend.activeApps > 0
+                    anchors.right: settingsPill.left
+                    anchors.rightMargin: 8
+                    visible: wanted || opacity > 0
+                    opacity: wanted ? 1 : 0
+                    text: i18np("%1 app is active", "%1 apps are active", root.backend.activeApps)
+                    onClicked: root.openDetail("apps", counter)
+
+                    Behavior on opacity { NumberAnimation { duration: Math.round(180 * M3.motionScale) } }
+
+                    MText {
+                        anchors.centerIn: parent
+                        role: "bodyLarge"
+                        font.pixelSize: M3.px(18)
+                        text: String(root.backend.activeApps)
+                    }
+                }
                 Pill {
                     id: settingsPill
                     anchors.right: powerPill.left

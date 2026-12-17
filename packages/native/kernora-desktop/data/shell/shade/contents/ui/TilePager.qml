@@ -45,10 +45,12 @@ Item {
     readonly property real position: -strip.x / Math.max(1, width)
     property bool returning: false
 
+    signal flipped(string id)
+
     implicitHeight: quickHeight + (fullHeight - quickHeight) * expansion
 
     onPagesChanged: if (page >= pages) goTo(pages - 1, false)
-    onWidthChanged: settle.stop()
+    onWidthChanged: goTo(page, false)
     onExpansionChanged: {
         if (expansion < 0.43 && page !== 0) {
             goTo(0, false);
@@ -58,26 +60,30 @@ Item {
         }
     }
 
-    function goTo(target: int, animated: bool): void {
+    function goTo(target: int, animated: bool, speed: var): void {
         const next = Math.max(0, Math.min(pages - 1, target));
         page = next;
+        settle.gliding = false;
         settle.stop();
         if (!animated || M3.motionScale <= 0) {
             strip.x = Qt.binding(() => -pager.page * pager.width);
             return;
         }
-        settle.to = -next * width;
-        settle.start();
+        settle.response = 2 * Math.PI / Math.sqrt(speed === undefined ? 1500 : 400);
+        settle.value = strip.x;
+        settle.gliding = true;
+        settle.animateTo(-next * width, speed === undefined ? 0 : speed);
     }
 
-    NumberAnimation {
+    MSpring {
         id: settle
-        target: strip
-        property: "x"
-        duration: Math.round(M3.durationMedium4 * M3.motionScale)
-        easing.type: Easing.Bezier
-        easing.bezierCurve: M3.easingEmphasizedDecelerate
-        onFinished: strip.x = Qt.binding(() => -pager.page * pager.width)
+        property bool gliding: false
+        dampingRatio: 1
+        onValueChanged: if (gliding) strip.x = value
+        onSettled: {
+            gliding = false;
+            strip.x = Qt.binding(() => -pager.page * pager.width);
+        }
     }
 
     DragHandler {
@@ -92,16 +98,17 @@ Item {
             | PointerHandler.ApprovesTakeOverByAnything
         onActiveChanged: {
             if (active) {
+                settle.gliding = false;
                 settle.stop();
                 origin = strip.x;
                 strip.x = origin;
                 return;
             }
-            const speed = centroid.velocity.x;
+            const speed = Math.max(-4000, Math.min(4000, centroid.velocity.x));
             const moved = strip.x - origin;
             const step = Math.abs(speed) > 300 ? (speed < 0 ? 1 : -1)
                 : Math.abs(moved) > pager.width / 2 ? (moved < 0 ? 1 : -1) : 0;
-            pager.goTo(pager.page + step, true);
+            pager.goTo(pager.page + step, true, speed);
         }
         onTranslationChanged: {
             if (active) {
@@ -187,7 +194,10 @@ Item {
                     width: slot.width + slot.growBefore + slot.growAfter
                     height: slot.height
                     sourceComponent: pager.tiles[slot.modelData.id]
-                    onLoaded: item.compact = Qt.binding(() => slot.modelData.span === 1)
+                    onLoaded: {
+                        item.compact = Qt.binding(() => slot.modelData.span === 1);
+                        item.flipped.connect(() => pager.flipped(slot.modelData.id));
+                    }
                 }
             }
         }

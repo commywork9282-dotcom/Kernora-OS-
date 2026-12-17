@@ -26,7 +26,7 @@ DialogPage {
 
     readonly property var current: networks.wireless.find(row => networks.connected(row)) ?? null
     readonly property var cable: networks.wired.find(row => networks.connected(row)) ?? null
-    readonly property bool wifi: networks.wifiAvailable && networks.wifiOn && !networks.airplane
+    readonly property bool wifi: networks.wifiAvailable && networks.wifiOn
     readonly property int room: 4 - (current ? 1 : 0) - (cable ? 1 : 0)
     readonly property var others: wifi ? networks.wireless.filter(row => row !== current) : []
 
@@ -93,13 +93,10 @@ DialogPage {
         return true;
     }
 
-    title: mode === "password" ? (asked ? asked.name : "") : i18n("Internet")
+    title: mode === "password" ? (asked ? asked.name : "") : networks.airplane ? i18n("Airplane mode") : i18n("Internet")
     subtitle: {
         if (mode === "password") {
             return "";
-        }
-        if (networks.airplane) {
-            return i18n("Airplane mode is on");
         }
         if (!networks.wifiAvailable) {
             return cable ? "" : i18n("No networks available");
@@ -155,7 +152,7 @@ DialogPage {
         }
         DialogRow {
             width: parent.width
-            visible: networks.wifiAvailable && !networks.airplane
+            visible: networks.wifiAvailable
             titleRole: "bodyLarge"
             title: i18n("Wi-Fi")
             endPadding: 22
