@@ -32,7 +32,11 @@ Item {
     property bool bubbleEnabled: true
     readonly property bool iconInTrack: trackHeight >= 32
 
+    property bool springy: false
+    property bool keyboardFocus: false
+
     readonly property bool pressed: mouse.pressed
+    readonly property bool dragging: mouse.dragging
     readonly property int stops: stepSize > 0 ? Math.round((to - from) / stepSize) + 1 : 0
     property bool stepDots: true
     property bool wheelEnabled: true
@@ -57,15 +61,33 @@ Item {
     readonly property real targetPosition: Math.max(0, Math.min(1,
         (shownValue - from) / Math.max(to - from, 1e-9)))
 
-    property real position: targetPosition
+    readonly property real restPosition: springy ? chase.value : targetPosition
+    property real position: restPosition
     Behavior on position {
-        enabled: !mouse.dragging
+        enabled: !mouse.dragging && !root.springy
         NumberAnimation {
             duration: M3.durationMedium2
             easing.type: Easing.Bezier
             easing.bezierCurve: M3.easingEmphasizedDecelerate
         }
     }
+
+    onTargetPositionChanged: {
+        if (springy && visible) {
+            chase.animateTo(targetPosition);
+        } else {
+            chase.jumpTo(targetPosition);
+        }
+    }
+    Component.onCompleted: chase.jumpTo(targetPosition)
+
+    MSpring {
+        id: chase
+        dampingRatio: 1
+        response: 2 * Math.PI / Math.sqrt(1500)
+    }
+
+    onActiveFocusChanged: keyboardFocus = activeFocus && !mouse.pressed
 
     function snap(v: real): real {
         const clamped = Math.max(from, Math.min(to, v));
@@ -321,16 +343,11 @@ Item {
         }
     }
 
-    Rectangle {
-        visible: !M3.classic
-        x: root.handleX + root.handleSlot / 2 - width / 2
-        anchors.verticalCenter: parent.verticalCenter
-        width: 16
-        height: root.handleHeight + 4
-        radius: 8
-        color: M3.primary
-        opacity: root.activeFocus ? M3.stateFocus + 0.06 : mouse.containsMouse ? M3.stateHover : 0
-        Behavior on opacity { NumberAnimation { duration: M3.durationShort4 } }
+    MFocusRing {
+        anchors.fill: trackArea
+        anchors.margins: -3.5
+        corner: root.outerRadius
+        shown: root.keyboardFocus
     }
 
     Rectangle {
@@ -342,13 +359,6 @@ Item {
         height: root.handleHeight
         radius: width / 2
         color: M3.primary
-        Behavior on width {
-            NumberAnimation {
-                duration: M3.durationShort3
-                easing.type: Easing.Bezier
-                easing.bezierCurve: M3.easingStandard
-            }
-        }
     }
 
     Rectangle {
@@ -421,9 +431,12 @@ Item {
 
         onPressed: event => {
             root.forceActiveFocus(Qt.MouseFocusReason);
+            root.keyboardFocus = false;
             pressX = event.x;
             dragging = false;
-            root.setUserValue(valueAt(event.x));
+            if (M3.classic) {
+                root.setUserValue(valueAt(event.x));
+            }
         }
         onPositionChanged: event => {
             if (!pressed) {
@@ -434,17 +447,22 @@ Item {
             }
             if (dragging) {
                 root.setUserValue(valueAt(event.x));
-                root.position = positionAt(event.x);
+                if (!root.springy) {
+                    root.position = positionAt(event.x);
+                }
             }
         }
-        onReleased: {
+        onReleased: event => {
+            if (!dragging && !M3.classic) {
+                root.setUserValue(valueAt(event.x));
+            }
             dragging = false;
-            root.position = Qt.binding(() => root.targetPosition);
+            root.position = Qt.binding(() => root.restPosition);
             releaseTimer.restart();
         }
         onCanceled: {
             dragging = false;
-            root.position = Qt.binding(() => root.targetPosition);
+            root.position = Qt.binding(() => root.restPosition);
             releaseTimer.restart();
         }
     }

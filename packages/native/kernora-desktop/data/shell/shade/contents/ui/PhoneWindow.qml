@@ -80,7 +80,7 @@ PlasmaCore.Dialog {
             blur.window = root;
             blur.radius = 32;
             blur.rect = Qt.binding(() => Qt.rect(sheet.x, sheet.y - 40, sheet.width, sheet.visibleHeight + 40));
-            blur.enabled = Qt.binding(() => root.visible && !root.refreshingBlur && sheet.visibleHeight > 1);
+            blur.enabled = Qt.binding(() => root.visible && !root.refreshingBlur && sheet.visibleHeight > 1 && sheet.mirror < 0.5);
         }
     }
     Component.onDestruction: ShadeState.unregister(registered)
@@ -173,7 +173,7 @@ PlasmaCore.Dialog {
         Rectangle {
             anchors.fill: parent
             color: M3.scrim
-            opacity: 0.32 * sheet.progress
+            opacity: 0.32 * sheet.progress * (1 - sheet.mirror)
         }
 
         MouseArea {

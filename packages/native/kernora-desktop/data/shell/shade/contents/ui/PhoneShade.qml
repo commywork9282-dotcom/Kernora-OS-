@@ -28,6 +28,8 @@ Item {
     readonly property real expansion: Math.max(0, Math.min(1, controller.expansion))
     readonly property real visibleHeight: Math.round(height * progress)
     readonly property color ink: M3.dark ? "#ffffff" : M3.surfaceContent
+    readonly property bool mirrored: brightnessSlider.dragging
+    readonly property real mirror: Math.max(0, Math.min(1, mirrorMorph.value))
 
     readonly property real headerHeight: 48 + 72 * expansion
     readonly property real headerFactor: M3.sp(14) / 14
@@ -84,6 +86,13 @@ Item {
         feedback = "";
         editing = false;
         pager.goTo(0, false);
+    }
+
+    MMorph {
+        id: mirrorMorph
+        active: root.mirrored
+        dampingRatio: 1
+        response: 2 * Math.PI / Math.sqrt(1500)
     }
 
     onProgressChanged: {
@@ -284,6 +293,7 @@ Item {
         width: root.width
         height: root.visibleHeight
         clip: true
+        opacity: 1 - root.mirror
 
         Rectangle {
             width: parent.width
@@ -353,8 +363,11 @@ Item {
                         spacing: 8
 
                         MSlider {
+                            id: brightnessSlider
                             width: parent.width
                             visible: root.backend.brightnessAvailable
+                            springy: true
+                            bubbleEnabled: false
                             trackColor: MShade.tile
                             endDot: false
                             readonly property real level: 100 * shownValue / Math.max(1, root.backend.brightnessMax)
@@ -370,6 +383,8 @@ Item {
                         MSlider {
                             width: parent.width
                             visible: root.backend.soundAvailable
+                            springy: true
+                            bubbleEnabled: false
                             trackColor: MShade.tile
                             endDot: false
                             iconAtEnd: true
@@ -731,6 +746,31 @@ Item {
             categories: tileSet.categories
             defaultLayout: tileSet.defaultLayout
             onBack: root.editing = false
+        }
+    }
+
+    Item {
+        x: 16
+        y: controls.y + root.sliderTop
+        width: brightnessSlider.width
+        height: brightnessSlider.height
+        visible: root.mirror > 0
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.leftMargin: -10
+            anchors.rightMargin: -10
+            anchors.topMargin: -6
+            anchors.bottomMargin: -6
+            radius: 24
+            color: MShade.solid
+            opacity: root.mirror
+        }
+        ShaderEffectSource {
+            anchors.fill: parent
+            sourceItem: brightnessSlider
+            hideSource: root.mirror > 0
+            live: true
         }
     }
 
