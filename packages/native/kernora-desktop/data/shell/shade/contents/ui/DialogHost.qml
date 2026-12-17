@@ -309,13 +309,13 @@ Item {
 
         Rectangle {
             id: plate
-            readonly property real round: host.lerp(host.fromRadius, 28, host.progress)
+            readonly property real round: host.lerp(host.fromRadius, loader.item ? loader.item.plateRadius : 28, host.progress)
             anchors.fill: parent
             topLeftRadius: round * (1 - host.spread)
             topRightRadius: topLeftRadius
             bottomLeftRadius: host.lerp(round, 32, host.spread)
             bottomRightRadius: bottomLeftRadius
-            color: M3.surfaceBright
+            color: loader.item ? loader.item.plateColor : M3.surfaceBright
             opacity: 1 - host.sourceFade
 
             MouseArea {

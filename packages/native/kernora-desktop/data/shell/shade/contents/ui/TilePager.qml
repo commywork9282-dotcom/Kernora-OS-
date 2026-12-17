@@ -20,6 +20,7 @@ Item {
     property real expansion: 1
     property int page: 0
 
+    property bool covered: false
     readonly property real cell: (width - inset * 2 - gap * 3) / 4
     readonly property int wide: M3.scale >= 1.8 ? 4 : 2
     readonly property real pitch: tileHeight + gap
@@ -91,7 +92,7 @@ Item {
     DragHandler {
         id: swipe
         property real origin: 0
-        enabled: pager.pages > 1 && pager.expansion > 0.99
+        enabled: pager.pages > 1 && pager.expansion > 0.99 && !pager.covered
         target: null
         yAxis.enabled: false
         dragThreshold: 8

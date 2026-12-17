@@ -27,7 +27,9 @@ Item {
     property color trackColor: googlebook ? (M3.dark ? M3.surfaceContainer : M3.surfaceContainerLowest) : M3.secondaryContainer
     readonly property int outerRadius: googlebook ? trackHeight / 2 : Math.min(12, trackHeight / 2)
     readonly property int innerRadius: 2
-    readonly property int gap: trackHeight >= 32 ? 6 : 4
+    property real gap: trackHeight >= 32 ? 6 : 4
+    property real handleHeight: height
+    property bool bubbleEnabled: true
     readonly property bool iconInTrack: trackHeight >= 32
 
     readonly property bool pressed: mouse.pressed
@@ -299,12 +301,12 @@ Item {
         readonly property bool endIconActive: !endIconInactive && root.endIconSize < root.activeWidth - 12
 
         EndIcon {
-            x: trackArea.width - 6 - width
+            x: trackArea.width - 20 - width / 2
             shown: trackArea.endIconInactive
             tint: M3.surfaceContent
         }
         EndIcon {
-            x: root.activeWidth - 6 - width
+            x: root.activeWidth - 20 - width / 2
             shown: trackArea.endIconActive
             tint: M3.primaryContent
         }
@@ -324,7 +326,7 @@ Item {
         x: root.handleX + root.handleSlot / 2 - width / 2
         anchors.verticalCenter: parent.verticalCenter
         width: 16
-        height: root.height + 4
+        height: root.handleHeight + 4
         radius: 8
         color: M3.primary
         opacity: root.activeFocus ? M3.stateFocus + 0.06 : mouse.containsMouse ? M3.stateHover : 0
@@ -337,7 +339,7 @@ Item {
         x: root.handleX + (root.handleSlot - width) / 2
         anchors.verticalCenter: parent.verticalCenter
         width: root.handleWidth
-        height: root.height
+        height: root.handleHeight
         radius: width / 2
         color: M3.primary
         Behavior on width {
@@ -352,7 +354,7 @@ Item {
     Rectangle {
         id: bubble
 
-        readonly property bool shown: mouse.pressed || flashTimer.running
+        readonly property bool shown: root.bubbleEnabled && (mouse.pressed || flashTimer.running)
 
         function flash(): void {
             flashTimer.restart();

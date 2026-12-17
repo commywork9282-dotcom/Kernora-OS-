@@ -122,6 +122,7 @@ Item {
 
     component PullHandler: DragHandler {
         property string mode: ""
+        enabled: !dialog.visible
         target: null
         xAxis.enabled: false
         dragThreshold: 8
@@ -424,6 +425,7 @@ Item {
                     onFlipped: id => root.showFeedback(id)
                     entries: editPage.entries
                     expansion: root.expansion
+                    covered: dialog.visible
                     rows: Math.max(2, Math.min(4, Math.floor((root.height - root.fullTop - 48 - 64 + 8) / 80)))
                 }
 
@@ -600,7 +602,7 @@ Item {
                 }
 
                 PullHandler {
-                    enabled: !listPanel.scrollable
+                    enabled: !listPanel.scrollable && !dialog.visible
                 }
 
                 Item {
@@ -639,7 +641,7 @@ Item {
                         property bool fromEnd: false
                         property string mode: ""
                         property real origin: 0
-                        enabled: listPanel.scrollable && (active || !root.controller.expanding)
+                        enabled: listPanel.scrollable && !dialog.visible && (active || !root.controller.expanding)
                         onActiveChanged: {
                             if (active) {
                                 fromStart = notificationSlot.guest.atStart === true;

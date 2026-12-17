@@ -6,6 +6,7 @@
 import QtQuick
 import org.kde.plasma.private.volume
 import org.kernora.bartint
+import "../SoundKinds.js" as SoundKinds
 
 QtObject {
     id: root
@@ -18,7 +19,11 @@ QtObject {
     readonly property real volume: soundAvailable ? sink.volume : 0
     readonly property real volumeMax: PulseAudio.NormalVolume
     readonly property int percent: Math.round(100 * volume / volumeMax)
-    readonly property string outputName: soundAvailable ? (sink.description || i18n("On")) : i18n("Unavailable")
+    readonly property string outputKind: soundAvailable ? SoundKinds.kind(sink) : ""
+    readonly property string outputName: !soundAvailable ? i18n("Unavailable")
+        : outputKind === "wired" ? i18n("Wired headphones")
+        : outputKind === "computer" ? i18n("This computer")
+        : sink.description || i18n("On")
     readonly property string volumeIcon: AudioIcon.forVolume(percent, soundMuted, "")
 
     function setVolume(value: real): void {

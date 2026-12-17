@@ -42,6 +42,8 @@ FocusScope {
         }
     }
 
+    readonly property color plateColor: M3.surfaceBright
+    readonly property real plateRadius: 28
     property var goBack: null
     property Component cover: null
 

@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import pathlib
+import re
 import sys
 import xml.etree.ElementTree as ET
 
@@ -14,7 +15,9 @@ ANDROID = "{http://schemas.android.com/apk/res/android}"
 FRAMEWORK = "core/res/res/drawable"
 SYSTEMUI = "packages/SystemUI/res/drawable"
 REFRESHED = "packages/SystemUI/res/flag(com.android.systemui.status_icons_in_compose_refresh)/drawable"
-FOLDERS = (REFRESHED, SYSTEMUI, FRAMEWORK)
+SETTINGSLIB = "packages/SettingsLib/res/drawable"
+RECTANGLE = re.compile(r"M(?P<x>[\d.]+),(?P<y>[\d.]+)h(?P<w>[\d.]+)v(?P<h>[\d.]+)h-(?P=w)z")
+FOLDERS = (REFRESHED, SYSTEMUI, FRAMEWORK, SETTINGSLIB)
 
 
 def locate(root: pathlib.Path, name: str) -> pathlib.Path:
@@ -31,25 +34,27 @@ def compact(value: float) -> str:
 
 def convert(source: pathlib.Path) -> str:
     vector = ET.parse(source).getroot()
+    left, top = 0.0, 0.0
     width = float(vector.get(ANDROID + "viewportWidth"))
     height = float(vector.get(ANDROID + "viewportHeight"))
-    side = max(width, height)
-    box = " ".join(compact(value) for value in ((width - side) / 2, (height - side) / 2, side, side))
-    paths = []
-    whole = f"M0,0h{compact(width)}v{compact(height)}h-{compact(width)}z"
     nodes = []
     for node in vector:
-        plain = node.tag == "group" and not node.attrib
-        nodes.extend(child for child in (node if plain else [node])
-                     if child.tag != "clip-path" or child.get(ANDROID + "pathData") != whole)
+        nodes.extend(node if node.tag == "group" and not node.attrib else [node])
+    paths = []
     for node in nodes:
+        data = " ".join(node.get(ANDROID + "pathData", "").split())
+        clip = RECTANGLE.fullmatch(data) if node.tag == "clip-path" else None
+        if clip:
+            left, top, width, height = (float(clip[name]) for name in ("x", "y", "w", "h"))
+            continue
         if node.tag != "path" or node.get(ANDROID + "strokeColor"):
             raise SystemExit(f"{source.name}: only plain filled paths are supported")
-        data = " ".join(node.get(ANDROID + "pathData").split())
         rule = ' fill-rule="evenodd"' if node.get(ANDROID + "fillType") == "evenOdd" else ""
         alpha = node.get(ANDROID + "fillAlpha")
         opacity = f' fill-opacity="{alpha}"' if alpha else ""
         paths.append(f'<path d="{data}"{rule}{opacity}/>')
+    side = max(width, height)
+    box = " ".join(compact(value) for value in (left + (width - side) / 2, top + (height - side) / 2, side, side))
     body = "".join(paths)
     return f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="{box}">{body}</svg>\n'
 

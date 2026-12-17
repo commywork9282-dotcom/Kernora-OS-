@@ -577,9 +577,6 @@ msgctxt "the next page"
 msgid "Next"
 msgstr "Далее"
 
-msgid "Tap a device to use it"
-msgstr "Нажмите на устройство, чтобы использовать его."
-
 msgctxt "starts a screen capture"
 msgid "Start"
 msgstr "Начать"
@@ -616,3 +613,20 @@ msgstr "Сети недоступны"
 
 msgid "Check password and try again"
 msgstr "Проверьте пароль и повторите попытку"
+
+msgid "This computer"
+msgstr "Этот компьютер"
+
+msgid "Wired headphones"
+msgstr "Проводные наушники"
+
+msgid "Connect device"
+msgstr "Подключить устройство"
+
+msgctxt "@title:group sound devices"
+msgid "Output"
+msgstr "Устройства вывода"
+
+msgctxt "@title:group sound devices"
+msgid "Input"
+msgstr "Устройства ввода"

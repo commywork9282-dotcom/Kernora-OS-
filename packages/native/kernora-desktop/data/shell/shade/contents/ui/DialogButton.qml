@@ -11,6 +11,7 @@ Item {
 
     property string text
     property bool filled: false
+    property string role: "plainLabelLarge"
 
     signal clicked()
 
@@ -40,7 +41,7 @@ Item {
         MText {
             id: label
             anchors.centerIn: parent
-            role: "plainLabelLarge"
+            role: button.role
             text: button.text
             color: button.content
         }
