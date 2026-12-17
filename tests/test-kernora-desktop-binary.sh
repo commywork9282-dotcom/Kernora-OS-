@@ -456,6 +456,7 @@ for path in \
   usr/share/kconf_update/kernora-terminal-entry.upd \
   usr/share/kconf_update/kernora-terminal-entry.sh \
   etc/xdg/plasma_workspace.notifyrc \
+  etc/xdg/networkmanagement.notifyrc \
   usr/libexec/kernora-crash-notifier \
   usr/lib/systemd/user/drkonqi-coredump-launcher@.service.d/drkonqi-coredump-launcher-kernora.conf \
   etc/xdg/mimeapps.list; do

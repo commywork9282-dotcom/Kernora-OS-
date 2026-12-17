@@ -1551,7 +1551,7 @@ grep -Fq 'readonly property bool googlebook: fromTop' "$shade_ui/ShadeSheet.qml"
   && grep -Fq 'model.PulseObject.default = true' "$shade_ui/AudioPanel.qml" \
   && grep -Fq 'function undo(): void' "$shade_ui/TileGrid.qml" \
   && grep -Fq 'onMediaRequested: mediaPopup.toggle()' "$shade_ui/main.qml" \
-  && grep -Fq 'property bool googlebook: false' "$package_root/data/shell/m3/MTile.qml" \
+  && grep -Fq 'property bool googlebook: false' "$shade_ui/TileGrid.qml" \
   && grep -Fq 'signal iconClicked()' "$package_root/data/shell/m3/MSlider.qml" \
   && grep -Fq '("kernora_tiles_edit", False, "actions", ["kernora-tiles-edit"])' "$package_root/tools/symbols_map.py" \
   && grep -Fq 'msgstr "Доступ к микрофону"' "$package_root/data/shell/po/plasma_applet_org.kernora.quicksettings.ru.po" \
@@ -1561,15 +1561,15 @@ grep -Fxq 'singleton LauncherState 1.0 LauncherState.qml' "$package_root/data/sh
   && grep -Fq 'entry name="menuStyle"' "$package_root/data/shell/launcher/contents/config/main.xml" \
   && grep -Fq 'preferredRepresentation: googlebook ? fullRepresentation : compactRepresentation' "$launcher_ui/main.qml" \
   && grep -Fq 'backgroundHints: PlasmaCore.Dialog.NoBackground' "$launcher_ui/DrawerWindow.qml" \
-  && grep -Fq 'readonly property real scrimOpacity: M3.dark ? 0.55 : 0' "$launcher_ui/DrawerScene.qml" \
+  && grep -Fq 'readonly property real scrimOpacity: pixel ? (M3.dark ? 0.64 : 0.32) : M3.dark ? 0.55 : 0' "$launcher_ui/DrawerScene.qml" \
   && grep -Fq 'import org.kernora.shell\nWindowBlur { radius: 28 }' "$launcher_ui/DrawerScene.qml" \
   && grep -Fq 'M3.withAlpha(M3.surfaceContainerHigh, M3.dark ? 0.72 : 0.62)' "$launcher_ui/DrawerSheet.qml" \
   && grep -Fq 'layer.enabled: root.whiteDock' "$data_root/panel/Panel.qml" \
   && grep -Fq '(root.fromTop && !M3.dark ? 0 : 0.32)' "$package_root/data/shell/shade/contents/ui/ShadeWindow.qml" \
   && grep -Fq 'property: "scrim"' "$launcher_ui/DrawerScene.qml" \
-  && grep -Fq 'width: Math.min(scene.areaWidth - 32, Math.round(height / 1.19))' "$launcher_ui/DrawerScene.qml" \
+  && grep -Fq 'width: scene.pixel ? Math.min(scene.areaWidth, 848) : Math.min(scene.areaWidth - 32, Math.round(height / 1.19))' "$launcher_ui/DrawerScene.qml" \
   && grep -Fq 'roundToIconSize: false' "$launcher_ui/DrawerTile.qml" \
-  && grep -Fq 'wrapMode: fitSize < minSize ? Text.Wrap : Text.WordWrap' "$launcher_ui/DrawerTile.qml" \
+  && grep -Fq 'wrapMode: root.pixel ? Text.NoWrap : fitSize < minSize ? Text.Wrap : Text.WordWrap' "$launcher_ui/DrawerTile.qml" \
   && grep -Fq '(sheet.searching ? input : grid).forceActiveFocus();' "$launcher_ui/DrawerSheet.qml" \
   && grep -Fq 'i18n("Search web and more")' "$launcher_ui/DrawerSheet.qml" \
   && grep -Fq 'source: "librewolf"' "$launcher_ui/DrawerSheet.qml" \
@@ -1625,12 +1625,12 @@ grep -Fq '"kernora-bar-notifications"' "$package_root/tools/symbols_map.py" \
   && grep -Fq '"kernora-bar-ethernet"' "$package_root/tools/symbols_map.py" \
   && grep -Fq '"kernora-bar-wifi-4"' "$package_root/tools/symbols_map.py" \
   && grep -Fq 'UnifiedBattery {' "$package_root/data/shell/shade/contents/ui/StatusChip.qml" \
-  && grep -Fq 'return "kernora-bar-wifi-off";' "$package_root/data/shell/shade/contents/ui/StatusChip.qml" \
+  && grep -Fq '"kernora-bar-wifi-off"' "$package_root/data/shell/shade/contents/ui/StatusIcons.qml" \
   && grep -Fq 'source: root.backend.mediaIconName || "audio-x-generic"' "$package_root/data/shell/shade/contents/ui/StatusChip.qml" \
   && grep -Fq '"kernora-bar-notifications"' "$data_root/notifications/kernora/CompactRepresentation.qml" \
   && grep -Fq 'NotificationBell {' "$data_root/notifications/kernora/CompactRepresentation.qml" \
   && grep -Fq 'ic_notification_bell_unread_base' "$package_root/debian/copyright" \
-  && grep -Fq 'WifiSignal {' "$package_root/data/shell/shade/contents/ui/StatusChip.qml" \
+  && grep -Fq 'WifiSignal {' "$package_root/data/shell/shade/contents/ui/StatusIcons.qml" \
   && grep -Fq 'readonly property int drawn: [0, 1, 2, 2, 3]' "$package_root/data/shell/shade/contents/ui/WifiSignal.qml" \
   && grep -Fq 'fromTop: root.fromTop' "$package_root/data/shell/shade/contents/ui/ShadeWindow.qml" \
   && grep -Fq 'Qt.locale().amText, Qt.locale().pmText' "$package_root/data/shell/datetime/contents/ui/main.qml" \
@@ -1744,7 +1744,7 @@ grep -Fq 'groupLimit: 5' "$data_root/notifications/main.qml" \
   && grep -Fq 'function grouped(m) {' "$data_root/notifications/kernora/FullRepresentation.qml" \
   && grep -Fq 'readonly property Connections handoffWatcher: Connections {' "$data_root/notifications/kernora/FullRepresentation.qml" \
   && grep -Fq 'if (card.groupFolded === true && cards.length > 0) {' "$data_root/notifications/kernora/FullRepresentation.qml" \
-  && grep -Fq 'if (main && hunId === null && (root.expanded || regroupAfterClose.running) && list.promotedId !== null) {' "$data_root/notifications/kernora/FullRepresentation.qml" \
+  && grep -Fq 'if (main && hunId === null && (fullRep.shown || regroupAfterClose.running) && list.promotedId !== null) {' "$data_root/notifications/kernora/FullRepresentation.qml" \
   && grep -Fq 'x: index === 0 && !topLine.header ? 4 : 3' "$data_root/notifications/kernora/components/TopLine.qml" \
   && grep -Fq 'x: bullet.x + bullet.implicitWidth + 4' "$data_root/notifications/kernora/components/TopLine.qml" \
   || fail "notification groups are not like Android 17: 5 lines on top, 2 below, one card, heads-up child kept apart while the shade is open"
@@ -1841,7 +1841,7 @@ grep -Fq 'bell.globalShortcut = "Meta+N";' "$data_root/panel/statusbar/contents/
   && grep -Fxq 'manage activities=none,Meta+Q,Show Activity Switcher' "$data_root/skel-config/kglobalshortcutsrc" \
   || fail "the status bar has no Googlebook shortcuts"
 grep -Fq 'readonly property bool bar: Plasmoid.location === PlasmaCore.Types.TopEdge' "$data_root/notifications/kernora/FullRepresentation.qml" \
-  && grep -Fq 'model: fullRep.bar && root.expanded ? silentModel : null' "$data_root/notifications/kernora/FullRepresentation.qml" \
+  && grep -Fq 'model: fullRep.bar && fullRep.shown ? silentModel : null' "$data_root/notifications/kernora/FullRepresentation.qml" \
   && grep -Fq 'revealButtons: !fullRep.bar || cardHover.hovered' "$data_root/notifications/kernora/FullRepresentation.qml" \
   && grep -Fq 'Layout.maximumHeight: bar ? Math.min(fittedHeight, 560)' "$data_root/notifications/kernora/FullRepresentation.qml" \
   && grep -Fq 'opacity: modelInterface.revealButtons ? 1 : 0' "$data_root/notifications/kernora/components/HeadingButtons.qml" \
@@ -1867,13 +1867,14 @@ grep -Fq 'DelegateCard {' "$notif_root/delegates/DelegatePopup.qml" \
   && grep -Fq 'NotificationManager.Notifications.IsInGroupRole' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'blocks.sort((a, b) => (b.colorized ? 1 : 0) - (a.colorized ? 1 : 0) || (b.promoted ? 1 : 0) - (a.promoted ? 1 : 0) || (b.critical ? 1 : 0) - (a.critical ? 1 : 0) || (b.people || 0) - (a.people || 0) || stable(a, b));' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'function blockKey(source, row): string {' "$notif_root/FullRepresentation.qml" \
-  && grep -Fq 'const held = root.expanded ? view.heldOrder : null;' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'const held = fullRep.shown ? view.heldOrder : null;' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'block.children.sort(stable);' "$notif_root/FullRepresentation.qml" \
-  && grep -Fq 'view.heldOrder = root.expanded ? order : null;' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'view.heldOrder = fullRep.shown ? order : null;' "$notif_root/FullRepresentation.qml" \
   && [ "$(grep -Fc 'property var heldOrder: null' "$notif_root/FullRepresentation.qml")" -eq 2 ] \
   && grep -Fq 'fullRep.orderNewestFirst(shadeModel, historyModel);' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'fullRep.orderNewestFirst(silentShade, silentModel);' "$notif_root/FullRepresentation.qml" \
-  && grep -Fq 'readonly property bool shadeOpen: plasmoidItem ? plasmoidItem.expanded : false' "$notif_root/global/Globals.qml" \
+  && grep -Fq 'readonly property bool shadeOpen: plasmoidItem ? plasmoidItem.shadeShown : false
+shadeOpen: globals.shadeOpen' "$notif_root/global/Globals.qml" \
   && grep -Fq 'shadeOpen: globals.shadeOpen' "$notif_root/global/Globals.qml" \
   && grep -Fq 'if (shadeOpen || isSnoozed(entry) || timerState === "running" || timerState === "paused") {' "$notif_root/HeadsUpWindow.qml" \
   && grep -Fq 'mi.dismissClicked();' "$notif_root/HeadsUpWindow.qml" \
@@ -1916,7 +1917,7 @@ grep -Fq 'Components.FooterButton {' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'easing.bezierCurve: clearAllButton.shown ? [0.4, 0, 1, 1, 1, 1] : [0, 0, 0.8, 1, 1, 1]' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'onTapped: fullRep.openNotificationHistory()' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'path: fullRep.trophyPath' "$notif_root/FullRepresentation.qml" \
-  && grep -Fq 'color: M3.surfaceContainerHigh' "$notif_root/components/FooterButton.qml" \
+  && grep -Fq 'property color fill: M3.surfaceContainerHigh' "$notif_root/components/FooterButton.qml" \
   && grep -Fq 'msgstr "Вы прочитали все уведомления"' "$package_root/data/shell/po/kernora-notifications.ru.po" \
   && grep -Fq 'Files: data/notifications/kernora/components/AospGlyph.qml' "$package_root/debian/copyright" \
   || fail "the notification shade footer and empty state are not like Android 17"
@@ -1994,7 +1995,7 @@ grep -Fxq 'singleton PixelGlyphs PixelGlyphs.qml' "$package_root/data/shell/m3/q
   && ! grep -Fq 'M3.error' "$notif_root/components/ConversationIcon.qml" \
   || fail "system notification icons are not the ones Pixel shows"
 grep -Fq 'ctx.arc(cx, cy, r, start, start + span, false);' "$notif_root/CompactRepresentation.qml" \
-  && grep -Fq 'readonly property color arcColor: root.expanded ? compactRoot.ink : M3.primary' "$notif_root/CompactRepresentation.qml" \
+  && grep -Fq 'readonly property color arcColor: root.shadeOpening ? compactRoot.ink : M3.primary' "$notif_root/CompactRepresentation.qml" \
   && grep -Fq 'anchors.fill: container' "$notif_root/CompactRepresentation.qml" \
   && ! grep -Fq 'PathAngleArc' "$notif_root/CompactRepresentation.qml" \
   && grep -Fq 'ctx.translate(width / 2 - root.bodyWidth * s / 2, height / 2 - root.iconHeight / 2);' "$notif_root/NotificationBell.qml" \
@@ -2556,7 +2557,7 @@ grep -Fq 'readonly property bool expressive: !M3.classic' "$package_root/data/ui
 grep -Fq 'MMorph { id: checkMorph; active: root.checked }' "$package_root/data/ui/IconButton.qml" \
   || fail "icon buttons do not change shape when pressed or checked"
 grep -Fq 'MMorph MMorph.qml' "$package_root/data/shell/m3/qmldir" \
-  && grep -Fq '"expressiveFast": (0.6, 0.222)' "$package_root/tools/kernora_design.py" \
+  && grep -Fq '"expressiveFast": (0.6, 0.2221)' "$package_root/tools/kernora_design.py" \
   && grep -Fq 'MMorph { id: pressMorph; active: surface.control.down }' "$package_root/data/style/org.kernora.desktop/private/ButtonSurface.qml" \
   && grep -Fq 'MMorph { id: checkMorph; active: root.checkable && root.checked }' "$package_root/data/shell/m3/MIconButton.qml" \
   && grep -Fq 'MMorph { id: pressMorph; active: mouse.pressed }' "$package_root/data/shell/m3/MButton.qml" \
@@ -2571,8 +2572,8 @@ grep -Fq 'readonly property font bodyLargeEmphasized: Qt.font({ family: tokens.t
   && grep -Fq 'role: root.current ? "bodyLargeEmphasized" : "bodyLarge"' "$package_root/data/ui/NavigationItem.qml" \
   || fail "there is no emphasized type for selected items"
 rm -f "$tokens_out"
-grep -Fq 'color: control.selected ? M3.tertiaryContainer' "$package_root/data/style/org.kernora.desktop/MenuItem.qml" \
-  && grep -Fq 'radius: M3.classic ? 0 : 12' "$package_root/data/shell/m3/MMenu.qml" \
+grep -Fq 'color: M3.classic ? M3.secondaryContainerContent : M3.surfaceContent' "$package_root/data/style/org.kernora.desktop/MenuItem.qml" \
+  && grep -Fq 'radius: M3.classic ? M3.cornerMenu : 28' "$package_root/data/shell/m3/MMenu.qml" \
   && grep -Fxq 'MENU_RADIUS = 16' "$package_root/tools/gen-kvantum-theme" \
   || fail "menus are not the expressive ones"
 for script in kernora-desktop.preinst kernora-desktop.postrm; do
@@ -2773,10 +2774,21 @@ shade_ui="$package_root/data/shell/shade/contents/ui"
 grep -Fq 'internet: internetTile' "$shade_ui/ShadeSheet.qml" && grep -Fq 'TileGrid {' "$shade_ui/ShadeSheet.qml" \
   && grep -Fq 'root.detail === "internet" ? internetPanel' "$shade_ui/ShadeSheet.qml" \
   && grep -Fq '"/kernora-quicksettingsrc"' "$shade_ui/TileGrid.qml" \
-  && grep -Fq 'handler.addAndActivateConnection(entry.modelData.devicePath, entry.modelData.specificPath, password.text)' "$shade_ui/InternetPanel.qml" \
-  && grep -Fq 'device.connectToDevice()' "$shade_ui/BluetoothPanel.qml" \
+  && grep -Fq 'handler.addAndActivateConnection(row.devicePath, row.specificPath, password)' "$shade_ui/sources/NetworkList.qml" \
+  && grep -Fq 'device.connectToDevice()' "$shade_ui/sources/BluetoothList.qml" \
   && grep -Fq 'readonly property bool wiredConnected' "$shade_ui/sources/NetworkSource.qml" \
   || fail "quick settings are not the android style internet, bluetooth and editable tiles"
+grep -Fq 'DialogHost {' "$shade_ui/PhoneShade.qml" \
+  && grep -Fq 'WifiSharePage {' "$shade_ui/InternetDialog.qml" \
+  && grep -Fq 'function tapWifi(): void' "$shade_ui/sources/NetworkSource.qml" \
+  && grep -Fq 'source: "kernora-bar-airplane"' "$shade_ui/StatusIcons.qml" \
+  && grep -Fq '("airplanemode_active", True, "status", ["kernora-bar-airplane"])' "$package_root/tools/symbols_map.py" \
+  || fail "the phone shade lost its dialogs or status icons"
+! grep -Eq 'T\.Popup|MouseArea|HoverHandler' "$package_root/data/shell/m3/MTip.qml" \
+  || fail "the tile tooltip takes clicks meant for the tiles under it"
+[[ $(grep -c '^Action=None$' "$package_root/data/xdg-networkmanagement/networkmanagement.notifyrc") -eq 3 ]] \
+  && grep -Fxq 'data/xdg-networkmanagement/networkmanagement.notifyrc etc/xdg' "$package_root/debian/kernora-desktop.install" \
+  || fail "joining a network still shows a pop-up"
 grep -Fq 'property bool compact: false' "$package_root/data/shell/m3/MTile.qml" \
   && grep -Fq 'readonly property bool split: hasDetails && !compact && available' "$package_root/data/shell/m3/MTile.qml" \
   || fail "tiles have no small or split form"

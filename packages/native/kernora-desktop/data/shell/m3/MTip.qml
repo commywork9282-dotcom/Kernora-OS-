@@ -6,14 +6,15 @@
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
-import QtQuick.Templates as T
 
-T.Popup {
+Item {
     id: tip
 
+    required property Item anchor
     property string text
     property bool wanted: false
     property bool above: true
+    property bool ready: false
     property real caretX: width / 2
 
     readonly property real gap: 4
@@ -23,68 +24,61 @@ T.Popup {
 
     signal gone()
 
+    function begin(): void {
+        ready = true;
+    }
+
     function settle(): void {
-        const anchor = parent;
-        const room = anchor ? anchor.Window.window : null;
-        if (!room) {
+        if (!parent || !anchor) {
             return;
         }
-        const at = anchor.mapToItem(null, 0, 0);
+        const at = anchor.mapToItem(parent, 0, 0);
         let left = at.x + (anchor.width - width) / 2;
         if (left < 0) {
             left = at.x;
-        } else if (left + width > room.width) {
+        } else if (left + width > parent.width) {
             left = at.x + anchor.width - width;
         }
         above = at.y - height - gap >= 0;
-        x = Math.round(left - at.x);
-        y = above ? -height - gap : anchor.height + gap;
-        caretX = Math.max(corner + 8, Math.min(width - corner - 8, anchor.width / 2 - x));
+        x = Math.round(left);
+        y = Math.round(above ? at.y - height - gap : at.y + anchor.height + gap);
+        caretX = Math.max(corner + 8, Math.min(width - corner - 8, at.x + anchor.width / 2 - left));
     }
 
-    closePolicy: T.Popup.NoAutoClose
-    focus: false
-    modal: false
-    dim: false
-    padding: 0
-    margins: -1
+    parent: anchor.Window.window ? anchor.Window.window.contentItem : null
+    z: 1000
+    enabled: false
     width: Math.max(40, Math.min(320, label.implicitWidth + 32))
     height: label.implicitHeight + 32
 
-    onWantedChanged: {
-        if (wanted) {
-            settle();
-            open();
-        }
-    }
-    onWidthChanged: if (visible) settle()
+    onWantedChanged: if (wanted) settle()
+    onWidthChanged: settle()
+    onParentChanged: settle()
     Component.onCompleted: {
-        if (wanted) {
-            settle();
-            open();
-        }
+        settle();
+        Qt.callLater(begin);
     }
 
     MMorph {
         id: grow
-        active: tip.wanted && tip.opened
+        active: tip.wanted && tip.ready
         dampingRatio: M3.springExpressiveFastDamping
         response: M3.springExpressiveFastResponse
     }
     MMorph {
         id: show
-        active: tip.wanted && tip.opened
+        active: tip.wanted && tip.ready
         dampingRatio: M3.springEffectsFastDamping
         response: M3.springEffectsFastResponse
         onSettled: {
             if (!active) {
-                tip.close();
                 tip.gone();
             }
         }
     }
 
-    background: Item {
+    Item {
+        anchors.fill: parent
         opacity: Math.max(0, Math.min(1, show.value))
         scale: 0.8 + 0.2 * grow.value
         transformOrigin: tip.above ? Item.Bottom : Item.Top

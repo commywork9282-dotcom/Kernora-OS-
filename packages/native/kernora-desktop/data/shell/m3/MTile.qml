@@ -440,8 +440,9 @@ Item {
         active: false
         sourceComponent: Item {
             MTip {
+                anchor: root
                 text: root.title
-                wanted: mouse.containsMouse
+                wanted: mouse.containsMouse && root.visible
                 onGone: tip.active = false
             }
         }

@@ -100,6 +100,34 @@ Comment: The Wi-Fi signal shapes, dimmed parts, no-internet cut-out and
  sizes are ported from AOSP SettingsLib (ic_wifi_0..3 and their error
  variants) and SystemUI (WifiIcons and ModernStatusBarWifiView).
 
+Files: data/shell/m3/QsSymbols.js
+Copyright: 2024 The Android Open Source Project
+License: Apache-2.0
+Comment: The quick settings tile icons and their animations are converted from
+ the AOSP SystemUI vector drawables by tools/gen-qs-symbols.
+
+Files: data/shell/shade/contents/ui/PagerChevron.qml
+Copyright: 2025 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The page arrow shape is ported from the AOSP SystemUI quick settings
+ pager.
+
+Files: data/shell/launcher/contents/ui/DrawerFastScroller.qml
+Copyright: 2015 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The fast scroller and its letter bubble are ported from the AOSP
+ Launcher3 RecyclerViewFastScroller.
+
+Files: data/folderview/FolderPreview.js data/folderview/GroupCreate.qml data/folderview/GroupFolder.qml data/folderview/GroupIcon.qml
+Copyright: 2017-2026 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The app folder icon, its preview layout and the open folder are ported
+ from AOSP Launcher3 (ClippedFolderIconLayoutRule, PreviewBackground,
+ FolderIcon and Folder).
+
 Files: data/notifications/kernora/NotificationBell.qml
 Copyright: 2026 The Android Open Source Project
            2026 Kernora Developers

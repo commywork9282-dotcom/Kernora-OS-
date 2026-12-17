@@ -14,6 +14,7 @@ RowLayout {
     property color ink: M3.surfaceContent
 
     readonly property bool wiredConnected: backend.network ? backend.network.wiredConnected : false
+    readonly property bool vpn: backend.networkIcon.includes("-locked")
     readonly property int wifiLevel: {
         const name = backend.networkIcon;
         if (wiredConnected || !name.startsWith("network-wireless") || name.includes("offline")
@@ -35,8 +36,14 @@ RowLayout {
 
     MIcon {
         size: 18
-        visible: icons.backend.dndOn
-        source: "kernora-bar-dnd"
+        visible: icons.vpn
+        source: "kernora-bar-vpn"
+        color: icons.ink
+    }
+    MIcon {
+        size: 18
+        visible: icons.backend.btOn && icons.backend.btDevice.length > 0
+        source: "kernora-bar-bluetooth"
         color: icons.ink
     }
     MIcon {
@@ -47,7 +54,19 @@ RowLayout {
     }
     MIcon {
         size: 18
-        visible: icons.wifiLevel < 0
+        visible: icons.backend.dndOn
+        source: "kernora-bar-dnd"
+        color: icons.ink
+    }
+    MIcon {
+        size: 18
+        visible: icons.backend.hotspotOn
+        source: "kernora-bar-hotspot"
+        color: icons.ink
+    }
+    MIcon {
+        size: 18
+        visible: icons.wiredConnected || (icons.wifiLevel < 0 && !icons.backend.airplaneOn && !icons.backend.hotspotOn)
         source: icons.wiredConnected ? "kernora-bar-ethernet" : "kernora-bar-wifi-off"
         color: icons.ink
     }
@@ -57,6 +76,12 @@ RowLayout {
         error: icons.backend.networkIcon.includes("-limited")
         color: icons.ink
         iconScale: 1.2
+    }
+    MIcon {
+        size: 18
+        visible: icons.backend.airplaneOn
+        source: "kernora-bar-airplane"
+        color: icons.ink
     }
     UnifiedBattery {
         Layout.leftMargin: 2

@@ -1,0 +1,8 @@
+[Event/ConnectionActivated]
+Action=None
+
+[Event/ConnectionDeactivated]
+Action=None
+
+[Event/NoLongerConnected]
+Action=None
