@@ -33,7 +33,7 @@ RowLayout {
         return name.includes("weak") ? 1 : name.includes("ok") ? 2 : name.includes("good") ? 3 : 4;
     }
 
-    spacing: 6 * factor
+    spacing: (M3.classic ? 6 : 4) * factor
 
     MIcon {
         size: Math.round(18 * icons.factor)
@@ -53,11 +53,17 @@ RowLayout {
         source: "kernora-bar-volume-off"
         color: icons.ink
     }
-    MIcon {
-        size: Math.round(18 * icons.factor)
+    Item {
         visible: icons.backend.dndOn
-        source: "kernora-bar-dnd"
-        color: icons.ink
+        implicitWidth: Math.round(18 * icons.factor)
+        implicitHeight: implicitWidth
+
+        MIcon {
+            anchors.centerIn: parent
+            size: Math.round((M3.classic ? 18 : 18 * 24 / 29) * icons.factor)
+            source: "kernora-bar-dnd"
+            color: icons.ink
+        }
     }
     MIcon {
         size: Math.round(18 * icons.factor)
