@@ -23,6 +23,7 @@ BaseDelegate {
     property bool expanded: false
     property bool single: false
     property bool morphReady: false
+    property real contentTop: 16
     property real gutsTopRadius: M3.cornerCard
     property real gutsBottomRadius: M3.cornerCard
     readonly property bool gutsOpen: guts.open
@@ -115,8 +116,9 @@ BaseDelegate {
     readonly property real expandedContentBottom: androidPicture ? bigPicture.y + bigPicture.height : expandedBarBottom
     readonly property real contentBottom: effectiveExpanded ? expandedContentBottom : (hasText ? 44 : 20)
     readonly property real footerY: contentBottom + 12
+    readonly property bool actionsMove: M3.classic || pills || headsUp
     readonly property real actionsY: pills ? (effectiveExpanded ? expandedContentBottom + 12 : 50)
-                                                : effectiveExpanded ? expandedContentBottom : baseHeight - 4
+                                                : effectiveExpanded || !actionsMove ? expandedContentBottom : baseHeight - 4
 
     body: bodyLabel
     icon: rightIcon
@@ -140,17 +142,120 @@ BaseDelegate {
     }
     implicitHeight: targetHeight
 
+    readonly property string pose: single ? "single" : effectiveExpanded ? "open" : "line"
+    property string face: "line"
+    property bool openFace: false
+    property bool sameTitle: false
+    property bool sameText: false
+    readonly property bool lineFace: face === "line"
+
+    function titleOf(which: string): string {
+        if (which === "single") {
+            return singleTitle.truncated ? "" : singleTitle.text;
+        }
+        if (which === "open") {
+            return titleInHeader ? (headerTop.titleTruncated ? "" : headerTop.leadText)
+                                                : summary.truncated || summary.lineCount > 1 ? "" : summary.text;
+        }
+        return collapsedTop.titleTruncated ? "" : collapsedTop.leadText;
+    }
+
+    onPoseChanged: {
+        if (face === pose) {
+            return;
+        }
+        if (!M3.classic) {
+            const title = titleOf(face);
+            sameTitle = title !== "" && title === titleOf(pose);
+            sameText = face !== "single" && pose !== "single" && !barRunning && !androidChat
+                && bodyLabel.implicitHeight < 25 && !collapsedText.truncated;
+            gliding = morphReady;
+            glideTimer.restart();
+        }
+        if (pose !== "single") {
+            openFace = pose === "open";
+        }
+        face = pose;
+    }
+
+    Component.onCompleted: {
+        openFace = pose === "open";
+        face = pose;
+    }
+
+    property bool gliding: false
+    Timer {
+        id: glideTimer
+        interval: Math.round(400 * M3.motionScale)
+        onTriggered: card.gliding = false
+    }
+
+    readonly property real fullTop: 16
+    readonly property real lineTitleAt: fullTop + collapsedTop.y + collapsedTop.leadY
+    readonly property real openTitleAt: fullTop + (titleInHeader ? headerTop.y + headerTop.leadY : summary.y)
+    readonly property real lineTextAt: fullTop + collapsedText.y
+    readonly property real openTextAt: fullTop + bodyBox.y
+    readonly property real barLineAt: fullTop + collapsedProgress.y
+    readonly property real barOpenAt: fullTop + openProgress.y + (openProgress.height - collapsedProgress.height) / 2
+
+    property real titleAt: face === "single" ? 0 : face === "open" ? openTitleAt : lineTitleAt
+    property real titleLeft: face === "single" ? singleTitle.x : 0
+    property real lineTextNow: lineFace ? lineTextAt : face === "open" ? openTextAt : lineTextAt + (20 - lineTextAt) * 0.33
+    property real openTextNow: face === "open" ? openTextAt : lineFace ? lineTextAt : openTextAt + (20 - openTextAt) * 0.33
+    property real barAt: openFace ? barOpenAt : barLineAt
+    property real timeLeft: openFace ? headerTop.partsX : collapsedTop.partsX
+    property real timeAt: openFace ? headerTop.y + headerTop.partsY : collapsedTop.y + collapsedTop.partsY
+    Glide on titleAt {}
+    Glide on titleLeft {}
+    Glide on lineTextNow {}
+    Glide on openTextNow {}
+    Glide on barAt {}
+    Glide on timeLeft {}
+    Glide on timeAt {}
+
+    property real singleShown: face === "single" ? 1 : 0
+    property real lineShown: lineFace ? 1 : 0
+    property real openShown: face === "open" ? 1 : 0
+    property real tallShown: face === "single" ? 0 : 1
+    property real textRole: barRunning ? 0 : 1
+    property real barRole: barRunning ? 1 : 0
+    MorphFade on singleShown {}
+    MorphFade on lineShown {}
+    MorphFade on openShown {}
+    MorphFade on tallShown {}
+    MorphFade on textRole {}
+    MorphFade on barRole {}
+
+    function swapped(same: bool, current: bool, shown: real): real {
+        return same && !M3.classic ? (current ? 1 : 0) : shown;
+    }
+    readonly property real singleTitleShown: swapped(sameTitle, face === "single", singleShown)
+    readonly property real lineTitleShown: swapped(sameTitle, lineFace, lineShown)
+    readonly property real openTitleShown: swapped(sameTitle, face === "open", openShown)
+    readonly property real lineTextShown: swapped(sameText, lineFace, lineShown)
+    readonly property real openTextShown: swapped(sameText, face === "open", openShown)
+    readonly property bool titleInHeader: conversation && !androidChat
+
+    component Glide: Behavior {
+        enabled: card.gliding
+        NumberAnimation {
+            duration: Math.round(360 * M3.motionScale)
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+        }
+    }
+
     component MorphFade: Behavior {
         id: fade
         enabled: card.morphReady
         SequentialAnimation {
             PauseAnimation {
-                duration: fade.targetValue > 0.5 ? Math.round(180 * M3.motionScale) : 0
+                duration: M3.classic && fade.targetValue > 0.5 ? Math.round(180 * M3.motionScale) : 0
             }
             NumberAnimation {
-                duration: Math.round(180 * M3.motionScale)
+                duration: Math.round((M3.classic ? 180 : 210) * M3.motionScale)
                 easing.type: Easing.BezierSpline
-                easing.bezierCurve: fade.targetValue > 0.5 ? [0.4, 0, 1, 1, 1, 1] : [0, 0, 0.8, 1, 1, 1]
+                easing.bezierCurve: fade.targetValue > 0.5 ? [0.4, 0, 1, 1, 1, 1] : M3.classic ? [0, 0, 0.8, 1, 1, 1] : [0.2, 0, 1, 1, 1, 1]
             }
         }
     }
@@ -164,7 +269,10 @@ BaseDelegate {
         }
     }
 
-    MorphMove on implicitHeight {}
+    Behavior on implicitHeight {
+        enabled: card.morphReady
+        Components.CardSpring {}
+    }
 
     Timer {
         interval: 64
@@ -208,11 +316,18 @@ BaseDelegate {
         x: 56
         y: !card.secondLine ? 10 : card.barRunning ? 3 : card.timer ? 0 : 1
         width: card.width - 56 - (card.hasImage ? 100 : card.expandable ? 44 : 0)
-        opacity: card.effectiveExpanded ? 0 : card.fullOpacity
-        visible: opacity > 0
+        opacity: M3.classic ? card.lineShown : 1
+        visible: opacity > 0 && (leadOpacity > 0 || partsOpacity > 0 || bulletOpacity > 0)
+        leadOpacity: M3.classic ? 1 : card.lineTitleShown
+        leadShiftX: M3.classic ? 0 : card.titleLeft
+        leadShiftY: M3.classic ? 0 : card.titleAt - card.contentTop - y - leadY
+        partsOpacity: M3.classic ? 1 : card.openFace ? 0 : card.tallShown
+        extrasOpacity: M3.classic ? 1 : card.lineShown
+        bulletOpacity: !M3.classic && headerTop.leadText === "" ? card.lineShown : partsOpacity
+        partsShiftX: M3.classic ? 0 : card.timeLeft - partsX
+        partsShiftY: M3.classic ? 0 : card.timeAt - y - partsY
         modelInterface: card.modelInterface
         title: summary.text
-        MorphFade on opacity {}
     }
 
     MText {
@@ -221,9 +336,11 @@ BaseDelegate {
         y: 20
         width: card.width - 56 - (card.hasImage ? 100 : 0)
         height: 20
-        opacity: card.effectiveExpanded || card.barRunning ? 0 : card.fullOpacity
+        opacity: card.lineTextShown * card.textRole
         visible: card.hasText && opacity > 0
-        MorphFade on opacity {}
+        transform: Translate {
+            y: M3.classic ? 0 : card.lineTextNow - card.contentTop - collapsedText.y
+        }
         role: "bodyMedium"
         color: card.modelInterface.contentColor
         linkColor: M3.primary
@@ -240,9 +357,11 @@ BaseDelegate {
         y: 23
         width: card.width - 56 - (card.hasImage ? 100 : 0)
         height: 20
-        opacity: card.barRunning && !card.effectiveExpanded ? card.fullOpacity : 0
+        opacity: (M3.classic ? card.lineShown : card.openFace ? 0 : card.tallShown) * card.barRole
         visible: opacity > 0
-        MorphFade on opacity {}
+        transform: Translate {
+            y: M3.classic ? 0 : card.barAt - card.fullTop - collapsedProgress.y
+        }
         value: card.barValue
         indeterminate: card.barIndeterminate
         trackColor: Qt.alpha(card.modelInterface.contentColor, 0.26)
@@ -253,9 +372,15 @@ BaseDelegate {
         x: 56
         y: 0
         width: card.width - 56 - (card.hasImage ? 100 : 44)
-        opacity: card.effectiveExpanded ? 1 : 0
-        visible: opacity > 0
-        MorphFade on opacity {}
+        opacity: M3.classic ? card.openShown : 1
+        visible: opacity > 0 && (leadOpacity > 0 || partsOpacity > 0)
+        leadOpacity: M3.classic ? 1 : card.titleInHeader ? card.openTitleShown : card.openShown
+        leadShiftX: M3.classic || !card.titleInHeader ? 0 : card.titleLeft
+        leadShiftY: M3.classic || !card.titleInHeader ? 0 : card.titleAt - card.contentTop - y - leadY
+        partsOpacity: M3.classic ? 1 : card.openFace ? card.tallShown : 0
+        extrasOpacity: M3.classic ? 1 : card.openShown
+        partsShiftX: M3.classic ? 0 : card.timeLeft - partsX
+        partsShiftY: M3.classic ? 0 : card.timeAt - y - partsY
         header: !card.conversation || card.androidChat
         withApp: card.conversation && !card.androidChat
         nameless: !card.showIcon && !M3.classic
@@ -269,9 +394,12 @@ BaseDelegate {
         y: 22
         width: card.width - 56 - (card.hasImage ? 100 : 0)
         maximumLineCount: 2
-        opacity: card.effectiveExpanded ? 1 : 0
+        opacity: card.openTitleShown
         visible: opacity > 0 && text !== "" && (!card.conversation || card.androidChat)
-        MorphFade on opacity {}
+        transform: Translate {
+            x: M3.classic ? 0 : card.titleLeft
+            y: M3.classic ? 0 : card.titleAt - card.contentTop - summary.y
+        }
         modelInterface: card.modelInterface
     }
 
@@ -285,9 +413,11 @@ BaseDelegate {
                 ? Math.min(bodyLabel.implicitHeight, 20 * card.modelInterface.maximumLineCount)
                 : bodyLabel.implicitHeight
         clip: true
-        opacity: card.effectiveExpanded && !card.androidChat ? 1 : 0
+        opacity: card.androidChat ? 0 : card.openTextShown
         visible: opacity > 0 && card.hasText
-        MorphFade on opacity {}
+        transform: Translate {
+            y: M3.classic ? 0 : card.openTextNow - card.contentTop - bodyBox.y
+        }
 
         Components.Body {
             id: bodyLabel
@@ -335,13 +465,16 @@ BaseDelegate {
     }
 
     Components.ProgressLine {
+        id: openProgress
         x: 56
         y: card.androidProgress ? card.titleBottom + 8 : card.expandedTextBottom + 8
         width: card.width - 56
         height: 15
-        opacity: card.barRunning && card.effectiveExpanded ? 1 : 0
+        opacity: (M3.classic ? card.openShown : card.openFace ? card.tallShown : 0) * card.barRole
         visible: opacity > 0
-        MorphFade on opacity {}
+        transform: Translate {
+            y: M3.classic ? 0 : card.barAt - card.barOpenAt
+        }
         value: card.barValue
         indeterminate: card.barIndeterminate
         trackColor: Qt.alpha(card.modelInterface.contentColor, 0.26)
@@ -388,12 +521,12 @@ BaseDelegate {
         x: 56
         width: card.width - 52
         height: 20
-        opacity: card.single ? 1 : 0
-        visible: opacity > 0
-        MorphFade on opacity {}
+        opacity: M3.classic ? card.singleShown : 1
+        visible: opacity > 0 && (card.singleShown > 0 || card.singleTitleShown > 0)
 
         Item {
             id: singleFace
+            opacity: M3.classic ? 1 : card.singleShown
             y: 2
             width: card.conversation ? 24 : 0
             height: 16
@@ -416,6 +549,11 @@ BaseDelegate {
             height: 20
             rightPadding: 4
             visible: text !== ""
+            opacity: M3.classic ? 1 : card.singleTitleShown
+            transform: Translate {
+                x: M3.classic ? 0 : card.titleLeft - singleTitle.x
+                y: M3.classic ? 0 : card.titleAt - card.contentTop
+            }
             role: card.modelInterface.titleRole
             color: card.modelInterface.contentColor
             maximumLineCount: 1
@@ -427,6 +565,10 @@ BaseDelegate {
             width: Math.max(0, parent.width - x)
             height: 20
             visible: width > 12
+            opacity: M3.classic ? 1 : card.singleShown
+            transform: Translate {
+                y: M3.classic ? 0 : card.titleAt - card.contentTop
+            }
             rightPadding: 4
             role: "bodyMedium"
             color: card.modelInterface.contentColor
@@ -442,7 +584,14 @@ BaseDelegate {
         id: actions
         x: -16
         y: card.actionsY
-        MorphMove on y {}
+        Behavior on y {
+            enabled: card.morphReady && card.actionsMove
+            NumberAnimation {
+                duration: Math.round(360 * M3.motionScale)
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+            }
+        }
         width: card.width + 32
         indent: 56
         replyInset: 16

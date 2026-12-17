@@ -241,7 +241,7 @@ Comment: The shade swipe to dismiss, the magnetic pull of the neighbouring
  NotificationSwipeHelper, MagneticNotificationRowManagerImpl,
  NotificationTargetsHelper and Roundable).
 
-Files: data/notifications/kernora/PhysicsMove.qml
+Files: data/notifications/kernora/PhysicsMove.qml data/notifications/kernora/components/CardSpring.qml
 Copyright: 2025-2026 The Android Open Source Project
            2026 Kernora Developers
 License: Apache-2.0

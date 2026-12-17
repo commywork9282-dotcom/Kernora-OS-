@@ -27,6 +27,19 @@ RowLayout {
     readonly property string remaining: remainingText()
     property string shortTime: ""
 
+    property real leadOpacity: 1
+    property real leadShiftX: 0
+    property real leadShiftY: 0
+    property real partsOpacity: 1
+    property real extrasOpacity: partsOpacity
+    property real bulletOpacity: partsOpacity
+    property real partsShiftX: 0
+    property real partsShiftY: 0
+    readonly property real leadY: titleLabel.y
+    readonly property Item lastPart: partItems.count > 0 ? partItems.itemAt(partItems.count - 1) : null
+    readonly property real partsX: lastPart ? lastPart.x + lastPart.textX : 0
+    readonly property real partsY: lastPart ? lastPart.y : 0
+
     readonly property string leadText: header ? (nameless && parts.length > 0 ? "" : modelInterface.applicationName) : (title || modelInterface.applicationName)
     readonly property var parts: [withApp && title ? modelInterface.applicationName : "", modelInterface.originText, remaining, modelInterface.showWhen ? shortTime : ""].filter(part => part && part.length > 0)
 
@@ -122,15 +135,28 @@ RowLayout {
         maximumLineCount: 1
         visible: text !== ""
         text: topLine.leadText
+        opacity: topLine.leadOpacity
+        transform: Translate {
+            x: topLine.leadShiftX
+            y: topLine.leadShiftY
+        }
     }
 
     Repeater {
+        id: partItems
         model: topLine.parts
 
         Item {
             required property string modelData
             required property int index
+            readonly property bool last: index === topLine.parts.length - 1
+            readonly property real textX: partLabel.x
 
+            opacity: last ? 1 : topLine.extrasOpacity
+            transform: Translate {
+                x: topLine.partsShiftX
+                y: topLine.partsShiftY
+            }
             Layout.alignment: Qt.AlignBaseline
             Layout.fillWidth: true
             Layout.preferredWidth: implicitWidth
@@ -144,6 +170,7 @@ RowLayout {
                 id: bullet
                 x: M3.classic && index === 0 && !topLine.header ? 4 : 3
                 visible: index > 0 || topLine.leadText !== ""
+                opacity: parent.last ? topLine.bulletOpacity : 1
                 role: "bodySmall"
                 color: topLine.modelInterface.headerColor
                 text: "\u2022"
@@ -153,6 +180,7 @@ RowLayout {
                 id: partLabel
                 x: bullet.visible ? bullet.x + bullet.implicitWidth + 4 : 0
                 width: parent.width - x
+                opacity: parent.last ? topLine.partsOpacity : 1
                 role: "bodySmall"
                 color: topLine.modelInterface.headerColor
                 maximumLineCount: 1
@@ -168,6 +196,11 @@ RowLayout {
         Layout.preferredHeight: 14
         baselineOffset: 12.7
         visible: topLine.modelInterface.alertedRecently && topLine.modelInterface.showWhen
+        opacity: topLine.partsOpacity
+        transform: Translate {
+            x: topLine.partsShiftX
+            y: topLine.partsShiftY
+        }
         source: PixelGlyphs.alerted
         isMask: true
         roundToIconSize: false

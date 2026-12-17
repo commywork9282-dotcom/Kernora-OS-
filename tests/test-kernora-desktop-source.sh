@@ -1949,7 +1949,7 @@ grep -Fq 'readonly property real stiffness: 380' "$notif_root/PhysicsMove.qml" \
   && grep -Fq 'readonly property real heightLag: heightMove.value' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'id: disappearAnim' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'z: pinned ? 0.5 : leaving ? 0.25 : (model.isGroup ? (gutsShown ? 2 : 1.5) : 1)' "$notif_root/FullRepresentation.qml" \
-  && grep -Fq 'height: leaving || hiddenHeader ? -list.spacing : (implicitHeight * fold * grow + gap + list.spacing) * unfold - list.spacing' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'height: leaving || hiddenHeader ? -list.spacing : (implicitHeight * fold * grow + gap + list.spacing) * Math.max(0, unfold) - list.spacing' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'yMove.shift(Math.max(0, oldY) - y);' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'Files: data/notifications/kernora/PhysicsMove.qml' "$package_root/debian/copyright" \
   || fail "notifications do not move on Android 17 springs or leave the shade like Android 17"

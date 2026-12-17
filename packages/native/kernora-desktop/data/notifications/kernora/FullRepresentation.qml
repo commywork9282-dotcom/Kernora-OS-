@@ -813,14 +813,11 @@ PlasmaExtras.Representation {
                 }
             }
 
-            NumberAnimation {
+            Components.CardSpring {
                 id: contentShift
                 target: contentLift
                 property: "y"
                 to: 0
-                duration: Math.round(360 * M3.motionScale)
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
             }
 
             KeyNavigation.up: dndButton
@@ -865,11 +862,7 @@ PlasmaExtras.Representation {
             property real gutsGroupGaps: 0
             property real gutsGroupFold: 1
             Behavior on gutsGroupFold {
-                NumberAnimation {
-                    duration: Math.round(360 * M3.motionScale)
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
-                }
+                Components.CardSpring {}
             }
 
             function foldGroup(position, row) {
@@ -1116,14 +1109,11 @@ PlasmaExtras.Representation {
                     id: sectionTranslate
                 }
 
-                NumberAnimation {
+                Components.CardSpring {
                     id: sectionShift
                     target: sectionTranslate
                     property: "y"
                     to: 0
-                    duration: Math.round(360 * M3.motionScale)
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
                 }
 
                 Item {
@@ -1283,14 +1273,11 @@ PlasmaExtras.Representation {
                             }
                         ]
 
-                        NumberAnimation {
+                        Components.CardSpring {
                             id: silentShift
                             target: silentLift
                             property: "y"
                             to: 0
-                            duration: Math.round(360 * M3.motionScale)
-                            easing.type: Easing.BezierSpline
-                            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
                         }
 
                         width: list.width
@@ -1469,7 +1456,7 @@ PlasmaExtras.Representation {
                         return groupChild && list.gutsGroupRow >= 0
                             && historyModel.groupIndex(historyModel.index(index, 0)).row === list.gutsGroupRow;
                     }
-                    readonly property real fold: folded ? list.gutsGroupFold : 1
+                    readonly property real fold: folded ? Math.max(0, list.gutsGroupFold) : 1
                     readonly property bool groupChild: list.grouped(model)
                     readonly property bool hiddenHeader: Boolean(model.isGroup) && index === list.prunedGroupRow
                     readonly property bool groupFolded: groupChild && !model.isGroupExpanded && !headsUpLayout
@@ -1477,11 +1464,7 @@ PlasmaExtras.Representation {
                     property real unfold: overflow ? 0 : 1
                     Behavior on unfold {
                         enabled: fullRep.shown && !fullRep.opening
-                        NumberAnimation {
-                            duration: Math.round(360 * M3.motionScale)
-                            easing.type: Easing.BezierSpline
-                            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
-                        }
+                        Components.CardSpring {}
                     }
                     readonly property bool joinBelow: {
                         list.count;
@@ -1511,7 +1494,7 @@ PlasmaExtras.Representation {
                     property bool rollUp: false
                     property bool leaving: false
                     property real leave: 1
-                    height: leaving || hiddenHeader ? -list.spacing : (implicitHeight * fold * grow + gap + list.spacing) * unfold - list.spacing
+                    height: leaving || hiddenHeader ? -list.spacing : (implicitHeight * fold * grow + gap + list.spacing) * Math.max(0, unfold) - list.spacing
                     visible: (!handoff || Globals.headsUp.handoffLanded) && fold > 0 && unfold > 0 && !hiddenHeader
 
                     HoverHandler {
@@ -1880,14 +1863,11 @@ PlasmaExtras.Representation {
                         property real to: 1
                         PropertyAction { target: delegate; property: "opacity"; value: 1 }
                         ParallelAnimation {
-                            NumberAnimation {
+                            Components.CardSpring {
                                 target: delegate
                                 property: "grow"
                                 from: groupAnim.from
                                 to: groupAnim.to
-                                duration: Math.round(360 * M3.motionScale)
-                                easing.type: Easing.BezierSpline
-                                easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
                             }
                             NumberAnimation {
                                 target: delegate
@@ -1966,10 +1946,16 @@ PlasmaExtras.Representation {
                             easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
                         }
                     }
+                    property real topShown: topPadding
                     topPadding: groupFolded ? 0 : 16
+                    implicitHeight: contentItem.implicitHeight + (M3.classic ? topPadding : topShown) + bottomPadding
+                    Behavior on topShown {
+                        enabled: fullRep.shown && !fullRep.opening
+                        Components.CardSpring {}
+                    }
                     bottomPadding: groupFolded ? (joinBelow ? 5 : 14) : joinBelow && !M3.classic ? 15 : 16
                     Behavior on topPadding {
-                        enabled: fullRep.shown && !fullRep.opening
+                        enabled: M3.classic && fullRep.shown && !fullRep.opening
                         NumberAnimation {
                             duration: Math.round(360 * M3.motionScale)
                             easing.type: Easing.BezierSpline
@@ -1978,11 +1964,7 @@ PlasmaExtras.Representation {
                     }
                     Behavior on bottomPadding {
                         enabled: fullRep.shown && !fullRep.opening
-                        NumberAnimation {
-                            duration: Math.round(360 * M3.motionScale)
-                            easing.type: Easing.BezierSpline
-                            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
-                        }
+                        Components.CardSpring {}
                     }
                     leftPadding: 16
                     rightPadding: 16
@@ -2018,7 +2000,7 @@ PlasmaExtras.Representation {
                                 x: delegate.leftPadding
                                 y: -overlapClip.y
                                 width: delegate.availableWidth
-                                height: delegate.leaving ? implicitHeight : delegate.availableHeight
+                                height: delegate.leaving ? implicitHeight : Math.max(0, delegate.availableHeight)
 
                                 opacity: delegate.contentAppear * delegate.unfold * delegate.swipeFade * (1 - Math.min(1, delegate.clearProgress * (delegate.width + 4) / Math.max(1, delegate.width) / 0.6))
 
@@ -2176,11 +2158,7 @@ PlasmaExtras.Representation {
 
                                         Behavior on implicitHeight {
                                             enabled: groupHeader.morphReady
-                                            NumberAnimation {
-                                                duration: Math.round(360 * M3.motionScale)
-                                                easing.type: Easing.BezierSpline
-                                                easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
-                                            }
+                                            Components.CardSpring {}
                                         }
 
                                         Timer {
@@ -2199,11 +2177,7 @@ PlasmaExtras.Representation {
                                             y: delegate.groupOpen ? 20 - height / 2 : M3.classic ? 2 : 0
                                             Behavior on y {
                                                 enabled: groupHeader.morphReady
-                                                NumberAnimation {
-                                                    duration: Math.round(360 * M3.motionScale)
-                                                    easing.type: Easing.BezierSpline
-                                                    easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
-                                                }
+                                                Components.CardSpring {}
                                             }
                                             width: parent.width - 56 - (groupExpand.visible ? groupExpand.width + 18 : 0)
                                             header: true
@@ -2216,11 +2190,7 @@ PlasmaExtras.Representation {
                                             y: delegate.groupOpen ? 20 - height / 2 : 0
                                             Behavior on y {
                                                 enabled: groupHeader.morphReady
-                                                NumberAnimation {
-                                                    duration: Math.round(360 * M3.motionScale)
-                                                    easing.type: Easing.BezierSpline
-                                                    easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
-                                                }
+                                                Components.CardSpring {}
                                             }
                                             number: delegate.groupCount
                                             expanded: delegate.groupOpen
@@ -2291,6 +2261,7 @@ PlasmaExtras.Representation {
                                         expanded: !delegate.groupChild && delegate.position === 0 && !delegate.headsUpLayout
                                         showIcon: delegate.headsUpLayout || !delegate.groupChild
                                         single: delegate.groupFolded
+                                        contentTop: delegate.topPadding
                                     }
                                 }
                             }
