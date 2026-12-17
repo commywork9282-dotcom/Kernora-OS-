@@ -184,7 +184,7 @@ Item {
 
                 MText {
                     Layout.fillWidth: true
-                    role: "headlineSmall"
+                    role: "brandHeadlineSmall"
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
                     text: i18n("Reset all tiles?")
@@ -192,7 +192,7 @@ Item {
                 MText {
                     Layout.fillWidth: true
                     Layout.topMargin: 16
-                    role: "bodyMedium"
+                    role: "plainBodyMedium"
                     color: M3.surfaceVariantContent
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap

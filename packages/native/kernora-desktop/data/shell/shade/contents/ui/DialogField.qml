@@ -45,7 +45,7 @@ Item {
             anchors.rightMargin: 16
             verticalAlignment: TextInput.AlignVCenter
             clip: true
-            font: M3.bodyLarge
+            font: M3.brandBodyLarge
             color: M3.surfaceContent
             selectionColor: M3.primary
             selectedTextColor: M3.primaryContent
@@ -76,7 +76,7 @@ Item {
         MText {
             id: caption
             anchors.horizontalCenter: parent.horizontalCenter
-            role: parent.raised ? "bodySmall" : "bodyLarge"
+            role: parent.raised ? "brandBodySmall" : "brandBodyLarge"
             color: input.activeFocus ? M3.primary : M3.surfaceVariantContent
             text: field.label
         }

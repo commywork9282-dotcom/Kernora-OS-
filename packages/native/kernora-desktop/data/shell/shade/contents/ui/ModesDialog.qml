@@ -64,13 +64,13 @@ DialogPage {
 
                 MText {
                     width: parent.width
-                    role: "labelLarge"
+                    role: "plainLabelLarge"
                     color: mode.content
                     text: i18n("Do Not Disturb")
                 }
                 MText {
                     width: parent.width
-                    role: "bodyMedium"
+                    role: "plainBodyMedium"
                     color: mode.content
                     text: mode.on ? i18nc("state of a mode", "On") : i18nc("state of a mode", "Off")
                 }

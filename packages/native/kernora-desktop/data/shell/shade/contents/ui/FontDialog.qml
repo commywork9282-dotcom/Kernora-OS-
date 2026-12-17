@@ -13,16 +13,22 @@ DialogPage {
     required property QtObject backend
     signal requestClose()
 
-    readonly property var sizes: [9.5, 10.5, 12, 13.5, 15]
     readonly property real size: {
         const value = parseFloat(String(entry.value).split(",")[1]);
         return isNaN(value) ? 10.5 : value;
     }
-    readonly property int step: sizes.reduce((best, value, index) => Math.abs(value - size) < Math.abs(sizes[best] - size) ? index : best, 0)
+    readonly property int step: {
+        const scale = size / 10.5;
+        const next = M3.fontScales.findIndex((value, index) => index > 0 && scale < (M3.fontScales[index - 1] + value) / 2);
+        return next < 0 ? M3.fontScales.length - 1 : next - 1;
+    }
+    property bool waiting: false
 
-    title: i18n("Font size")
+    title: i18nc("@title", "Font Size")
+    titleScale: M3.fontScales[slider.value]
     bodyMargin: 24
-    bodyGap: 24
+    footGap: 32
+    confirmEnabled: !waiting
 
     function description(size: real, weight: int): string {
         const family = String(entry.value).split(",")[0] || "Google Sans Flex";
@@ -30,17 +36,20 @@ DialogPage {
     }
 
     function apply(index: int): void {
-        const size = sizes[Math.max(0, Math.min(sizes.length - 1, index))];
+        const size = Math.round(105 * M3.fontScales[index]) / 10;
         if (size === page.size) {
+            waiting = false;
             return;
         }
         Config.write("kdeglobals", "General", "font", description(size, 400), true);
         Config.write("kdeglobals", "General", "menuFont", description(size, 400), true);
-        Config.write("kdeglobals", "General", "toolBarFont", description(size - 1.5, 400), true);
-        Config.write("kdeglobals", "General", "smallestReadableFont", description(size - 1.5, 400), true);
+        Config.write("kdeglobals", "General", "toolBarFont", description(Math.round(size * 60 / 7) / 10, 400), true);
+        Config.write("kdeglobals", "General", "smallestReadableFont", description(Math.round(size * 60 / 7) / 10, 400), true);
         Config.write("kdeglobals", "WM", "activeFont", description(size, 500), true);
-        DBus.emitSignal("session", "/KGlobalSettings", "org.kde.KGlobalSettings", "notifyChange",
-                        [{ type: "i", value: 1 }, { type: "i", value: 0 }]);
+        DBus.emitSignal("session", "/KDEPlatformTheme", "org.kde.KDEPlatformTheme", "refreshFonts", []);
+        DBus.call("session", "org.kde.KWin", "/KWin", "org.kde.KWin", "reconfigure", [], null);
+        settle.changed = Date.now();
+        waiting = false;
     }
 
     ConfigEntry {
@@ -54,42 +63,33 @@ DialogPage {
     Timer {
         id: settle
         property int wanted: 0
-        interval: 400
+        property real changed: 0
         onTriggered: page.apply(wanted)
     }
 
-    Row {
-        width: parent.width
-        spacing: 8
+    onStepChanged: {
+        if (!waiting && !slider.pressed) {
+            slider.value = step;
+        }
+    }
 
-        MIconButton {
-            anchors.verticalCenter: parent.verticalCenter
-            icon: "list-remove"
-            text: i18n("Make smaller")
-            enabled: page.step > 0
-            onClicked: page.apply(page.step - 1)
-        }
-        MSlider {
-            width: parent.width - 2 * 48
-            anchors.verticalCenter: parent.verticalCenter
-            trackHeight: 16
-            text: i18n("Font size")
-            from: 0
-            to: page.sizes.length - 1
-            stepSize: 1
-            value: page.step
-            formatValue: value => Math.round(100 * page.sizes[Math.round(value)] / 10.5) + "%"
-            onMoved: value => {
-                settle.wanted = Math.round(value);
-                settle.restart();
+    DialogSteps {
+        id: slider
+        width: parent.width
+        text: i18n("Font size")
+        lessText: i18n("Make smaller")
+        moreText: i18n("Make larger")
+        last: M3.fontScales.length - 1
+        describe: step => i18nc("font size", "%1%", Math.round(100 * M3.fontScales[step]))
+        Component.onCompleted: value = page.step
+        onFinished: (step, byButton) => {
+            if (step === page.step && !page.waiting) {
+                return;
             }
-        }
-        MIconButton {
-            anchors.verticalCenter: parent.verticalCenter
-            icon: "list-add"
-            text: i18n("Make larger")
-            enabled: page.step < page.sizes.length - 1
-            onClicked: page.apply(page.step + 1)
+            page.waiting = true;
+            settle.wanted = step;
+            settle.interval = (byButton ? 300 : 100) + (Date.now() - settle.changed < 800 ? 800 : 0);
+            settle.restart();
         }
     }
 }

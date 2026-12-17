@@ -105,6 +105,34 @@ FOOTER = """
     function px(value) {
         return Math.round(value * tokens.scale)
     }
+
+    function scaled(value, factor) {
+        if (tokens.classic || factor <= 1.03)
+            return value * factor
+        let below = 1
+        let low = tokens.scaleFrom
+        for (const [above, high] of tokens.scaleTo) {
+            if (factor <= above || above === tokens.scaleTo[tokens.scaleTo.length - 1][0]) {
+                const part = Math.min(1, (factor - below) / (above - below))
+                const at = row => {
+                    const from = tokens.scaleFrom
+                    if (value <= from[0])
+                        return value * row[0] / from[0]
+                    if (value >= from[from.length - 1])
+                        return value
+                    const next = from.findIndex(entry => entry >= value)
+                    return row[next - 1] + (row[next] - row[next - 1]) * (value - from[next - 1]) / (from[next] - from[next - 1])
+                }
+                return at(low) + (at(high) - at(low)) * part
+            }
+            below = above
+            low = high
+        }
+    }
+
+    function sp(value) {
+        return tokens.scaled(value, tokens.scale)
+    }
 }
 """
 
@@ -324,11 +352,27 @@ def type_lines() -> list[str]:
     )
     lines.append("")
     lines.append("    // The type scale is in density independent pixels. It follows the")
-    lines.append("    // user's font size: gridUnit is the height of one line of the desktop")
-    lines.append("    // font, 18 pixels at the default size Material's scale assumes.")
+    lines.append("    // size of the desktop font and lands on Android's own steps. In the")
+    lines.append("    // shell only Plasma's own theme tells when that font changes.")
     lines.append(
-        "    readonly property real scale: tokens.scaleOverride > 0 ? tokens.scaleOverride : Kirigami.Units.gridUnit / 18"
+        "    property QtObject shellFont: Qt.application.name === \"plasmashell\" ? Qt.createQmlObject("
+        "\"import QtQuick; import org.kde.plasma.core as PlasmaCore;"
+        " QtObject { readonly property real points: PlasmaCore.Theme.defaultFont.pointSize }\", tokens) : null"
     )
+    lines.append(
+        "    readonly property real scale: {"
+        " if (tokens.scaleOverride > 0) return tokens.scaleOverride;"
+        f" const points = (tokens.shellFont ? tokens.shellFont.points : Kirigami.Theme.defaultFont.pointSize) / {design.KDE_FONT_POINT_SIZE};"
+        " if (tokens.classic || !(points > 0)) return Kirigami.Units.gridUnit / 18;"
+        " for (const step of tokens.fontScales) { if (Math.abs(points - step) < 0.012 * step) return step; }"
+        " return points; }"
+    )
+    lines.append("    // Android's font scales and what they make of every text size: large text")
+    lines.append("    // grows less than small text does.")
+    lines.append(f"    readonly property var fontScales: [{', '.join(str(v) for v in design.FONT_SCALES)}]")
+    lines.append(f"    readonly property var scaleFrom: [{', '.join(str(v) for v in design.FONT_SCALE_FROM)}]")
+    rows = ", ".join(f"[{k}, [{', '.join(str(v) for v in row)}]]" for k, row in design.FONT_SCALE_TO.items())
+    lines.append(f"    readonly property var scaleTo: [{rows}]")
     lines.append("")
     def pick(style: str, index: int, source=design.type_style) -> str:
         values = [source(style, g)[index] for g in design.GENERATIONS]
@@ -338,7 +382,7 @@ def type_lines() -> list[str]:
     for style in design.TYPE_SCALE:
         lines.append(
             f"    readonly property font {style}: Qt.font({{"
-            f" family: tokens.typeface, pixelSize: Math.round({pick(style, 0)} * tokens.scale),"
+            f" family: tokens.typeface, pixelSize: Math.round(tokens.sp({pick(style, 0)})),"
             f" weight: {pick(style, 2)}, letterSpacing: {pick(style, 3)},"
             f" variableAxes: {{ \"opsz\": {pick(style, 0)} }} }})"
         )
@@ -346,24 +390,36 @@ def type_lines() -> list[str]:
         emphasized = design.emphasized_type_style
         lines.append(
             f"    readonly property font {style}Emphasized: Qt.font({{"
-            f" family: tokens.typeface, pixelSize: Math.round({pick(style, 0, emphasized)} * tokens.scale),"
+            f" family: tokens.typeface, pixelSize: Math.round(tokens.sp({pick(style, 0, emphasized)})),"
             f" weight: {pick(style, 2, emphasized)}, letterSpacing: {pick(style, 3, emphasized)},"
             f" variableAxes: {{ \"opsz\": {pick(style, 0, emphasized)}, \"ROND\": 100 }} }})"
         )
+    lines.append("    // The system windows: Android sets their titles in the brand face and the rest in")
+    lines.append("    // the plain one, both Google Sans at a fixed optical size.")
+    for face, optical in design.SYSTEM_OPTICAL_SIZE.items():
+        for style in design.TYPE_SCALE:
+            name = face + style[0].upper() + style[1:]
+            lines.append(
+                f"    readonly property font {name}: tokens.classic ? tokens.{style} : Qt.font({{"
+                f" family: \"{design.SYSTEM_TYPEFACE}\", pixelSize: Math.round(tokens.sp({pick(style, 0)})),"
+                f" weight: {pick(style, 2)}, letterSpacing: {pick(style, 3)},"
+                f" variableAxes: {{ \"opsz\": {optical} }} }})"
+            )
+            lines.append(f"    readonly property int {name}LineHeight: tokens.{style}LineHeight")
     lines.append("    // Button labels: Material 3's label style; capitals spaced out in the older")
     lines.append("    // generations.")
     lines.append(
         "    readonly property font button: Qt.font({ family: tokens.typeface,"
-        " pixelSize: Math.round(14 * tokens.scale), weight: 500, letterSpacing: tokens.buttonTracking,"
+        " pixelSize: Math.round(tokens.sp(14)), weight: 500, letterSpacing: tokens.buttonTracking,"
         " capitalization: tokens.buttonUppercase ? Font.AllUppercase : Font.MixedCase,"
         " variableAxes: { \"opsz\": 14 } })"
     )
-    lines.append("    readonly property int buttonLineHeight: Math.round(20 * tokens.scale)")
+    lines.append("    readonly property int buttonLineHeight: Math.round(20 * tokens.sp(14) / 14)")
     lines.append("")
     for style in design.TYPE_SCALE:
         for prop in (style + "LineHeight", style + "EmphasizedLineHeight"):
             lines.append(
-                f"    readonly property int {prop}: Math.round({pick(style, 1)} * tokens.scale)"
+                f"    readonly property int {prop}: Math.round({pick(style, 1)} * tokens.sp({pick(style, 0)}) / {pick(style, 0)})"
             )
     return lines
 

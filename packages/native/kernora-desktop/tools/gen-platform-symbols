@@ -36,7 +36,13 @@ def convert(source: pathlib.Path) -> str:
     side = max(width, height)
     box = " ".join(compact(value) for value in ((width - side) / 2, (height - side) / 2, side, side))
     paths = []
+    whole = f"M0,0h{compact(width)}v{compact(height)}h-{compact(width)}z"
+    nodes = []
     for node in vector:
+        plain = node.tag == "group" and not node.attrib
+        nodes.extend(child for child in (node if plain else [node])
+                     if child.tag != "clip-path" or child.get(ANDROID + "pathData") != whole)
+    for node in nodes:
         if node.tag != "path" or node.get(ANDROID + "strokeColor"):
             raise SystemExit(f"{source.name}: only plain filled paths are supported")
         data = " ".join(node.get(ANDROID + "pathData").split())

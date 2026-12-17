@@ -29,7 +29,7 @@ Item {
     property int startPadding: 20
     property int endPadding: 24
     property int textEnd: 37
-    property string titleRole: "bodyMedium"
+    property string titleRole: "brandBodyMedium"
 
     signal clicked()
     signal actionClicked()
@@ -101,7 +101,7 @@ Item {
 
         MText {
             width: parent.width
-            height: row.titleRole === "bodyLarge" ? 24 : 21
+            height: implicitHeight + (row.titleRole === "brandBodyLarge" ? 0 : 1)
             role: row.titleRole
             text: row.title
             color: row.content
@@ -110,7 +110,7 @@ Item {
             width: parent.width
             height: implicitHeight + 1
             visible: text.length > 0
-            role: "bodyMedium"
+            role: "brandBodyMedium"
             text: row.subtitle
             color: row.supporting
             wrapMode: row.lines > 1 ? Text.Wrap : Text.NoWrap

@@ -17,7 +17,7 @@ Item {
     readonly property color content: filled ? M3.primaryContent : M3.surfaceContent
 
     implicitWidth: Math.max(48, label.implicitWidth + 32)
-    implicitHeight: 48
+    implicitHeight: Math.max(48, label.implicitHeight + 28)
     opacity: enabled ? 1 : 0.3
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
@@ -29,10 +29,10 @@ Item {
 
     Rectangle {
         id: shape
-        y: 6
+        anchors.verticalCenter: parent.verticalCenter
         width: parent.width
-        height: 36
-        radius: 18
+        height: label.implicitHeight + 16
+        radius: height / 2
         color: button.filled ? M3.primary : "transparent"
         border.width: button.filled ? 0 : 1
         border.color: M3.primary
@@ -40,7 +40,7 @@ Item {
         MText {
             id: label
             anchors.centerIn: parent
-            role: "labelLarge"
+            role: "plainLabelLarge"
             text: button.text
             color: button.content
         }

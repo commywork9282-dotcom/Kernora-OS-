@@ -178,7 +178,7 @@ Item {
                 MText {
                     id: removeLabel
                     anchors.centerIn: parent
-                    role: "labelLarge"
+                    role: "plainLabelLarge"
                     color: bar.canRemove ? M3.primaryContent : M3.withAlpha(M3.surfaceContent, 0.38)
                     text: i18n("Remove")
                     Behavior on color {
@@ -236,7 +236,7 @@ Item {
                     : bar.placing ? i18n("Tap to position tile") : i18n("Select tiles to rearrange and resize")
 
                 width: parent.width
-                role: "bodyMedium"
+                role: "plainBodyMedium"
                 color: M3.surfaceContent
                 wrapMode: Text.Wrap
                 Component.onCompleted: text = wanted

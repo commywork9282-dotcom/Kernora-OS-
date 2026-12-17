@@ -48,13 +48,12 @@ SettingsPage {
     }
 
     function notifyChange(): void {
-        DBus.emitSignal("session", "/KGlobalSettings", "org.kde.KGlobalSettings", "notifyChange",
-                        [{ type: "i", value: 1 }, { type: "i", value: 0 }]);
+        DBus.emitSignal("session", "/KDEPlatformTheme", "org.kde.KDEPlatformTheme", "refreshFonts", []);
         DBus.call("session", "org.kde.KWin", "/KWin", "org.kde.KWin", "reconfigure", [], null);
     }
 
     function setInterface(family: string, size: real): void {
-        const small = size - 1.5;
+        const small = Math.round(size * 60 / 7) / 10;
         Config.write("kdeglobals", "General", "font", fontString(family, size, 400), true);
         Config.write("kdeglobals", "General", "menuFont", fontString(family, size, 400), true);
         Config.write("kdeglobals", "General", "toolBarFont", fontString(family, small, 400), true);
@@ -125,7 +124,7 @@ SettingsPage {
             title: i18n("Size")
             icon: "format-font-size-more"
             iconStyle: "plain"
-            options: [9, 9.5, 10, 10.5, 11, 12, 13.5, 15].map(s => ({ value: s, label: i18n("%1 pt", s) }))
+            options: [8.9, 9.5, 10, 10.5, 11, 12.1, 13.7, 15.8, 18.9, 21].map(s => ({ value: s, label: i18n("%1 pt", s) }))
             currentValue: page.size
             onSelected: value => page.setInterface(page.family, value)
         }

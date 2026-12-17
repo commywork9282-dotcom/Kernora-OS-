@@ -110,7 +110,7 @@ FocusScope {
         y: page.topInset + 80
         width: parent.width - 48
         role: "headlineLargeEmphasized"
-        lineHeight: M3.px(44)
+        lineHeight: Math.round(M3.sp(32) * 44 / 32)
         wrapMode: Text.Wrap
         maximumLineCount: 3
         text: i18n("Share Wi‑Fi")
@@ -161,7 +161,7 @@ FocusScope {
                 wrapMode: TextEdit.Wrap
                 textFormat: TextEdit.PlainText
                 font.family: "monospace"
-                font.pixelSize: M3.px(14)
+                font.pixelSize: Math.round(M3.sp(14))
                 color: M3.surfaceVariantContent
                 selectionColor: M3.primary
                 selectedTextColor: M3.primaryContent

@@ -343,7 +343,6 @@ ICONS: list[tuple[str, bool, str, list[str]]] = [
     ("backlight_high", False, "status", ["kernora-tile-backlight"]),
     ("backlight_high", True, "status", ["kernora-tile-backlight-on"]),
     ("lock", False, "status", ["kernora-tile-lock"]),
-    ("keyboard", True, "status", ["kernora-tile-keyboard"]),
     ("info", True, "status", ["kernora-shade-info"]),
     ("settings", True, "status", ["kernora-shade-settings"]),
     ("cast_connected", True, "status", ["kernora-tile-cast-on"]),
@@ -362,7 +361,7 @@ ICONS: list[tuple[str, bool, str, list[str]]] = [
     ("videocam", True, "status", ["kernora-bar-camera"]),
     ("screen_record", False, "actions", ["kernora-screen-capture"]),
     ("brightness_7", False, "status", ["kernora-brightness"]),
-    ("kernora_tiles_edit", False, "actions", ["kernora-tiles-edit"]),
+    ("dashboard_2_edit", True, "actions", ["kernora-tiles-edit"]),
     ("signal_wifi_4_bar", False, "status", ["kernora-bar-wifi-4"]),
     ("network_wifi_3_bar", False, "status", ["kernora-bar-wifi-3"]),
     ("network_wifi_2_bar", False, "status", ["kernora-bar-wifi-2"]),
@@ -583,6 +582,7 @@ PLATFORM: list[tuple[str, str, list[str]]] = [
     ("ic_add", "actions", ["kernora-platform-add"]),
     ("ic_remove", "actions", ["kernora-platform-remove"]),
     ("ic_info_outline", "status", ["kernora-platform-info"]),
+    ("ic_keyboard", "status", ["kernora-tile-keyboard"]),
     ("ic_friction_lock_closed", "status", ["kernora-platform-lock"]),
     ("stat_sys_ethernet_fully", "devices", ["kernora-platform-ethernet"]),
     ("ic_bt_headphones_a2dp", "devices", ["kernora-platform-headphones"]),
@@ -626,7 +626,7 @@ def contexts() -> list[str]:
     return sorted(seen)
 
 
-OWN = {"kernora_quick_share", "kernora_tiles_edit"}
+OWN = {"kernora_quick_share"}
 
 
 def credit(symbol: str) -> str:

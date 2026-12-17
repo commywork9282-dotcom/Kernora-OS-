@@ -106,12 +106,14 @@ License: Apache-2.0
 Comment: Icons of the Android dialogs, converted from the AOSP framework,
  SettingsLib and SystemUI vector drawables by tools/gen-platform-symbols.
 
-Files: data/shell/shade/contents/ui/DialogProgress.qml data/shell/shade/contents/ui/DialogSwitch.qml
+Files: data/shell/shade/contents/ui/DialogProgress.qml data/shell/shade/contents/ui/DialogSteps.qml
+ data/shell/shade/contents/ui/DialogSwitch.qml
 Copyright: 2015-2025 The Android Open Source Project
            2026 Kernora Developers
 License: Apache-2.0
-Comment: The sizes, colours and curves of the switch and of the progress line
- are ported from the AOSP framework and SettingsLib drawables.
+Comment: The sizes, colours and curves of the switch, of the progress line and
+ of the font size slider are ported from AOSP framework, SettingsLib and
+ SystemUI drawables and layouts.
 
 Files: data/shell/m3/QsSymbols.js
 Copyright: 2024 The Android Open Source Project

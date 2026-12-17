@@ -128,6 +128,7 @@ SettingsPage {
         key: "font"
         defaultValue: "Google Sans Flex,10.5,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
     }
+    readonly property var fontScales: [0.85, 1, 1.15, 1.3, 1.5, 1.8, 2]
     readonly property real fontSize: {
         const size = parseFloat(String(fontEntry.value).split(",")[1]);
         return isNaN(size) ? 10.5 : size;
@@ -138,14 +139,13 @@ SettingsPage {
         return family + "," + size + ",-1,5," + weight + ",0,0,0,0,0,0,0,0,0,0,1";
     }
     function setFontSize(size: real): void {
-        const small = size - 1.5;
+        const small = Math.round(size * 60 / 7) / 10;
         Config.write("kdeglobals", "General", "font", fontString(size, 400), true);
         Config.write("kdeglobals", "General", "menuFont", fontString(size, 400), true);
         Config.write("kdeglobals", "General", "toolBarFont", fontString(small, 400), true);
         Config.write("kdeglobals", "General", "smallestReadableFont", fontString(small, 400), true);
         Config.write("kdeglobals", "WM", "activeFont", fontString(size, 500), true);
-        DBus.emitSignal("session", "/KGlobalSettings", "org.kde.KGlobalSettings", "notifyChange",
-                        [{ type: "i", value: 1 }, { type: "i", value: 0 }]);
+        DBus.emitSignal("session", "/KDEPlatformTheme", "org.kde.KDEPlatformTheme", "refreshFonts", []);
         reconfigureKWin();
     }
 
@@ -200,14 +200,9 @@ SettingsPage {
             title: i18n("Text size")
             icon: "preferences-desktop-font"
             iconStyle: "plain"
-            options: [
-                { value: 9.5, label: i18n("Small") },
-                { value: 10.5, label: i18n("Default") },
-                { value: 12, label: i18n("Large") },
-                { value: 13.5, label: i18n("Larger") }
-            ]
-            currentValue: page.fontSize
-            onSelected: value => page.setFontSize(value)
+            options: page.fontScales.map(scale => ({ value: scale, label: i18n("%1%", Math.round(100 * scale)) }))
+            currentValue: page.fontScales.reduce((best, scale) => Math.abs(scale - page.fontSize / 10.5) < Math.abs(best - page.fontSize / 10.5) ? scale : best)
+            onSelected: scale => page.setFontSize(Math.round(105 * scale) / 10)
         }
         ChoiceItem {
             title: i18n("Animations")

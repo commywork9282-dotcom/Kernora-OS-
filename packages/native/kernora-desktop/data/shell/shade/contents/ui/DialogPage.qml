@@ -22,6 +22,7 @@ FocusScope {
     property real subtitleShift: 0
     property real footGap: 8
     property real titleHeight: 35
+    property real titleScale: 0
     property string confirmText: i18n("Done")
     property string neutralText: ""
     property string secondText: ""
@@ -49,7 +50,7 @@ FocusScope {
     }
 
     readonly property real head: header.height
-    readonly property real foot: footGap + 48 + 18
+    readonly property real foot: footGap + confirm.height + 18
     readonly property real natural: head + Math.max(column.implicitHeight, bodyMinimum) + foot
 
     implicitHeight: Math.min(natural, limit)
@@ -64,8 +65,10 @@ FocusScope {
         MText {
             x: 24
             width: parent.width - 48
-            height: implicitHeight - 32 + page.titleHeight
-            role: "headlineSmall"
+            height: implicitHeight * page.titleHeight / 32
+            role: "brandHeadlineSmall"
+            size: page.titleScale > 0 ? Math.round(M3.scaled(24, page.titleScale)) : 0
+            lineHeight: page.titleScale > 0 ? Math.round(M3.scaled(24, page.titleScale) * 4 / 3) : M3.brandHeadlineSmallLineHeight
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             maximumLineCount: 2
@@ -82,7 +85,7 @@ FocusScope {
             width: parent.width - 48
             height: implicitHeight + 1
             visible: text.length > 0
-            role: "bodyMedium"
+            role: "brandBodyMedium"
             color: page.subtitleColor
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
@@ -131,7 +134,7 @@ FocusScope {
     Row {
         anchors.left: parent.left
         anchors.leftMargin: 24
-        y: page.height - 18 - 48
+        y: page.height - 18 - height
         spacing: 8
 
         DialogButton {
@@ -146,9 +149,10 @@ FocusScope {
         }
     }
     DialogButton {
+        id: confirm
         anchors.right: parent.right
         anchors.rightMargin: 24
-        y: page.height - 18 - 48
+        y: page.height - 18 - height
         filled: true
         text: page.confirmText
         enabled: page.confirmEnabled

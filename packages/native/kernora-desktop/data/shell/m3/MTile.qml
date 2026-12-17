@@ -154,7 +154,7 @@ Item {
             MText {
                 id: classicTitle
                 width: Math.min(implicitWidth, classicLabel.room - (classicLabel.arrowFits ? 16 : 0))
-                role: "labelMedium"
+                role: "plainLabelMedium"
                 text: root.title
                 color: M3.surfaceContent
                 horizontalAlignment: Text.AlignHCenter
@@ -283,7 +283,7 @@ Item {
             }
             Ticker {
                 width: parent.width
-                role: "labelMedium"
+                role: "plainLabelMedium"
                 text: root.supportingText
                 visible: text.length > 0 && !root.editLook
             }

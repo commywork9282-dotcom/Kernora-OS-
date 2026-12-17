@@ -86,7 +86,7 @@ DialogPage {
     DialogRow {
         width: parent.width
         implicitHeight: 68
-        titleRole: "bodyLarge"
+        titleRole: "brandBodyLarge"
         title: i18n("Use Bluetooth")
         clickable: false
 
@@ -164,7 +164,7 @@ DialogPage {
         DialogRow {
             width: parent.width
             implicitHeight: 68
-            titleRole: "bodyLarge"
+            titleRole: "brandBodyLarge"
             title: i18n("Automatically turn on tomorrow")
             clickable: false
 
@@ -198,7 +198,7 @@ DialogPage {
         MText {
             x: 20
             width: parent.width - 44
-            role: "bodyMedium"
+            role: "brandBodyMedium"
             wrapMode: Text.Wrap
             maximumLineCount: 4
             text: page.backend.btAutoOn ? i18n("Bluetooth will turn on tomorrow morning") : i18n("Features like Quick Share use Bluetooth")

@@ -688,6 +688,7 @@ Rectangle {
         const colour = String(config.colour || "");
         M3.colourOverride = /^[a-z]+(-[a-z]+)*$/.test(colour) ? colour : "";
         M3.darkOverride = config.mode !== "light";
+        M3.scaleOverride = 1;
         M3.reloadGeneration();
         revealSpring.jumpTo(0);
         bouncer.focusInput();

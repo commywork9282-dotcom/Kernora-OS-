@@ -443,6 +443,10 @@ msgstr "Коррекция цвета"
 msgid "Font size"
 msgstr "Размер шрифта"
 
+msgctxt "@title"
+msgid "Font Size"
+msgstr "Размер шрифта"
+
 msgid "Notes"
 msgstr "Заметки"
 

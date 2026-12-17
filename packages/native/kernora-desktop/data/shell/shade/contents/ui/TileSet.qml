@@ -432,6 +432,7 @@ Item {
             id: fontItem
             symbol: "font"
             toggleable: false
+            checked: set.dialogs
             icon: "kernora-tile-fontsize"
             title: i18n("Font size")
             onToggled: set.dialogs ? set.detailRequested("font", fontItem) : set.openSettings("kcm_fonts")

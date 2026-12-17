@@ -9,8 +9,16 @@ Text {
     id: root
 
     property string role: "bodyMedium"
+    property real size: 0
+    property real tracking: 0
 
-    font: M3[role]
+    font: size > 0 || tracking !== 0 ? Qt.font({
+        family: M3[role].family,
+        weight: M3[role].weight,
+        pixelSize: size > 0 ? size : M3[role].pixelSize,
+        letterSpacing: tracking !== 0 ? tracking : M3[role].letterSpacing,
+        variableAxes: M3[role].variableAxes
+    }) : M3[role]
     lineHeight: M3[role + "LineHeight"]
     lineHeightMode: Text.FixedHeight
     color: M3.surfaceContent

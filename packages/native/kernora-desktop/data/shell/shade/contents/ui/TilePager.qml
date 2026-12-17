@@ -21,18 +21,20 @@ Item {
     property int page: 0
 
     readonly property real cell: (width - inset * 2 - gap * 3) / 4
+    readonly property int wide: M3.scale >= 1.8 ? 4 : 2
     readonly property real pitch: tileHeight + gap
     readonly property var placed: {
         const result = [];
         let row = 0;
         let column = 0;
         for (const entry of entries) {
-            if (column + entry.span > 4) {
+            const span = entry.span > 1 ? pager.wide : 1;
+            if (column + span > 4) {
                 ++row;
                 column = 0;
             }
-            result.push({ id: entry.id, span: entry.span, row: row, column: column });
-            column += entry.span;
+            result.push({ id: entry.id, span: span, row: row, column: column });
+            column += span;
         }
         return result;
     }

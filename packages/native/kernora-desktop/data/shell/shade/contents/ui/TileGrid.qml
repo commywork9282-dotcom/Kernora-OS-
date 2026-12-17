@@ -61,6 +61,7 @@ Item {
     readonly property real inset: 10
     readonly property real editTop: 26
     readonly property real cell: (flow.width - gap * 3) / 4
+    readonly property real wide: M3.scale >= 1.8 && !M3.classic ? cell * 4 + gap * 3 : cell * 2 + gap
     readonly property real tileHeight: M3.classic ? 100 : 72
     readonly property real offerHeight: M3.classic ? 56 : tileHeight
     readonly property var shown: {
@@ -406,7 +407,7 @@ Item {
             readonly property int visualIndex: DelegateModel.itemsIndex
             readonly property bool chosen: grid.editing && grid.selected === tileId
             readonly property bool greyed: grid.editing && grid.placing && !chosen
-            readonly property real spanWidth: M3.classic || span === 1 ? grid.cell : grid.cell * 2 + grid.gap
+            readonly property real spanWidth: M3.classic || span === 1 ? grid.cell : grid.wide
             property real stretch: -1
             property bool outside: false
             property bool settled: false
@@ -703,7 +704,7 @@ Item {
                         }
                         moved = true;
                         const small = grid.cell;
-                        const large = grid.cell * 2 + grid.gap;
+                        const large = grid.wide;
                         slot.stretch = Math.max(small, Math.min(large, startWidth + shift));
                         grid.setSpan(slot.tileId, slot.stretch > (small + large) / 2 ? 2 : 1);
                     }
@@ -906,7 +907,7 @@ Item {
                                             wrapMode: Text.Wrap
                                             maximumLineCount: 2
                                             elide: Text.ElideRight
-                                            role: "labelMedium"
+                                            role: "plainLabelMedium"
                                             color: M3.surfaceContent
                                             text: grid.names[offer.modelData] || offer.modelData
                                         }
@@ -963,7 +964,7 @@ Item {
                     MText {
                         id: resetLabel
                         anchors.centerIn: parent
-                        role: "labelLarge"
+                        role: "plainLabelLarge"
                         color: M3.primaryContent
                         text: i18n("Reset")
                     }

@@ -11,7 +11,6 @@ import org.kernora.m3
 QtObject {
     id: setup
 
-    property real baseScale: 0
     property real points: 10.5
     property bool reduceMotion: false
 
@@ -25,7 +24,7 @@ QtObject {
         const size = Number(chosen.fontSize);
         setup.points = size > 10.5 ? size : 10.5;
         setup.reduceMotion = chosen.reduceMotion === true;
-        M3.scaleOverride = setup.points > 10.5 ? setup.baseScale * setup.points / 10.5 : 0;
+        M3.scaleOverride = setup.points / 10.5;
         M3.motionOverride = setup.reduceMotion ? 0 : -1;
     }
 
@@ -36,8 +35,5 @@ QtObject {
         }
     }
 
-    Component.onCompleted: {
-        setup.baseScale = M3.scale;
-        setup.read();
-    }
+    Component.onCompleted: setup.read()
 }

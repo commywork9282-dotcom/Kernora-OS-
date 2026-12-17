@@ -1553,7 +1553,7 @@ grep -Fq 'readonly property bool googlebook: fromTop' "$shade_ui/ShadeSheet.qml"
   && grep -Fq 'onMediaRequested: mediaPopup.toggle()' "$shade_ui/main.qml" \
   && grep -Fq 'property bool googlebook: false' "$shade_ui/TileGrid.qml" \
   && grep -Fq 'signal iconClicked()' "$package_root/data/shell/m3/MSlider.qml" \
-  && grep -Fq '("kernora_tiles_edit", False, "actions", ["kernora-tiles-edit"])' "$package_root/tools/symbols_map.py" \
+  && grep -Fq '("dashboard_2_edit", True, "actions", ["kernora-tiles-edit"])' "$package_root/tools/symbols_map.py" \
   && grep -Fq 'msgstr "Доступ к микрофону"' "$package_root/data/shell/po/plasma_applet_org.kernora.quicksettings.ru.po" \
   || fail "the Googlebook quick settings are incomplete"
 launcher_ui="$package_root/data/shell/launcher/contents/ui"
@@ -2580,7 +2580,7 @@ grep -Fq 'height + (parent.width - height) * selectMorph.value' "$package_root/d
   || fail "the navigation indicator does not grow out of the icon"
 tokens_out=$(mktemp)
 python3 "$package_root/tools/gen-qml-tokens" "$tokens_out" >/dev/null
-grep -Fq 'readonly property font bodyLargeEmphasized: Qt.font({ family: tokens.typeface, pixelSize: Math.round(16 * tokens.scale), weight: [400, 400, 500][tokens.generationIndex]' "$tokens_out" \
+grep -Fq 'readonly property font bodyLargeEmphasized: Qt.font({ family: tokens.typeface, pixelSize: Math.round(tokens.sp(16)), weight: [400, 400, 500][tokens.generationIndex]' "$tokens_out" \
   && grep -Fq 'readonly property int labelLargeEmphasizedLineHeight:' "$tokens_out" \
   && grep -Fq 'menu: [2, 4, 16]' "$tokens_out" \
   && grep -Fq 'role: root.current ? "bodyLargeEmphasized" : "bodyLarge"' "$package_root/data/ui/NavigationItem.qml" \
@@ -2908,7 +2908,7 @@ grep -Fq 'onClicked: sheet.open()' "$branding/welcomeq.qml" \
   && grep -Fq 'AccessibilitySheet {' "$branding/welcomeq.qml" \
   && grep -Fq 'ViewManager.textScale = value / 10.5;' "$branding/AccessibilitySheet.qml" \
   && grep -Fq 'M3.motionOverride = setup.reduceMotion ? 0 : -1;' "$branding/SetupAccessibility.qml" \
-  && grep -Fq 'M3.scaleOverride = setup.points > 10.5 ? setup.baseScale * setup.points / 10.5 : 0;' "$branding/SetupAccessibility.qml" \
+  && grep -Fq 'M3.scaleOverride = setup.points / 10.5;' "$branding/SetupAccessibility.qml" \
   && grep -Fq 'SetupAccessibility {}' "$branding/PixelPage.qml" \
   && grep -Fq 'SetupAccessibility {}' "$branding/welcomeq.qml" \
   && grep -Fq 'SetupAccessibility {}' "$branding/show.qml" \

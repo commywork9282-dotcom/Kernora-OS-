@@ -29,6 +29,8 @@ Item {
     readonly property color ink: M3.dark ? "#ffffff" : M3.surfaceContent
 
     readonly property real headerHeight: 48 + 72 * expansion
+    readonly property real headerFactor: M3.sp(14) / 14
+    readonly property real headerRow: Math.max(24, 17.7 * headerFactor)
     readonly property real sliderTop: 120 + 30
     readonly property int sliders: (backend.brightnessAvailable ? 1 : 0) + (backend.soundAvailable ? 1 : 0)
     readonly property real sliderSpace: sliders > 0 ? sliders * 60 - 8 + 30 : 0
@@ -358,7 +360,7 @@ Item {
                             anchors.right: dots.left
                             anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
-                            role: "bodySmall"
+                            role: "plainBodySmall"
                             color: M3.surfaceContent
                             text: root.versionText
                         }
@@ -455,7 +457,7 @@ Item {
                         readonly property real zoom: root.lerp(14 / 36, 1, root.expansion)
                         readonly property real smallWidth: implicitWidth * 14 / 36
                         readonly property real box: Math.max(48, smallWidth)
-                        font: Qt.font({ family: M3.titleSmall.family, weight: M3.titleSmall.weight, pixelSize: 36 })
+                        font: Qt.font({ family: M3.displaySmallEmphasized.family, weight: M3.displaySmallEmphasized.weight, pixelSize: Math.round(36 * root.headerFactor), letterSpacing: 0.36 * root.headerFactor, variableAxes: M3.displaySmallEmphasized.variableAxes })
                         lineHeightMode: Text.ProportionalHeight
                         lineHeight: 1
                         renderType: Text.CurveRendering
@@ -464,13 +466,14 @@ Item {
                         transformOrigin: Item.Left
                         scale: zoom
                         x: root.lerp(16 + (box - smallWidth) / 2, 16, root.expansion)
-                        y: root.lerp(24, 56, root.expansion) - height / 2
+                        y: root.lerp(24, 80 - root.headerRow, root.expansion) - height / 2
                     }
 
                     MText {
                         x: 16 + clock.box + 12.6
                         y: 24 - height / 2 + 48 * root.expansion
-                        role: "titleSmall"
+                        role: "bodyMediumEmphasized"
+                        tracking: 0.14
                         color: root.ink
                         text: root.backend.shortDate
                         opacity: 1 - root.span(root.expansion, 0, 0.14)
@@ -483,6 +486,7 @@ Item {
                         y: 24 - height / 2 + 48 * root.expansion
                         backend: root.backend
                         ink: root.ink
+                        factor: root.headerFactor
                         opacity: 1 - root.span(root.expansion, 0, 0.14)
                         visible: opacity > 0
                     }
@@ -490,14 +494,15 @@ Item {
                     Item {
                         width: parent.width
                         height: 18
-                        y: 99 - 72 * (1 - root.expansion)
+                        y: 111 - root.headerRow / 2 - 72 * (1 - root.expansion)
                         opacity: root.span(root.expansion, 0.58, 1)
                         visible: opacity > 0
 
                         MText {
                             x: 16
                             anchors.verticalCenter: parent.verticalCenter
-                            role: "titleSmall"
+                            role: "bodyMediumEmphasized"
+                            tracking: 0.14
                             color: root.ink
                             text: root.backend.shortDate
                         }
@@ -507,6 +512,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             backend: root.backend
                             ink: root.ink
+                            factor: root.headerFactor
                         }
                     }
                 }
@@ -546,8 +552,8 @@ Item {
 
                     MText {
                         anchors.centerIn: parent
-                        role: "bodyLarge"
-                        font.pixelSize: M3.px(18)
+                        role: "plainBodyLarge"
+                        size: Math.round(M3.sp(18))
                         text: String(root.backend.activeApps)
                     }
                 }

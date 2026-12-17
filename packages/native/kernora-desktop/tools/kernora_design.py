@@ -406,6 +406,17 @@ SHAPE = {
 TYPEFACES = {"md1": "Roboto", "md2": "Roboto", "md3": "Google Sans Flex"}
 TYPEFACE = TYPEFACES[GENERATION]
 TYPEFACE_FALLBACK = "Noto Sans"
+SYSTEM_TYPEFACE = "Google Sans"
+FONT_SCALES = (0.85, 1.0, 1.15, 1.3, 1.5, 1.8, 2.0)
+FONT_SCALE_FROM = (8, 10, 12, 14, 18, 20, 24, 30, 100)
+FONT_SCALE_TO = {
+    1.15: (9.2, 11.5, 13.8, 16.4, 19.8, 21.8, 25.2, 30, 100),
+    1.3: (10.4, 13, 15.6, 18.8, 21.6, 23.6, 26.4, 30, 100),
+    1.5: (12, 15, 18, 22, 24, 26, 28, 30, 100),
+    1.8: (14.4, 18, 21.6, 24.4, 27.6, 30.8, 32.8, 34.8, 100),
+    2.0: (16, 20, 24, 26, 30, 34, 36, 38, 100),
+}
+SYSTEM_OPTICAL_SIZE = {"brand": 18, "plain": 17}
 
 TYPE_SCALE = {
     "displayLarge": (57, 64, 400, -0.25),

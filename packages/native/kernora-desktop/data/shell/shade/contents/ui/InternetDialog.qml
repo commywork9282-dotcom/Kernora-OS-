@@ -145,7 +145,7 @@ DialogPage {
             startPadding: 22
             endPadding: 22
             textEnd: 7
-            titleRole: "bodyLarge"
+            titleRole: "brandBodyLarge"
             icon: "kernora-platform-ethernet"
             title: i18n("Ethernet")
             subtitle: networks.wifiAvailable ? i18n("To switch networks, disconnect ethernet") : i18n("Connected")
@@ -154,7 +154,7 @@ DialogPage {
         DialogRow {
             width: parent.width
             visible: networks.wifiAvailable
-            titleRole: "bodyLarge"
+            titleRole: "brandBodyLarge"
             title: i18n("Wi-Fi")
             startPadding: 22
             clickable: false
@@ -248,7 +248,7 @@ DialogPage {
                 anchors.left: box.right
                 anchors.leftMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
-                role: "bodyMedium"
+                role: "brandBodyMedium"
                 text: i18n("Show password")
             }
             MouseArea {

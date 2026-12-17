@@ -62,12 +62,12 @@ DialogPage {
 
                 MText {
                     width: parent.width
-                    role: "labelLarge"
+                    role: "plainLabelLarge"
                     text: app.model.AppName || app.model.display || ""
                 }
                 MText {
                     width: parent.width
-                    role: "bodyMedium"
+                    role: "plainBodyMedium"
                     color: M3.surfaceVariantContent
                     text: app.model.IsGroupParent ? i18np("%1 window", "%1 windows", app.model.ChildCount) : (app.model.display || "")
                 }
