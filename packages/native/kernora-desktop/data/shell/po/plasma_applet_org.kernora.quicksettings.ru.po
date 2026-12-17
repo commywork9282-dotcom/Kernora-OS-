@@ -401,3 +401,49 @@ msgstr "Медиаплеер"
 
 msgid "Move"
 msgstr "Переместить"
+
+msgctxt "short date in the shade, Qt format"
+msgid "ddd, MMM d"
+msgstr "ddd, d MMM"
+
+msgid "%1 app is active"
+msgid_plural "%1 apps are active"
+msgstr[0] "%1 приложение активно"
+msgstr[1] "%1 приложения активны"
+msgstr[2] "%1 приложений активны"
+
+msgid "Accessibility"
+msgstr "Специальные возможности"
+
+msgid "Battery Saver"
+msgstr "Энергосбережение"
+
+msgid "Cast"
+msgstr "Трансляция"
+
+msgid "Second screen"
+msgstr "Второй экран"
+
+msgid "Hotspot"
+msgstr "Точка доступа"
+
+msgid "Keyboard light"
+msgstr "Подсветка клавиатуры"
+
+msgid "Color inversion"
+msgstr "Инверсия цветов"
+
+msgid "Color correction"
+msgstr "Коррекция цвета"
+
+msgid "Font size"
+msgstr "Размер шрифта"
+
+msgid "Notes"
+msgstr "Заметки"
+
+msgid "Calculator"
+msgstr "Калькулятор"
+
+msgid "Lock screen"
+msgstr "Блокировка экрана"
