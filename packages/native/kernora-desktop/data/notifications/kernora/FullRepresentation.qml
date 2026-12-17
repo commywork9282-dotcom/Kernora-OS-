@@ -34,6 +34,8 @@ PlasmaExtras.Representation {
 
     property bool inShade: false
     readonly property bool shown: inShade ? root.shadeShown : root.expanded
+    readonly property bool glassy: inShade && !M3.classic
+    readonly property color cardColor: glassy ? MShade.tile : M3.surfaceContainerHigh
     readonly property bool scrollable: list.contentHeight + list.topMargin + list.bottomMargin > list.height + 1
     readonly property bool atEnd: !scrollable || list.atYEnd
     readonly property bool atStart: !scrollable || list.atYBeginning
@@ -751,7 +753,7 @@ PlasmaExtras.Representation {
                     height: Math.max(0, Math.min(full - shift, stackHeight - overlapBottom) - overlapTop)
                     visible: stackHeight > 0
                     clip: true
-                    color: M3.surfaceContainerHigh
+                    color: fullRep.cardColor
                     topLeftRadius: topRadius
                     topRightRadius: topRadius
                     bottomLeftRadius: bottomRadius
@@ -1303,7 +1305,7 @@ PlasmaExtras.Representation {
                         onDismissRequested: silentModel.close(silentModel.index(silentCard.index, 0))
 
                         background: Rectangle {
-                            color: M3.surfaceContainerHigh
+                            color: fullRep.cardColor
                             topLeftRadius: Math.max(silentCard.position === 0 ? M3.cornerCard : M3.cornerCardInner, silentCard.swipeTop * M3.cornerCard)
                             topRightRadius: topLeftRadius
                             bottomLeftRadius: Math.max(silentCard.position === root.silentRows - 1 ? M3.cornerCard : M3.cornerCardInner, silentCard.swipeBottom * M3.cornerCard)
@@ -1486,7 +1488,7 @@ PlasmaExtras.Representation {
                         list.overflowRows;
                         return list.inGroupAt(position + 1);
                     }
-                    readonly property real joinCover: groupChild && !leaving ? (groupFolded ? list.spacing + 1 : list.spacing - 1) : 0
+                    readonly property real joinCover: groupChild && !leaving ? (groupFolded ? list.spacing + (fullRep.glassy ? 0 : 1) : list.spacing - 1) : 0
                     z: pinned ? 0.5 : leaving ? 0.25 : (model.isGroup ? (gutsShown ? 2 : 1.5) : 1)
                     readonly property bool lastInList: {
                         list.count;
@@ -1965,7 +1967,7 @@ PlasmaExtras.Representation {
                         }
                     }
                     topPadding: groupFolded ? 0 : 16
-                    bottomPadding: groupFolded ? (joinBelow ? 5 : 14) : 16
+                    bottomPadding: groupFolded ? (joinBelow ? 5 : 14) : joinBelow && !M3.classic ? 15 : 16
                     Behavior on topPadding {
                         enabled: fullRep.shown && !fullRep.opening
                         NumberAnimation {
@@ -1987,7 +1989,10 @@ PlasmaExtras.Representation {
                     background: Rectangle {
                         y: delegate.drawTop - delegate.joinCover
                         height: Math.max(0, (delegate.leaving ? delegate.clipBottom : Math.min(delegate.clipBottom, delegate.drawShift + delegate.height - delegate.gap)) - delegate.drawTop) + delegate.joinCover
-                        color: delegate.colorized ? M3.layer(M3.accent1_700, Qt.rgba(1, 1, 1, 1), M3.dark ? 0 : 0.06) : M3.surfaceContainerHigh
+                        color: delegate.colorized
+                               ? (fullRep.glassy ? M3.withAlpha(M3.accent1_700, delegate.headsUpLayout ? 1 : 0.9)
+                                                 : M3.layer(M3.accent1_700, Qt.rgba(1, 1, 1, 1), M3.dark ? 0 : 0.06))
+                               : fullRep.glassy && delegate.headsUpLayout ? M3.surfaceContainer : fullRep.cardColor
                         topLeftRadius: Math.max(delegate.boxClipped ? list.dissolveTopRadius : delegate.baseTop, delegate.swipeTop * delegate.outerRadius)
                         topRightRadius: topLeftRadius
                         bottomLeftRadius: Math.max(delegate.baseBottom, delegate.swipeBottom * delegate.outerRadius)
@@ -2191,7 +2196,7 @@ PlasmaExtras.Representation {
 
                                         Components.TopLine {
                                             x: 56
-                                            y: delegate.groupOpen ? 20 - height / 2 : 2
+                                            y: delegate.groupOpen ? 20 - height / 2 : M3.classic ? 2 : 0
                                             Behavior on y {
                                                 enabled: groupHeader.morphReady
                                                 NumberAnimation {

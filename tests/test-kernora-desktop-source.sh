@@ -1745,8 +1745,8 @@ grep -Fq 'groupLimit: 5' "$data_root/notifications/main.qml" \
   && grep -Fq 'readonly property Connections handoffWatcher: Connections {' "$data_root/notifications/kernora/FullRepresentation.qml" \
   && grep -Fq 'if (card.groupFolded === true && cards.length > 0) {' "$data_root/notifications/kernora/FullRepresentation.qml" \
   && grep -Fq 'if (main && hunId === null && (fullRep.shown || regroupAfterClose.running) && list.promotedId !== null) {' "$data_root/notifications/kernora/FullRepresentation.qml" \
-  && grep -Fq 'x: index === 0 && !topLine.header ? 4 : 3' "$data_root/notifications/kernora/components/TopLine.qml" \
-  && grep -Fq 'x: bullet.x + bullet.implicitWidth + 4' "$data_root/notifications/kernora/components/TopLine.qml" \
+  && grep -Fq 'x: M3.classic && index === 0 && !topLine.header ? 4 : 3' "$data_root/notifications/kernora/components/TopLine.qml" \
+  && grep -Fq 'x: bullet.visible ? bullet.x + bullet.implicitWidth + 4 : 0' "$data_root/notifications/kernora/components/TopLine.qml" \
   || fail "notification groups are not like Android 17: 5 lines on top, 2 below, one card, heads-up child kept apart while the shade is open"
 grep -Fq 'const left = at > 0 && timerState === "" && notificationType !== NotificationManager.Notifications.JobType ? at + 30000 - Date.now() : 0;' "$data_root/notifications/kernora/components/ModelInterface.qml" \
   && grep -Fq 'visible: topLine.modelInterface.alertedRecently && topLine.modelInterface.showWhen' "$data_root/notifications/kernora/components/TopLine.qml" \
@@ -3064,7 +3064,8 @@ grep -Fxq 'TYPEFACES = {"md1": "Roboto", "md2": "Roboto", "md3": "Google Sans Fl
   && grep -Fq 'opsz\": {pick(style, 0, emphasized)}, \"ROND\": 100' "$package_root/tools/gen-qml-tokens" \
   && grep -Fq 'weight = min(1000, weight + 100)' "$package_root/tools/kernora_design.py" \
   && grep -Fq 'role: "titleSmallEmphasized"' "$package_root/data/shell/m3/MTile.qml" \
-  && grep -Fq 'role: "bodyMedium"' "$package_root/data/notifications/kernora/components/Summary.qml" \
+  && grep -Fq 'role: modelInterface.titleRole' "$package_root/data/notifications/kernora/components/Summary.qml" \
+  && grep -Fq 'M3.classic ? "bodyMedium" : "titleSmallEmphasized"' "$package_root/data/notifications/kernora/components/ModelInterface.qml" \
   && [[ $(grep -c 'role: "labelLargeEmphasized"' "$package_root/data/shell/datetime/contents/ui/main.qml") == 2 ]] \
   && grep -Fq 'fonts-google-sans (>= 1.0)' "$package_root/debian/control" \
   && ! grep -Fq 'font.family: "Roboto"' "$package_root/data/sddm-theme/kernora/Main.qml" \

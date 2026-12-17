@@ -93,8 +93,7 @@ Item {
                     MText {
                         width: parent.width
                         visible: group.modelData.showName
-                        role: "bodyMedium"
-                        font.weight: Font.Medium
+                        role: M3.classic ? "titleSmall" : "titleSmallEmphasized"
                         color: M3.surfaceContent
                         maximumLineCount: 1
                         elide: Text.ElideRight

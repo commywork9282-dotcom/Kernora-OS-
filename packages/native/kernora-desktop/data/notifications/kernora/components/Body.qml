@@ -31,7 +31,8 @@ Kirigami.SelectableLabel {
 
     wrapMode: TextEdit.Wrap
 
-    text: "<style>a { color: " + M3.primary + "; }</style>" + bodyLabel.content
+    text: "<style>a { color: " + M3.primary + "; }</style>"
+        + (M3.classic ? bodyLabel.content : "<div style=\"line-height: " + Math.round(M3.bodyMediumLineHeight) + "px\">" + bodyLabel.content + "</div>")
 
     selectByMouse: !Kirigami.Settings.tabletMode
 

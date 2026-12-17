@@ -146,7 +146,7 @@ Item {
                         leftMargin: 12
                         rightMargin: 12
                     }
-                    role: "bodyMedium"
+                    role: actionContainer.modelInterface.titleRole
                     color: M3.primary
                     horizontalAlignment: Text.AlignHCenter
                     maximumLineCount: 1
@@ -241,7 +241,7 @@ Item {
                         id: pillLabel
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.min(implicitWidth, pill.width - 32 - (pill.filled ? 28 : 0))
-                        role: "bodyMedium"
+                        role: actionContainer.modelInterface.titleRole
                         color: pill.ink
                         horizontalAlignment: Text.AlignHCenter
                         maximumLineCount: 1

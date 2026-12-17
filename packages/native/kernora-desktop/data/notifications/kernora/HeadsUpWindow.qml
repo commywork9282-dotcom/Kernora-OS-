@@ -19,7 +19,7 @@ Window {
 
     property bool shadeOpen: false
     property int statusBarHeight: 0
-    property int cardWidth: 400
+    property int cardWidth: M3.classic ? 400 : 380
     readonly property int pad: 24
     readonly property int restY: statusBarHeight + 8
 

@@ -6,7 +6,6 @@
 */
 
 import QtQuick
-import QtQuick.Layouts
 
 import org.kde.notificationmanager as NotificationManager
 
@@ -259,6 +258,7 @@ BaseDelegate {
         MorphFade on opacity {}
         header: !card.conversation || card.androidChat
         withApp: card.conversation && !card.androidChat
+        nameless: !card.showIcon && !M3.classic
         modelInterface: card.modelInterface
         title: summary.text
     }
@@ -278,7 +278,7 @@ BaseDelegate {
     Item {
         id: bodyBox
         x: 56
-        y: (card.hasTitle && !card.conversation ? summary.y + summary.implicitHeight + (card.timer ? 0 : 8) : 22)
+        y: (card.hasTitle && !card.conversation ? summary.y + summary.implicitHeight + (card.timer ? 0 : M3.classic ? 8 : 6) : M3.classic ? 22 : 20)
            + (card.androidProgress ? 23 : 0)
         width: card.width - 56
         height: card.modelInterface.maximumLineCount > 0
@@ -383,20 +383,20 @@ BaseDelegate {
         iconContainerItem: rightIcon
     }
 
-    RowLayout {
+    Item {
         id: singleLine
         x: 56
         width: card.width - 52
         height: 20
-        spacing: 0
         opacity: card.single ? 1 : 0
         visible: opacity > 0
         MorphFade on opacity {}
 
         Item {
-            Layout.alignment: Qt.AlignVCenter
-            Layout.preferredWidth: 24
-            Layout.preferredHeight: 16
+            id: singleFace
+            y: 2
+            width: card.conversation ? 24 : 0
+            height: 16
             visible: card.conversation
 
             Components.ConversationIcon {
@@ -410,22 +410,23 @@ BaseDelegate {
         }
 
         MText {
-            Layout.alignment: Qt.AlignVCenter
-            Layout.fillWidth: true
-            Layout.maximumWidth: Math.ceil(implicitWidth)
-            Layout.preferredHeight: 20
+            id: singleTitle
+            x: singleFace.width
+            width: Math.min(Math.ceil(implicitWidth), parent.width - x)
+            height: 20
             rightPadding: 4
             visible: text !== ""
-            role: "bodyMedium"
+            role: card.modelInterface.titleRole
             color: card.modelInterface.contentColor
             maximumLineCount: 1
             text: card.modelInterface.summary || ""
         }
 
         MText {
-            Layout.alignment: Qt.AlignVCenter
-            Layout.fillWidth: true
-            Layout.preferredHeight: 20
+            x: singleTitle.x + (singleTitle.visible ? singleTitle.width : 0)
+            width: Math.max(0, parent.width - x)
+            height: 20
+            visible: width > 12
             rightPadding: 4
             role: "bodyMedium"
             color: card.modelInterface.contentColor

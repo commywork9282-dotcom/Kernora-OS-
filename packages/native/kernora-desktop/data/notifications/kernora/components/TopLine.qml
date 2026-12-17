@@ -21,12 +21,13 @@ RowLayout {
     property string title
     property bool header: false
     property bool withApp: false
+    property bool nameless: false
 
     readonly property bool titleTruncated: titleLabel.truncated
     readonly property string remaining: remainingText()
     property string shortTime: ""
 
-    readonly property string leadText: header ? modelInterface.applicationName : (title || modelInterface.applicationName)
+    readonly property string leadText: header ? (nameless && parts.length > 0 ? "" : modelInterface.applicationName) : (title || modelInterface.applicationName)
     readonly property var parts: [withApp && title ? modelInterface.applicationName : "", modelInterface.originText, remaining, modelInterface.showWhen ? shortTime : ""].filter(part => part && part.length > 0)
 
     spacing: 0
@@ -116,9 +117,10 @@ RowLayout {
         Layout.fillWidth: true
         Layout.preferredWidth: Math.ceil(implicitWidth)
         Layout.maximumWidth: Math.ceil(implicitWidth)
-        role: topLine.header ? "bodySmall" : "bodyMedium"
+        role: topLine.header ? "bodySmall" : topLine.modelInterface.titleRole
         color: topLine.header ? topLine.modelInterface.headerColor : topLine.modelInterface.contentColor
         maximumLineCount: 1
+        visible: text !== ""
         text: topLine.leadText
     }
 
@@ -140,7 +142,8 @@ RowLayout {
 
             MText {
                 id: bullet
-                x: index === 0 && !topLine.header ? 4 : 3
+                x: M3.classic && index === 0 && !topLine.header ? 4 : 3
+                visible: index > 0 || topLine.leadText !== ""
                 role: "bodySmall"
                 color: topLine.modelInterface.headerColor
                 text: "\u2022"
@@ -148,7 +151,7 @@ RowLayout {
 
             MText {
                 id: partLabel
-                x: bullet.x + bullet.implicitWidth + 4
+                x: bullet.visible ? bullet.x + bullet.implicitWidth + 4 : 0
                 width: parent.width - x
                 role: "bodySmall"
                 color: topLine.modelInterface.headerColor

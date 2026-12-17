@@ -17,6 +17,7 @@ Item {
     id: guts
 
     property ModelInterface modelInterface
+    readonly property real line: M3.bodyMediumLineHeight * (M3.classic ? 1 : 0.925)
     property real topRadius: M3.cornerCard
     property real bottomRadius: M3.cornerCard
 
@@ -318,7 +319,8 @@ Item {
                 width: parent.width
                 visible: !guts.blockable && !guts.conversationGuts
                 role: "bodyMedium"
-                color: M3.surfaceVariantContent
+                lineHeight: guts.line
+                color: M3.classic ? M3.surfaceVariantContent : M3.surfaceContent
                 wrapMode: Text.Wrap
                 elide: Text.ElideNone
                 verticalAlignment: Text.AlignTop
@@ -442,7 +444,7 @@ Item {
 
         signal picked
 
-        height: 12 + labelText.height + (selected ? summaryText.implicitHeight : 0) + 12
+        height: Math.max(M3.classic ? 0 : 48, 12 + labelText.height + (selected ? summaryText.implicitHeight : 0) + 12)
         activeFocusOnTab: true
         Accessible.role: Accessible.RadioButton
         Accessible.name: label
@@ -486,7 +488,7 @@ Item {
             MText {
                 id: labelText
                 width: parent.width
-                height: 20
+                height: M3.classic ? 20 : 19
                 role: "titleSmallEmphasized"
                 color: M3.surfaceContent
                 maximumLineCount: 1
@@ -498,6 +500,7 @@ Item {
                 y: labelText.height
                 width: parent.width
                 role: "bodyMedium"
+                lineHeight: guts.line
                 color: M3.surfaceContent
                 wrapMode: Text.Wrap
                 maximumLineCount: 4

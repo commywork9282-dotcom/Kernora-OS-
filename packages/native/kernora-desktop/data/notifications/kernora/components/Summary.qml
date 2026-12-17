@@ -20,7 +20,7 @@ MText {
     property ModelInterface modelInterface
     property alias metrics: summaryLabelTextMetrics
 
-    role: "bodyMedium"
+    role: modelInterface.titleRole
     color: modelInterface.contentColor
     maximumLineCount: 3
     wrapMode: Text.Wrap
