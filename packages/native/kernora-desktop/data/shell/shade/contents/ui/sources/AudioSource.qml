@@ -5,6 +5,7 @@
 
 import QtQuick
 import org.kde.plasma.private.volume
+import org.kernora.bartint
 
 QtObject {
     id: root
@@ -24,6 +25,7 @@ QtObject {
         if (!soundAvailable) {
             return;
         }
+        ShadeState.muffle();
         if (sink.muted && value > 0) {
             sink.muted = false;
         }
@@ -32,6 +34,7 @@ QtObject {
 
     function toggleMute(): void {
         if (soundAvailable) {
+            ShadeState.muffle();
             sink.muted = !sink.muted;
         }
     }

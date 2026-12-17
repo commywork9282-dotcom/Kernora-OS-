@@ -21,6 +21,9 @@ Item {
     property bool googlebook: false
     property bool iconClickable: false
     property bool endDot: true
+    property bool iconAtEnd: false
+    property string symbol
+    property int endIconSize: 28
     property color trackColor: googlebook ? (M3.dark ? M3.surfaceContainer : M3.surfaceContainerLowest) : M3.secondaryContainer
     readonly property int outerRadius: googlebook ? trackHeight / 2 : Math.min(12, trackHeight / 2)
     readonly property int innerRadius: 2
@@ -246,7 +249,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             source: root.icon
             color: M3.primaryContent
-            visible: root.icon.length > 0 && root.iconInTrack && !root.googlebook
+            visible: root.icon.length > 0 && root.iconInTrack && !root.googlebook && !root.iconAtEnd
             opacity: trackArea.iconOnActive ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: M3.durationShort3 } }
         }
@@ -255,10 +258,57 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             source: root.icon
             color: M3.secondaryContainerContent
-            visible: root.icon.length > 0 && root.iconInTrack && root.inactiveWidth >= root.iconRoom && !root.googlebook
+            visible: root.icon.length > 0 && root.iconInTrack && root.inactiveWidth >= root.iconRoom && !root.googlebook && !root.iconAtEnd
             opacity: trackArea.iconOnActive ? 0 : 1
             Behavior on opacity { NumberAnimation { duration: M3.durationShort3 } }
         }
+        component EndIcon: Item {
+            id: mark
+            property bool shown: false
+            property color tint: M3.surfaceContent
+            width: root.endIconSize
+            height: root.endIconSize
+            anchors.verticalCenter: parent.verticalCenter
+            opacity: shown ? 1 : 0
+            visible: root.iconAtEnd && opacity > 0
+
+            Behavior on opacity {
+                SequentialAnimation {
+                    PauseAnimation { duration: mark.shown ? Math.round(33 * M3.motionScale) : 0 }
+                    NumberAnimation { duration: Math.max(1, Math.round((mark.shown ? 100 : 50) * M3.motionScale)) }
+                }
+            }
+
+            MAnimatedSymbol {
+                id: glyph
+                anchors.centerIn: parent
+                symbol: root.symbol
+                size: root.endIconSize
+                color: mark.tint
+            }
+            MIcon {
+                anchors.centerIn: parent
+                size: root.endIconSize
+                visible: !glyph.available
+                source: root.icon
+                color: mark.tint
+            }
+        }
+
+        readonly property bool endIconInactive: root.endIconSize < root.inactiveWidth - 12
+        readonly property bool endIconActive: !endIconInactive && root.endIconSize < root.activeWidth - 12
+
+        EndIcon {
+            x: trackArea.width - 6 - width
+            shown: trackArea.endIconInactive
+            tint: M3.surfaceContent
+        }
+        EndIcon {
+            x: root.activeWidth - 6 - width
+            shown: trackArea.endIconActive
+            tint: M3.primaryContent
+        }
+
         MIcon {
             id: endIcon
             x: trackArea.width - 14 - width

@@ -202,7 +202,7 @@ PlasmaCore.Dialog {
         if (sheet.editing) {
             sheet.editing = false;
         } else if (sheet.detail.length > 0) {
-            sheet.detail = "";
+            sheet.backFromDetail();
         } else {
             controller.close();
         }

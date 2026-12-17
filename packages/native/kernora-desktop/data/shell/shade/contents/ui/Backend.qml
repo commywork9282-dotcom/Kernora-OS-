@@ -130,6 +130,7 @@ Item {
     readonly property bool internetOn: network ? network.internetOn : false
     readonly property string internetIcon: network ? network.internetIcon : "network-offline"
     readonly property string internetSubtitle: network ? network.internetSubtitle : i18n("Unavailable")
+    readonly property bool wiredOn: network ? network.wiredConnected && !M3.classic : false
     readonly property bool internetToggles: wifiAvailable && !airplaneOn
     function toggleInternet(): void { network?.toggleInternet(); }
 
@@ -140,6 +141,8 @@ Item {
     readonly property bool btAvailable: bluetooth ? bluetooth.available : false
     readonly property bool btOn: bluetooth ? bluetooth.on : false
     readonly property string btSubtitle: bluetooth ? bluetooth.subtitle : i18n("Unavailable")
+    readonly property string btDevice: bluetooth ? bluetooth.device : ""
+    readonly property string btStatus: bluetooth ? bluetooth.status : ""
     function toggleBluetooth(): void { bluetooth?.toggle(); }
 
     readonly property bool micAvailable: audio ? audio.micAvailable : false
@@ -228,6 +231,10 @@ Item {
 
     function openQuickShare(): void {
         executable.connectSource("kernora-share");
+    }
+
+    function shareFile(path: string): void {
+        executable.connectSource("kernora-share '" + path.replace(/'/g, "'\\''") + "'");
     }
 
     function openSettings(module: string): void {

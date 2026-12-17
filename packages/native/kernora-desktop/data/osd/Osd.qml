@@ -6,6 +6,7 @@
 
 import QtQuick
 import org.kde.plasma.core as PlasmaCore
+import org.kernora.bartint
 
 QtObject {
     id: root
@@ -19,11 +20,28 @@ QtObject {
     property alias icon: osd.icon
     property alias showingProgress: osd.showingProgress
 
+    property bool muffled: false
+
+    function quiet(): bool {
+        return icon.startsWith("audio-volume") && Date.now() < ShadeState.quietUntil;
+    }
+
     onVisibleChanged: {
+        muffled = visible && quiet();
+        if (muffled) {
+            return;
+        }
         if (visible) {
             dialog.visible = true;
         }
         osd.requested = visible;
+    }
+    onOsdValueChanged: {
+        if (muffled && !quiet()) {
+            muffled = false;
+            dialog.visible = true;
+            osd.requested = true;
+        }
     }
 
     property PlasmaCore.Dialog dialog: PlasmaCore.Dialog {

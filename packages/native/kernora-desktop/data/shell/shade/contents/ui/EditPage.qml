@@ -15,6 +15,7 @@ Item {
     required property var tiles
     required property var names
     required property var icons
+    property var symbols: ({})
     required property var categories
     required property var defaultLayout
     property bool confirmReset: false
@@ -122,6 +123,7 @@ Item {
             tiles: page.tiles
             names: page.names
             icons: page.icons
+            symbols: page.symbols
             categories: page.categories
             defaultLayout: page.defaultLayout
             category: "PixelTiles"

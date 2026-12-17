@@ -18,7 +18,7 @@ Item {
     required property QtObject controller
     property string screenName: ""
     property bool frosted: false
-    property string detail: ""
+    readonly property string detail: dialog.open ? dialog.name : ""
     property bool editing: false
     property string versionText: ""
 
@@ -41,6 +41,25 @@ Item {
 
     signal requestClose()
 
+    function openDetail(name: string, source: Item): void {
+        const pages = {
+            internet: internetPage,
+            bluetooth: bluetoothPage,
+            modes: modesPage,
+            audio: soundPage,
+            keyboard: keyboardPage,
+            font: fontPage,
+            apps: appsPage
+        };
+        if (pages[name]) {
+            dialog.show(name, pages[name], source);
+        }
+    }
+
+    function backFromDetail(): void {
+        dialog.back();
+    }
+
     function lerp(from: real, to: real, at: real): real {
         return from + (to - from) * at;
     }
@@ -50,7 +69,7 @@ Item {
     }
 
     function reset(): void {
-        detail = "";
+        dialog.finish();
         editing = false;
         pager.goTo(0, false);
     }
@@ -80,7 +99,8 @@ Item {
     TileSet {
         id: tileSet
         backend: root.backend
-        onDetailRequested: name => root.detail = name
+        dialogs: true
+        onDetailRequested: (name, tile) => root.openDetail(name, tile)
         onCloseRequested: root.requestClose()
     }
 
@@ -162,6 +182,7 @@ Item {
         id: pill
 
         property string icon
+        property string symbol
         property string text
         property color fill: MShade.tile
         property color content: M3.surfaceContent
@@ -185,7 +206,15 @@ Item {
             MIcon {
                 anchors.centerIn: parent
                 size: 20
+                visible: !pillSymbol.available
                 source: pill.icon
+                color: pill.content
+            }
+            MAnimatedSymbol {
+                id: pillSymbol
+                anchors.centerIn: parent
+                size: 20
+                symbol: pill.symbol
                 color: pill.content
             }
             MStateLayer {
@@ -230,7 +259,7 @@ Item {
             id: stage
             width: root.width
             height: root.height
-            readonly property bool shown: root.detail.length === 0 && !root.editing
+            readonly property bool shown: !root.editing
             opacity: shown ? 1 : 0
             visible: opacity > 0
 
@@ -271,7 +300,9 @@ Item {
                             visible: root.backend.brightnessAvailable
                             trackColor: MShade.tile
                             endDot: false
-                            icon: "kernora-brightness"
+                            readonly property real level: 100 * shownValue / Math.max(1, root.backend.brightnessMax)
+                            iconAtEnd: true
+                            symbol: level <= 20 ? "brightness_low" : level >= 80 ? "brightness_full" : "brightness_medium"
                             text: i18n("Brightness")
                             from: 0
                             to: root.backend.brightnessMax
@@ -284,6 +315,8 @@ Item {
                             visible: root.backend.soundAvailable
                             trackColor: MShade.tile
                             endDot: false
+                            iconAtEnd: true
+                            endIconSize: 24
                             icon: root.backend.volumeIcon
                             text: i18n("Volume")
                             from: 0
@@ -498,9 +531,10 @@ Item {
                     Keys.onReturnPressed: openTasks()
                     Keys.onSpacePressed: openTasks()
 
+                    readonly property real shapeRadius: 20
+
                     function openTasks(): void {
-                        root.requestClose();
-                        root.backend.launch("kernora-taskmanager");
+                        root.openDetail("apps", activeApps);
                     }
 
                     Rectangle {
@@ -564,7 +598,7 @@ Item {
                 Pill {
                     id: powerPill
                     anchors.right: parent.right
-                    icon: "system-shutdown"
+                    symbol: "power"
                     text: i18n("Power")
                     fill: M3.primary
                     content: M3.primaryContent
@@ -678,49 +712,6 @@ Item {
             }
         }
 
-        Flickable {
-            id: detailView
-            property string shown: ""
-            width: root.width
-            height: root.height - 16
-            contentWidth: width
-            contentHeight: detailLoader.y + detailLoader.height + 16
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            opacity: root.detail.length > 0 ? 1 : 0
-            visible: opacity > 0
-            onVisibleChanged: if (!visible) shown = ""
-
-            Connections {
-                target: root
-                function onDetailChanged(): void {
-                    if (root.detail.length > 0) {
-                        detailView.shown = root.detail;
-                        detailView.contentY = 0;
-                    }
-                }
-            }
-
-            Behavior on opacity {
-                NumberAnimation {
-                    duration: Math.round(M3.durationMedium2 * M3.motionScale)
-                    easing.type: Easing.Bezier
-                    easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
-                }
-            }
-
-            Loader {
-                id: detailLoader
-                x: 16
-                y: 16
-                width: detailView.width - 32
-                active: detailView.shown.length > 0
-                sourceComponent: detailView.shown === "internet" ? internetPanel : detailView.shown === "bluetooth" ? bluetoothPanel
-                    : detailView.shown === "quickshare" ? quickSharePanel : detailView.shown === "audio" ? audioPanel
-                    : detailView.shown === "keyboard" ? keyboardPanel : null
-            }
-        }
-
         EditPage {
             id: editPage
             width: root.width
@@ -729,49 +720,66 @@ Item {
             tiles: tileSet.components
             names: tileSet.names
             icons: tileSet.icons
+            symbols: tileSet.symbols
             categories: tileSet.categories
             defaultLayout: tileSet.defaultLayout
             onBack: root.editing = false
         }
     }
 
+    DialogHost {
+        id: dialog
+        width: root.width
+        height: root.height
+        opacity: root.span(root.progress, 0.5, 1)
+    }
+
     Component {
-        id: internetPanel
-        InternetPanel {
+        id: internetPage
+        InternetDialog {
             backend: root.backend
-            onBack: root.detail = ""
             onRequestClose: root.requestClose()
         }
     }
     Component {
-        id: bluetoothPanel
-        BluetoothPanel {
+        id: bluetoothPage
+        BluetoothDialog {
             backend: root.backend
-            onBack: root.detail = ""
             onRequestClose: root.requestClose()
         }
     }
     Component {
-        id: quickSharePanel
-        QuickSharePanel {
+        id: modesPage
+        ModesDialog {
             backend: root.backend
-            onBack: root.detail = ""
             onRequestClose: root.requestClose()
         }
     }
     Component {
-        id: audioPanel
-        AudioPanel {
+        id: soundPage
+        SoundDialog {
             backend: root.backend
-            onBack: root.detail = ""
             onRequestClose: root.requestClose()
         }
     }
     Component {
-        id: keyboardPanel
-        KeyboardPanel {
+        id: keyboardPage
+        KeyboardDialog {
             backend: root.backend
-            onBack: root.detail = ""
+            onRequestClose: root.requestClose()
+        }
+    }
+    Component {
+        id: fontPage
+        FontDialog {
+            backend: root.backend
+            onRequestClose: root.requestClose()
+        }
+    }
+    Component {
+        id: appsPage
+        AppsDialog {
+            backend: root.backend
             onRequestClose: root.requestClose()
         }
     }

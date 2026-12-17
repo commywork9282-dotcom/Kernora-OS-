@@ -1,0 +1,391 @@
+/*
+    SPDX-FileCopyrightText: 2026 Kernora Developers
+    SPDX-License-Identifier: GPL-2.0-or-later
+*/
+
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import "m3"
+
+Item {
+    id: host
+
+    property string name: ""
+    property bool open: false
+    property Item source: null
+    property Component page: null
+    property real sideMargin: 16
+
+    property real progress: 0
+    property real contentFade: 0
+    property real sourceFade: 1
+    property rect from: Qt.rect(0, 0, 0, 0)
+    property real fromRadius: 28
+
+    readonly property real pageHeight: loader.item ? loader.item.implicitHeight : 0
+    property real shownHeight: 0
+    readonly property Component cover: loader.item ? loader.item.cover : null
+    property Component shownCover: null
+    property real spread: 0
+    property real coverFade: 0
+    property real underFade: 1
+
+    readonly property rect window: Qt.rect(sideMargin, (height - shownHeight) / 2, width - 2 * sideMargin, shownHeight)
+    readonly property rect card: Qt.rect(lerp(window.x, 0, spread), lerp(window.y, 0, spread), lerp(window.width, width, spread), lerp(window.height, height, spread))
+
+    visible: name.length > 0
+
+    function lerp(a: real, b: real, at: real): real {
+        return a + (b - a) * at;
+    }
+
+    function locate(): void {
+        if (source) {
+            const corner = source.mapToItem(host, 0, 0);
+            from = Qt.rect(corner.x, corner.y, source.width, source.height);
+            fromRadius = source.shapeRadius !== undefined ? source.shapeRadius : 28;
+        } else {
+            from = Qt.rect(card.x + card.width / 4, card.y + card.height / 4, card.width / 2, card.height / 2);
+            fromRadius = 28;
+        }
+    }
+
+    onCoverChanged: {
+        if (!open) {
+            return;
+        }
+        covering.stop();
+        uncovering.stop();
+        if (cover) {
+            shownCover = cover;
+            if (M3.motionScale <= 0) {
+                spread = 1;
+                coverFade = 1;
+                underFade = 0;
+            } else {
+                covering.start();
+            }
+            coverLoader.forceActiveFocus();
+        } else if (M3.motionScale <= 0) {
+            uncover();
+        } else {
+            uncovering.start();
+        }
+    }
+
+    function uncover(): void {
+        covering.stop();
+        uncovering.stop();
+        shownCover = null;
+        spread = 0;
+        coverFade = 0;
+        underFade = 1;
+        if (open) {
+            loader.forceActiveFocus();
+        }
+    }
+
+    function show(what: string, component: Component, item: Item): void {
+        closing.stop();
+        opening.stop();
+        grow.enabled = false;
+        uncover();
+        page = component;
+        name = what;
+        source = item;
+        open = true;
+        shownHeight = Qt.binding(() => host.pageHeight);
+        locate();
+        if (M3.motionScale <= 0) {
+            progress = 1;
+            contentFade = 1;
+            sourceFade = 0;
+            grow.enabled = false;
+        } else {
+            progress = 0;
+            contentFade = 0;
+            sourceFade = 1;
+            opening.start();
+        }
+        loader.forceActiveFocus();
+    }
+
+    function hide(): void {
+        if (!open) {
+            return;
+        }
+        open = false;
+        opening.stop();
+        grow.enabled = false;
+        locate();
+        if (M3.motionScale <= 0) {
+            finish();
+            return;
+        }
+        closing.start();
+    }
+
+    function finish(): void {
+        opening.stop();
+        closing.stop();
+        grow.enabled = false;
+        open = false;
+        uncover();
+        name = "";
+        page = null;
+        source = null;
+        progress = 0;
+        contentFade = 0;
+        sourceFade = 1;
+    }
+
+    function back(): void {
+        if (loader.item && loader.item.back()) {
+            return;
+        }
+        hide();
+    }
+
+    ParallelAnimation {
+        id: opening
+        onFinished: grow.enabled = true
+        NumberAnimation {
+            target: host
+            property: "progress"
+            to: 1
+            duration: Math.round(500 * M3.motionScale)
+            easing.type: Easing.Bezier
+            easing.bezierCurve: M3.easingEmphasized
+        }
+        NumberAnimation {
+            target: host
+            property: "sourceFade"
+            to: 0
+            duration: Math.round(150 * M3.motionScale)
+            easing.type: Easing.Bezier
+            easing.bezierCurve: [0, 0, 0.2, 1, 1, 1]
+        }
+        SequentialAnimation {
+            PauseAnimation { duration: Math.round(150 * M3.motionScale) }
+            NumberAnimation {
+                target: host
+                property: "contentFade"
+                to: 1
+                duration: Math.round(183 * M3.motionScale)
+                easing.type: Easing.Bezier
+                easing.bezierCurve: [0, 0, 0.6, 1, 1, 1]
+            }
+        }
+    }
+
+    ParallelAnimation {
+        id: closing
+        onFinished: host.finish()
+        NumberAnimation {
+            target: host
+            property: "progress"
+            to: 0
+            duration: Math.round(500 * M3.motionScale)
+            easing.type: Easing.Bezier
+            easing.bezierCurve: M3.easingEmphasized
+        }
+        NumberAnimation {
+            target: host
+            property: "contentFade"
+            to: 0
+            duration: Math.round(150 * M3.motionScale)
+            easing.type: Easing.Bezier
+            easing.bezierCurve: [0, 0, 0.2, 1, 1, 1]
+        }
+        SequentialAnimation {
+            PauseAnimation { duration: Math.round(150 * M3.motionScale) }
+            NumberAnimation {
+                target: host
+                property: "sourceFade"
+                to: 1
+                duration: Math.round(183 * M3.motionScale)
+                easing.type: Easing.Bezier
+                easing.bezierCurve: [0, 0, 0.6, 1, 1, 1]
+            }
+        }
+    }
+
+    ParallelAnimation {
+        id: covering
+        NumberAnimation {
+            target: host
+            property: "spread"
+            to: 1
+            duration: Math.round(500 * M3.motionScale)
+            easing.type: Easing.Bezier
+            easing.bezierCurve: M3.easingEmphasized
+        }
+        NumberAnimation {
+            target: host
+            property: "underFade"
+            to: 0
+            duration: Math.round(150 * M3.motionScale)
+            easing.type: Easing.Bezier
+            easing.bezierCurve: [0, 0, 0.2, 1, 1, 1]
+        }
+        SequentialAnimation {
+            PauseAnimation { duration: Math.round(150 * M3.motionScale) }
+            NumberAnimation {
+                target: host
+                property: "coverFade"
+                to: 1
+                duration: Math.round(183 * M3.motionScale)
+                easing.type: Easing.Bezier
+                easing.bezierCurve: [0, 0, 0.6, 1, 1, 1]
+            }
+        }
+    }
+
+    ParallelAnimation {
+        id: uncovering
+        onFinished: host.uncover()
+        NumberAnimation {
+            target: host
+            property: "spread"
+            to: 0
+            duration: Math.round(500 * M3.motionScale)
+            easing.type: Easing.Bezier
+            easing.bezierCurve: M3.easingEmphasized
+        }
+        NumberAnimation {
+            target: host
+            property: "coverFade"
+            to: 0
+            duration: Math.round(150 * M3.motionScale)
+            easing.type: Easing.Bezier
+            easing.bezierCurve: [0, 0, 0.2, 1, 1, 1]
+        }
+        SequentialAnimation {
+            PauseAnimation { duration: Math.round(150 * M3.motionScale) }
+            NumberAnimation {
+                target: host
+                property: "underFade"
+                to: 1
+                duration: Math.round(183 * M3.motionScale)
+                easing.type: Easing.Bezier
+                easing.bezierCurve: [0, 0, 0.6, 1, 1, 1]
+            }
+        }
+    }
+
+    Behavior on shownHeight {
+        id: grow
+        enabled: false
+        NumberAnimation {
+            duration: Math.round(500 * M3.motionScale)
+            easing.type: Easing.Bezier
+            easing.bezierCurve: M3.easingEmphasized
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        bottomLeftRadius: 32
+        bottomRightRadius: 32
+        color: M3.scrim
+        opacity: 0.32 * Math.min(1, host.progress)
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+        hoverEnabled: true
+        onClicked: host.hide()
+        onWheel: wheel => wheel.accepted = true
+    }
+
+    Item {
+        id: shell
+        x: host.lerp(host.from.x, host.card.x, host.progress)
+        y: host.lerp(host.from.y, host.card.y, host.progress)
+        width: host.lerp(host.from.width, host.card.width, host.progress)
+        height: host.lerp(host.from.height, host.card.height, host.progress)
+
+        Rectangle {
+            id: plate
+            readonly property real round: host.lerp(host.fromRadius, 28, host.progress)
+            anchors.fill: parent
+            topLeftRadius: round * (1 - host.spread)
+            topRightRadius: topLeftRadius
+            bottomLeftRadius: host.lerp(round, 32, host.spread)
+            bottomRightRadius: bottomLeftRadius
+            color: M3.surfaceBright
+            opacity: 1 - host.sourceFade
+
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.AllButtons
+            }
+        }
+
+        ShaderEffectSource {
+            width: host.from.width
+            height: host.from.height
+            anchors.centerIn: parent
+            sourceItem: host.source
+            hideSource: host.source !== null
+            live: true
+            opacity: host.sourceFade
+            visible: opacity > 0
+        }
+
+        Item {
+            anchors.fill: parent
+            clip: host.progress < 1 || loader.height > height
+            opacity: host.contentFade * host.underFade
+            visible: opacity > 0
+
+            Loader {
+                id: loader
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: host.window.width
+                focus: true
+                sourceComponent: host.page
+                onLoaded: {
+                    item.limit = Qt.binding(() => host.height - 96);
+                }
+            }
+            Connections {
+                target: loader.item
+                function onDismissed(): void {
+                    host.hide();
+                }
+            }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            topLeftRadius: plate.topLeftRadius
+            topRightRadius: plate.topRightRadius
+            bottomLeftRadius: plate.bottomLeftRadius
+            bottomRightRadius: plate.bottomRightRadius
+            color: coverLoader.item ? coverLoader.item.background : M3.surfaceBright
+            opacity: host.contentFade * host.coverFade
+            visible: host.shownCover !== null
+
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.AllButtons
+            }
+            Item {
+                anchors.fill: parent
+                clip: host.spread < 1
+
+                Loader {
+                    id: coverLoader
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: host.width
+                    height: host.height
+                    focus: true
+                    sourceComponent: host.shownCover
+                }
+            }
+        }
+    }
+}

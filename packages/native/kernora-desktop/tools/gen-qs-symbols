@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """usage: gen-qs-symbols AOSP_SYSTEMUI_RES OUTPUT_JS
-       converts the animated quick settings icons of Android (animated vector
+       converts the quick settings icons of Android (animated and plain vector
        drawables) into data for org.kernora.m3 AnimatedSymbol
 """
 from __future__ import annotations
@@ -20,6 +20,18 @@ SYMBOLS = {
     "dark": ("qs_light_dark_theme_icon_on", "qs_light_dark_theme_icon_off"),
     "night": ("qs_nightlight_icon_on", "qs_nightlight_icon_off"),
     "airplane": ("qs_airplane_icon_on", "qs_airplane_icon_off"),
+    "saver": ("qs_battery_saver_icon_on", "qs_battery_saver_icon_off"),
+    "hotspot": ("qs_hotspot_icon_on", "qs_hotspot_icon_off"),
+    "invert": ("qs_invert_colors_icon_on", "qs_invert_colors_icon_off"),
+    "record": ("qs_screen_record_icon_on", "qs_screen_record_icon_off"),
+    "mic": ("qs_mic_access_on", "qs_mic_access_off"),
+    "font": ("ic_qs_font_scaling", "ic_qs_font_scaling"),
+    "notes": ("ic_qs_notes", "ic_qs_notes"),
+    "colors": ("ic_qs_color_correction", "ic_qs_color_correction"),
+    "power": ("ic_qs_footer_power", "ic_qs_footer_power"),
+    "brightness_low": ("ic_brightness_low", "ic_brightness_low"),
+    "brightness_medium": ("ic_brightness_medium", "ic_brightness_medium"),
+    "brightness_full": ("ic_brightness_full", "ic_brightness_full"),
 }
 
 FRAMEWORK_INTERPOLATORS = {
@@ -195,7 +207,7 @@ def animators(resources: Resources, node: ET.Element, start: float, target: str,
 
 def convert(resources: Resources, name: str) -> dict:
     root = ET.parse(resources.root / "drawable" / f"{name}.xml").getroot()
-    vector = drawable(resources, root)
+    vector = root if root.tag == "vector" else drawable(resources, root)
     groups: list = []
     paths: list = []
     clips: list = []

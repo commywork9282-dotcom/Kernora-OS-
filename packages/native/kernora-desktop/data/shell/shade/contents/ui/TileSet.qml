@@ -15,10 +15,17 @@ Item {
 
     required property QtObject backend
 
-    signal detailRequested(string name)
+    property bool dialogs: false
+
+    signal detailRequested(string name, Item tile)
     signal closeRequested()
 
     visible: false
+
+    function openSettings(module: string): void {
+        backend.openSettings(module);
+        closeRequested();
+    }
 
     Keyboards.KeyboardLayout {
         id: keyboard
@@ -49,7 +56,7 @@ Item {
         internet: i18n("Wi-Fi"),
         bluetooth: i18n("Bluetooth"),
         screenshot: i18n("Screen capture"),
-        dnd: i18n("Do Not Disturb"),
+        dnd: set.dialogs ? i18n("Modes") : i18n("Do Not Disturb"),
         quickshare: i18n("Quick Share"),
         mic: i18n("Mic access"),
         dark: i18n("Dark theme"),
@@ -74,7 +81,7 @@ Item {
         internet: "network-wireless-on",
         bluetooth: "bluetooth",
         screenshot: "kernora-screen-capture",
-        dnd: "dnd",
+        dnd: set.dialogs ? "kernora-tile-dnd-on" : "dnd",
         quickshare: "kernora-quickshare",
         mic: "audio-input-microphone",
         dark: "kernora-tile-darktheme",
@@ -93,6 +100,21 @@ Item {
         notes: "kernora-tile-notes",
         calculator: "kernora-tile-calculator",
         lock: "kernora-tile-lock"
+    })
+
+    readonly property var symbols: ({
+        bluetooth: "bluetooth",
+        screenshot: "record",
+        mic: "mic",
+        dark: "dark",
+        night: "night",
+        airplane: "airplane",
+        saver: "saver",
+        hotspot: "hotspot",
+        invert: "invert",
+        colors: "colors",
+        font: "font",
+        notes: "notes"
     })
 
     readonly property var components: ({
@@ -123,37 +145,43 @@ Item {
     Component {
         id: internetTile
         MTile {
-            icon: set.backend.internetIcon
-            title: set.backend.wifiAvailable ? i18n("Wi-Fi") : i18n("Internet")
+            id: internetItem
+            icon: !M3.classic && set.backend.internetIcon.startsWith("network-wired") ? "kernora-bar-ethernet" : set.backend.internetIcon
+            title: set.backend.wifiAvailable && !set.backend.wiredOn ? i18n("Wi-Fi") : i18n("Internet")
             subtitle: set.backend.internetOn ? set.backend.internetSubtitle : ""
             available: set.backend.internetAvailable
             checked: set.backend.internetOn
             hasDetails: true
-            onToggled: set.backend.internetToggles ? set.backend.toggleInternet() : set.detailRequested("internet")
-            onDetailsRequested: set.detailRequested("internet")
+            onToggled: set.backend.internetToggles ? set.backend.toggleInternet() : set.detailRequested("internet", internetItem)
+            onDetailsRequested: set.detailRequested("internet", internetItem)
+            onSettingsRequested: set.openSettings("network")
         }
     }
     Component {
         id: bluetoothTile
         MTile {
+            id: bluetoothItem
             symbol: "bluetooth"
             icon: set.backend.btOn ? "bluetooth" : "bluetooth-disabled"
             iconOn: "kernora-tile-bluetooth-on"
-            title: i18n("Bluetooth")
-            subtitle: set.backend.btOn ? set.backend.btSubtitle : ""
+            title: !M3.classic && set.backend.btDevice.length > 0 ? set.backend.btDevice : i18n("Bluetooth")
+            subtitle: !set.backend.btOn ? "" : M3.classic ? set.backend.btSubtitle : set.backend.btStatus
             available: set.backend.btAvailable
             checked: set.backend.btOn
             hasDetails: true
             onToggled: set.backend.toggleBluetooth()
-            onDetailsRequested: set.detailRequested("bluetooth")
+            onDetailsRequested: set.detailRequested("bluetooth", bluetoothItem)
+            onSettingsRequested: set.openSettings("bluetooth")
         }
     }
     Component {
         id: screenshotTile
         MTile {
+            symbol: "record"
             toggleable: false
             icon: "kernora-screen-capture"
             title: i18n("Screen capture")
+            subtitle: M3.classic ? "" : i18nc("starts a screen capture", "Start")
             checked: false
             onToggled: {
                 set.closeRequested();
@@ -164,47 +192,60 @@ Item {
     Component {
         id: dndTile
         MTile {
-            symbol: "dnd"
-            icon: "dnd"
-            iconOn: "kernora-tile-dnd-on"
-            title: i18n("Do Not Disturb")
+            id: dndItem
+            symbol: set.dialogs ? "" : "dnd"
+            icon: set.dialogs ? "kernora-tile-dnd-on" : "dnd"
+            iconOn: set.dialogs ? "" : "kernora-tile-dnd-on"
+            title: set.dialogs && !set.backend.dndOn ? i18n("Modes") : i18n("Do Not Disturb")
+            subtitle: set.dialogs && set.backend.dndOn ? i18nc("state of a mode", "On") : ""
             available: set.backend.dndAvailable
             checked: set.backend.dndOn
             hasDetails: true
             onToggled: set.backend.toggleDnd()
-            onDetailsRequested: {
-                set.backend.openSettings("notifications");
-                set.closeRequested();
-            }
+            onDetailsRequested: set.dialogs ? set.detailRequested("modes", dndItem) : set.openSettings("notifications")
+            onSettingsRequested: set.openSettings("notifications")
         }
     }
     Component {
         id: quickshareTile
         MTile {
+            id: quickshareItem
             readonly property string mode: QuickShare.visibility
+            readonly property bool visibleNow: QuickShare.enabled && (mode === "temporary" || mode === "everyone")
+            toggleable: !set.dialogs
             icon: "kernora-quickshare"
-            iconOn: "kernora-tile-quickshare-on"
+            iconOn: set.dialogs ? "" : "kernora-tile-quickshare-on"
             title: i18n("Quick Share")
             subtitle: !QuickShare.enabled ? ""
                 : mode === "temporary" ? i18n("Everyone, %1", QuickShare.visibleFor > 60
                     ? i18nc("minutes left, short", "%1m", Math.ceil(QuickShare.visibleFor / 60))
                     : i18nc("seconds left, short", "%1s", Math.max(1, QuickShare.visibleFor)))
                 : mode === "everyone" ? i18n("Everyone")
-                : i18n("Hidden")
+                : set.dialogs ? "" : i18n("Hidden")
             available: QuickShare.available
-            checked: QuickShare.enabled
-            onToggled: set.detailRequested("quickshare")
+            checked: set.dialogs ? visibleNow : QuickShare.enabled
+            onToggled: {
+                if (set.dialogs) {
+                    set.closeRequested();
+                    set.backend.openQuickShare();
+                } else {
+                    set.detailRequested("quickshare", quickshareItem);
+                }
+            }
+            onSettingsRequested: set.openSettings("quickshare")
         }
     }
     Component {
         id: micTile
         MTile {
+            symbol: "mic"
             icon: set.backend.micMuted ? "kernora-tile-mic-off" : "audio-input-microphone"
             title: i18n("Mic access")
             subtitle: set.backend.micMuted ? i18nc("microphone state", "Blocked") : i18nc("microphone state", "Available")
             available: set.backend.micAvailable
             checked: !set.backend.micMuted
             onToggled: set.backend.toggleMic()
+            onSettingsRequested: set.openSettings("kcm_pulseaudio")
         }
     }
     Component {
@@ -217,22 +258,26 @@ Item {
             available: set.backend.themeAvailable
             checked: set.backend.darkOn
             onToggled: set.backend.toggleDark()
+            onSettingsRequested: set.openSettings("appearance")
         }
     }
     Component {
         id: keyboardTile
         MTile {
+            id: keyboardItem
             toggleable: false
             icon: "kernora-tile-keyboard"
             title: i18n("Keyboard")
             subtitle: set.currentLayout ? (set.currentLayout.longName || set.currentLayout.displayName || set.currentLayout.shortName) : ""
             checked: false
-            onToggled: set.detailRequested("keyboard")
+            onToggled: set.detailRequested("keyboard", keyboardItem)
+            onSettingsRequested: set.openSettings("input")
         }
     }
     Component {
         id: soundTile
         MTile {
+            id: soundItem
             icon: set.backend.soundMuted ? "audio-volume-muted" : "audio-volume-high"
             title: i18n("Sound")
             subtitle: set.backend.soundMuted ? i18n("Muted") : set.backend.outputName
@@ -240,7 +285,8 @@ Item {
             checked: !set.backend.soundMuted
             hasDetails: true
             onToggled: set.backend.toggleMute()
-            onDetailsRequested: set.detailRequested("audio")
+            onDetailsRequested: set.detailRequested("audio", soundItem)
+            onSettingsRequested: set.openSettings("sound")
         }
     }
     Component {
@@ -259,6 +305,7 @@ Item {
                 }
                 set.backend.toggleNight();
             }
+            onSettingsRequested: set.openSettings("kcm_nightlight")
         }
     }
     Component {
@@ -271,6 +318,7 @@ Item {
             available: set.backend.airplaneAvailable
             checked: set.backend.airplaneOn
             onToggled: set.backend.toggleAirplane()
+            onSettingsRequested: set.openSettings("network")
         }
     }
     Component {
@@ -282,17 +330,20 @@ Item {
             available: set.backend.awakeAvailable
             checked: set.backend.awakeOn
             onToggled: set.backend.toggleAwake()
+            onSettingsRequested: set.openSettings("power")
         }
     }
     Component {
         id: saverTile
         MTile {
+            symbol: "saver"
             icon: "battery-profile-powersave"
             iconOn: "kernora-tile-powersave-on"
             title: i18n("Battery Saver")
-            available: set.backend.saverAvailable
+            available: set.backend.saverAvailable && (M3.classic || set.backend.powerSaver || !set.backend.hasBattery || !set.backend.pluggedIn)
             checked: set.backend.powerSaver
             onToggled: set.backend.toggleSaver()
+            onSettingsRequested: set.openSettings("power")
         }
     }
     Component {
@@ -301,27 +352,27 @@ Item {
             toggleable: false
             icon: "kernora-tile-cast"
             title: i18n("Cast")
-            subtitle: i18n("Second screen")
+            subtitle: M3.classic ? i18n("Second screen") : ""
             onToggled: {
                 set.closeRequested();
                 set.backend.castScreen();
             }
+            onSettingsRequested: set.openSettings("kcm_kscreen")
         }
     }
     Component {
         id: hotspotTile
         MTile {
+            symbol: "hotspot"
             icon: "network-wireless-hotspot"
             iconOn: "kernora-tile-hotspot-on"
             title: i18n("Hotspot")
             available: set.backend.hotspotAvailable
             checked: set.backend.hotspotOn
-            hasDetails: true
+            hasDetails: M3.classic
             onToggled: set.backend.toggleHotspot()
-            onDetailsRequested: {
-                set.backend.openSettings("kcm_networkmanagement");
-                set.closeRequested();
-            }
+            onDetailsRequested: set.openSettings("kcm_networkmanagement")
+            onSettingsRequested: set.openSettings("kcm_networkmanagement")
         }
     }
     Component {
@@ -333,45 +384,51 @@ Item {
             available: set.backend.backlightAvailable
             checked: set.backend.backlightOn
             onToggled: set.backend.toggleBacklight()
+            onSettingsRequested: set.openSettings("kcm_keyboard")
         }
     }
     Component {
         id: invertTile
         MTile {
+            symbol: "invert"
             icon: "kernora-tile-invert"
             iconOn: "kernora-tile-invert-on"
             title: i18n("Color inversion")
             available: set.backend.invertAvailable
             checked: set.backend.invertOn
             onToggled: set.backend.toggleInvert()
+            onSettingsRequested: set.openSettings("accessibility")
         }
     }
     Component {
         id: colorsTile
         MTile {
+            symbol: "colors"
             icon: "kernora-tile-colors"
             iconOn: "kernora-tile-colors-on"
             title: i18n("Color correction")
             available: set.backend.colorsAvailable
             checked: set.backend.colorsOn
             onToggled: set.backend.toggleColors()
+            onSettingsRequested: set.openSettings("accessibility")
         }
     }
     Component {
         id: fontTile
         MTile {
+            id: fontItem
+            symbol: "font"
             toggleable: false
             icon: "kernora-tile-fontsize"
             title: i18n("Font size")
-            onToggled: {
-                set.backend.openSettings("kcm_fonts");
-                set.closeRequested();
-            }
+            onToggled: set.dialogs ? set.detailRequested("font", fontItem) : set.openSettings("kcm_fonts")
+            onSettingsRequested: set.openSettings("kcm_fonts")
         }
     }
     Component {
         id: notesTile
         MTile {
+            symbol: "notes"
             toggleable: false
             icon: "kernora-tile-notes"
             title: i18n("Notes")
@@ -404,6 +461,7 @@ Item {
                 set.closeRequested();
                 set.backend.lock();
             }
+            onSettingsRequested: set.openSettings("kcm_screenlocker")
         }
     }
 }

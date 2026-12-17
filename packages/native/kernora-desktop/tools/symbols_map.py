@@ -303,6 +303,7 @@ ICONS: list[tuple[str, bool, str, list[str]]] = [
     ("crop", False, "actions", ["transform-crop", "image-crop"]),
     ("share", False, "actions", ["document-share", "emblem-shared"]),
     ("kernora_quick_share", False, "actions", ["kernora-quickshare"]),
+    ("qr_code_2", False, "actions", ["kernora-qr-code"]),
     ("kernora_quick_share", True, "status", ["kernora-quickshare-on", "kernora-tile-quickshare-on"]),
     ("laptop_chromebook", False, "devices", ["kernora-laptop"]),
     ("group", False, "status", ["kernora-everyone"]),

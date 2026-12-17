@@ -17,6 +17,7 @@ Item {
     required property var tiles
     required property var names
     property var icons: ({})
+    property var symbols: ({})
     property var categories: []
     property bool editing: false
     property bool googlebook: false
@@ -854,7 +855,15 @@ Item {
                                             MIcon {
                                                 anchors.centerIn: parent
                                                 size: 24
+                                                visible: !offerSymbol.available
                                                 source: grid.icons[offer.modelData] || "configure"
+                                                color: M3.surfaceContent
+                                            }
+                                            MAnimatedSymbol {
+                                                id: offerSymbol
+                                                anchors.centerIn: parent
+                                                size: 24
+                                                symbol: grid.symbols[offer.modelData] || ""
                                                 color: M3.surfaceContent
                                             }
                                             MStateLayer {
@@ -999,7 +1008,15 @@ Item {
         MIcon {
             anchors.centerIn: parent
             size: 24
+            visible: !ghostSymbol.available
             source: grid.icons[grid.adding] || "configure"
+            color: M3.surfaceContent
+        }
+        MAnimatedSymbol {
+            id: ghostSymbol
+            anchors.centerIn: parent
+            size: 24
+            symbol: grid.symbols[grid.adding] || ""
             color: M3.surfaceContent
         }
     }

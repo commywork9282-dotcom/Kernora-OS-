@@ -16,6 +16,11 @@ QtObject {
     property bool shown: false
     property bool opening: false
     property bool quick: false
+    property double quietUntil: 0
+
+    function muffle(): void {
+        quietUntil = Date.now() + 700;
+    }
 
     signal toggleRequested(string screen)
     signal openRequested(string screen)

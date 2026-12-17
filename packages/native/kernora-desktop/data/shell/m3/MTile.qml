@@ -4,6 +4,7 @@
 */
 
 import QtQuick
+import QtQuick.Effects
 import org.kde.plasma.components as PC3
 
 Item {
@@ -49,6 +50,17 @@ Item {
 
     signal toggled()
     signal detailsRequested()
+    signal settingsRequested()
+
+    readonly property real shapeRadius: container.radius
+
+    function activateLong(): void {
+        if (hasDetails && compact && available) {
+            detailsRequested();
+        } else {
+            settingsRequested();
+        }
+    }
 
     implicitWidth: M3.classic ? 80 : 180
     implicitHeight: M3.classic ? 100 : 72
@@ -69,7 +81,13 @@ Item {
 
     Keys.onSpacePressed: activate()
     Keys.onReturnPressed: activate()
-    Keys.onMenuPressed: if (hasDetails) detailsRequested()
+    Keys.onMenuPressed: {
+        if (!M3.classic) {
+            activateLong();
+        } else if (hasDetails) {
+            detailsRequested();
+        }
+    }
 
     property bool editLook: false
     readonly property bool on: checked && available && !editLook
@@ -179,8 +197,8 @@ Item {
         MStateLayer {
             radius: container.radius
             color: root.bodyContent
-            hovered: mouse.containsMouse && !mouse.onIcon
-            pressed: mouse.pressed && !mouse.onIcon
+            hovered: mouse.containsMouse && !mouse.onIcon && !root.dimmed
+            pressed: mouse.pressed && !mouse.onIcon && !root.dimmed
             focused: root.activeFocus
             pressPoint: Qt.point(mouse.mouseX, mouse.mouseY)
         }
@@ -256,25 +274,66 @@ Item {
                 id: titleClip
                 width: parent.width
                 height: titleText.implicitHeight
-                clip: overflow > 0
-                readonly property real overflow: Math.max(0, titleText.implicitWidth - width)
+                readonly property bool overflowing: titleText.implicitWidth > width
+                readonly property real lap: titleText.implicitWidth + width / 3
+                property real shift: 0
+                layer.enabled: overflowing
+                layer.smooth: true
+                layer.effect: MultiEffect {
+                    maskEnabled: true
+                    maskSource: titleMask
+                    maskThresholdMin: 0
+                    maskSpreadAtMin: 1
+                }
+
+                onOverflowingChanged: shift = 0
 
                 MText {
                     id: titleText
+                    x: -titleClip.shift
                     width: implicitWidth
                     role: "titleSmallEmphasized"
                     text: root.title
                     color: root.bodyContent
                     elide: Text.ElideNone
+                }
+                MText {
+                    x: titleClip.lap - titleClip.shift
+                    width: implicitWidth
+                    visible: titleClip.shift > 0
+                    role: "titleSmallEmphasized"
+                    text: root.title
+                    color: root.bodyContent
+                    elide: Text.ElideNone
+                }
 
-                    SequentialAnimation on x {
-                        running: titleClip.overflow > 0 && mouse.containsMouse
-                        loops: Animation.Infinite
-                        onRunningChanged: if (!running) titleText.x = 0
-                        PauseAnimation { duration: 600 }
-                        NumberAnimation { to: -titleClip.overflow; duration: titleClip.overflow * 25; easing.type: Easing.InOutSine }
-                        PauseAnimation { duration: 900 }
-                        NumberAnimation { to: 0; duration: titleClip.overflow * 25; easing.type: Easing.InOutSine }
+                SequentialAnimation {
+                    running: titleClip.overflowing && titleClip.visible && !root.compact && !root.editLook && M3.motionScale > 0
+                    PauseAnimation { duration: 2000 }
+                    NumberAnimation {
+                        target: titleClip
+                        property: "shift"
+                        from: 0
+                        to: titleClip.lap
+                        duration: Math.max(1, Math.round(titleClip.lap / 30 * 1000))
+                    }
+                    PropertyAction { target: titleClip; property: "shift"; value: 0 }
+                }
+            }
+            Item {
+                id: titleMask
+                width: titleClip.width
+                height: titleClip.height
+                visible: false
+                layer.enabled: titleClip.overflowing
+                parent: titleClip.parent.parent
+                Rectangle {
+                    anchors.fill: parent
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: "#ffffffff" }
+                        GradientStop { position: Math.max(0, 1 - 32 / Math.max(33, titleMask.width)); color: "#ffffffff" }
+                        GradientStop { position: 1; color: "#00ffffff" }
                     }
                 }
             }
@@ -293,10 +352,18 @@ Item {
         id: mouse
         anchors.fill: parent
         hoverEnabled: true
-        enabled: !root.editLook && (root.available || root.hasDetails)
+        enabled: !root.editLook && (root.available || root.hasDetails || !M3.classic)
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: root.dimmed && !root.hasDetails ? Qt.ArrowCursor : Qt.PointingHandCursor
         readonly property bool onIcon: !M3.classic && root.split && mouseX < iconBox.x + iconBox.width
+        pressAndHoldInterval: M3.classic ? 800 : 400
+        onPressAndHold: event => {
+            if (M3.classic || event.button !== Qt.LeftButton) {
+                event.accepted = false;
+                return;
+            }
+            root.activateLong();
+        }
         onClicked: event => {
             if (M3.classic) {
                 const onLabel = root.hasDetails && event.y >= classicLabel.y - 2;
@@ -312,7 +379,11 @@ Item {
             if (!root.bounceOnPress && event.button === Qt.LeftButton) {
                 root.contentBounce();
             }
-            if (event.button === Qt.RightButton || (root.split && !onIcon) || (!root.available && root.hasDetails)) {
+            if (event.button === Qt.RightButton) {
+                root.activateLong();
+                return;
+            }
+            if ((root.split && !onIcon) || (!root.available && root.hasDetails)) {
                 if (root.hasDetails) {
                     root.detailsRequested();
                 }
