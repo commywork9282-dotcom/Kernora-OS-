@@ -11,13 +11,14 @@ Text {
     property string role: "bodyMedium"
     property real size: 0
     property real tracking: 0
+    property int weight: 0
 
-    font: size > 0 || tracking !== 0 ? Qt.font({
+    font: size > 0 || tracking !== 0 || weight > 0 ? Qt.font({
         family: M3[role].family,
         weight: M3[role].weight,
         pixelSize: size > 0 ? size : M3[role].pixelSize,
         letterSpacing: tracking !== 0 ? tracking : M3[role].letterSpacing,
-        variableAxes: M3[role].variableAxes
+        variableAxes: weight > 0 ? Object.assign({}, M3[role].variableAxes, { "wght": weight }) : M3[role].variableAxes
     }) : M3[role]
     lineHeight: M3[role + "LineHeight"]
     lineHeightMode: Text.FixedHeight

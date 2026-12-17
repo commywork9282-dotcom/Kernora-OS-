@@ -459,23 +459,25 @@ msgstr "Блокировка экрана"
 msgid "Active apps"
 msgstr "Активные приложения"
 
-msgid "These apps are open and running, even when you’re not using them. Stop the ones you don’t need to free up memory."
-msgstr "Эти приложения открыты и работают, даже когда вы их не используете. Остановите ненужные, чтобы освободить память."
+msgid "These apps are active and running, even when you’re not using them. This improves their functionality, but it may also affect battery life."
+msgstr "Эти приложения работают и остаются активными, даже когда вы их не используете. Это дает дополнительные возможности, но может сократить время работы от батареи."
 
-msgid "Task Manager"
-msgstr "Диспетчер задач"
+msgid "These apps are active and running, even when you’re not using them. This improves their functionality, but it may also take up memory."
+msgstr "Эти приложения работают и остаются активными, даже когда вы их не используете. Это дает дополнительные возможности, но может занимать память."
 
-msgid "%1 window"
-msgid_plural "%1 windows"
-msgstr[0] "%1 окно"
-msgstr[1] "%1 окна"
-msgstr[2] "%1 окон"
+msgctxt "how long an app has been running, minutes"
+msgid "%1 min"
+msgstr "%1 мин"
 
-msgid "Stopping…"
-msgstr "Остановка…"
+msgctxt "how long an app has been running, hours"
+msgid "%1 hr"
+msgstr "%1 ч"
 
 msgid "Stop"
 msgstr "Остановить"
+
+msgid "Stopped"
+msgstr "Остановлено"
 
 msgctxt "a known Bluetooth device"
 msgid "Saved"

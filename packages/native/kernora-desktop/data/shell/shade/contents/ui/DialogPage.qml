@@ -19,10 +19,13 @@ FocusScope {
     property real bodyGap: 16
     property real bodyMinimum: 0
     property color subtitleColor: M3.surfaceVariantContent
+    property string subtitleRole: "brandBodyMedium"
+    property real subtitleGap: 4
     property real subtitleShift: 0
     property real footGap: 8
     property real titleHeight: 35
     property real titleScale: 0
+    property bool buttons: true
     property string confirmText: i18n("Done")
     property string neutralText: ""
     property string secondText: ""
@@ -52,7 +55,7 @@ FocusScope {
     }
 
     readonly property real head: header.height
-    readonly property real foot: footGap + confirm.height + 18
+    readonly property real foot: buttons ? footGap + confirm.height + 18 : 0
     readonly property real natural: head + Math.max(column.implicitHeight, bodyMinimum) + foot
 
     implicitHeight: Math.min(natural, limit)
@@ -78,7 +81,7 @@ FocusScope {
         }
         Item {
             width: 1
-            height: 4
+            height: page.subtitleGap
             visible: subtitleText.visible
         }
         MText {
@@ -87,7 +90,7 @@ FocusScope {
             width: parent.width - 48
             height: implicitHeight + 1
             visible: text.length > 0
-            role: "brandBodyMedium"
+            role: page.subtitleRole
             color: page.subtitleColor
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
@@ -138,6 +141,7 @@ FocusScope {
         anchors.leftMargin: 24
         y: page.height - 18 - height
         spacing: 8
+        visible: page.buttons
 
         DialogButton {
             visible: page.neutralText.length > 0
@@ -155,6 +159,7 @@ FocusScope {
         anchors.right: parent.right
         anchors.rightMargin: 24
         y: page.height - 18 - height
+        visible: page.buttons
         filled: true
         text: page.confirmText
         enabled: page.confirmEnabled

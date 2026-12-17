@@ -18,6 +18,7 @@ Depends:
  python3,
  plasma-desktop,
  plasma-workspace,
+ procps,
  qml6-module-org-kde-desktop,
  qml6-module-org-kde-kirigami,
  qml6-module-org-kde-layershell,

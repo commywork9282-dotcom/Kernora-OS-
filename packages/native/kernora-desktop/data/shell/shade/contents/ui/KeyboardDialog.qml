@@ -30,7 +30,7 @@ DialogPage {
             required property var modelData
             required property int index
             width: parent.width
-            icon: "input-keyboard"
+            icon: "kernora-tile-keyboard"
             title: modelData.longName || modelData.displayName || modelData.shortName
             subtitle: String(modelData.displayName || modelData.shortName).toUpperCase()
             active: keyboard.layout === index
