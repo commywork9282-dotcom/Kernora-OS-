@@ -1,2 +1,3 @@
 export QT_QUICK_CONTROLS_STYLE=org.kernora.desktop
 export QSG_ANTIALIASING_METHOD=vertex
+export QSG_DISTANCEFIELD_ANTIALIASING=gray
