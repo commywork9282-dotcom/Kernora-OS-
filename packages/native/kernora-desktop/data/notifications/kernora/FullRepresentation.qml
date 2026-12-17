@@ -617,6 +617,37 @@ PlasmaExtras.Representation {
             property real dissolveSpan: 0
             property real dissolveTopRadius: 0
             property real dissolveProgress: 0
+            property bool growDirty: false
+            function clampGrowth(): void {
+                const rows = [];
+                for (const c of contentItem.children) {
+                    if (c.stackIndex !== undefined && c.settledHeight !== undefined && c.visible && c.pinned !== true) {
+                        rows.push(c);
+                    }
+                }
+                rows.sort((a, b) => a.stackIndex - b.stackIndex);
+                let excess = 0;
+                let rising = false;
+                for (const c of rows) {
+                    excess += c.height - c.settledHeight;
+                    rising = rising || c.rising;
+                    if (c.joinBelow && !c.leaving) {
+                        c.growClip = c.rising && c.morphRising ? Math.max(0, Math.min(c.height, c.height - c.settledHeight)) : 0;
+                        continue;
+                    }
+                    c.growClip = rising && !c.leaving ? Math.max(0, Math.min(c.height, excess)) : 0;
+                    excess = 0;
+                    rising = false;
+                }
+            }
+            Connections {
+                target: list.Window.window
+                enabled: list.growDirty
+                function onAfterAnimating() {
+                    list.growDirty = false;
+                    list.clampGrowth();
+                }
+            }
             function kickOverlaps(): void {
                 if (!overlapFrame.running) {
                     overlapFrame.start();
@@ -1473,7 +1504,9 @@ PlasmaExtras.Representation {
                         return list.inGroupAt(position + 1);
                     }
                     readonly property real joinCover: groupChild && !leaving ? (groupFolded ? list.spacing + (fullRep.glassy ? 0 : 1) : list.spacing - 1) : 0
-                    z: pinned ? 0.5 : leaving ? 0.25 : (model.isGroup ? (gutsShown ? 2 : 1.5) : 1)
+                    z: pinned ? 0.5 : leaving ? 0.25 : (model.isGroup ? (gutsShown ? 2 : 1.5) : groupChild && cardMorphing ? 1.2 : 1)
+                    readonly property bool cardMorphing: !M3.classic && delegateLoader.item !== null
+                        && (delegateLoader.item.morphing === true || delegateLoader.item.gliding === true)
                     readonly property bool lastInList: {
                         list.count;
                         list.overflowRows;
@@ -1496,6 +1529,40 @@ PlasmaExtras.Representation {
                     property bool leaving: false
                     property real leave: 1
                     height: leaving || hiddenHeader ? -list.spacing : (implicitHeight * fold * grow + gap + list.spacing) * Math.max(0, unfold) - list.spacing
+                    readonly property real contentTarget: delegateLoader.item && delegateLoader.item.targetHeight !== undefined ? delegateLoader.item.targetHeight : delegateLoader.implicitHeight
+                    readonly property real settledHeight: leaving || hiddenHeader ? -list.spacing
+                        : ((contentTarget + topPadding + bottomTarget) * fold * (groupAnim.running ? groupAnim.to : grow) + sectionGap + list.spacing) * (overflow ? 0 : 1) - list.spacing
+                    property bool rising: false
+                    property bool morphRising: false
+                    property real growClip: 0
+                    onContentTargetChanged: {
+                        morphRising = !M3.classic && !shownAsGroup && contentTarget > delegateLoader.implicitHeight + 0.5;
+                    }
+                    onSettledHeightChanged: {
+                        rising = !M3.classic && settledHeight > height + 0.5;
+                        if (rising) {
+                            riseIdle.restart();
+                        }
+                        list.growDirty = true;
+                    }
+                    onHeightChanged: {
+                        if (Math.abs(height - settledHeight) < 0.001) {
+                            rising = false;
+                            morphRising = false;
+                        } else if (rising) {
+                            riseIdle.restart();
+                        }
+                        list.growDirty = true;
+                    }
+                    onRisingChanged: list.growDirty = true
+                    Timer {
+                        id: riseIdle
+                        interval: 120
+                        onTriggered: {
+                            delegate.rising = false;
+                            delegate.morphRising = false;
+                        }
+                    }
                     visible: (!handoff || Globals.headsUp.handoffLanded) && fold > 0 && unfold > 0 && !hiddenHeader
 
                     HoverHandler {
@@ -1567,8 +1634,8 @@ PlasmaExtras.Representation {
                     readonly property real drawShift: leaving ? -(1 - leave) * stackHeight : appearShift
                     readonly property real drawTop: drawShift + overlapTop
                     readonly property real clipBottom: leaving ? drawShift + Math.min(leave * stackHeight, stackHeight - overlapBottom)
-                                                               : drawShift + Math.min(height * reveal, height - overlapBottom)
-                    readonly property bool overlapClipped: overlapTop > 0 || overlapBottom > 0 || leaving || reveal < 1 || unfold < 1
+                                                               : drawShift + Math.min(height * reveal, height - overlapBottom - (growClip > 0 ? growClip + gap : 0))
+                    readonly property bool overlapClipped: overlapTop > 0 || overlapBottom > 0 || growClip > 0 || leaving || reveal < 1 || unfold < 1
                     property real pinY: 0
                     property Item pinAfter: null
                     readonly property real pinShifted: pinY - list.dissolveSpan * list.dissolveProgress
@@ -1890,7 +1957,7 @@ PlasmaExtras.Representation {
                     }
 
                     property real reveal: 1
-                    clip: fold < 1 || grow < 1 || (!model.isGroup && (gutsShown || (delegateLoader.item !== null && delegateLoader.item.morphing === true)))
+                    clip: fold < 1 || grow < 1 || (!model.isGroup && (gutsShown || (!cardMorphing || !groupChild) && delegateLoader.item !== null && delegateLoader.item.morphing === true))
 
                     ParallelAnimation {
                         id: appearAnim
@@ -1954,7 +2021,8 @@ PlasmaExtras.Representation {
                         enabled: fullRep.shown && !fullRep.opening
                         Components.CardSpring {}
                     }
-                    bottomPadding: groupFolded ? (joinBelow ? 5 : 14) : joinBelow && !M3.classic ? 15 : 16
+                    readonly property real bottomTarget: groupFolded ? (joinBelow ? 5 : 14) : joinBelow && !M3.classic ? 15 : 16
+                    bottomPadding: bottomTarget
                     Behavior on topPadding {
                         enabled: M3.classic && fullRep.shown && !fullRep.opening
                         NumberAnimation {

@@ -144,11 +144,11 @@ RowLayout {
 
     Repeater {
         id: partItems
-        model: topLine.parts
+        model: topLine.parts.length
 
         Item {
-            required property string modelData
             required property int index
+            readonly property string partText: topLine.parts[index] ?? ""
             readonly property bool last: index === topLine.parts.length - 1
             readonly property real textX: partLabel.x
 
@@ -174,6 +174,10 @@ RowLayout {
                 role: "bodySmall"
                 color: topLine.modelInterface.headerColor
                 text: "\u2022"
+                transform: Translate {
+                    x: bullet.parent.last ? -topLine.partsShiftX : 0
+                    y: bullet.parent.last ? -topLine.partsShiftY : 0
+                }
             }
 
             MText {
@@ -184,7 +188,7 @@ RowLayout {
                 role: "bodySmall"
                 color: topLine.modelInterface.headerColor
                 maximumLineCount: 1
-                text: modelData
+                text: parent.partText
             }
         }
     }
