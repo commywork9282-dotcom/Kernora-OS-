@@ -61,7 +61,7 @@ Item {
         : M3.classic ? AudioIcon.forVolume(Math.round(sinkPercent), muted, "")
         : fraction < 0.005 ? "kernora-platform-media-muted" : "kernora-platform-media"
 
-    readonly property bool busy: hover.hovered || slider.dragging || drawerOpen
+    readonly property bool busy: slider.dragging || (M3.classic && (hover.hovered || drawerOpen))
 
     function show(): void {
         progressValue = Number(osdValue) || 0;
@@ -292,6 +292,7 @@ Item {
         HoverHandler {
             id: hover
             onHoveredChanged: root.poke()
+            onPointChanged: root.poke()
         }
 
         MultiEffect {

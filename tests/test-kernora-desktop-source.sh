@@ -2711,6 +2711,9 @@ grep -Fq 'readonly property real thumbY: (1 - level) * (height - slot) + (slot -
   && grep -Fq 'type: PlasmaCore.Dialog.CriticalNotification' "$package_root/data/osd/Osd.qml" \
   && grep -Fq 'property bool visible: false' "$package_root/data/osd/Osd.qml" \
   || fail "the volume pop-up is not the Android 17 side panel"
+grep -Fq 'readonly property bool busy: slider.dragging || (M3.classic && (hover.hovered || drawerOpen))' "$package_root/data/osd/KernoraOsdItem.qml" \
+  && grep -Fq 'onPointChanged: root.poke()' "$package_root/data/osd/KernoraOsdItem.qml" \
+  || fail "the volume pop-up stays open while hovered or while the ringer drawer is open, unlike Android 17"
 for wallpaper in shapes pastel rhythm starfall ribbon; do
   main="$package_root/data/wallpaper/org.kernora.$wallpaper/contents/ui/main.qml"
   grep -Fq 'readonly property bool lockScreen: typeof authenticator !== "undefined"' "$main" \
