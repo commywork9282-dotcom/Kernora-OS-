@@ -2789,6 +2789,11 @@ grep -Fq 'model: BluezQt.Manager.devices' "$package_root/data/shell/shade/conten
   && grep -Fq 'root.heardConnection(modelData);' "$package_root/data/shell/shade/contents/ui/sources/BluetoothSource.qml" \
   && grep -Fq 'Component.onCompleted: root.claim(this)' "$package_root/data/shell/shade/contents/ui/sources/BluetoothSource.qml" \
   || fail "a newly connected bluetooth audio device does not become the active output like on Android 17"
+grep -Fq '.sort((a, b) => (rank(a) - rank(b)) || (recency(a) - recency(b)) || a.name.localeCompare(b.name))' "$package_root/data/shell/shade/contents/ui/sources/BluetoothList.qml" \
+  && grep -Fq 'store.setValue("recent", recent.join(","));' "$package_root/data/shell/shade/contents/ui/sources/BluetoothSource.qml" \
+  && grep -Fq 'y: slot.shift * (1 + Math.cos(Math.PI * slot.travel)) / 2' "$package_root/data/shell/shade/contents/ui/BluetoothDialog.qml" \
+  && grep -Fq 'grow.duration = (1 - arrival) * 120;' "$package_root/data/shell/shade/contents/ui/BluetoothDialog.qml" \
+  || fail "bluetooth device rows are not ordered by last connection or do not move and appear like the Android 17 device list"
 for wallpaper in shapes pastel rhythm starfall ribbon; do
   main="$package_root/data/wallpaper/org.kernora.$wallpaper/contents/ui/main.qml"
   grep -Fq 'readonly property bool lockScreen: typeof authenticator !== "undefined"' "$main" \

@@ -24,7 +24,10 @@ DialogPage {
     property bool wanted: false
     property var looks: ({})
     property var fades: ({})
+    property var moves: ({})
+    property var arrivals: ({})
     property int frame: 0
+    property int stirred: -1
 
     component DeviceRow: DialogRow {
         property var look
@@ -96,10 +99,24 @@ DialogPage {
             page.frame += 1;
         }
     }
+    function prune(): void {
+        const keep = list.on ? list.paired.slice(0, 3).map(device => device.address) : [];
+        for (const address of Object.keys(looks)) {
+            if (!keep.includes(address)) {
+                delete looks[address];
+                delete arrivals[address];
+            }
+        }
+    }
+
     Connections {
         target: page.list
         function onOnChanged(): void {
             page.switching = false;
+            page.prune();
+        }
+        function onPairedChanged(): void {
+            page.prune();
         }
     }
     Timer {
@@ -144,6 +161,7 @@ DialogPage {
             delegate: Item {
                 id: slot
                 required property var modelData
+                required property int index
                 readonly property var look: ({
                     title: modelData.name,
                     subtitle: page.status(modelData),
@@ -153,27 +171,89 @@ DialogPage {
                     hue: page.list.hue(modelData)
                 })
                 property real phase: 1
+                property real travel: 1
+                property real shift: 0
+                property real arrival: 1
                 readonly property real eased: (1 - Math.cos(Math.PI * phase)) / 2
                 width: parent.width
                 height: 76
+                opacity: (1 - Math.cos(Math.PI * arrival)) / 2
+                transform: Translate {
+                    y: slot.shift * (1 + Math.cos(Math.PI * slot.travel)) / 2
+                }
 
                 function observe(): void {
                     const address = modelData.address;
                     const before = page.looks[address];
-                    const moving = page.fades[address];
+                    const now = Date.now();
+                    const seen = before !== undefined && before.frame !== page.frame;
                     page.looks[address] = {
                         look: look,
+                        index: index,
                         frame: page.frame
                     };
-                    if (before !== undefined && before.frame !== page.frame && JSON.stringify(before.look) !== JSON.stringify(look)) {
+                    if (seen && JSON.stringify(before.look) !== JSON.stringify(look)) {
                         page.fades[address] = {
                             from: before.look,
-                            start: Date.now()
+                            start: now
                         };
-                        crossfade(before.look, 0);
-                    } else if (moving !== undefined && Date.now() - moving.start < 250) {
-                        crossfade(moving.from, (Date.now() - moving.start) / 250);
+                        page.stirred = page.frame;
                     }
+                    if (seen && before.index !== index) {
+                        page.moves[address] = {
+                            offset: (before.index - index) * height,
+                            start: now
+                        };
+                        page.stirred = page.frame;
+                    }
+                    if (before === undefined && page.frame > 0) {
+                        page.arrivals[address] = {
+                            start: now,
+                            frame: page.frame
+                        };
+                        arrival = 0;
+                        Qt.callLater(slot.arrive);
+                    }
+                    resume(now);
+                }
+
+                function resume(now: double): void {
+                    const fading = page.fades[modelData.address];
+                    if (fading !== undefined && now - fading.start < 250) {
+                        crossfade(fading.from, (now - fading.start) / 250);
+                    }
+                    const moving = page.moves[modelData.address];
+                    if (moving !== undefined && now - moving.start < 250) {
+                        slide.stop();
+                        shift = moving.offset;
+                        travel = (now - moving.start) / 250;
+                        slide.from = travel;
+                        slide.duration = (1 - travel) * 250;
+                        slide.start();
+                    }
+                }
+
+                function arrive(): void {
+                    const coming = page.arrivals[modelData.address];
+                    if (coming === undefined) {
+                        arrival = 1;
+                        return;
+                    }
+                    if (coming.frame === page.stirred) {
+                        coming.start += 250;
+                        coming.frame = -1;
+                    }
+                    const at = Math.max(0, Date.now() - coming.start);
+                    if (at >= 120) {
+                        arrival = 1;
+                        return;
+                    }
+                    appear.stop();
+                    arrival = at / 120;
+                    wait.duration = Math.max(0, coming.start - Date.now());
+                    grow.from = arrival;
+                    grow.duration = (1 - arrival) * 120;
+                    appear.start();
                 }
 
                 function crossfade(from: var, at: real): void {
@@ -186,8 +266,32 @@ DialogPage {
                 }
 
                 onLookChanged: observe()
-                Component.onCompleted: observe()
+                onIndexChanged: observe()
+                Component.onCompleted: {
+                    observe();
+                    if (page.arrivals[modelData.address] !== undefined && arrival === 1) {
+                        arrive();
+                    }
+                }
 
+                NumberAnimation {
+                    id: slide
+                    target: slot
+                    property: "travel"
+                    to: 1
+                }
+                SequentialAnimation {
+                    id: appear
+                    PauseAnimation {
+                        id: wait
+                    }
+                    NumberAnimation {
+                        id: grow
+                        target: slot
+                        property: "arrival"
+                        to: 1
+                    }
+                }
                 NumberAnimation {
                     id: fade
                     target: slot

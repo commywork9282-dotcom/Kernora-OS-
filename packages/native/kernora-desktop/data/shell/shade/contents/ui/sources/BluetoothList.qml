@@ -17,7 +17,7 @@ QtObject {
     readonly property bool on: manager.bluetoothOperational
     readonly property var paired: Array.from(manager.devices)
         .filter(device => device.paired)
-        .sort((a, b) => (rank(a) - rank(b)) || a.name.localeCompare(b.name))
+        .sort((a, b) => (rank(a) - rank(b)) || (recency(a) - recency(b)) || a.name.localeCompare(b.name))
     property QtObject shared: null
     readonly property var pending: shared ? shared.pending : ({})
     readonly property list<color> iconBacks: ["#fad2cf", "#ceead6", "#feefc3", "#fedfc8", "#fdcfe8", "#e9d2fd", "#cbf0f8"]
@@ -61,6 +61,11 @@ QtObject {
             hash = (Math.imul(31, hash) + letter.charCodeAt(0)) | 0;
         }
         return Math.abs(hash % iconBacks.length);
+    }
+
+    function recency(device: var): int {
+        const at = shared ? shared.recent.indexOf(device.address) : -1;
+        return at < 0 ? Number.MAX_SAFE_INTEGER : at;
     }
 
     function rank(device: var): int {

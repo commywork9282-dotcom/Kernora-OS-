@@ -40,6 +40,7 @@ Item {
     readonly property var connected: on ? BluezQt.Manager.connectedDevices : []
     property var pending: ({})
     property var fresh: ({})
+    property var recent: []
     property bool enabling: false
     property bool disabling: false
     readonly property bool shownOn: enabling || (on && !disabling)
@@ -114,6 +115,8 @@ Item {
             return;
         }
         fresh[key(device)] = true;
+        recent = [device.address].concat(recent.filter(address => address !== device.address));
+        store.setValue("recent", recent.join(","));
         for (let i = 0; i < sinks.count; i++) {
             const sink = sinks.objectAt(i);
             if (sink) {
@@ -191,7 +194,10 @@ Item {
         }
     }
 
-    Component.onCompleted: autoOn = String(store.value("autoOn", "true")) === "true"
+    Component.onCompleted: {
+        autoOn = String(store.value("autoOn", "true")) === "true";
+        recent = String(store.value("recent", "")).split(",").filter(address => address.length > 0);
+    }
 
     Settings {
         id: store
