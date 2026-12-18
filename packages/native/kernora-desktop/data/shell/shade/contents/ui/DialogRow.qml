@@ -27,6 +27,8 @@ Item {
     property int iconSize: 24
     property int iconGap: 16
     property color iconColor: content
+    property color iconFill: "transparent"
+    property int iconInset: 0
     property int startPadding: 20
     property int endPadding: 24
     property int textEnd: 37
@@ -40,6 +42,7 @@ Item {
     readonly property bool split: actionIcon.length > 0
     readonly property bool usable: clickable && !waiting
     readonly property real radius: 28
+    readonly property real guide: startPadding + (width - startPadding) * 0.8
 
     implicitHeight: Math.max(minHeight, words.height)
     opacity: enabled ? 1 : 0.38
@@ -54,7 +57,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: row.radius
-        color: row.waiting ? Qt.alpha(M3.surfaceContent, 0.16) : row.active ? M3.primaryContainer : "transparent"
+        color: row.waiting ? Qt.alpha(MShade.ripple, 0.2) : row.active ? M3.primaryContainer : "transparent"
     }
     MStateLayer {
         radius: row.radius
@@ -79,11 +82,20 @@ Item {
         onClicked: row.clicked()
     }
 
-    MIcon {
-        id: glyph
+    Rectangle {
         x: row.startPadding
         anchors.verticalCenter: parent.verticalCenter
-        size: row.iconSize
+        width: row.iconSize
+        height: row.iconSize
+        radius: row.iconSize / 2
+        visible: glyph.visible && row.iconFill.a > 0
+        color: row.iconFill
+    }
+    MIcon {
+        id: glyph
+        x: row.startPadding + row.iconInset
+        anchors.verticalCenter: parent.verticalCenter
+        size: row.iconSize - 2 * row.iconInset
         source: row.icon
         visible: row.icon.length > 0
         color: row.iconColor
@@ -101,7 +113,7 @@ Item {
     Column {
         id: words
         x: glyph.visible || row.wifiLevel >= 0 ? row.startPadding + row.iconSize + row.iconGap : row.startPadding
-        width: (row.split ? row.width * 0.8 - 10 : row.width - row.endPadding - (end.visible ? end.width : 0) - row.textEnd) - x
+        width: (row.split ? row.guide - 10 : row.width - row.endPadding - (end.visible ? end.width : 0) - row.textEnd) - x
         anchors.verticalCenter: parent.verticalCenter
 
         MText {
@@ -147,7 +159,7 @@ Item {
 
     Rectangle {
         visible: row.split
-        x: row.width * 0.8
+        x: row.guide
         anchors.verticalCenter: parent.verticalCenter
         width: 1
         height: 38
@@ -155,7 +167,7 @@ Item {
     }
     Item {
         id: action
-        x: row.width * 0.8 + 1
+        x: row.guide + 1
         width: row.width - x
         height: row.height
         visible: row.split

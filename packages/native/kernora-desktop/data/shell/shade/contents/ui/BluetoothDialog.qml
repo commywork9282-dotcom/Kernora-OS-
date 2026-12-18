@@ -40,7 +40,7 @@ DialogPage {
 
     function status(device: var): string {
         if (list.busy(device)) {
-            return device.connected ? i18n("Disconnecting…") : i18n("Connecting…");
+            return list.pending[device.address] === "disconnect" ? i18n("Disconnecting…") : i18n("Connecting…");
         }
         if (!device.connected) {
             return i18nc("a known Bluetooth device", "Saved");
@@ -126,7 +126,9 @@ DialogPage {
                     waiting: page.list.busy(slot.modelData)
                     iconSize: 36
                     iconGap: 20
-                    iconColor: M3.surfaceVariantContent
+                    iconInset: 6
+                    iconFill: page.list.iconBacks[page.list.hue(slot.modelData)]
+                    iconColor: Qt.tint(iconFill, page.list.iconInks[page.list.hue(slot.modelData)])
                     supporting: content
                     icon: page.list.icon(slot.modelData)
                     title: slot.modelData.name

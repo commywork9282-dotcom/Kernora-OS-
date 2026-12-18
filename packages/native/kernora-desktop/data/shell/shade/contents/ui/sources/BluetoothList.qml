@@ -20,6 +20,8 @@ QtObject {
         .sort((a, b) => (rank(a) - rank(b)) || a.name.localeCompare(b.name))
     property QtObject shared: null
     readonly property var pending: shared ? shared.pending : ({})
+    readonly property list<color> iconBacks: ["#fad2cf", "#ceead6", "#feefc3", "#fedfc8", "#fdcfe8", "#e9d2fd", "#cbf0f8"]
+    readonly property list<color> iconInks: ["#b4a50e0e", "#b40d652d", "#b4e37400", "#b4b06000", "#b49c166b", "#b4681da8", "#b4007b83"]
 
     readonly property Instantiator outputs: Instantiator {
         model: PA.SinkModel {}
@@ -51,6 +53,14 @@ QtObject {
     function playing(device: var): bool {
         const item = output(device);
         return item !== null && item.chosen;
+    }
+
+    function hue(device: var): int {
+        let hash = 0;
+        for (const letter of String(device.address)) {
+            hash = (Math.imul(31, hash) + letter.charCodeAt(0)) | 0;
+        }
+        return Math.abs(hash % iconBacks.length);
     }
 
     function rank(device: var): int {

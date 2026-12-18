@@ -2771,6 +2771,15 @@ grep -Fq 'easing.overshoot: 4' "$package_root/data/shell/shade/contents/ui/Dialo
   && grep -Fq 'scope: host.open ? host : null' "$package_root/data/shell/shade/contents/ui/VolumeSheet.qml" \
   && grep -Fq 'next.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason);' "$package_root/data/shell/shade/contents/ui/DialogFocusTrap.qml" \
   || fail "shade dialog buttons lack the Android 17 focus ring or Tab leaves the open dialog"
+grep -Fq 'readonly property list<color> iconBacks: ["#fad2cf", "#ceead6", "#feefc3", "#fedfc8", "#fdcfe8", "#e9d2fd", "#cbf0f8"]' "$package_root/data/shell/shade/contents/ui/sources/BluetoothList.qml" \
+  && grep -Fq 'readonly property list<color> iconInks: ["#b4a50e0e", "#b40d652d", "#b4e37400", "#b4b06000", "#b49c166b", "#b4681da8", "#b4007b83"]' "$package_root/data/shell/shade/contents/ui/sources/BluetoothList.qml" \
+  && grep -Fq 'hash = (Math.imul(31, hash) + letter.charCodeAt(0)) | 0;' "$package_root/data/shell/shade/contents/ui/sources/BluetoothList.qml" \
+  && grep -Fq 'iconColor: Qt.tint(iconFill, page.list.iconInks[page.list.hue(slot.modelData)])' "$package_root/data/shell/shade/contents/ui/BluetoothDialog.qml" \
+  && grep -Fq 'return list.pending[device.address] === "disconnect" ? i18n("Disconnecting…") : i18n("Connecting…");' "$package_root/data/shell/shade/contents/ui/BluetoothDialog.qml" \
+  && grep -Fq 'color: row.waiting ? Qt.alpha(MShade.ripple, 0.2) : row.active ? M3.primaryContainer : "transparent"' "$package_root/data/shell/shade/contents/ui/DialogRow.qml" \
+  && grep -Fq 'readonly property real guide: startPadding + (width - startPadding) * 0.8' "$package_root/data/shell/shade/contents/ui/DialogRow.qml" \
+  && grep -Fq 'x: row.guide + 1' "$package_root/data/shell/shade/contents/ui/DialogRow.qml" \
+  || fail "bluetooth device rows lack the Android 17 coloured device icon, busy fill, divider place or connecting label"
 for wallpaper in shapes pastel rhythm starfall ribbon; do
   main="$package_root/data/wallpaper/org.kernora.$wallpaper/contents/ui/main.qml"
   grep -Fq 'readonly property bool lockScreen: typeof authenticator !== "undefined"' "$main" \
