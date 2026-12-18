@@ -16,9 +16,10 @@ Item {
     signal clicked()
 
     readonly property color content: filled ? M3.primaryContent : M3.surfaceContent
+    readonly property real textBox: Math.ceil(label.font.pixelSize * 1.444)
 
     implicitWidth: Math.max(48, label.implicitWidth + 32)
-    implicitHeight: Math.max(48, label.implicitHeight + 28)
+    implicitHeight: Math.max(48, textBox + 28)
     opacity: enabled ? 1 : 0.3
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
@@ -32,7 +33,7 @@ Item {
         id: shape
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width
-        height: label.implicitHeight + 16
+        height: button.textBox + 16
         radius: height / 2
         color: button.filled ? M3.primary : "transparent"
         border.width: button.filled ? 0 : 1

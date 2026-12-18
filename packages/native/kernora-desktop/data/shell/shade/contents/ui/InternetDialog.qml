@@ -99,7 +99,7 @@ DialogPage {
             return "";
         }
         if (!networks.wifiAvailable) {
-            return cable ? "" : i18n("No networks available");
+            return i18n("No networks available");
         }
         if (!networks.wifiOn) {
             return i18n("Wi-Fi is off");
@@ -141,14 +141,13 @@ DialogPage {
             width: parent.width
             visible: page.cable !== null
             active: true
-            lines: 2
+            minHeight: 24
             startPadding: 22
             endPadding: 22
             textEnd: 7
             titleRole: "brandBodyLarge"
             icon: "kernora-platform-ethernet"
             title: i18n("Ethernet")
-            subtitle: networks.wifiAvailable ? i18n("To switch networks, disconnect ethernet") : i18n("Connected")
             onClicked: page.openSettings()
         }
         DialogRow {

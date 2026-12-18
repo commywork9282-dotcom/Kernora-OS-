@@ -2804,6 +2804,11 @@ grep -Fq 'DialogHost {' "$shade_ui/PhoneShade.qml" \
   && grep -Fq 'source: "kernora-bar-airplane"' "$shade_ui/StatusIcons.qml" \
   && grep -Fq '("airplanemode_active", True, "status", ["kernora-bar-airplane"])' "$package_root/tools/symbols_map.py" \
   || fail "the phone shade lost its dialogs or status icons"
+grep -Fq 'readonly property real textBox: Math.ceil(label.font.pixelSize * 1.444)' "$shade_ui/DialogButton.qml" \
+  && grep -Fq 'implicitHeight: Math.max(minHeight, words.height)' "$shade_ui/DialogRow.qml" \
+  && grep -Fq 'minHeight: 24' "$shade_ui/InternetDialog.qml" \
+  && ! grep -Fq 'disconnect ethernet' "$shade_ui/InternetDialog.qml" \
+  || fail "shade dialog buttons and the ethernet row are not sized like Android 17"
 ! grep -Eq 'T\.Popup|MouseArea|HoverHandler' "$package_root/data/shell/m3/MTip.qml" \
   || fail "the tile tooltip takes clicks meant for the tiles under it"
 [[ $(grep -c '^Action=None$' "$package_root/data/xdg-networkmanagement/networkmanagement.notifyrc") -eq 3 ]] \

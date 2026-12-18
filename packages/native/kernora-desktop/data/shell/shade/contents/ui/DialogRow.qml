@@ -23,6 +23,7 @@ Item {
     property bool waiting: false
     property bool clickable: true
     property int lines: 1
+    property real minHeight: 72
     property int iconSize: 24
     property int iconGap: 16
     property color iconColor: content
@@ -40,7 +41,7 @@ Item {
     readonly property bool usable: clickable && !waiting
     readonly property real radius: 28
 
-    implicitHeight: Math.max(72, words.height)
+    implicitHeight: Math.max(minHeight, words.height)
     opacity: enabled ? 1 : 0.38
     activeFocusOnTab: clickable
     Accessible.role: Accessible.Button
