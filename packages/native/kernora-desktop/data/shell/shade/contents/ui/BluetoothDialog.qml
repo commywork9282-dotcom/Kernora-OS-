@@ -342,6 +342,18 @@ DialogPage {
             icon: "kernora-platform-add"
             title: i18n("Pair new device")
             onClicked: page.openSettings()
+
+            Rectangle {
+                z: -1
+                x: -page.bodyMargin
+                width: parent.width + 2 * page.bodyMargin
+                height: parent.height
+                color: MShade.ripple
+                opacity: parent.activeFocus ? 0.12 : 0
+                Behavior on opacity {
+                    NumberAnimation { duration: Math.round(80 * M3.motionScale) }
+                }
+            }
         }
     }
 

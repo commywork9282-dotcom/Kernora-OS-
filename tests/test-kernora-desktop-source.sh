@@ -2794,6 +2794,11 @@ grep -Fq '.sort((a, b) => (rank(a) - rank(b)) || (recency(a) - recency(b)) || a.
   && grep -Fq 'y: slot.shift * (1 + Math.cos(Math.PI * slot.travel)) / 2' "$package_root/data/shell/shade/contents/ui/BluetoothDialog.qml" \
   && grep -Fq 'grow.duration = (1 - arrival) * 120;' "$package_root/data/shell/shade/contents/ui/BluetoothDialog.qml" \
   || fail "bluetooth device rows are not ordered by last connection or do not move and appear like the Android 17 device list"
+grep -Fq 'readonly property color halo: checked && enabled ? M3.dark ? M3.accent1_100 : M3.accent1_600 : MShade.ripple' "$package_root/data/shell/shade/contents/ui/DialogSwitch.qml" \
+  && grep -Fq 'GradientStop { position: 0; color: root.halo }' "$package_root/data/shell/shade/contents/ui/DialogSwitch.qml" \
+  && grep -Fq 'x: -page.bodyMargin' "$package_root/data/shell/shade/contents/ui/BluetoothDialog.qml" \
+  && grep -Fq 'width: parent.width + 2 * page.bodyMargin' "$package_root/data/shell/shade/contents/ui/BluetoothDialog.qml" \
+  || fail "dialog switches or the pair new device row do not draw the Android 17 focus highlight"
 for wallpaper in shapes pastel rhythm starfall ribbon; do
   main="$package_root/data/wallpaper/org.kernora.$wallpaper/contents/ui/main.qml"
   grep -Fq 'readonly property bool lockScreen: typeof authenticator !== "undefined"' "$main" \

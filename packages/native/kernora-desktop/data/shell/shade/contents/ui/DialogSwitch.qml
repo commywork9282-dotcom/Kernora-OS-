@@ -15,6 +15,7 @@ Item {
     property string text
     property real position: 0
     readonly property real travel: width - 28
+    readonly property color halo: checked && enabled ? M3.dark ? M3.accent1_100 : M3.accent1_600 : MShade.ripple
 
     signal toggled()
 
@@ -73,7 +74,7 @@ Item {
         Rectangle {
             anchors.fill: parent
             radius: 20
-            color: MShade.ripple
+            color: root.halo
             opacity: root.activeFocus ? 0.12 : mouse.containsMouse ? 0.04 : 0
             Behavior on opacity {
                 NumberAnimation { duration: Math.round(80 * M3.motionScale) }
@@ -96,12 +97,12 @@ Item {
                     centerRadius: 37
                     focalX: 20
                     focalY: 20
-                    GradientStop { position: 0; color: MShade.ripple }
-                    GradientStop { position: 0.3333; color: MShade.ripple }
-                    GradientStop { position: 0.4167; color: Qt.alpha(MShade.ripple, 0.957) }
-                    GradientStop { position: 0.5; color: Qt.alpha(MShade.ripple, 0.8438) }
-                    GradientStop { position: 0.5833; color: Qt.alpha(MShade.ripple, 0.6836) }
-                    GradientStop { position: 0.6667; color: Qt.alpha(MShade.ripple, 0.5) }
+                    GradientStop { position: 0; color: root.halo }
+                    GradientStop { position: 0.3333; color: root.halo }
+                    GradientStop { position: 0.4167; color: Qt.alpha(root.halo, 0.957) }
+                    GradientStop { position: 0.5; color: Qt.alpha(root.halo, 0.8438) }
+                    GradientStop { position: 0.5833; color: Qt.alpha(root.halo, 0.6836) }
+                    GradientStop { position: 0.6667; color: Qt.alpha(root.halo, 0.5) }
                 }
                 PathAngleArc {
                     centerX: 20
