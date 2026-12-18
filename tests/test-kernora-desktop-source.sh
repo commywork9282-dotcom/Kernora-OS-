@@ -2785,6 +2785,10 @@ grep -Fq 'readonly property real eased: (1 - Math.cos(Math.PI * phase)) / 2' "$p
   && grep -Fq 'before.frame !== page.frame' "$package_root/data/shell/shade/contents/ui/BluetoothDialog.qml" \
   && grep -Fq 'activeFocusOnTab: clickable && !inert' "$package_root/data/shell/shade/contents/ui/DialogRow.qml" \
   || fail "bluetooth device rows do not cross-fade for 250 ms like the Android 17 device list"
+grep -Fq 'model: BluezQt.Manager.devices' "$package_root/data/shell/shade/contents/ui/sources/BluetoothSource.qml" \
+  && grep -Fq 'root.heardConnection(modelData);' "$package_root/data/shell/shade/contents/ui/sources/BluetoothSource.qml" \
+  && grep -Fq 'Component.onCompleted: root.claim(this)' "$package_root/data/shell/shade/contents/ui/sources/BluetoothSource.qml" \
+  || fail "a newly connected bluetooth audio device does not become the active output like on Android 17"
 for wallpaper in shapes pastel rhythm starfall ribbon; do
   main="$package_root/data/wallpaper/org.kernora.$wallpaper/contents/ui/main.qml"
   grep -Fq 'readonly property bool lockScreen: typeof authenticator !== "undefined"' "$main" \

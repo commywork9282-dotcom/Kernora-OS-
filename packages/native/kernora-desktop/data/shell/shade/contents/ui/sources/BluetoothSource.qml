@@ -6,6 +6,8 @@
 import QtCore
 import QtQuick
 import org.kde.bluezqt as BluezQt
+import org.kde.plasma.private.volume as PA
+import org.kernora.bartint
 
 Item {
     id: root
@@ -37,6 +39,7 @@ Item {
 
     readonly property var connected: on ? BluezQt.Manager.connectedDevices : []
     property var pending: ({})
+    property var fresh: ({})
     property bool enabling: false
     property bool disabling: false
     readonly property bool shownOn: enabling || (on && !disabling)
@@ -88,6 +91,58 @@ Item {
             delete next[address];
         }
         pending = next;
+    }
+
+    function key(device: var): string {
+        return device.address.toLowerCase().replace(/:/g, "_");
+    }
+
+    function claim(sink: QtObject): void {
+        for (const address of Object.keys(fresh)) {
+            if (sink.name.includes(address)) {
+                delete fresh[address];
+                ShadeState.muffle();
+                sink.choose();
+                return;
+            }
+        }
+    }
+
+    function heardConnection(device: var): void {
+        if (!device.connected) {
+            delete fresh[key(device)];
+            return;
+        }
+        fresh[key(device)] = true;
+        for (let i = 0; i < sinks.count; i++) {
+            const sink = sinks.objectAt(i);
+            if (sink) {
+                claim(sink);
+            }
+        }
+    }
+
+    Instantiator {
+        model: BluezQt.Manager.devices
+        delegate: Connections {
+            required property var modelData
+            target: modelData
+            function onConnectedChanged(): void {
+                root.heardConnection(modelData);
+            }
+        }
+    }
+    Instantiator {
+        id: sinks
+        model: PA.SinkModel {}
+        delegate: QtObject {
+            required property var model
+            readonly property string name: String(model.Name || "").toLowerCase()
+            function choose(): void {
+                model.PulseObject.default = true;
+            }
+            Component.onCompleted: root.claim(this)
+        }
     }
 
     function connectDevice(device: var): void {
