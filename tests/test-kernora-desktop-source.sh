@@ -2809,6 +2809,8 @@ grep -Fq 'readonly property real textBox: role.startsWith("plain") ? Math.ceil(l
   && grep -Fq 'minHeight: 24' "$shade_ui/InternetDialog.qml" \
   && ! grep -Fq 'disconnect ethernet' "$shade_ui/InternetDialog.qml" \
   || fail "shade dialog buttons and the ethernet row are not sized like Android 17"
+grep -Fq 'readonly property bool inputChoice: sourceRows.count > 1' "$shade_ui/SoundDialog.qml" \
+  || fail "the sound window lists inputs and group titles even with nothing to choose, unlike the Pixel"
 ! grep -Eq 'T\.Popup|MouseArea|HoverHandler' "$package_root/data/shell/m3/MTip.qml" \
   || fail "the tile tooltip takes clicks meant for the tiles under it"
 [[ $(grep -c '^Action=None$' "$package_root/data/xdg-networkmanagement/networkmanagement.notifyrc") -eq 3 ]] \

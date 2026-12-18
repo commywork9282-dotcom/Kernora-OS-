@@ -26,6 +26,7 @@ FocusScope {
 
     readonly property real head: (backend.mediaActive ? 104 : 32) + connect.height + 8
     readonly property real foot: 4 + done.height + 18
+    readonly property bool inputChoice: sourceRows.count > 1
     readonly property real listHeight: Math.min(355, list.implicitHeight + 8, Math.max(64, limit - head - foot))
 
     implicitHeight: head + listHeight + foot
@@ -301,7 +302,7 @@ FocusScope {
             width: flick.width
 
             Heading {
-                visible: sourceRows.count > 0
+                visible: page.inputChoice
                 text: i18nc("@title:group sound devices", "Output")
             }
             Repeater {
@@ -352,7 +353,7 @@ FocusScope {
                 }
             }
             Heading {
-                visible: sourceRows.count > 0
+                visible: page.inputChoice
                 text: i18nc("@title:group sound devices", "Input")
             }
             Repeater {
@@ -360,6 +361,7 @@ FocusScope {
                 model: sources
                 delegate: Line {
                     required property var model
+                    visible: page.inputChoice
                     text: page.title(model.PulseObject, sourceRows)
                     icon: "kernora-platform-microphone"
                     current: model.Default === true
