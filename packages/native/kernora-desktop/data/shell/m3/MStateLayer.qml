@@ -5,6 +5,7 @@
 
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Shapes
 
 Item {
     id: root
@@ -30,6 +31,17 @@ Item {
     property real pressedOpacity: M3.statePressed + 0.02
     property int growDuration: M3.durationLong2
     property var growEasing: M3.easingEmphasizedDecelerate
+
+    readonly property bool soft: !M3.classic
+    property real progress: 0
+    property point touch: Qt.point(0, 0)
+    property double enteredAt: 0
+    readonly property real spread: Math.min(1, progress * 2)
+    readonly property real softX: touch.x + (width / 2 - touch.x) * spread
+    readonly property real softY: touch.y + (height / 2 - touch.y) * spread
+    readonly property real softRadius: 1.15 * Math.sqrt(width * width + height * height) * progress
+    readonly property real softAlpha: Math.min(Math.min(1, progress / 0.13), 1 - Math.max(0, Math.min(1, (progress - 0.4) / 0.6))) * pressedOpacity * 1.2
+    readonly property bool waving: soft ? progress > 0 && progress < 1 : wave.opacity > 0
 
     Rectangle {
         anchors.fill: parent
@@ -64,6 +76,18 @@ Item {
         if (!rippleEnabled) {
             return;
         }
+        if (soft) {
+            if (pressed) {
+                softExit.stop();
+                touch = pressPoint;
+                enteredAt = Date.now();
+                softEnter.restart();
+            } else if (progress > 0) {
+                softExit.wait = Math.max(0, Math.round(450 * M3.motionScale) - (Date.now() - enteredAt));
+                softExit.restart();
+            }
+            return;
+        }
         if (pressed) {
             fadeOut.stop();
             const p = pressPoint;
@@ -82,7 +106,46 @@ Item {
         id: waves
         anchors.fill: parent
         visible: false
-        layer.enabled: wave.opacity > 0
+        layer.enabled: root.waving
+
+        Shape {
+            visible: root.soft && root.waving
+            width: 200
+            height: 200
+            x: root.softX - 100
+            y: root.softY - 100
+            scale: Math.max(0.0001, root.softRadius * 1.5 / 100)
+            opacity: root.softAlpha
+            preferredRendererType: Shape.CurveRenderer
+
+            ShapePath {
+                strokeColor: "transparent"
+                fillGradient: RadialGradient {
+                    centerX: 100
+                    centerY: 100
+                    centerRadius: 100
+                    focalX: 100
+                    focalY: 100
+                    GradientStop { position: 0; color: root.color }
+                    GradientStop { position: 0.3333; color: root.color }
+                    GradientStop { position: 0.4167; color: Qt.alpha(root.color, 0.957) }
+                    GradientStop { position: 0.5; color: Qt.alpha(root.color, 0.8438) }
+                    GradientStop { position: 0.5833; color: Qt.alpha(root.color, 0.6836) }
+                    GradientStop { position: 0.6667; color: Qt.alpha(root.color, 0.5) }
+                    GradientStop { position: 0.75; color: Qt.alpha(root.color, 0.3164) }
+                    GradientStop { position: 0.8333; color: Qt.alpha(root.color, 0.1562) }
+                    GradientStop { position: 0.9167; color: Qt.alpha(root.color, 0.043) }
+                    GradientStop { position: 1; color: Qt.alpha(root.color, 0) }
+                }
+                PathAngleArc {
+                    centerX: 100
+                    centerY: 100
+                    radiusX: 100
+                    radiusY: 100
+                    sweepAngle: 360
+                }
+            }
+        }
 
         Rectangle {
             id: wave
@@ -111,18 +174,43 @@ Item {
         bottomRightRadius: root.safeBottomRight
         antialiasing: true
         visible: false
-        layer.enabled: wave.opacity > 0
+        layer.enabled: root.waving
         layer.smooth: true
     }
 
     MultiEffect {
         anchors.fill: parent
-        visible: wave.opacity > 0
+        visible: root.waving
         source: visible ? waves : null
         maskEnabled: true
         maskSource: visible ? clipShape : null
         maskThresholdMin: 0.5
         maskSpreadAtMin: 1.0
+    }
+
+    NumberAnimation {
+        id: softEnter
+        target: root
+        property: "progress"
+        from: 0
+        to: 0.5
+        duration: Math.max(1, Math.round(450 * M3.motionScale))
+        easing.type: Easing.Bezier
+        easing.bezierCurve: M3.easingLegacy
+    }
+
+    SequentialAnimation {
+        id: softExit
+        property int wait: 0
+        PauseAnimation { duration: softExit.wait }
+        ScriptAction { script: softEnter.stop() }
+        NumberAnimation {
+            target: root
+            property: "progress"
+            to: 1
+            duration: Math.max(1, Math.round(375 * M3.motionScale))
+        }
+        PropertyAction { target: root; property: "progress"; value: 0 }
     }
 
     ParallelAnimation {

@@ -63,8 +63,6 @@ Item {
             color: background.highlight ? Kirigami.Theme.highlightedTextColor
                  : M3.classic ? Kirigami.Theme.textColor : (M3.dark ? "white" : "black")
             pressedOpacity: M3.classic ? M3.statePressed + 0.02 : 0.17
-            growDuration: M3.classic ? M3.durationLong2 : M3.durationMedium1
-            growEasing: M3.classic ? M3.easingEmphasizedDecelerate : M3.easingStandard
             visible: background.control.enabled
             hovered: background.control.hovered
             pressed: background.control.down

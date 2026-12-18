@@ -124,6 +124,7 @@ Item {
             visible: !chip.bare
             radius: shape.radius
             color: M3.surfaceContent
+            pressedOpacity: 0.15
             hovered: pointer.containsMouse
             pressed: pointer.pressed
             focused: chip.activeFocus

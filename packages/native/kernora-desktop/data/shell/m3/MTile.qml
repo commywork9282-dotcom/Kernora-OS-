@@ -195,7 +195,8 @@ Item {
         MStateLayer {
             visible: !root.bare
             radius: container.radius
-            color: root.bodyContent
+            color: M3.surfaceContent
+            pressedOpacity: 0.15
             hovered: mouse.containsMouse && !mouse.onIcon && !root.dimmed
             pressed: mouse.pressed && !mouse.onIcon && !root.dimmed
             focused: root.activeFocus
@@ -215,7 +216,8 @@ Item {
 
             MStateLayer {
                 radius: iconBox.radius
-                color: root.iconColor
+                color: M3.surfaceContent
+                pressedOpacity: 0.15
                 hovered: mouse.containsMouse && mouse.onIcon
                 pressed: mouse.pressed && mouse.onIcon
                 pressPoint: Qt.point(width / 2, height / 2)

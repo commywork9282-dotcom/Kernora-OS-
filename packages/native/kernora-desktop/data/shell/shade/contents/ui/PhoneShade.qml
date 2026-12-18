@@ -267,7 +267,8 @@ Item {
             MStateLayer {
                 visible: !pill.bare
                 radius: pillShape.radius
-                color: pill.content
+                color: M3.surfaceContent
+                pressedOpacity: 0.15
                 hovered: pillMouse.containsMouse
                 pressed: pillMouse.pressed
                 focused: pill.activeFocus
@@ -451,6 +452,7 @@ Item {
                                 anchors.margins: 4
                                 radius: 20
                                 color: M3.surfaceContent
+                                pressedOpacity: 0.08
                                 hovered: editMouse.containsMouse
                                 pressed: editMouse.pressed
                                 focused: editButton.activeFocus
