@@ -2811,6 +2811,9 @@ grep -Fq 'readonly property real textBox: role.startsWith("plain") ? Math.ceil(l
   || fail "shade dialog buttons and the ethernet row are not sized like Android 17"
 grep -Fq 'readonly property bool inputChoice: sourceRows.count > 1' "$shade_ui/SoundDialog.qml" \
   || fail "the sound window lists inputs and group titles even with nothing to choose, unlike the Pixel"
+grep -Fq 'visible: compactRoot.bar && !(M3.classic ? compactRoot.inhibited : compactRoot.broken)' "$package_root/data/notifications/kernora/CompactRepresentation.qml" \
+  && grep -Fq 'broken: !NotificationManager.Server.valid' "$package_root/data/notifications/main.qml" \
+  || fail "do not disturb shows twice in the bar, a crossed bell next to the Pixel disc"
 ! grep -Eq 'T\.Popup|MouseArea|HoverHandler' "$package_root/data/shell/m3/MTip.qml" \
   || fail "the tile tooltip takes clicks meant for the tiles under it"
 [[ $(grep -c '^Action=None$' "$package_root/data/xdg-networkmanagement/networkmanagement.notifyrc") -eq 3 ]] \

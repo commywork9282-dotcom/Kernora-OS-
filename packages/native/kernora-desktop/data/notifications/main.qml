@@ -149,6 +149,7 @@ PlasmoidItem {
         jobsPercentage: historyModel.jobsPercentage
 
         inhibited: root.inhibitedOrBroken
+        broken: !NotificationManager.Server.valid
     }
 
     fullRepresentation: Kernora.FullRepresentation {

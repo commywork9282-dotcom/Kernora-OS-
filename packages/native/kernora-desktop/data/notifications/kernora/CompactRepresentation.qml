@@ -31,6 +31,7 @@ MouseArea {
     property int jobsPercentage: 0
 
     property bool inhibited: false
+    property bool broken: false
 
     readonly property bool bar: Plasmoid.location === PlasmaCore.Types.TopEdge
     readonly property bool clear: bar && !(Plasmoid.containmentDisplayHints & PlasmaCore.Types.ContainmentPrefersOpaqueBackground)
@@ -139,7 +140,7 @@ MouseArea {
 
     NotificationBell {
         id: barBell
-        visible: compactRoot.bar && !compactRoot.inhibited
+        visible: compactRoot.bar && !(M3.classic ? compactRoot.inhibited : compactRoot.broken)
         anchors.fill: container
         iconHeight: compactRoot.jobsCount > 0 ? 12 : 16
         unread: compactRoot.unreadCount > 0
