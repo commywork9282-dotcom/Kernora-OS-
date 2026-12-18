@@ -35,6 +35,8 @@ PlasmaCore.Dialog {
 
     property double openedAt: 0
     property QtObject blur: null
+    readonly property bool frosted: blur !== null && blur.available
+    readonly property real dim: 0.32 * sheet.progress * (1 - sheet.mirror)
     property string registered: ""
     property bool refreshingBlur: false
     readonly property color themeMark: M3.surface
@@ -190,7 +192,7 @@ PlasmaCore.Dialog {
         Rectangle {
             anchors.fill: parent
             color: M3.scrim
-            opacity: 0.32 * sheet.progress * (1 - sheet.mirror)
+            opacity: root.dim
         }
 
         MouseArea {
@@ -219,7 +221,8 @@ PlasmaCore.Dialog {
             backend: root.backend
             controller: root.controller
             screenName: root.screenName
-            frosted: root.blur !== null && root.blur.available
+            frosted: root.frosted
+            dim: root.dim
             width: Math.min(412, stage.width - 2 * root.edgeGap)
             height: Math.min(923, root.availableRect.y + root.availableRect.height - root.edgeGap)
             x: stage.width - width - root.edgeGap

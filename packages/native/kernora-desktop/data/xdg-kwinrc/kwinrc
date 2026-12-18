@@ -41,6 +41,10 @@ QmlPath=kwin/outline/kernora/outline.qml
 [Effect-overview]
 BlurBackground=true
 
+[Effect-blur]
+BlurStrength=6
+NoiseStrength=0
+
 [Plugins]
 dialogparentEnabled=false
 dimscreenEnabled=false

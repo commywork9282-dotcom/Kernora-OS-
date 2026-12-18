@@ -19,6 +19,7 @@ Item {
     required property QtObject controller
     property string screenName: ""
     property bool frosted: false
+    property real dim: 0
     readonly property string detail: dialog.open ? dialog.name : ""
     readonly property bool floating: dialog.floating
     property bool editing: false
@@ -299,7 +300,7 @@ Item {
             height: parent.height
             bottomLeftRadius: 32
             bottomRightRadius: 32
-            color: root.frosted ? MShade.glass : MShade.solid
+            color: root.frosted ? MShade.overDim(MShade.glass, root.dim) : MShade.solid
 
             MouseArea {
                 anchors.fill: parent

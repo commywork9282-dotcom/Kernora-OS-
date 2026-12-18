@@ -2740,6 +2740,14 @@ grep -Fq 'readonly property bool shown: visible && Window.visibility !== Window.
   && grep -Fq 'still = !M3.classic && endless;' "$package_root/data/shell/m3/MAnimatedSymbol.qml" \
   && grep -Fq 'value = step.to;' "$package_root/data/shell/m3/MAnimatedSymbol.qml" \
   || fail "a looping tile icon cycles when the shade opens instead of resting at its end like Android 17"
+grep -Fq 'readonly property real dim: 0.32 * sheet.progress * (1 - sheet.mirror)' "$package_root/data/shell/shade/contents/ui/PhoneWindow.qml" \
+  && grep -Fq 'blur.rect = Qt.binding(() => Qt.rect(sheet.x, sheet.y - 40, sheet.width, sheet.visibleHeight + 40));' "$package_root/data/shell/shade/contents/ui/PhoneWindow.qml" \
+  && grep -Fq 'color: root.frosted ? MShade.overDim(MShade.glass, root.dim) : MShade.solid' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
+  && grep -Fq 'const alpha = 1 - (1 - fill.a) / (1 - dim);' "$package_root/data/shell/m3/MShade.qml" \
+  && grep -Fq 'over(M3.withAlpha(M3.accent1_800, 0.32), M3.withAlpha(M3.surfaceDim, 0.32))' "$package_root/data/shell/m3/MShade.qml" \
+  && grep -Fxq 'BlurStrength=6' "$package_root/data/xdg-kwinrc/kwinrc" \
+  && grep -Fxq 'NoiseStrength=0' "$package_root/data/xdg-kwinrc/kwinrc" \
+  || fail "the shade panel is denser or blurs differently than the Android 17 shade panel"
 for wallpaper in shapes pastel rhythm starfall ribbon; do
   main="$package_root/data/wallpaper/org.kernora.$wallpaper/contents/ui/main.qml"
   grep -Fq 'readonly property bool lockScreen: typeof authenticator !== "undefined"' "$main" \

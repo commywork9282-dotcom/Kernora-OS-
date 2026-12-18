@@ -24,6 +24,15 @@ QtObject {
     readonly property color sheet: over(panel, circle)
     readonly property color solid: M3.dark ? M3.accent2_800 : M3.accent2_200
 
+    function overDim(fill: color, dim: real): color {
+        if (dim <= 0 || fill.a <= dim) {
+            return fill;
+        }
+        const alpha = 1 - (1 - fill.a) / (1 - dim);
+        const gain = fill.a / alpha;
+        return Qt.rgba(Math.min(1, fill.r * gain), Math.min(1, fill.g * gain), Math.min(1, fill.b * gain), alpha);
+    }
+
     function over(top: color, below: color): color {
         const alpha = top.a + below.a * (1 - top.a);
         if (alpha <= 0) {
