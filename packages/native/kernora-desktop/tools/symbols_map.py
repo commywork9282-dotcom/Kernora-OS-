@@ -608,6 +608,7 @@ PLATFORM: list[tuple[str, str, list[str]]] = [
     ("ic_volume_ringer_mute", "status", ["kernora-platform-bell-muted"]),
     ("ic_settings_print", "devices", ["kernora-platform-printer"]),
     ("ic_bt_network_pan", "devices", ["kernora-platform-network"]),
+    ("ic_bt_le_audio_speakers", "devices", ["kernora-platform-speakers"]),
     ("ic_settings_bluetooth", "devices", ["kernora-platform-bluetooth"]),
     ("ic_lock_lockdown_round", "actions", ["kernora-power-lock"]),
     ("ic_lock_power_off_round", "actions", ["kernora-power-off"]),

@@ -103,46 +103,77 @@ QtObject {
         return "kernora-platform-controller";
     }
 
+    function classOf(device: var): int {
+        if (device.deviceClass !== 0) {
+            return device.deviceClass;
+        }
+        switch (device.type) {
+        case BluezQt.Device.Computer:
+            return 0x100;
+        case BluezQt.Device.Phone:
+            return 0x200;
+        case BluezQt.Device.Keyboard:
+            return 0x540;
+        case BluezQt.Device.Mouse:
+            return 0x580;
+        case BluezQt.Device.Joypad:
+        case BluezQt.Device.Tablet:
+        case BluezQt.Device.Peripheral:
+            return 0x500;
+        case BluezQt.Device.Printer:
+        case BluezQt.Device.Imaging:
+            return 0x600;
+        case BluezQt.Device.Headset:
+            return 0x404;
+        case BluezQt.Device.Headphones:
+            return 0x418;
+        case BluezQt.Device.AudioVideo:
+        case BluezQt.Device.OtherAudio:
+            return 0x400;
+        }
+        return 0;
+    }
+
     function icon(device: var): string {
-        switch (device.deviceClass & 0x1f00) {
+        const cls = classOf(device);
+        const minor = cls & 0x1ffc;
+        switch (cls & 0x1f00) {
         case 0x100:
             return "kernora-platform-computer";
         case 0x200:
             return "kernora-platform-phone";
         case 0x500:
-            return hidIcon(device.deviceClass & 0x1ffc);
+            return hidIcon(minor);
         case 0x600:
             return "kernora-platform-printer";
         }
         const offers = service => device.uuids.some(uuid => uuid.toLowerCase().startsWith("0000" + service));
-        if (offers("1854") || offers("fdf0")) {
+        if (offers("fdf0") || offers("1854")) {
             return "kernora-platform-hearing-aid";
+        }
+        if (offers("184e")) {
+            return cls !== 0 && [0x400, 0x404, 0x410, 0x418].includes(minor) ? "kernora-platform-headset" : "kernora-platform-speakers";
         }
         if (offers("1108") || offers("111e")) {
             return "kernora-platform-headset";
         }
-        if (offers("110b")) {
+        if (offers("110b") || offers("110d")) {
             return "kernora-platform-headphones";
         }
-        switch (device.type) {
-        case BluezQt.Device.Headset:
-            return "kernora-platform-headset";
-        case BluezQt.Device.Headphones:
-        case BluezQt.Device.AudioVideo:
-        case BluezQt.Device.OtherAudio:
-            return "kernora-platform-headphones";
-        case BluezQt.Device.Keyboard:
-            return "kernora-platform-keyboard";
-        case BluezQt.Device.Mouse:
-            return "kernora-platform-mouse";
-        case BluezQt.Device.Joypad:
-        case BluezQt.Device.Tablet:
-        case BluezQt.Device.Peripheral:
-            return "kernora-platform-controller";
-        case BluezQt.Device.Phone:
-            return "kernora-platform-phone";
-        case BluezQt.Device.Computer:
-            return "kernora-platform-computer";
+        if (offers("1124") || offers("1812")) {
+            return cls === 0 ? "kernora-platform-keyboard" : hidIcon(minor);
+        }
+        if (offers("1116")) {
+            return "kernora-platform-network";
+        }
+        if (cls !== 0) {
+            const renders = (cls & 0x40000) !== 0;
+            if (renders || [0x404, 0x408, 0x420, 0x44c].includes(minor)) {
+                return "kernora-platform-headset";
+            }
+            if ([0x414, 0x418, 0x428].includes(minor)) {
+                return "kernora-platform-headphones";
+            }
         }
         return "kernora-platform-bluetooth";
     }

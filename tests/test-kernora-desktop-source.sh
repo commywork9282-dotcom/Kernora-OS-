@@ -2806,6 +2806,11 @@ grep -Fq 'leavers = leavers.filter(leaver => now - leaver.start < 120).concat(go
   || fail "bluetooth device rows do not fade out and hold the others back like the Android 17 device list"
 grep -A6 'Behavior on shownHeight {' "$package_root/data/shell/shade/contents/ui/DialogHost.qml" | grep -Fq 'easing.bezierCurve: M3.easingStandard' \
   || fail "shade dialogs do not resize with the Android 17 dialog bounds curve"
+grep -Fq 'return cls !== 0 && [0x400, 0x404, 0x410, 0x418].includes(minor) ? "kernora-platform-headset" : "kernora-platform-speakers";' "$package_root/data/shell/shade/contents/ui/sources/BluetoothList.qml" \
+  && grep -Fq 'if ([0x414, 0x418, 0x428].includes(minor)) {' "$package_root/data/shell/shade/contents/ui/sources/BluetoothList.qml" \
+  && grep -Fq '("ic_bt_le_audio_speakers", "devices", ["kernora-platform-speakers"]),' "$package_root/tools/symbols_map.py" \
+  && test -f "$package_root/data/platform-symbols/ic_bt_le_audio_speakers.svg" \
+  || fail "bluetooth device icons are not chosen in the Android 17 order"
 for wallpaper in shapes pastel rhythm starfall ribbon; do
   main="$package_root/data/wallpaper/org.kernora.$wallpaper/contents/ui/main.qml"
   grep -Fq 'readonly property bool lockScreen: typeof authenticator !== "undefined"' "$main" \
