@@ -2721,6 +2721,11 @@ grep -Fq 'readonly property real softRadius: 1.15 * Math.sqrt(width * width + he
   && grep -Fq 'pressedOpacity: 0.15' "$package_root/data/shell/shade/contents/ui/FooterText.qml" \
   && grep -Fq 'pressedOpacity: 0.08' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
   || fail "presses do not ripple like Android's RippleDrawable, or shade tiles and footer buttons do not lay onSurface over at 15%"
+grep -Fq 'symbolMode: !set.backend.btOn ? "off" : set.backend.btDevice.length > 0 ? "on" : "disconnected"' "$package_root/data/shell/shade/contents/ui/TileSet.qml" \
+  && grep -Fq '"bluetooth": ("qs_bluetooth_icon_on", "qs_bluetooth_icon_off", {"disconnected": "qs_bluetooth_icon_disconnected"}),' "$package_root/tools/gen-qs-symbols" \
+  && grep -Fq '"disconnected":{' "$package_root/data/shell/m3/QsSymbols.js" \
+  && grep -Fq 'mode: root.symbolMode' "$package_root/data/shell/m3/MTile.qml" \
+  || fail "the Bluetooth tile shows the connected icon without a connected device, unlike Android 17"
 for wallpaper in shapes pastel rhythm starfall ribbon; do
   main="$package_root/data/wallpaper/org.kernora.$wallpaper/contents/ui/main.qml"
   grep -Fq 'readonly property bool lockScreen: typeof authenticator !== "undefined"' "$main" \

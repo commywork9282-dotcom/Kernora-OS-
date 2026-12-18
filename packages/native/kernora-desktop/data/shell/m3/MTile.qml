@@ -14,6 +14,7 @@ Item {
     property string iconOn
     property string symbol
     property bool symbolOn: checked && available
+    property string symbolMode: symbolOn ? "on" : "off"
     property Component glyph: null
     property string title
     property string subtitle
@@ -239,6 +240,7 @@ Item {
                 anchors.fill: parent
                 symbol: root.symbol
                 on: root.symbolOn
+                mode: root.symbolMode
                 color: iconSlot.ink
                 size: iconSlot.width
                 visible: available && !drawn.active

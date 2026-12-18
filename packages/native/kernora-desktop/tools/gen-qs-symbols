@@ -15,7 +15,7 @@ ANDROID = "{http://schemas.android.com/apk/res/android}"
 AAPT = "{http://schemas.android.com/aapt}"
 
 SYMBOLS = {
-    "bluetooth": ("qs_bluetooth_icon_on", "qs_bluetooth_icon_off"),
+    "bluetooth": ("qs_bluetooth_icon_on", "qs_bluetooth_icon_off", {"disconnected": "qs_bluetooth_icon_disconnected"}),
     "dnd": ("qs_dnd_icon_on", "qs_dnd_icon_off"),
     "dark": ("qs_light_dark_theme_icon_on", "qs_light_dark_theme_icon_off"),
     "night": ("qs_nightlight_icon_on", "qs_nightlight_icon_off"),
@@ -246,8 +246,10 @@ def main(argv: list[str]) -> int:
         return 2
     resources = Resources(pathlib.Path(argv[1]))
     data = {}
-    for symbol, (on, off) in SYMBOLS.items():
+    for symbol, (on, off, *extra) in SYMBOLS.items():
         data[symbol] = {"on": convert(resources, on), "off": convert(resources, off)}
+        for phase, name in (extra[0] if extra else {}).items():
+            data[symbol][phase] = convert(resources, name)
     text = json.dumps(data, separators=(",", ":"))
     pathlib.Path(argv[2]).write_text(
         "// SPDX-FileCopyrightText: 2024 The Android Open Source Project\n"

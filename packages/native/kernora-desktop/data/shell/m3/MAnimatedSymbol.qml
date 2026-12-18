@@ -16,12 +16,13 @@ Item {
 
     property string symbol: ""
     property bool on: false
+    property string mode: on ? "on" : "off"
     property color color: M3.surfaceContent
     property real size: 24
 
     readonly property bool available: Library.symbols[symbol] !== undefined
     readonly property var current: available ? Library.symbols[symbol][phase] : null
-    property string phase: on ? "on" : "off"
+    property string phase: phaseFor(symbol, mode)
     property real time: current ? current.duration : 0
     readonly property bool endless: current ? current.timeline.some(step => step.loop === true) : false
     readonly property bool cycling: endless && visible && M3.motionScale > 0
@@ -29,7 +30,7 @@ Item {
     implicitWidth: size
     implicitHeight: size
 
-    onOnChanged: play()
+    onModeChanged: play()
     onSymbolChanged: settle()
     Component.onCompleted: settle()
     onCyclingChanged: {
@@ -40,10 +41,15 @@ Item {
         }
     }
 
+    function phaseFor(name: string, wanted: string): string {
+        const entry = Library.symbols[name];
+        return entry && entry[wanted] !== undefined ? wanted : wanted === "off" ? "off" : "on";
+    }
+
     function settle(): void {
         const entry = Library.symbols[symbol];
         clock.stop();
-        phase = on ? "on" : "off";
+        phase = phaseFor(symbol, mode);
         time = entry ? entry[phase].duration : 0;
         if (cycling) {
             play();
@@ -52,7 +58,7 @@ Item {
 
     function play(): void {
         clock.stop();
-        phase = on ? "on" : "off";
+        phase = phaseFor(symbol, mode);
         if (!current) {
             return;
         }
