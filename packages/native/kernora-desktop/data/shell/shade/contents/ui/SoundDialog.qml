@@ -117,6 +117,10 @@ FocusScope {
             radius: 20
             color: M3.primary
         }
+        DialogFocusRing {
+            shown: line.activeFocus
+            corner: Math.min(24, height / 2)
+        }
         MStateLayer {
             visible: !line.current
             radius: Math.min(24, height / 2)
@@ -130,10 +134,6 @@ FocusScope {
             pressed: area.pressed
             focused: line.activeFocus
             pressPoint: Qt.point(area.mouseX, area.mouseY)
-        }
-        DialogFocusRing {
-            shown: line.activeFocus
-            corner: Math.min(24, height / 2)
         }
         MIcon {
             x: 12

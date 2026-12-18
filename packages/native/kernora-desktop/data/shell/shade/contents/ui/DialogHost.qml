@@ -358,6 +358,44 @@ Item {
         onWheel: wheel => wheel.accepted = true
     }
 
+    component FocusStop: Item {
+        id: stop
+        property real lowerRadius: 0
+        z: 1
+        activeFocusOnTab: host.open && host.shownCover === null && host.source !== null
+
+        Rectangle {
+            anchors.fill: parent
+            bottomLeftRadius: stop.lowerRadius
+            bottomRightRadius: stop.lowerRadius
+            color: MShade.ripple
+            opacity: stop.activeFocus ? 0.12 : 0
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: 80
+                }
+            }
+        }
+    }
+
+    FocusStop {
+        x: shadow.x
+        y: shadow.y
+        width: shadow.width
+        height: shadow.height
+        lowerRadius: shadow.bottomLeftRadius
+        Keys.onReturnPressed: host.hide()
+        Keys.onEnterPressed: host.hide()
+        Keys.onSpacePressed: host.hide()
+    }
+
+    FocusStop {
+        x: host.card.x - 16
+        y: host.card.y - 16
+        width: host.card.width + 32
+        height: host.card.height + 32
+    }
+
     Item {
         id: shell
         x: host.lerp(host.from.x, host.card.x, host.progress)
@@ -469,6 +507,6 @@ Item {
     }
 
     DialogFocusTrap {
-        scope: !host.open ? null : host.shownCover !== null ? coverLoader : loader
+        scope: !host.open ? null : host.shownCover !== null ? coverLoader : host
     }
 }

@@ -163,6 +163,7 @@ DialogPage {
                 anchors.rightMargin: 22
                 anchors.verticalCenter: parent.verticalCenter
                 text: i18n("Wi-Fi")
+                activeFocusOnTab: false
                 checked: networks.wifiOn
                 onToggled: {
                     networks.enable(checked);

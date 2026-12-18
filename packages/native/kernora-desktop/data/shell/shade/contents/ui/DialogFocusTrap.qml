@@ -10,7 +10,7 @@ Item {
     id: trap
 
     property Item scope: null
-    readonly property bool active: scope !== null && scope.activeFocus
+    readonly property bool active: scope !== null && inside(Window.activeFocusItem)
 
     function inside(item: Item): bool {
         for (let at = item; at; at = at.parent) {
@@ -23,11 +23,9 @@ Item {
 
     function move(forward: bool): void {
         const start = Window.activeFocusItem;
-        if (!start) {
-            return;
-        }
-        let next = start.nextItemInFocusChain(forward);
-        for (let step = 0; next && next !== start && step < 512; ++step) {
+        const from = start && start.activeFocusOnTab && inside(start) ? start : scope;
+        let next = from.nextItemInFocusChain(forward);
+        for (let step = 0; next && next !== from && step < 512; ++step) {
             if (inside(next)) {
                 next.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason);
                 return;

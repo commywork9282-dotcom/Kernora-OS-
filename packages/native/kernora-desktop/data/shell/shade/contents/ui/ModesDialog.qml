@@ -17,6 +17,7 @@ DialogPage {
     titleHeight: 32
     titleCentred: true
     composeButtons: true
+    confirmFirst: true
     footGap: 32
     neutralText: i18n("Settings")
     buttonRole: "labelLarge"

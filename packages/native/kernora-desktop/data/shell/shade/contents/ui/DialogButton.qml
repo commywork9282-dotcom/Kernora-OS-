@@ -47,6 +47,10 @@ Item {
             text: button.text
             color: button.content
         }
+        DialogFocusRing {
+            shown: button.activeFocus && !button.compose
+            corner: shape.radius
+        }
         MStateLayer {
             radius: shape.radius
             color: button.compose ? button.content : MShade.ripple
@@ -59,10 +63,6 @@ Item {
             pressed: mouse.pressed
             focused: button.activeFocus
             pressPoint: Qt.point(mouse.mouseX, mouse.mouseY)
-        }
-        DialogFocusRing {
-            shown: button.activeFocus && !button.compose
-            corner: shape.radius
         }
         MouseArea {
             id: mouse

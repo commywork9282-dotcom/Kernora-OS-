@@ -2762,7 +2762,12 @@ grep -Fq 'easing.overshoot: 4' "$package_root/data/shell/shade/contents/ui/Dialo
   && grep -Fq 'border.width: 2 * ring.grow' "$package_root/data/shell/shade/contents/ui/DialogFocusRing.qml" \
   && grep -Fq 'shown: button.activeFocus && !button.compose' "$package_root/data/shell/shade/contents/ui/DialogButton.qml" \
   && grep -Fq 'shown: line.activeFocus' "$package_root/data/shell/shade/contents/ui/SoundDialog.qml" \
-  && grep -Fq 'scope: !host.open ? null : host.shownCover !== null ? coverLoader : loader' "$package_root/data/shell/shade/contents/ui/DialogHost.qml" \
+  && grep -Fq 'scope: !host.open ? null : host.shownCover !== null ? coverLoader : host' "$package_root/data/shell/shade/contents/ui/DialogHost.qml" \
+  && grep -Fq 'activeFocusOnTab: host.open && host.shownCover === null && host.source !== null' "$package_root/data/shell/shade/contents/ui/DialogHost.qml" \
+  && grep -Fq 'width: host.card.width + 32' "$package_root/data/shell/shade/contents/ui/DialogHost.qml" \
+  && grep -Fq 'confirmFirst: true' "$package_root/data/shell/shade/contents/ui/ModesDialog.qml" \
+  && grep -Fq 'bodyStop: live === 0' "$package_root/data/shell/shade/contents/ui/AppsDialog.qml" \
+  && grep -Fq 'activeFocusOnTab: false' "$package_root/data/shell/shade/contents/ui/InternetDialog.qml" \
   && grep -Fq 'scope: host.open ? host : null' "$package_root/data/shell/shade/contents/ui/VolumeSheet.qml" \
   && grep -Fq 'next.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason);' "$package_root/data/shell/shade/contents/ui/DialogFocusTrap.qml" \
   || fail "shade dialog buttons lack the Android 17 focus ring or Tab leaves the open dialog"

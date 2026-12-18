@@ -29,6 +29,19 @@ DialogPage {
     buttons: false
 
     property var icons: ({})
+    property int live: 0
+
+    bodyStop: live === 0
+
+    function recount(): void {
+        let count = 0;
+        for (let i = 0; i < shown.count; ++i) {
+            if (!shown.get(i).stopped) {
+                ++count;
+            }
+        }
+        live = count;
+    }
 
     function find(key: string): int {
         for (let i = 0; i < shown.count; ++i) {
@@ -47,6 +60,7 @@ DialogPage {
         } else {
             shown.set(row, { name: app.name, pid: app.pid, seconds: -1, stopped: false });
         }
+        recount();
         ask.restart();
     }
 
@@ -55,6 +69,7 @@ DialogPage {
         if (row >= 0) {
             shown.setProperty(row, "stopped", true);
         }
+        recount();
     }
 
     function stop(key: string): void {

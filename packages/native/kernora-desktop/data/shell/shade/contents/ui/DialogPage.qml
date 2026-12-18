@@ -34,6 +34,8 @@ FocusScope {
     property string secondText: ""
     property bool confirmEnabled: true
     property bool confirmCloses: true
+    property bool confirmFirst: false
+    property bool bodyStop: false
 
     default property alias body: column.data
 
@@ -45,6 +47,12 @@ FocusScope {
     onProgressRunningChanged: {
         if (progressRunning) {
             progressRan = true;
+        }
+    }
+    Component.onCompleted: {
+        if (confirmFirst) {
+            actions.parent = staging;
+            actions.parent = page;
         }
     }
 
@@ -146,7 +154,30 @@ FocusScope {
         }
     }
 
+    Item {
+        x: page.bodyMargin
+        y: flick.y
+        z: 1
+        width: flick.width - 2 * page.bodyMargin
+        height: flick.height
+        activeFocusOnTab: page.bodyStop
+
+        Rectangle {
+            anchors.fill: parent
+            color: MShade.ripple
+            opacity: parent.activeFocus ? 0.12 : 0
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: 80
+                }
+            }
+        }
+    }
+    Item {
+        id: staging
+    }
     Row {
+        id: actions
         anchors.left: parent.left
         anchors.leftMargin: 24
         y: page.height - 18 - height
@@ -155,23 +186,23 @@ FocusScope {
 
         DialogButton {
             role: page.buttonRole
-        compose: page.composeButtons
+            compose: page.composeButtons
             visible: page.neutralText.length > 0
             text: page.neutralText
             onClicked: page.neutralClicked()
         }
         DialogButton {
             role: page.buttonRole
-        compose: page.composeButtons
+            compose: page.composeButtons
             visible: page.secondText.length > 0
             text: page.secondText
             onClicked: page.secondClicked()
         }
     }
     DialogButton {
+        id: confirm
         role: page.buttonRole
         compose: page.composeButtons
-        id: confirm
         anchors.right: parent.right
         anchors.rightMargin: 24
         y: page.height - 18 - height
