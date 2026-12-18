@@ -25,7 +25,9 @@ FocusScope {
     property real footGap: 8
     property real titleHeight: 35
     property real titleScale: 0
+    property bool titleCentred: false
     property bool buttons: true
+    property string buttonRole: "plainLabelLarge"
     property string confirmText: i18n("Done")
     property string neutralText: ""
     property string secondText: ""
@@ -68,6 +70,7 @@ FocusScope {
         bottomPadding: page.progress === "scan" ? 16 : page.progress === "busy" ? 21 : page.bodyGap
 
         MText {
+            id: titleText
             x: 24
             width: parent.width - 48
             height: implicitHeight * page.titleHeight / 32
@@ -78,6 +81,12 @@ FocusScope {
             wrapMode: Text.Wrap
             maximumLineCount: 2
             text: page.title
+            transform: Translate { y: page.titleCentred ? Math.round((titleText.lineHeight - titleMetrics.height) / 2) : 0 }
+
+            FontMetrics {
+                id: titleMetrics
+                font: titleText.font
+            }
         }
         Item {
             width: 1
@@ -144,17 +153,20 @@ FocusScope {
         visible: page.buttons
 
         DialogButton {
+            role: page.buttonRole
             visible: page.neutralText.length > 0
             text: page.neutralText
             onClicked: page.neutralClicked()
         }
         DialogButton {
+            role: page.buttonRole
             visible: page.secondText.length > 0
             text: page.secondText
             onClicked: page.secondClicked()
         }
     }
     DialogButton {
+        role: page.buttonRole
         id: confirm
         anchors.right: parent.right
         anchors.rightMargin: 24

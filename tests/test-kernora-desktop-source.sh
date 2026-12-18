@@ -2816,6 +2816,10 @@ grep -Fq 'visible: compactRoot.bar && !(M3.classic ? compactRoot.inhibited : com
   || fail "do not disturb shows twice in the bar, a crossed bell next to the Pixel disc"
 grep -Fq 'height: Math.max(stop.implicitHeight, words.height) + 32' "$shade_ui/AppsDialog.qml" \
   || fail "active app rows are not laid out like the Android 17 window"
+grep -Fq 'buttonRole: "labelLarge"' "$shade_ui/ModesDialog.qml" \
+  && grep -Fq 'titleCentred: true' "$shade_ui/ModesDialog.qml" \
+  && grep -Fq 'role: page.buttonRole' "$shade_ui/DialogPage.qml" \
+  || fail "the modes window does not use the Compose buttons and title of Android 17"
 ! grep -Eq 'T\.Popup|MouseArea|HoverHandler' "$package_root/data/shell/m3/MTip.qml" \
   || fail "the tile tooltip takes clicks meant for the tiles under it"
 [[ $(grep -c '^Action=None$' "$package_root/data/xdg-networkmanagement/networkmanagement.notifyrc") -eq 3 ]] \
