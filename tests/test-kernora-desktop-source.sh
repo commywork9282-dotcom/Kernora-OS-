@@ -2748,6 +2748,15 @@ grep -Fq 'readonly property real dim: 0.32 * sheet.progress * (1 - sheet.mirror)
   && grep -Fxq 'BlurStrength=6' "$package_root/data/xdg-kwinrc/kwinrc" \
   && grep -Fxq 'NoiseStrength=0' "$package_root/data/xdg-kwinrc/kwinrc" \
   || fail "the shade panel is denser or blurs differently than the Android 17 shade panel"
+grep -Fq 'readonly property color ripple: M3.dark ? Qt.rgba(1, 1, 1, 1) : Qt.rgba(0, 0, 0, 1)' "$package_root/data/shell/m3/MShade.qml" \
+  && grep -Fq 'easing.type: root.stateLinear ? Easing.Linear : Easing.Bezier' "$package_root/data/shell/m3/MStateLayer.qml" \
+  && grep -Fq 'color: button.compose ? button.content : MShade.ripple' "$package_root/data/shell/shade/contents/ui/DialogButton.qml" \
+  && grep -Fq 'pressedOpacity: button.compose ? 0.09 : 0.167' "$package_root/data/shell/shade/contents/ui/DialogButton.qml" \
+  && [ "$(grep -c 'color: MShade.ripple' "$package_root/data/shell/shade/contents/ui/DialogRow.qml")" = 2 ] \
+  && grep -Fq 'centerRadius: 37' "$package_root/data/shell/shade/contents/ui/DialogSwitch.qml" \
+  && grep -Fq 'composeButtons: true' "$package_root/data/shell/shade/contents/ui/ModesDialog.qml" \
+  && [ "$(grep -c 'compose: true' "$package_root/data/shell/shade/contents/ui/VolumeSheet.qml")" = 2 ] \
+  || fail "shade dialog rows, buttons and switches do not press, hover and focus like the Android 17 View and Compose dialogs"
 for wallpaper in shapes pastel rhythm starfall ribbon; do
   main="$package_root/data/wallpaper/org.kernora.$wallpaper/contents/ui/main.qml"
   grep -Fq 'readonly property bool lockScreen: typeof authenticator !== "undefined"' "$main" \

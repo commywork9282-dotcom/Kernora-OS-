@@ -5,6 +5,7 @@
 */
 
 import QtQuick
+import QtQuick.Shapes
 import "m3"
 
 Item {
@@ -62,17 +63,54 @@ Item {
         easing.type: Easing.InOutSine
     }
 
-    Rectangle {
+    Item {
         id: halo
         width: 40
         height: 40
-        radius: 20
         x: thumb.x + thumb.width / 2 - width / 2
         anchors.verticalCenter: parent.verticalCenter
-        color: M3.surfaceContent
-        opacity: mouse.pressed ? 0.16 : root.activeFocus ? M3.stateFocus : mouse.containsMouse ? M3.stateHover : 0
-        Behavior on opacity {
-            NumberAnimation { duration: Math.round((mouse.pressed ? 209 : 450) * M3.motionScale) }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: 20
+            color: MShade.ripple
+            opacity: root.activeFocus ? 0.12 : mouse.containsMouse ? 0.04 : 0
+            Behavior on opacity {
+                NumberAnimation { duration: Math.round(80 * M3.motionScale) }
+            }
+        }
+
+        Shape {
+            anchors.fill: parent
+            preferredRendererType: Shape.CurveRenderer
+            opacity: mouse.pressed ? 0.167 : 0
+            Behavior on opacity {
+                NumberAnimation { duration: Math.round((mouse.pressed ? 209 : 450) * M3.motionScale) }
+            }
+
+            ShapePath {
+                strokeColor: "transparent"
+                fillGradient: RadialGradient {
+                    centerX: 20
+                    centerY: 20
+                    centerRadius: 37
+                    focalX: 20
+                    focalY: 20
+                    GradientStop { position: 0; color: MShade.ripple }
+                    GradientStop { position: 0.3333; color: MShade.ripple }
+                    GradientStop { position: 0.4167; color: Qt.alpha(MShade.ripple, 0.957) }
+                    GradientStop { position: 0.5; color: Qt.alpha(MShade.ripple, 0.8438) }
+                    GradientStop { position: 0.5833; color: Qt.alpha(MShade.ripple, 0.6836) }
+                    GradientStop { position: 0.6667; color: Qt.alpha(MShade.ripple, 0.5) }
+                }
+                PathAngleArc {
+                    centerX: 20
+                    centerY: 20
+                    radiusX: 20
+                    radiusY: 20
+                    sweepAngle: 360
+                }
+            }
         }
     }
 

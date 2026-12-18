@@ -29,6 +29,10 @@ Item {
     property point pressPoint: Qt.point(width / 2, height / 2)
     property bool rippleEnabled: true
     property real pressedOpacity: M3.statePressed + 0.02
+    property real hoverOpacity: M3.stateHover
+    property real focusOpacity: M3.stateFocus
+    property int stateDuration: M3.durationShort4
+    property bool stateLinear: false
     property int growDuration: M3.durationLong2
     property var growEasing: M3.easingEmphasizedDecelerate
 
@@ -59,14 +63,14 @@ Item {
                 return M3.statePressed;
             }
             if (root.focused) {
-                return M3.stateFocus;
+                return root.focusOpacity;
             }
-            return root.hovered ? M3.stateHover : 0;
+            return root.hovered ? root.hoverOpacity : 0;
         }
         Behavior on opacity {
             NumberAnimation {
-                duration: M3.durationShort4
-                easing.type: Easing.Bezier
+                duration: root.stateDuration
+                easing.type: root.stateLinear ? Easing.Linear : Easing.Bezier
                 easing.bezierCurve: M3.easingStandard
             }
         }

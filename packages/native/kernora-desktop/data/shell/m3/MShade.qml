@@ -23,6 +23,7 @@ QtObject {
     readonly property color plate: over(panel, base)
     readonly property color sheet: over(panel, circle)
     readonly property color solid: M3.dark ? M3.accent2_800 : M3.accent2_200
+    readonly property color ripple: M3.dark ? Qt.rgba(1, 1, 1, 1) : Qt.rgba(0, 0, 0, 1)
 
     function overDim(fill: color, dim: real): color {
         if (dim <= 0 || fill.a <= dim) {

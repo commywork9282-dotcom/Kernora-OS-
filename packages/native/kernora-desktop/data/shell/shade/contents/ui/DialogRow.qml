@@ -58,8 +58,12 @@ Item {
     }
     MStateLayer {
         radius: row.radius
-        color: M3.surfaceContent
-        pressedOpacity: 0.16
+        color: MShade.ripple
+        pressedOpacity: 0.167
+        hoverOpacity: 0.04
+        focusOpacity: 0.12
+        stateDuration: 80
+        stateLinear: true
         hovered: row.usable && mouse.containsMouse
         pressed: row.usable && mouse.pressed
         focused: row.activeFocus
@@ -162,8 +166,12 @@ Item {
         Keys.onSpacePressed: row.actionClicked()
 
         MStateLayer {
-            color: M3.surfaceContent
-            pressedOpacity: 0.16
+            color: MShade.ripple
+            pressedOpacity: 0.167
+            hoverOpacity: 0.04
+            focusOpacity: 0.12
+            stateDuration: 80
+            stateLinear: true
             hovered: actionMouse.containsMouse
             pressed: actionMouse.pressed
             focused: action.activeFocus

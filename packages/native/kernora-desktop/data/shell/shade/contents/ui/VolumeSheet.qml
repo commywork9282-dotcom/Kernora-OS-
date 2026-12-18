@@ -331,6 +331,7 @@ FocusScope {
 
             DialogButton {
                 role: "labelLarge"
+                compose: true
                 text: i18n("Settings")
                 onClicked: {
                     host.backend.openSettings("sound");
@@ -342,6 +343,7 @@ FocusScope {
                 anchors.right: parent.right
                 filled: true
                 role: "labelLarge"
+                compose: true
                 text: i18n("Done")
                 onClicked: host.hide()
             }

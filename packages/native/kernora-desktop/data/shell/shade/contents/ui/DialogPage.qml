@@ -28,6 +28,7 @@ FocusScope {
     property bool titleCentred: false
     property bool buttons: true
     property string buttonRole: "plainLabelLarge"
+    property bool composeButtons: false
     property string confirmText: i18n("Done")
     property string neutralText: ""
     property string secondText: ""
@@ -154,12 +155,14 @@ FocusScope {
 
         DialogButton {
             role: page.buttonRole
+        compose: page.composeButtons
             visible: page.neutralText.length > 0
             text: page.neutralText
             onClicked: page.neutralClicked()
         }
         DialogButton {
             role: page.buttonRole
+        compose: page.composeButtons
             visible: page.secondText.length > 0
             text: page.secondText
             onClicked: page.secondClicked()
@@ -167,6 +170,7 @@ FocusScope {
     }
     DialogButton {
         role: page.buttonRole
+        compose: page.composeButtons
         id: confirm
         anchors.right: parent.right
         anchors.rightMargin: 24

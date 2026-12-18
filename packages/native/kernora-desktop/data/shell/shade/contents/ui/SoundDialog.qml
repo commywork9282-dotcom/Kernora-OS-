@@ -120,7 +120,12 @@ FocusScope {
         MStateLayer {
             visible: !line.current
             radius: Math.min(24, height / 2)
-            color: M3.surfaceContent
+            color: MShade.ripple
+            pressedOpacity: 0.167
+            hoverOpacity: 0.04
+            focusOpacity: 0.12
+            stateDuration: 80
+            stateLinear: true
             hovered: area.containsMouse
             pressed: area.pressed
             focused: line.activeFocus
@@ -249,6 +254,7 @@ FocusScope {
             MStateLayer {
                 radius: 8
                 color: M3.surfaceVariantContent
+                pressedOpacity: 0.083
                 hovered: connectArea.containsMouse
                 pressed: connectArea.pressed
                 focused: connect.activeFocus

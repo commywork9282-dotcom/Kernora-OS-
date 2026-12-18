@@ -12,6 +12,7 @@ Item {
     property string text
     property bool filled: false
     property string role: "plainLabelLarge"
+    property bool compose: false
 
     signal clicked()
 
@@ -48,7 +49,12 @@ Item {
         }
         MStateLayer {
             radius: shape.radius
-            color: button.content
+            color: button.compose ? button.content : MShade.ripple
+            pressedOpacity: button.compose ? 0.09 : 0.167
+            hoverOpacity: button.compose ? M3.stateHover : 0.04
+            focusOpacity: button.compose ? M3.stateFocus : 0.12
+            stateDuration: button.compose ? M3.durationShort4 : 80
+            stateLinear: !button.compose
             hovered: mouse.containsMouse
             pressed: mouse.pressed
             focused: button.activeFocus
