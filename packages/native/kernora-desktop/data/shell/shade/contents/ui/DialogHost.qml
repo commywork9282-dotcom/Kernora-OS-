@@ -333,7 +333,7 @@ Item {
         NumberAnimation {
             duration: Math.round(500 * M3.motionScale)
             easing.type: Easing.Bezier
-            easing.bezierCurve: M3.easingEmphasized
+            easing.bezierCurve: M3.easingStandard
         }
     }
 

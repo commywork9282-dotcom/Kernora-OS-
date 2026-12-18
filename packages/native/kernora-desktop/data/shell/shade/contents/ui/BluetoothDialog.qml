@@ -26,8 +26,10 @@ DialogPage {
     property var fades: ({})
     property var moves: ({})
     property var arrivals: ({})
+    property var leavers: []
     property int frame: 0
     property int stirred: -1
+    property int emptied: -1
 
     component DeviceRow: DialogRow {
         property var look
@@ -101,11 +103,27 @@ DialogPage {
     }
     function prune(): void {
         const keep = list.on ? list.paired.slice(0, 3).map(device => device.address) : [];
+        const now = Date.now();
+        const gone = [];
         for (const address of Object.keys(looks)) {
             if (!keep.includes(address)) {
+                const last = looks[address];
+                if (list.on && last.frame !== frame) {
+                    gone.push({
+                        look: last.look,
+                        index: last.index,
+                        start: now
+                    });
+                }
                 delete looks[address];
                 delete arrivals[address];
+                delete fades[address];
+                delete moves[address];
             }
+        }
+        if (gone.length > 0) {
+            emptied = frame;
+            leavers = leavers.filter(leaver => now - leaver.start < 120).concat(gone);
         }
     }
 
@@ -155,171 +173,236 @@ DialogPage {
         width: parent.width
         visible: page.list.on
 
-        Repeater {
-            model: page.list.on ? page.list.paired.slice(0, 3) : []
+        Item {
+            width: parent.width
+            height: rows.height
+            clip: true
 
-            delegate: Item {
-                id: slot
-                required property var modelData
-                required property int index
-                readonly property var look: ({
-                    title: modelData.name,
-                    subtitle: page.status(modelData),
-                    active: page.list.playing(modelData),
-                    waiting: page.list.busy(modelData),
-                    icon: page.list.icon(modelData),
-                    hue: page.list.hue(modelData)
-                })
-                property real phase: 1
-                property real travel: 1
-                property real shift: 0
-                property real arrival: 1
-                readonly property real eased: (1 - Math.cos(Math.PI * phase)) / 2
+            Column {
+                id: rows
                 width: parent.width
-                height: 76
-                opacity: (1 - Math.cos(Math.PI * arrival)) / 2
-                transform: Translate {
-                    y: slot.shift * (1 + Math.cos(Math.PI * slot.travel)) / 2
-                }
 
-                function observe(): void {
-                    const address = modelData.address;
-                    const before = page.looks[address];
-                    const now = Date.now();
-                    const seen = before !== undefined && before.frame !== page.frame;
-                    page.looks[address] = {
-                        look: look,
-                        index: index,
-                        frame: page.frame
-                    };
-                    if (seen && JSON.stringify(before.look) !== JSON.stringify(look)) {
-                        page.fades[address] = {
-                            from: before.look,
-                            start: now
-                        };
-                        page.stirred = page.frame;
-                    }
-                    if (seen && before.index !== index) {
-                        page.moves[address] = {
-                            offset: (before.index - index) * height,
-                            start: now
-                        };
-                        page.stirred = page.frame;
-                    }
-                    if (before === undefined && page.frame > 0) {
-                        page.arrivals[address] = {
-                            start: now,
-                            frame: page.frame
-                        };
-                        arrival = 0;
-                        Qt.callLater(slot.arrive);
-                    }
-                    resume(now);
-                }
+                Repeater {
+                    model: page.list.on ? page.list.paired.slice(0, 3) : []
 
-                function resume(now: double): void {
-                    const fading = page.fades[modelData.address];
-                    if (fading !== undefined && now - fading.start < 250) {
-                        crossfade(fading.from, (now - fading.start) / 250);
-                    }
-                    const moving = page.moves[modelData.address];
-                    if (moving !== undefined && now - moving.start < 250) {
-                        slide.stop();
-                        shift = moving.offset;
-                        travel = (now - moving.start) / 250;
-                        slide.from = travel;
-                        slide.duration = (1 - travel) * 250;
-                        slide.start();
-                    }
-                }
+                    delegate: Item {
+                        id: slot
+                        required property var modelData
+                        required property int index
+                        readonly property var look: ({
+                            title: modelData.name,
+                            subtitle: page.status(modelData),
+                            active: page.list.playing(modelData),
+                            waiting: page.list.busy(modelData),
+                            icon: page.list.icon(modelData),
+                            hue: page.list.hue(modelData)
+                        })
+                        property real phase: 1
+                        property real travel: 1
+                        property real shift: 0
+                        property real arrival: 1
+                        readonly property real eased: (1 - Math.cos(Math.PI * phase)) / 2
+                        width: parent.width
+                        height: 76
+                        opacity: (1 - Math.cos(Math.PI * arrival)) / 2
+                        transform: Translate {
+                            y: slot.shift * (1 + Math.cos(Math.PI * slot.travel)) / 2
+                        }
 
-                function arrive(): void {
-                    const coming = page.arrivals[modelData.address];
-                    if (coming === undefined) {
-                        arrival = 1;
-                        return;
-                    }
-                    if (coming.frame === page.stirred) {
-                        coming.start += 250;
-                        coming.frame = -1;
-                    }
-                    const at = Math.max(0, Date.now() - coming.start);
-                    if (at >= 120) {
-                        arrival = 1;
-                        return;
-                    }
-                    appear.stop();
-                    arrival = at / 120;
-                    wait.duration = Math.max(0, coming.start - Date.now());
-                    grow.from = arrival;
-                    grow.duration = (1 - arrival) * 120;
-                    appear.start();
-                }
+                        function observe(): void {
+                            page.prune();
+                            const address = modelData.address;
+                            const before = page.looks[address];
+                            const now = Date.now();
+                            const after = page.emptied === page.frame ? 120 : 0;
+                            const seen = before !== undefined && before.frame !== page.frame;
+                            page.looks[address] = {
+                                look: look,
+                                index: index,
+                                frame: page.frame
+                            };
+                            if (seen && JSON.stringify(before.look) !== JSON.stringify(look)) {
+                                page.fades[address] = {
+                                    from: before.look,
+                                    start: now + after
+                                };
+                                page.stirred = page.frame;
+                            }
+                            if (seen && before.index !== index) {
+                                page.moves[address] = {
+                                    offset: (before.index - index) * height,
+                                    start: now + after
+                                };
+                                page.stirred = page.frame;
+                            }
+                            if (before === undefined && page.frame > 0) {
+                                page.arrivals[address] = {
+                                    start: now,
+                                    frame: page.frame
+                                };
+                                arrival = 0;
+                                Qt.callLater(slot.arrive);
+                            }
+                            resume(now);
+                        }
 
-                function crossfade(from: var, at: real): void {
-                    fade.stop();
-                    ghost.look = from;
-                    phase = at;
-                    fade.from = at;
-                    fade.duration = (1 - at) * 250;
-                    fade.start();
-                }
+                        function resume(now: double): void {
+                            const fading = page.fades[modelData.address];
+                            if (fading !== undefined && now - fading.start < 250) {
+                                crossfade(fading.from, Math.max(0, now - fading.start) / 250, Math.max(0, fading.start - now));
+                            }
+                            const moving = page.moves[modelData.address];
+                            if (moving !== undefined && now - moving.start < 250) {
+                                slide.stop();
+                                shift = moving.offset;
+                                travel = Math.max(0, now - moving.start) / 250;
+                                hold.duration = Math.max(0, moving.start - now);
+                                glide.from = travel;
+                                glide.duration = (1 - travel) * 250;
+                                slide.start();
+                            }
+                        }
 
-                onLookChanged: observe()
-                onIndexChanged: observe()
-                Component.onCompleted: {
-                    observe();
-                    if (page.arrivals[modelData.address] !== undefined && arrival === 1) {
-                        arrive();
+                        function arrive(): void {
+                            const coming = page.arrivals[modelData.address];
+                            if (coming === undefined) {
+                                arrival = 1;
+                                return;
+                            }
+                            if (coming.frame === page.stirred || coming.frame === page.emptied) {
+                                coming.start += (coming.frame === page.emptied ? 120 : 0) + (coming.frame === page.stirred ? 250 : 0);
+                                coming.frame = -1;
+                            }
+                            const at = Math.max(0, Date.now() - coming.start);
+                            if (at >= 120) {
+                                arrival = 1;
+                                return;
+                            }
+                            appear.stop();
+                            arrival = at / 120;
+                            wait.duration = Math.max(0, coming.start - Date.now());
+                            grow.from = arrival;
+                            grow.duration = (1 - arrival) * 120;
+                            appear.start();
+                        }
+
+                        function crossfade(from: var, at: real, delay: real): void {
+                            fading.stop();
+                            ghost.look = from;
+                            phase = at;
+                            pause.duration = delay;
+                            fade.from = at;
+                            fade.duration = (1 - at) * 250;
+                            fading.start();
+                        }
+
+                        onLookChanged: observe()
+                        onIndexChanged: observe()
+                        Component.onCompleted: {
+                            observe();
+                            if (page.arrivals[modelData.address] !== undefined && arrival === 1) {
+                                arrive();
+                            }
+                        }
+
+                        SequentialAnimation {
+                            id: slide
+                            PauseAnimation {
+                                id: hold
+                            }
+                            NumberAnimation {
+                                id: glide
+                                target: slot
+                                property: "travel"
+                                to: 1
+                            }
+                        }
+                        SequentialAnimation {
+                            id: appear
+                            PauseAnimation {
+                                id: wait
+                            }
+                            NumberAnimation {
+                                id: grow
+                                target: slot
+                                property: "arrival"
+                                to: 1
+                            }
+                        }
+                        SequentialAnimation {
+                            id: fading
+                            PauseAnimation {
+                                id: pause
+                            }
+                            NumberAnimation {
+                                id: fade
+                                target: slot
+                                property: "phase"
+                                to: 1
+                            }
+                        }
+
+                        Item {
+                            id: ghost
+                            property var look: slot.look
+                            anchors.fill: parent
+                            opacity: 1 - slot.eased
+                            visible: slot.phase < 1
+
+                            DeviceRow {
+                                look: ghost.look
+                                inert: true
+                            }
+                        }
+                        Item {
+                            id: live
+                            anchors.fill: parent
+                            opacity: slot.eased
+
+                            DeviceRow {
+                                look: slot.look
+                                onClicked: page.list.press(slot.modelData)
+                                onActionClicked: page.openSettings()
+                            }
+                        }
                     }
                 }
+            }
+            Repeater {
+                model: page.leavers
 
-                NumberAnimation {
-                    id: slide
-                    target: slot
-                    property: "travel"
-                    to: 1
-                }
-                SequentialAnimation {
-                    id: appear
-                    PauseAnimation {
-                        id: wait
+                delegate: Item {
+                    id: leaver
+                    required property var modelData
+                    property real gone: 0
+                    width: parent.width
+                    height: 76
+                    y: modelData.index * height
+                    opacity: (1 + Math.cos(Math.PI * gone)) / 2
+                    visible: gone < 1
+
+                    Component.onCompleted: {
+                        const at = (Date.now() - modelData.start) / 120;
+                        if (at >= 1) {
+                            gone = 1;
+                            return;
+                        }
+                        gone = Math.max(0, at);
+                        leave.from = gone;
+                        leave.duration = (1 - gone) * 120;
+                        leave.start();
                     }
+
                     NumberAnimation {
-                        id: grow
-                        target: slot
-                        property: "arrival"
+                        id: leave
+                        target: leaver
+                        property: "gone"
                         to: 1
                     }
-                }
-                NumberAnimation {
-                    id: fade
-                    target: slot
-                    property: "phase"
-                    to: 1
-                }
-
-                Item {
-                    id: ghost
-                    property var look: slot.look
-                    anchors.fill: parent
-                    opacity: 1 - slot.eased
-                    visible: slot.phase < 1
 
                     DeviceRow {
-                        look: ghost.look
+                        look: leaver.modelData.look
                         inert: true
-                    }
-                }
-                Item {
-                    id: live
-                    anchors.fill: parent
-                    opacity: slot.eased
-
-                    DeviceRow {
-                        look: slot.look
-                        onClicked: page.list.press(slot.modelData)
-                        onActionClicked: page.openSettings()
                     }
                 }
             }

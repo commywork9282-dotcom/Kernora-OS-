@@ -63,7 +63,7 @@ QtObject {
         return Math.abs(hash % iconBacks.length);
     }
 
-    function recency(device: var): int {
+    function recency(device: var): real {
         const at = shared ? shared.recent.indexOf(device.address) : -1;
         return at < 0 ? Number.MAX_SAFE_INTEGER : at;
     }

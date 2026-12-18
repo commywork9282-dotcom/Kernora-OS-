@@ -2799,6 +2799,13 @@ grep -Fq 'readonly property color halo: checked && enabled ? M3.dark ? M3.accent
   && grep -Fq 'x: -page.bodyMargin' "$package_root/data/shell/shade/contents/ui/BluetoothDialog.qml" \
   && grep -Fq 'width: parent.width + 2 * page.bodyMargin' "$package_root/data/shell/shade/contents/ui/BluetoothDialog.qml" \
   || fail "dialog switches or the pair new device row do not draw the Android 17 focus highlight"
+grep -Fq 'leavers = leavers.filter(leaver => now - leaver.start < 120).concat(gone);' "$package_root/data/shell/shade/contents/ui/BluetoothDialog.qml" \
+  && grep -Fq 'opacity: (1 + Math.cos(Math.PI * gone)) / 2' "$package_root/data/shell/shade/contents/ui/BluetoothDialog.qml" \
+  && grep -Fq 'const after = page.emptied === page.frame ? 120 : 0;' "$package_root/data/shell/shade/contents/ui/BluetoothDialog.qml" \
+  && grep -Fq 'function recency(device: var): real {' "$package_root/data/shell/shade/contents/ui/sources/BluetoothList.qml" \
+  || fail "bluetooth device rows do not fade out and hold the others back like the Android 17 device list"
+grep -A6 'Behavior on shownHeight {' "$package_root/data/shell/shade/contents/ui/DialogHost.qml" | grep -Fq 'easing.bezierCurve: M3.easingStandard' \
+  || fail "shade dialogs do not resize with the Android 17 dialog bounds curve"
 for wallpaper in shapes pastel rhythm starfall ribbon; do
   main="$package_root/data/wallpaper/org.kernora.$wallpaper/contents/ui/main.qml"
   grep -Fq 'readonly property bool lockScreen: typeof authenticator !== "undefined"' "$main" \
