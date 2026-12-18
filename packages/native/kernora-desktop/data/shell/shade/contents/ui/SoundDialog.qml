@@ -131,6 +131,10 @@ FocusScope {
             focused: line.activeFocus
             pressPoint: Qt.point(area.mouseX, area.mouseY)
         }
+        DialogFocusRing {
+            shown: line.activeFocus
+            corner: Math.min(24, height / 2)
+        }
         MIcon {
             x: 12
             anchors.verticalCenter: parent.verticalCenter

@@ -60,6 +60,10 @@ Item {
             focused: button.activeFocus
             pressPoint: Qt.point(mouse.mouseX, mouse.mouseY)
         }
+        DialogFocusRing {
+            shown: button.activeFocus && !button.compose
+            corner: shape.radius
+        }
         MouseArea {
             id: mouse
             anchors.fill: parent

@@ -29,6 +29,10 @@ FocusScope {
 
     visible: shown
 
+    DialogFocusTrap {
+        scope: host.open ? host : null
+    }
+
     function show(): void {
         if (open) {
             return;

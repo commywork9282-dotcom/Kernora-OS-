@@ -467,4 +467,8 @@ Item {
             }
         }
     }
+
+    DialogFocusTrap {
+        scope: !host.open ? null : host.shownCover !== null ? coverLoader : loader
+    }
 }

@@ -2757,6 +2757,15 @@ grep -Fq 'readonly property color ripple: M3.dark ? Qt.rgba(1, 1, 1, 1) : Qt.rgb
   && grep -Fq 'composeButtons: true' "$package_root/data/shell/shade/contents/ui/ModesDialog.qml" \
   && [ "$(grep -c 'compose: true' "$package_root/data/shell/shade/contents/ui/VolumeSheet.qml")" = 2 ] \
   || fail "shade dialog rows, buttons and switches do not press, hover and focus like the Android 17 View and Compose dialogs"
+grep -Fq 'easing.overshoot: 4' "$package_root/data/shell/shade/contents/ui/DialogFocusRing.qml" \
+  && grep -Fq 'border.width: 3 * ring.grow' "$package_root/data/shell/shade/contents/ui/DialogFocusRing.qml" \
+  && grep -Fq 'border.width: 2 * ring.grow' "$package_root/data/shell/shade/contents/ui/DialogFocusRing.qml" \
+  && grep -Fq 'shown: button.activeFocus && !button.compose' "$package_root/data/shell/shade/contents/ui/DialogButton.qml" \
+  && grep -Fq 'shown: line.activeFocus' "$package_root/data/shell/shade/contents/ui/SoundDialog.qml" \
+  && grep -Fq 'scope: !host.open ? null : host.shownCover !== null ? coverLoader : loader' "$package_root/data/shell/shade/contents/ui/DialogHost.qml" \
+  && grep -Fq 'scope: host.open ? host : null' "$package_root/data/shell/shade/contents/ui/VolumeSheet.qml" \
+  && grep -Fq 'next.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason);' "$package_root/data/shell/shade/contents/ui/DialogFocusTrap.qml" \
+  || fail "shade dialog buttons lack the Android 17 focus ring or Tab leaves the open dialog"
 for wallpaper in shapes pastel rhythm starfall ribbon; do
   main="$package_root/data/wallpaper/org.kernora.$wallpaper/contents/ui/main.qml"
   grep -Fq 'readonly property bool lockScreen: typeof authenticator !== "undefined"' "$main" \
