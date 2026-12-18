@@ -15,7 +15,7 @@ ANDROID = "{http://schemas.android.com/apk/res/android}"
 AAPT = "{http://schemas.android.com/aapt}"
 
 SYMBOLS = {
-    "bluetooth": ("qs_bluetooth_icon_on", "qs_bluetooth_icon_off", {"disconnected": "qs_bluetooth_icon_disconnected"}),
+    "bluetooth": ("qs_bluetooth_icon_on", "qs_bluetooth_icon_off", {"disconnected": "qs_bluetooth_icon_disconnected", "search": "qs_bluetooth_icon_search"}),
     "dnd": ("qs_dnd_icon_on", "qs_dnd_icon_off"),
     "dark": ("qs_light_dark_theme_icon_on", "qs_light_dark_theme_icon_off"),
     "night": ("qs_nightlight_icon_on", "qs_nightlight_icon_off"),

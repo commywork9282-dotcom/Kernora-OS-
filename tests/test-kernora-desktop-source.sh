@@ -2721,11 +2721,25 @@ grep -Fq 'readonly property real softRadius: 1.15 * Math.sqrt(width * width + he
   && grep -Fq 'pressedOpacity: 0.15' "$package_root/data/shell/shade/contents/ui/FooterText.qml" \
   && grep -Fq 'pressedOpacity: 0.08' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
   || fail "presses do not ripple like Android's RippleDrawable, or shade tiles and footer buttons do not lay onSurface over at 15%"
-grep -Fq 'symbolMode: !set.backend.btOn ? "off" : set.backend.btDevice.length > 0 ? "on" : "disconnected"' "$package_root/data/shell/shade/contents/ui/TileSet.qml" \
-  && grep -Fq '"bluetooth": ("qs_bluetooth_icon_on", "qs_bluetooth_icon_off", {"disconnected": "qs_bluetooth_icon_disconnected"}),' "$package_root/tools/gen-qs-symbols" \
+grep -Fq 'symbolMode: M3.classic ? (set.backend.btOn ? "on" : "off") : set.backend.btPhase' "$package_root/data/shell/shade/contents/ui/TileSet.qml" \
+  && grep -Fq '"bluetooth": ("qs_bluetooth_icon_on", "qs_bluetooth_icon_off", {"disconnected": "qs_bluetooth_icon_disconnected", "search": "qs_bluetooth_icon_search"}),' "$package_root/tools/gen-qs-symbols" \
   && grep -Fq '"disconnected":{' "$package_root/data/shell/m3/QsSymbols.js" \
+  && grep -Fq '"search":{' "$package_root/data/shell/m3/QsSymbols.js" \
   && grep -Fq 'mode: root.symbolMode' "$package_root/data/shell/m3/MTile.qml" \
   || fail "the Bluetooth tile shows the connected icon without a connected device, unlike Android 17"
+grep -Fq 'readonly property string phase: !shownOn ? "off" : connected.length > 0 ? "on" : waiting ? "search" : "disconnected"' "$package_root/data/shell/shade/contents/ui/sources/BluetoothSource.qml" \
+  && grep -Fq 'readonly property string device: shownOn && connected.length === 1 ? connected[0].name : ""' "$package_root/data/shell/shade/contents/ui/sources/BluetoothSource.qml" \
+  && grep -Fq '"Turning on…"' "$package_root/data/shell/shade/contents/ui/sources/BluetoothSource.qml" \
+  && grep -Fq '"Hearing aids"' "$package_root/data/shell/shade/contents/ui/sources/BluetoothSource.qml" \
+  && grep -Fq 'shared.connectDevice(device);' "$package_root/data/shell/shade/contents/ui/sources/BluetoothList.qml" \
+  && grep -Fq 'checked: M3.classic ? set.backend.btOn : set.backend.btShown' "$package_root/data/shell/shade/contents/ui/TileSet.qml" \
+  && grep -Fq 'msgstr "Соединение..."' "$package_root/data/shell/po/plasma_applet_org.kernora.quicksettings.ru.po" \
+  && grep -Fq 'msgstr "Включение…"' "$package_root/data/shell/po/plasma_applet_org.kernora.quicksettings.ru.po" \
+  || fail "the Bluetooth tile does not search, name and label like Android 17 while it turns on or connects"
+grep -Fq 'readonly property bool shown: visible && Window.visibility !== Window.Hidden' "$package_root/data/shell/m3/MAnimatedSymbol.qml" \
+  && grep -Fq 'still = !M3.classic && endless;' "$package_root/data/shell/m3/MAnimatedSymbol.qml" \
+  && grep -Fq 'value = step.to;' "$package_root/data/shell/m3/MAnimatedSymbol.qml" \
+  || fail "a looping tile icon cycles when the shade opens instead of resting at its end like Android 17"
 for wallpaper in shapes pastel rhythm starfall ribbon; do
   main="$package_root/data/wallpaper/org.kernora.$wallpaper/contents/ui/main.qml"
   grep -Fq 'readonly property bool lockScreen: typeof authenticator !== "undefined"' "$main" \

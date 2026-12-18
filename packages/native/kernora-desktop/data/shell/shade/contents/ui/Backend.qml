@@ -145,6 +145,9 @@ Item {
     readonly property bool btOn: bluetooth ? bluetooth.on : false
     readonly property string btSubtitle: bluetooth ? bluetooth.subtitle : i18n("Unavailable")
     readonly property string btDevice: bluetooth ? bluetooth.device : ""
+    readonly property bool btLinked: bluetooth ? bluetooth.connected.length > 0 : false
+    readonly property bool btShown: bluetooth ? bluetooth.shownOn : false
+    readonly property string btPhase: bluetooth ? bluetooth.phase : "off"
     readonly property string btStatus: bluetooth ? bluetooth.status : ""
     readonly property bool btAutoOn: bluetooth ? bluetooth.autoOn : false
     function toggleBluetooth(): void { bluetooth?.toggle(); }

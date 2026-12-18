@@ -36,9 +36,22 @@ Item {
     }
 
     readonly property var connected: on ? BluezQt.Manager.connectedDevices : []
-    readonly property string device: connected.length > 0 ? connected[0].name : ""
+    property var pending: ({})
+    property bool enabling: false
+    property bool disabling: false
+    readonly property bool shownOn: enabling || (on && !disabling)
+    readonly property bool connecting: on && connected.length === 0 && Object.values(pending).some(kind => kind === "connect")
+    readonly property bool waiting: enabling || disabling || connecting
+    readonly property string device: shownOn && connected.length === 1 ? connected[0].name : ""
+    readonly property string phase: !shownOn ? "off" : connected.length > 0 ? "on" : waiting ? "search" : "disconnected"
     readonly property string status: {
-        if (connected.length === 0) {
+        if (connecting) {
+            return i18nc("Bluetooth tile while a device connects", "Connecting...");
+        }
+        if (enabling) {
+            return i18nc("Bluetooth tile while Bluetooth turns on", "Turning on…");
+        }
+        if (!shownOn || connected.length === 0) {
             return "";
         }
         if (connected.length > 1) {
@@ -48,19 +61,44 @@ Item {
         if (first.battery) {
             return i18n("%1% battery", first.battery.percentage);
         }
-        switch (first.type) {
-        case BluezQt.Device.Headset:
-            return i18nc("kind of Bluetooth device", "Headset");
-        case BluezQt.Device.Headphones:
-        case BluezQt.Device.AudioVideo:
-        case BluezQt.Device.OtherAudio:
+        const offers = service => Array.from(first.uuids).some(uuid => uuid.toLowerCase().startsWith("0000" + service + "-"));
+        if (offers("fdf0") || offers("1854")) {
+            return i18nc("kind of Bluetooth device", "Hearing aids");
+        }
+        const kind = first.deviceClass;
+        const minor = kind & 0x1ffc;
+        const renders = (kind & 0xffe000 & 0x040000) !== 0;
+        if (renders || [0x0414, 0x0418, 0x0420, 0x0428, 0x044c].includes(minor)) {
             return i18nc("kind of Bluetooth device", "Audio");
-        case BluezQt.Device.Keyboard:
-        case BluezQt.Device.Mouse:
-        case BluezQt.Device.Joypad:
+        }
+        if ([0x0404, 0x0408, 0x0420].includes(minor)) {
+            return i18nc("kind of Bluetooth device", "Headset");
+        }
+        if ((kind & 0x1f00) === 0x0500) {
             return i18nc("kind of Bluetooth device", "Input");
         }
         return "";
+    }
+
+    function setPending(address: string, kind: string): void {
+        const next = Object.assign({}, pending);
+        if (kind.length > 0) {
+            next[address] = kind;
+        } else {
+            delete next[address];
+        }
+        pending = next;
+    }
+
+    function connectDevice(device: var): void {
+        const address = device.address;
+        setPending(address, device.connected ? "disconnect" : "connect");
+        const call = device.connected ? device.disconnectFromDevice() : device.connectToDevice();
+        if (call && call.finished) {
+            call.finished.connect(() => setPending(address, ""));
+        } else {
+            setPending(address, "");
+        }
     }
 
     function tomorrow(): double {
@@ -81,8 +119,20 @@ Item {
     }
 
     onOnChanged: {
+        enabling = false;
+        disabling = false;
+        settleTimer.stop();
         if (on || available) {
             plan();
+        }
+    }
+
+    Timer {
+        id: settleTimer
+        interval: 8000
+        onTriggered: {
+            root.enabling = false;
+            root.disabling = false;
         }
     }
 
@@ -108,7 +158,13 @@ Item {
     }
 
     function toggle(): void {
-        setPower(!on);
+        const enable = !shownOn;
+        enabling = enable && !on;
+        disabling = !enable && on;
+        if (enabling || disabling) {
+            settleTimer.restart();
+        }
+        setPower(enable);
     }
 
     function setPower(enable: bool): void {

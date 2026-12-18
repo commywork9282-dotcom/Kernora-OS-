@@ -20,6 +20,7 @@ ColumnLayout {
     spacing: 12
 
     readonly property Sources.BluetoothList list: Sources.BluetoothList {
+        shared: panel.backend.bluetooth ?? null
     }
 
     function status(device: var): string {

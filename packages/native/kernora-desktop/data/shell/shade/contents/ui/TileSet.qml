@@ -177,11 +177,11 @@ Item {
             symbol: "bluetooth"
             icon: set.backend.btOn ? "bluetooth" : "bluetooth-disabled"
             iconOn: "kernora-tile-bluetooth-on"
-            symbolMode: !set.backend.btOn ? "off" : set.backend.btDevice.length > 0 ? "on" : "disconnected"
+            symbolMode: M3.classic ? (set.backend.btOn ? "on" : "off") : set.backend.btPhase
             title: !M3.classic && set.backend.btDevice.length > 0 ? set.backend.btDevice : i18n("Bluetooth")
-            subtitle: !set.backend.btOn ? "" : M3.classic ? set.backend.btSubtitle : set.backend.btStatus
+            subtitle: M3.classic ? (set.backend.btOn ? set.backend.btSubtitle : "") : set.backend.btStatus
             available: set.backend.btAvailable
-            checked: set.backend.btOn
+            checked: M3.classic ? set.backend.btOn : set.backend.btShown
             hasDetails: true
             onToggled: set.backend.toggleBluetooth()
             onDetailsRequested: set.detailRequested("bluetooth", bluetoothItem)

@@ -140,7 +140,7 @@ msgid "Screenshot"
 msgstr "Снимок экрана"
 
 msgid "%1% battery"
-msgstr "Заряд: %1 %"
+msgstr "Заряд: %1 %"
 
 msgctxt "charge of a connected Bluetooth device"
 msgid "%1% battery"
@@ -603,6 +603,18 @@ msgstr "Аудиоустройство"
 msgctxt "kind of Bluetooth device"
 msgid "Input"
 msgstr "Устройство ввода"
+
+msgctxt "kind of Bluetooth device"
+msgid "Hearing aids"
+msgstr "Слуховые аппараты"
+
+msgctxt "Bluetooth tile while a device connects"
+msgid "Connecting..."
+msgstr "Соединение..."
+
+msgctxt "Bluetooth tile while Bluetooth turns on"
+msgid "Turning on…"
+msgstr "Включение…"
 
 msgid "Scanning for Wi‑Fi…"
 msgstr "Поиск сетей Wi-Fi…"

@@ -15,7 +15,9 @@ DialogPage {
     required property QtObject backend
     signal requestClose()
 
-    readonly property Sources.BluetoothList list: Sources.BluetoothList {}
+    readonly property Sources.BluetoothList list: Sources.BluetoothList {
+        shared: page.backend.bluetooth ?? null
+    }
     readonly property string changes: list.paired.map(device => device.address + list.rank(device) + list.busy(device)).join() + list.on
     property bool opened: false
     property bool switching: false

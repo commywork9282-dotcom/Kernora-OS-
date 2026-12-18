@@ -18,7 +18,8 @@ QtObject {
     readonly property var paired: Array.from(manager.devices)
         .filter(device => device.paired)
         .sort((a, b) => (rank(a) - rank(b)) || a.name.localeCompare(b.name))
-    property var pending: ({})
+    property QtObject shared: null
+    readonly property var pending: shared ? shared.pending : ({})
 
     readonly property Instantiator outputs: Instantiator {
         model: PA.SinkModel {}
@@ -132,24 +133,16 @@ QtObject {
     }
 
     function busy(device: var): bool {
-        return source.pending[device.address] === true;
+        return source.pending[device.address] !== undefined;
     }
 
     function toggle(device: var): void {
-        const address = device.address;
-        const busy = Object.assign({}, source.pending);
-        busy[address] = true;
-        source.pending = busy;
-        const call = device.connected ? device.disconnectFromDevice() : device.connectToDevice();
-        const done = () => {
-            const left = Object.assign({}, source.pending);
-            delete left[address];
-            source.pending = left;
-        };
-        if (call && call.finished) {
-            call.finished.connect(done);
+        if (shared) {
+            shared.connectDevice(device);
+        } else if (device.connected) {
+            device.disconnectFromDevice();
         } else {
-            done();
+            device.connectToDevice();
         }
     }
 }

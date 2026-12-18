@@ -43,7 +43,7 @@ RowLayout {
     }
     MIcon {
         size: Math.round(18 * icons.factor)
-        visible: icons.backend.btOn && icons.backend.btDevice.length > 0
+        visible: icons.backend.btOn && icons.backend.btLinked
         source: "kernora-bar-bluetooth"
         color: icons.ink
     }

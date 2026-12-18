@@ -25,18 +25,31 @@ Item {
     property string phase: phaseFor(symbol, mode)
     property real time: current ? current.duration : 0
     readonly property bool endless: current ? current.timeline.some(step => step.loop === true) : false
-    readonly property bool cycling: endless && visible && M3.motionScale > 0
+    readonly property bool shown: visible && Window.visibility !== Window.Hidden
+    readonly property bool cycling: M3.classic && endless && visible && M3.motionScale > 0
+    property bool still: false
 
     implicitWidth: size
     implicitHeight: size
 
-    onModeChanged: play()
+    onModeChanged: {
+        if (M3.classic || shown) {
+            play();
+        } else {
+            settle();
+        }
+    }
     onSymbolChanged: settle()
+    onShownChanged: {
+        if (!M3.classic) {
+            settle();
+        }
+    }
     Component.onCompleted: settle()
     onCyclingChanged: {
         if (cycling) {
             play();
-        } else if (endless) {
+        } else if (endless && M3.classic) {
             clock.stop();
         }
     }
@@ -51,6 +64,7 @@ Item {
         clock.stop();
         phase = phaseFor(symbol, mode);
         time = entry ? entry[phase].duration : 0;
+        still = !M3.classic && endless;
         if (cycling) {
             play();
         }
@@ -59,11 +73,13 @@ Item {
     function play(): void {
         clock.stop();
         phase = phaseFor(symbol, mode);
+        still = false;
         if (!current) {
             return;
         }
         if (M3.motionScale <= 0) {
-            time = endless ? 0 : current.duration;
+            time = endless && M3.classic ? 0 : current.duration;
+            still = !M3.classic && endless;
             return;
         }
         if (endless) {
@@ -121,6 +137,10 @@ Item {
         let first = true;
         for (const step of current.timeline) {
             if (step.target !== target || step.property !== property) {
+                continue;
+            }
+            if (still) {
+                value = step.to;
                 continue;
             }
             if (time < step.start) {
