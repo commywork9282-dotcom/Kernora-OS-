@@ -15,7 +15,7 @@ for dependency in dpkg-parsechangelog grep python3; do
     || fail "required command not found: $dependency"
 done
 
-[[ "$(dpkg-parsechangelog -l"$package_root/debian/changelog" -S Version)" == "1.0.0" ]] \
+[[ "$(dpkg-parsechangelog -l"$package_root/debian/changelog" -S Version)" == "1.0.1" ]] \
   || fail "unexpected source version"
 [[ "$(dpkg-parsechangelog -l"$package_root/debian/changelog" -S Distribution)" == "UNRELEASED" ]] \
   || fail "development package must remain UNRELEASED"
@@ -30,10 +30,10 @@ grep -Fq 'kcoreaddons_add_plugin(org.kernora.decoration' "$package_root/CMakeLis
   && grep -Fq 'INSTALL_NAMESPACE "${KDECORATION_PLUGIN_DIR}"' "$package_root/CMakeLists.txt" \
   || fail "decoration is not installed as a KDecoration3 plugin"
 
-grep -Fq 'constexpr qreal HeaderHeight = 40;' "$source" \
+grep -Fq 'constexpr qreal HeaderHeight = 48;' "$source" \
   && grep -Fq 'constexpr qreal ChipStart = 12;' "$source" \
   && grep -Fq 'constexpr qreal NameMaxWidth = 130;' "$source" \
-  && grep -Fq 'constexpr qreal ButtonWidth = 40;' "$source" \
+  && grep -Fq 'constexpr qreal ButtonWidth = 48;' "$source" \
   && grep -Fq 'constexpr qreal ButtonMarginEnd = 8;' "$source" \
   && grep -Fq 'constexpr int HoverAlpha = 28;' "$source" \
   && grep -Fq 'constexpr int PressedAlpha = 38;' "$source" \

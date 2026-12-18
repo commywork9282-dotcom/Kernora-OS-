@@ -1,3 +1,25 @@
+kernora-desktop (1.4.94) UNRELEASED; urgency=medium
+
+  * The quick settings shade works like the phone shade on a Pixel 11: it
+    slides down over the desktop with notifications first and then all the
+    tiles on pages, with Android's edit page, new tiles and the Internet,
+    Bluetooth, Sound, Active apps, Modes, Font size and power windows.
+  * Notifications look and move like Android 17: groups, heads-up cards,
+    conversations, progress and timer cards, the alerted bell, magnetic
+    swipe and Android's springs. Android apps send their notifications
+    through Kernora's own listener with the same controls as on a phone.
+  * Notification dots on app icons in the taskbar, apps menu, search, home
+    screen and groups, drawn like on a Pixel.
+  * App groups work like Pixel folders: drag apps in and out, reorder them,
+    open a group with one click.
+  * The taskbar, all apps sheet, desktop overview, menus, dialogs and
+    window header follow Pixel 11 desktop mode.
+  * The volume panel follows Android 17 and hides after 3 seconds like it.
+  * Presses ripple like on Android: a soft circle from the touch point.
+  * Status icons, do not disturb and text smoothing like on a Pixel.
+
+ -- Kernora Developers <developers@kernora.invalid>  Thu, 17 Dec 2026 12:00:00 -0800
+
 kernora-desktop (1.4.93) UNRELEASED; urgency=medium
 
   * Unlocking looks like on a Pixel with Android 17: the lock screen fades

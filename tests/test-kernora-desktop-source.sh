@@ -17,7 +17,7 @@ done
 version=$(dpkg-parsechangelog -l"$package_root/debian/changelog" -S Version)
 distribution=$(dpkg-parsechangelog \
   -l"$package_root/debian/changelog" -S Distribution)
-[[ "$version" == "1.4.93" ]] || fail "unexpected source version"
+[[ "$version" == "1.4.94" ]] || fail "unexpected source version"
 [[ "$distribution" == "UNRELEASED" ]] \
   || fail "development package must remain UNRELEASED"
 [[ "$(<"$package_root/debian/source/format")" == "3.0 (native)" ]] \
@@ -2349,7 +2349,7 @@ grep -Fxq 'theme=__aurorae__svg__kernora' "$defaults" \
   || fail "look-and-feel does not select the Kernora window decoration"
 grep -Fxq 'library=org.kernora.decoration' "$defaults" \
   && grep -Fxq 'library=org.kernora.decoration' "$data_root/xdg-kwinrc/kwinrc" \
-  && grep -Fq 'kwin-decoration-kernora (>= 1.0.0)' "$package_root/debian/control" \
+  && grep -Fq 'kwin-decoration-kernora (>= 1.0.1)' "$package_root/debian/control" \
   || fail "windows do not default to the Android app header"
 grep -Fq 'data/kconf_update/kernora-window-header.sh usr/share/kconf_update' "$package_root/debian/kernora-desktop.install" \
   && grep -Fq 'data/kconf_update/kernora-window-header.upd usr/share/kconf_update' "$package_root/debian/kernora-desktop.install" \

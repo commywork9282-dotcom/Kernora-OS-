@@ -1,3 +1,10 @@
+kwin-decoration-kernora (1.0.1) UNRELEASED; urgency=medium
+
+  * Window header 48 high with 48 wide buttons and a 24 maximize icon, like
+    Pixel 11 desktop mode.
+
+ -- Kernora Developers <developers@kernora.invalid>  Thu, 17 Dec 2026 12:00:00 -0800
+
 kwin-decoration-kernora (1.0.0) UNRELEASED; urgency=medium
 
   * Window title bars like the app header of desktop windows on Android 17:

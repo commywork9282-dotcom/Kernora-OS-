@@ -1,3 +1,14 @@
+kernora-apps (1.1.102) UNRELEASED; urgency=medium
+
+  * Settings, Notifications: a page per app with Android's notification
+    controls, and the app list sorted like on a Pixel.
+  * App icons for notifications and a pointer mask for the shade windows,
+    used by kernora-desktop 1.4.94.
+  * App groups like Pixel folders: apps can be dragged out of a group and
+    reordered inside it, and the last app takes the group's place.
+
+ -- Kernora Developers <developers@kernora.invalid>  Thu, 17 Dec 2026 12:00:00 -0800
+
 kernora-apps (1.1.101) UNRELEASED; urgency=medium
 
   * Settings, Notifications: new Status bar page with Notification icons,

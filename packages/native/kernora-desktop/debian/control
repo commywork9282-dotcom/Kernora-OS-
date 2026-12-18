@@ -35,12 +35,12 @@ Depends:
  fonts-google-sans (>= 1.0),
  kwin-effect-rounded-corners (>= 0.11.0+kernora1),
  kwin-effect-kernora-launch (>= 1.0.2),
- kwin-decoration-kernora (>= 1.0.0)
+ kwin-decoration-kernora (>= 1.0.1)
 Recommends:
  plymouth,
  plymouth-label
 Breaks:
- kernora-apps (<< 1.1.101)
+ kernora-apps (<< 1.1.102)
 Description: Kernora OS desktop appearance and shell
  This package carries the Kernora OS desktop: a complete Material 3 design
  for Plasma, generated from one seed colour.
