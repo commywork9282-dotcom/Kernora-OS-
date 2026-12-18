@@ -16,7 +16,7 @@ Item {
     signal clicked()
 
     readonly property color content: filled ? M3.primaryContent : M3.surfaceContent
-    readonly property real textBox: Math.ceil(label.font.pixelSize * 1.444)
+    readonly property real textBox: role.startsWith("plain") ? Math.ceil(label.font.pixelSize * 1.444) : label.implicitHeight
 
     implicitWidth: Math.max(48, label.implicitWidth + 32)
     implicitHeight: Math.max(48, textBox + 28)
