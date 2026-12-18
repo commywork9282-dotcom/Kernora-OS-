@@ -2814,6 +2814,8 @@ grep -Fq 'readonly property bool inputChoice: sourceRows.count > 1' "$shade_ui/S
 grep -Fq 'visible: compactRoot.bar && !(M3.classic ? compactRoot.inhibited : compactRoot.broken)' "$package_root/data/notifications/kernora/CompactRepresentation.qml" \
   && grep -Fq 'broken: !NotificationManager.Server.valid' "$package_root/data/notifications/main.qml" \
   || fail "do not disturb shows twice in the bar, a crossed bell next to the Pixel disc"
+grep -Fq 'height: Math.max(stop.implicitHeight, words.height) + 32' "$shade_ui/AppsDialog.qml" \
+  || fail "active app rows are not laid out like the Android 17 window"
 ! grep -Eq 'T\.Popup|MouseArea|HoverHandler' "$package_root/data/shell/m3/MTip.qml" \
   || fail "the tile tooltip takes clicks meant for the tiles under it"
 [[ $(grep -c '^Action=None$' "$package_root/data/xdg-networkmanagement/networkmanagement.notifyrc") -eq 3 ]] \

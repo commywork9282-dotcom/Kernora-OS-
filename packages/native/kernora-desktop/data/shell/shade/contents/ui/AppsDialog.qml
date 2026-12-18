@@ -158,7 +158,7 @@ DialogPage {
             required property int seconds
             required property bool stopped
             width: parent.width
-            height: Math.max(48, words.height) + 32
+            height: Math.max(stop.implicitHeight, words.height) + 32
 
             Item {
                 width: parent.width
@@ -183,6 +183,8 @@ DialogPage {
 
                     MText {
                         width: parent.width
+                        height: 21
+                        topPadding: 1
                         role: "plainBodyMedium"
                         weight: 700
                         color: M3.surfaceVariantContent
@@ -190,6 +192,8 @@ DialogPage {
                     }
                     MText {
                         width: parent.width
+                        height: 20
+                        topPadding: 1
                         role: "plainBodyMedium"
                         color: M3.surfaceVariantContent
                         visible: !app.stopped && app.seconds >= 0
