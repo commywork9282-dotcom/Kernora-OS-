@@ -22,6 +22,27 @@ DialogPage {
     property bool opened: false
     property bool switching: false
     property bool wanted: false
+    property var looks: ({})
+    property var fades: ({})
+    property int frame: 0
+
+    component DeviceRow: DialogRow {
+        property var look
+        width: parent.width
+        active: look.active
+        waiting: look.waiting
+        iconSize: 36
+        iconGap: 20
+        iconInset: 6
+        iconFill: page.list.iconBacks[look.hue]
+        iconColor: Qt.tint(iconFill, page.list.iconInks[look.hue])
+        supporting: content
+        icon: look.icon
+        title: look.title
+        subtitle: look.subtitle
+        actionIcon: "kernora-platform-settings"
+        actionText: i18n("Bluetooth settings")
+    }
 
     function openSettings(): void {
         backend.openSettings("bluetooth");
@@ -70,6 +91,12 @@ DialogPage {
     Component.onCompleted: opened = true
 
     Connections {
+        target: page.Window.window
+        function onFrameSwapped(): void {
+            page.frame += 1;
+        }
+    }
+    Connections {
         target: page.list
         function onOnChanged(): void {
             page.switching = false;
@@ -117,26 +144,79 @@ DialogPage {
             delegate: Item {
                 id: slot
                 required property var modelData
+                readonly property var look: ({
+                    title: modelData.name,
+                    subtitle: page.status(modelData),
+                    active: page.list.playing(modelData),
+                    waiting: page.list.busy(modelData),
+                    icon: page.list.icon(modelData),
+                    hue: page.list.hue(modelData)
+                })
+                property real phase: 1
+                readonly property real eased: (1 - Math.cos(Math.PI * phase)) / 2
                 width: parent.width
                 height: 76
 
-                DialogRow {
-                    width: parent.width
-                    active: page.list.playing(slot.modelData)
-                    waiting: page.list.busy(slot.modelData)
-                    iconSize: 36
-                    iconGap: 20
-                    iconInset: 6
-                    iconFill: page.list.iconBacks[page.list.hue(slot.modelData)]
-                    iconColor: Qt.tint(iconFill, page.list.iconInks[page.list.hue(slot.modelData)])
-                    supporting: content
-                    icon: page.list.icon(slot.modelData)
-                    title: slot.modelData.name
-                    subtitle: page.status(slot.modelData)
-                    actionIcon: "kernora-platform-settings"
-                    actionText: i18n("Bluetooth settings")
-                    onClicked: page.list.press(slot.modelData)
-                    onActionClicked: page.openSettings()
+                function observe(): void {
+                    const address = modelData.address;
+                    const before = page.looks[address];
+                    const moving = page.fades[address];
+                    page.looks[address] = {
+                        look: look,
+                        frame: page.frame
+                    };
+                    if (before !== undefined && before.frame !== page.frame && JSON.stringify(before.look) !== JSON.stringify(look)) {
+                        page.fades[address] = {
+                            from: before.look,
+                            start: Date.now()
+                        };
+                        crossfade(before.look, 0);
+                    } else if (moving !== undefined && Date.now() - moving.start < 250) {
+                        crossfade(moving.from, (Date.now() - moving.start) / 250);
+                    }
+                }
+
+                function crossfade(from: var, at: real): void {
+                    fade.stop();
+                    ghost.look = from;
+                    phase = at;
+                    fade.from = at;
+                    fade.duration = (1 - at) * 250;
+                    fade.start();
+                }
+
+                onLookChanged: observe()
+                Component.onCompleted: observe()
+
+                NumberAnimation {
+                    id: fade
+                    target: slot
+                    property: "phase"
+                    to: 1
+                }
+
+                Item {
+                    id: ghost
+                    property var look: slot.look
+                    anchors.fill: parent
+                    opacity: 1 - slot.eased
+                    visible: slot.phase < 1
+
+                    DeviceRow {
+                        look: ghost.look
+                        inert: true
+                    }
+                }
+                Item {
+                    id: live
+                    anchors.fill: parent
+                    opacity: slot.eased
+
+                    DeviceRow {
+                        look: slot.look
+                        onClicked: page.list.press(slot.modelData)
+                        onActionClicked: page.openSettings()
+                    }
                 }
             }
         }

@@ -22,6 +22,7 @@ Item {
     property bool busy: false
     property bool waiting: false
     property bool clickable: true
+    property bool inert: false
     property int lines: 1
     property real minHeight: 72
     property int iconSize: 24
@@ -40,13 +41,13 @@ Item {
     readonly property color content: active ? M3.primaryContainerContent : M3.surfaceContent
     property color supporting: active ? M3.primaryContainerContent : M3.surfaceVariantContent
     readonly property bool split: actionIcon.length > 0
-    readonly property bool usable: clickable && !waiting
+    readonly property bool usable: clickable && !waiting && !inert
     readonly property real radius: 28
     readonly property real guide: startPadding + (width - startPadding) * 0.8
 
     implicitHeight: Math.max(minHeight, words.height)
     opacity: enabled ? 1 : 0.38
-    activeFocusOnTab: clickable
+    activeFocusOnTab: clickable && !inert
     Accessible.role: Accessible.Button
     Accessible.name: title
     Accessible.description: subtitle
@@ -171,7 +172,7 @@ Item {
         width: row.width - x
         height: row.height
         visible: row.split
-        activeFocusOnTab: visible
+        activeFocusOnTab: visible && !row.inert
         Accessible.role: Accessible.Button
         Accessible.name: row.actionText
         Keys.onReturnPressed: row.actionClicked()
@@ -199,6 +200,7 @@ Item {
         MouseArea {
             id: actionMouse
             anchors.fill: parent
+            enabled: !row.inert
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: row.actionClicked()
