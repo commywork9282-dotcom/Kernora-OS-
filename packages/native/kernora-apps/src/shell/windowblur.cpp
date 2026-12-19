@@ -3,6 +3,7 @@
 
 #include "windowblur.h"
 
+#include <QEvent>
 #include <QQuickWindow>
 #include <QRegion>
 #include <QTimer>
@@ -10,6 +11,7 @@
 #include <KConfigGroup>
 #include <KSharedConfig>
 #include <KWindowEffects>
+#include <Plasma/Theme>
 
 #include <algorithm>
 #include <cmath>
@@ -40,6 +42,8 @@ WindowBlur::WindowBlur(QObject *parent)
 {
     readReduced();
     m_available = !m_reduced && KWindowEffects::isEffectAvailable(KWindowEffects::BlurBehind);
+    auto *theme = new Plasma::Theme(this);
+    connect(theme, &Plasma::Theme::themeChanged, this, &WindowBlur::schedule, Qt::QueuedConnection);
     connect(m_watcher.data(), &KConfigWatcher::configChanged, this, [this](const KConfigGroup &group) {
         if (group.name() == QLatin1String("Accessibility")) {
             readReduced();
@@ -71,12 +75,14 @@ void WindowBlur::setWindow(QWindow *window)
         return;
     }
     if (m_window) {
+        m_window->removeEventFilter(this);
         disconnect(m_window, nullptr, this, nullptr);
         KWindowEffects::enableBlurBehind(m_window, false);
     }
     m_pending = false;
     m_window = window;
     if (m_window) {
+        m_window->installEventFilter(this);
         connect(m_window, &QWindow::visibleChanged, this, &WindowBlur::schedule);
     }
     Q_EMIT windowChanged();
@@ -131,6 +137,14 @@ void WindowBlur::setEnabled(bool enabled)
 bool WindowBlur::available() const
 {
     return m_available;
+}
+
+bool WindowBlur::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_window && (event->type() == QEvent::Expose || event->type() == QEvent::Resize)) {
+        QMetaObject::invokeMethod(this, &WindowBlur::schedule, Qt::QueuedConnection);
+    }
+    return QObject::eventFilter(watched, event);
 }
 
 void WindowBlur::schedule()

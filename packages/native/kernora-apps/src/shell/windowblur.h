@@ -41,6 +41,9 @@ Q_SIGNALS:
     void enabledChanged();
     void availableChanged();
 
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
     void schedule();
     void apply();
