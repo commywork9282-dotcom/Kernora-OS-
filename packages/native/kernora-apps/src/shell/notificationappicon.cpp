@@ -138,7 +138,8 @@ void NotificationAppIcon::resolve()
         finish(true, {});
         return;
     }
-    const KConfigGroup settings = KConfig(QStringLiteral("kernorarc"), KConfig::SimpleConfig).group(QStringLiteral("Icons"));
+    const KConfig config(QStringLiteral("kernorarc"), KConfig::SimpleConfig);
+    const KConfigGroup settings = config.group(QStringLiteral("Icons"));
     const QString style = settings.readEntry("originalShapes", false) ? QStringLiteral("original") : QStringLiteral("default");
     const QString shape = settings.readEntry("shape", QStringLiteral("circle"));
     const QString icon = m_iconName.isEmpty() ? service->icon() : m_iconName;
