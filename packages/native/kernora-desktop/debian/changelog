@@ -1,3 +1,16 @@
+kernora-desktop (1.4.95) UNRELEASED; urgency=medium
+
+  * The Bluetooth tile and window work like Android 17: a coloured icon for
+    every kind of device, Connecting… and Disconnecting… while it works, the
+    most recently used devices first, smooth row changes, and headphones or a
+    speaker start playing sound as soon as they connect.
+  * Windows in the shade press, hover and take keyboard focus like Android 17
+    dialogs, and the shade panel lets the desktop show through like on a
+    Pixel.
+  * Moving a widget on the taskbar no longer leaves a hidden copy behind.
+
+ -- Kernora Developers <developers@kernora.invalid>  Fri, 18 Dec 2026 12:00:00 -0800
+
 kernora-desktop (1.4.94) UNRELEASED; urgency=medium
 
   * The quick settings shade works like the phone shade on a Pixel 11: it

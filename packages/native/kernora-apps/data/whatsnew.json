@@ -1,5 +1,66 @@
 [
   {
+    "id": "2026-12-18-1",
+    "date": "2026-12-18",
+    "items": [
+      {
+        "icon": "kernora-tiles-edit",
+        "title": {
+          "en": "Quick settings like on a Pixel",
+          "ru": "Быстрые настройки как на Pixel"
+        },
+        "text": {
+          "en": "The shade slides down over the desktop like on a Pixel 11: first your notifications and the main tiles, then all the tiles on pages. Internet, Bluetooth, Sound, Modes, Active apps and Font size open in their own windows, just like on the phone.",
+          "ru": "Шторка выезжает поверх рабочего стола, как на Pixel 11: сначала уведомления и главные плитки, потом все плитки по страницам. Интернет, Bluetooth, звук, режимы, активные приложения и размер шрифта открываются в своих окнах, как на телефоне."
+        }
+      },
+      {
+        "icon": "preferences-desktop-notification",
+        "title": {
+          "en": "Notifications like Android 17",
+          "ru": "Уведомления как в Android 17"
+        },
+        "text": {
+          "en": "Notifications are grouped by app, new ones pop up as cards, and they swipe away with Android's springy motion. Chats, downloads and timers get their own cards.",
+          "ru": "Уведомления собираются в группы по приложениям, новые всплывают карточками и смахиваются с пружинящим движением, как в Android. У чатов, загрузок и таймеров свои карточки."
+        }
+      },
+      {
+        "icon": "notification-active",
+        "title": {
+          "en": "Notification dots",
+          "ru": "Точки уведомлений"
+        },
+        "text": {
+          "en": "Apps with new notifications show a dot on their icon in the taskbar, the app list, search and on the home screen, like on a Pixel.",
+          "ru": "У приложений с новыми уведомлениями на значке появляется точка — на панели задач, в списке приложений, в поиске и на главном экране, как на Pixel."
+        }
+      },
+      {
+        "icon": "audio-volume-high",
+        "title": {
+          "en": "Volume panel like Android 17",
+          "ru": "Громкость как в Android 17"
+        },
+        "text": {
+          "en": "The volume panel looks like on a Pixel and hides by itself after 3 seconds.",
+          "ru": "Панель громкости выглядит как на Pixel и сама прячется через 3 секунды."
+        }
+      },
+      {
+        "icon": "bluetooth",
+        "title": {
+          "en": "Bluetooth like on a Pixel",
+          "ru": "Bluetooth как на Pixel"
+        },
+        "text": {
+          "en": "Every device gets its own coloured icon, the devices you used last come first, and headphones or a speaker you connect start playing sound right away.",
+          "ru": "У каждого устройства свой цветной значок, недавние устройства стоят первыми, а подключённые наушники или колонка сразу начинают играть звук."
+        }
+      }
+    ]
+  },
+  {
     "id": "2026-12-08-1",
     "date": "2026-12-08",
     "items": [
