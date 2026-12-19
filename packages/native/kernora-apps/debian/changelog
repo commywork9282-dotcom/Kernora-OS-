@@ -1,3 +1,10 @@
+kernora-apps (1.1.104) UNRELEASED; urgency=medium
+
+  * Prevent a crash while loading notification app icons.
+  * Restore launcher blur when Plasma updates the window.
+
+ -- Kernora Developers <developers@kernora.invalid>  Sat, 19 Dec 2026 12:59:28 -0800
+
 kernora-apps (1.1.103) UNRELEASED; urgency=medium
 
   * What's new: quick settings, notifications, the volume panel and
