@@ -8,6 +8,7 @@ data/panel/classic.js usr/share/kernora/panel
 data/panel/statusbar/metadata.json usr/share/plasma/layout-templates/org.kernora.desktop.statusBar
 data/panel/statusbar/contents/layout.js usr/share/plasma/layout-templates/org.kernora.desktop.statusBar/contents
 data/panel/Panel.qml usr/share/plasma/shells/org.kde.plasma.desktop/contents/views
+data/panel/containment/main.qml usr/share/plasma/plasmoids/org.kde.panel/contents/ui
 data/sddm.conf.d/kernora-theme.conf etc/sddm.conf.d
 data/icons/kernora-logo.svg usr/share/icons/hicolor/scalable/apps
 generated/icon-theme/index.theme usr/share/icons/Kernora
