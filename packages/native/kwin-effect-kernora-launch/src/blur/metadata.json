@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Category": "Appearance",
+        "Description": "Blurs the background behind panels and menus the way Android 17 does on a Pixel",
+        "Description[ru]": "Размывает фон под панелями и меню так же, как Android 17 на Pixel",
+        "EnabledByDefault": true,
+        "License": "GPL",
+        "Name": "Pixel blur",
+        "Name[ru]": "Размытие как на Pixel"
+    }
+}

@@ -15,6 +15,7 @@ include(KDECompilerSettings NO_POLICY_SCOPE)
 find_package(Qt6 REQUIRED COMPONENTS Core Gui DBus Widgets)
 find_package(KF6 REQUIRED COMPONENTS Config CoreAddons)
 find_package(KWin REQUIRED COMPONENTS kwineffects)
+find_package(KDecoration3 REQUIRED)
 find_package(epoxy REQUIRED)
 
 kcoreaddons_add_plugin(kernoralaunch
@@ -44,5 +45,18 @@ target_link_libraries(kernoracharging
     KWin::kwin
     KF6::ConfigCore
     Qt6::DBus
+    epoxy::epoxy
+)
+
+kcoreaddons_add_plugin(kernorablur
+    SOURCES
+        src/blur/main.cpp
+        src/blur/blur.cpp
+    INSTALL_NAMESPACE "kwin/effects/plugins"
+)
+
+target_link_libraries(kernorablur
+    KWin::kwin
+    KDecoration3::KDecoration
     epoxy::epoxy
 )

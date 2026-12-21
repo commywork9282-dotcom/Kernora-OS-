@@ -17,6 +17,8 @@ class WindowBlur : public QObject
     Q_PROPERTY(QWindow *window READ window WRITE setWindow NOTIFY windowChanged)
     Q_PROPERTY(QRectF rect READ rect WRITE setRect NOTIFY rectChanged)
     Q_PROPERTY(qreal radius READ radius WRITE setRadius NOTIFY radiusChanged)
+    Q_PROPERTY(qreal strength READ strength WRITE setStrength NOTIFY strengthChanged)
+    Q_PROPERTY(qreal extent READ extent WRITE setExtent NOTIFY extentChanged)
     Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY enabledChanged)
     Q_PROPERTY(bool available READ available NOTIFY availableChanged)
 
@@ -30,6 +32,10 @@ public:
     void setRect(const QRectF &rect);
     qreal radius() const;
     void setRadius(qreal radius);
+    qreal strength() const;
+    void setStrength(qreal strength);
+    qreal extent() const;
+    void setExtent(qreal extent);
     bool enabled() const;
     void setEnabled(bool enabled);
     bool available() const;
@@ -38,6 +44,8 @@ Q_SIGNALS:
     void windowChanged();
     void rectChanged();
     void radiusChanged();
+    void strengthChanged();
+    void extentChanged();
     void enabledChanged();
     void availableChanged();
 
@@ -52,6 +60,8 @@ private:
     QPointer<QWindow> m_window;
     QRectF m_rect;
     qreal m_radius = 0;
+    qreal m_strength = 1;
+    qreal m_extent = 0;
     bool m_enabled = true;
     bool m_pending = false;
     bool m_available = false;

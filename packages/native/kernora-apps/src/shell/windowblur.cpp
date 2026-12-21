@@ -36,6 +36,16 @@ static QRegion roundedRegion(const QRect &rect, int radius)
     return region;
 }
 
+static QRegion marks(qreal strength, qreal radius, qreal extent)
+{
+    constexpr int origin = 1 << 20;
+    constexpr int unit = 1000;
+    QRegion region(origin, origin, unit + int(std::round(strength * unit)), unit);
+    region += QRect(origin + 100000, origin, 1 + int(std::round(radius * 100)), unit);
+    region += QRect(origin + 300000, origin, 1 + int(std::round(extent * 10)), unit);
+    return region;
+}
+
 WindowBlur::WindowBlur(QObject *parent)
     : QObject(parent)
     , m_watcher(KConfigWatcher::create(KSharedConfig::openConfig(QStringLiteral("kernorarc"))))
@@ -119,6 +129,37 @@ void WindowBlur::setRadius(qreal radius)
     schedule();
 }
 
+qreal WindowBlur::strength() const
+{
+    return m_strength;
+}
+
+void WindowBlur::setStrength(qreal strength)
+{
+    strength = std::clamp(strength, 0.0, 1.0);
+    if (qFuzzyCompare(1 + m_strength, 1 + strength)) {
+        return;
+    }
+    m_strength = strength;
+    Q_EMIT strengthChanged();
+    schedule();
+}
+
+qreal WindowBlur::extent() const
+{
+    return m_extent;
+}
+
+void WindowBlur::setExtent(qreal extent)
+{
+    if (qFuzzyCompare(1 + m_extent, 1 + extent)) {
+        return;
+    }
+    m_extent = extent;
+    Q_EMIT extentChanged();
+    schedule();
+}
+
 bool WindowBlur::enabled() const
 {
     return m_enabled;
@@ -179,5 +220,5 @@ void WindowBlur::apply()
         return;
     }
     KWindowEffects::enableBackgroundContrast(m_window, false);
-    KWindowEffects::enableBlurBehind(m_window, true, roundedRegion(rect, int(std::round(m_radius))));
+    KWindowEffects::enableBlurBehind(m_window, true, roundedRegion(rect, int(std::round(m_radius))) + marks(m_strength, m_radius, m_extent));
 }
