@@ -50,6 +50,9 @@ PlasmoidItem {
     }
 
     property Item chip: null
+    readonly property rect screenRect: chip && chip.Screen.width > 0
+        ? Qt.rect(chip.Screen.virtualX, chip.Screen.virtualY, chip.Screen.width, chip.Screen.height)
+        : Plasmoid.containment ? Plasmoid.containment.screenGeometry : Qt.rect(0, 0, 1280, 800)
 
     Instantiator {
         active: !root.phone
@@ -57,6 +60,7 @@ PlasmoidItem {
             controller: shadeController
             backend: shadeBackend
             anchorItem: root.chip
+            screenRect: root.screenRect
         }
     }
 
@@ -66,6 +70,7 @@ PlasmoidItem {
             controller: shadeController
             backend: shadeBackend
             screenName: root.chip ? root.chip.Screen.name : ""
+            screenRect: root.screenRect
         }
     }
 

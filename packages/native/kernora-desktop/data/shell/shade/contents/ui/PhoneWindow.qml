@@ -16,9 +16,9 @@ PlasmaCore.Dialog {
     required property QtObject controller
     required property QtObject backend
     property string screenName: ""
+    required property rect screenRect
 
     readonly property var containment: Plasmoid.containment
-    readonly property rect screenRect: containment ? containment.screenGeometry : Qt.rect(0, 0, 1280, 800)
     readonly property rect availableRect: containment && containment.availableScreenRect ? containment.availableScreenRect : Qt.rect(0, 0, screenRect.width, screenRect.height)
     readonly property int edgeGap: 8
     readonly property bool opening: controller.opening

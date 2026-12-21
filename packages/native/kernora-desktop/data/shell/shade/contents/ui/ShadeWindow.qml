@@ -14,8 +14,7 @@ PlasmaCore.Dialog {
     required property QtObject controller
     required property QtObject backend
     required property Item anchorItem
-
-    readonly property rect screenRect: Plasmoid.containment ? Plasmoid.containment.screenGeometry : Qt.rect(0, 0, 1280, 800)
+    required property rect screenRect
 
     readonly property int edgeGap: 8
     readonly property bool fromTop: Plasmoid.location === PlasmaCore.Types.TopEdge
