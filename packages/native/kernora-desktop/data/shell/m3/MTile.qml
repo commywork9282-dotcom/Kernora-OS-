@@ -23,6 +23,7 @@ Item {
     property bool hasDetails: false
     property bool compact: false
     property bool toggleable: true
+    property real squish: 1
 
     readonly property bool bounceOnPress: !M3.classic && toggleable && available && (compact || !split)
     readonly property bool pressing: mouse.pressed
@@ -210,8 +211,8 @@ Item {
             x: 8
             anchors.verticalCenter: parent.verticalCenter
             width: 56
-            height: 56
-            radius: Math.min(width / 2, 50 - 34 * onMorph.value)
+            height: 56 * root.squish
+            radius: Math.min(height / 2, 50 - 34 * onMorph.value)
             color: root.iconBoxColor
             Behavior on color { Fade {} }
 

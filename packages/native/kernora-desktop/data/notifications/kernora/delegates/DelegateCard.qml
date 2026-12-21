@@ -22,6 +22,7 @@ BaseDelegate {
     property bool showIcon: true
     property bool expanded: false
     property bool single: false
+    property bool cramped: false
     property bool morphReady: false
     property real contentTop: 16
     property real gutsTopRadius: M3.cornerCard
@@ -142,7 +143,7 @@ BaseDelegate {
     }
     implicitHeight: targetHeight
 
-    readonly property string pose: single ? "single" : effectiveExpanded ? "open" : "line"
+    readonly property string pose: single ? "single" : effectiveExpanded && !cramped ? "open" : "line"
     property string face: "line"
     property bool openFace: false
     property bool sameTitle: false
@@ -493,13 +494,13 @@ BaseDelegate {
 
     Components.ExpandButton {
         anchors.right: parent.right
-        y: !card.effectiveExpanded && (!card.secondLine || card.timer) ? 11 : 0
+        y: (!card.effectiveExpanded || card.cramped) && (!card.secondLine || card.timer) ? 11 : 0
         MorphMove on y {}
         visible: card.expandable && opacity > 0
         opacity: card.fullOpacity
         MorphFade on opacity {}
         colorized: card.modelInterface.colorized
-        expanded: card.effectiveExpanded
+        expanded: card.effectiveExpanded && !card.cramped
         onClicked: card.toggleExpanded()
     }
 

@@ -46,6 +46,7 @@ struct Pane
     qreal extent = 0;
     qreal density = 0;
     qreal depth = 0;
+    std::unique_ptr<QTimer> grace;
     std::unordered_map<KWin::Output *, Canvas> canvases;
     KWin::ItemEffect item;
 };
@@ -99,6 +100,7 @@ private:
     void propertyNotify(KWin::EffectWindow *w, long atom);
     void watchDecoration(KWin::EffectWindow *w);
     void update(KWin::EffectWindow *w);
+    void drop(KWin::EffectWindow *w);
     static QRegion unmark(const QRegion &region, Pane &pane);
     static qreal behindDepth(KWin::EffectWindow *w);
     static QRegion decorationRegion(const KWin::EffectWindow *w);

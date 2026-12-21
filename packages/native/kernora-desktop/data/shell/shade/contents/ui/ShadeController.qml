@@ -97,11 +97,10 @@ Item {
 
     function openTo(quick: bool): void {
         if (!shown) {
-            resetSpread(0);
-        }
-        if (quick) {
+            resetSpread(quick ? 1 : 0);
+        } else if (quick) {
             expand();
-        } else if (shown) {
+        } else {
             collapse();
         }
         open();

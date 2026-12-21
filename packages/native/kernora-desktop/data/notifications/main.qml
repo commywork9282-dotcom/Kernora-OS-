@@ -85,6 +85,7 @@ PlasmoidItem {
     readonly property bool phone: Plasmoid.location === PlasmaCore.Types.TopEdge && ShadeState.screens.includes(screenName)
     readonly property bool shadeShown: phone ? ShadeState.shown && ShadeState.screen === screenName : root.expanded
     readonly property bool shadeOpening: phone ? ShadeState.opening && ShadeState.screen === screenName && !ShadeState.quick : root.expanded
+    readonly property bool shadeCovering: phone && ShadeState.opening && ShadeState.screen === screenName
     property Item guest: null
     property string guestScreen: ""
 

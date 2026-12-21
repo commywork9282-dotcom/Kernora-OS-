@@ -2747,14 +2747,21 @@ grep -Fq 'readonly property bool shown: visible && Window.visibility !== Window.
   && grep -Fq 'value = step.to;' "$package_root/data/shell/m3/MAnimatedSymbol.qml" \
   || fail "a looping tile icon cycles when the shade opens instead of resting at its end like Android 17"
 grep -Fq 'readonly property real dim: 0.32 * sheet.progress * (1 - sheet.mirror)' "$package_root/data/shell/shade/contents/ui/PhoneWindow.qml" \
-  && grep -Fq 'blur.rect = Qt.binding(() => Qt.rect(sheet.x, sheet.y - 40, sheet.width, sheet.visibleHeight + 40));' "$package_root/data/shell/shade/contents/ui/PhoneWindow.qml" \
-  && grep -Fq 'color: root.frosted ? MShade.overDim(MShade.glass, root.dim) : MShade.solid' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
+  && grep -Fq 'blur.rect = Qt.binding(() => Qt.rect(sheet.x, sheet.y - 40, sheet.width, sheet.height + 40));' "$package_root/data/shell/shade/contents/ui/PhoneWindow.qml" \
+  && grep -Fq 'color: root.frosted ? MShade.overDim(M3.withAlpha(MShade.glass, MShade.glass.a * root.progress), root.dim)' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
+  && grep -Fq ': M3.withAlpha(MShade.solid, root.progress)' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
   && grep -Fq 'const alpha = 1 - (1 - fill.a) / (1 - dim);' "$package_root/data/shell/m3/MShade.qml" \
   && grep -Fq 'over(M3.withAlpha(M3.accent1_800, 0.32), M3.withAlpha(M3.surfaceDim, 0.32))' "$package_root/data/shell/m3/MShade.qml" \
   && grep -Fxq 'blurEnabled=false' "$package_root/data/xdg-kwinrc/kwinrc" \
   && grep -Fq 'blur.strength = Qt.binding(() => sheet.progress * (1 - sheet.mirror));' "$package_root/data/shell/shade/contents/ui/PhoneWindow.qml" \
   && grep -Fq 'data/kconf_update/kernora-pixel-blur.upd usr/share/kconf_update' "$package_root/debian/kernora-desktop.install" \
   || fail "the shade panel is denser or blurs differently than the Android 17 shade panel"
+grep -Fq 'y: root.snap(root.progress * root.lerp(root.listTop, root.height, root.expansion))' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
+  && grep -Fq 'squish: root.lerp(0.37 + 0.63 * root.progress, 1, root.expansion)' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
+  && grep -Fq 'guest.stackFraction = Qt.binding(() => 0.5 + 0.5 * root.lerp(root.progress, root.span(root.progress, 0.15, 0.45), root.expansion));' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
+  && grep -Fq 'height: pager.tileHeight * pager.squish' "$package_root/data/shell/shade/contents/ui/TilePager.qml" \
+  && grep -Fq 'property bool cramped: false' "$package_root/data/notifications/kernora/delegates/DelegateCard.qml" \
+  || fail "the shade does not open and close like the Android 17 shade: panel descent, tile growth or card stack"
 grep -Fq 'readonly property color ripple: M3.dark ? Qt.rgba(1, 1, 1, 1) : Qt.rgba(0, 0, 0, 1)' "$package_root/data/shell/m3/MShade.qml" \
   && grep -Fq 'easing.type: root.stateLinear ? Easing.Linear : Easing.Bezier' "$package_root/data/shell/m3/MStateLayer.qml" \
   && grep -Fq 'color: button.compose ? button.content : MShade.ripple' "$package_root/data/shell/shade/contents/ui/DialogButton.qml" \

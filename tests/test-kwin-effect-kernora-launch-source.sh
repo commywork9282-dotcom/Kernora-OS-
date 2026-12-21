@@ -39,6 +39,9 @@ grep -Fq 'kcoreaddons_add_plugin(kernorablur' "$package_root/CMakeLists.txt" \
   && grep -Fq 'static constexpr double kRadiusToSigma = 0.57735;' "$package_root/src/blur/kawase.h" \
   && grep -Fxq 'Files: src/blur/kawase.h' "$package_root/debian/copyright" \
   || fail "the blur is not the one of Android 17 or is not credited"
+grep -Fq 'static constexpr int kGrace = 100;' "$package_root/src/blur/blur.cpp" \
+  && grep -Fq 'pane.grace->start(kGrace);' "$package_root/src/blur/blur.cpp" \
+  || fail "the blur drops out for a frame when a window replaces its blur region while a commit is pending"
 grep -Fq 'INSTALL_NAMESPACE "kwin/effects/plugins"' "$package_root/CMakeLists.txt" || fail "effect is not installed as a KWin plugin"
 grep -Fq 'w->windowClass().startsWith(QLatin1String("ksplashqml "))' "$package_root/src/launch.cpp" \
   && grep -Fq 'static constexpr qreal kSplashOutDuration = 150;' "$package_root/src/launch.cpp" \

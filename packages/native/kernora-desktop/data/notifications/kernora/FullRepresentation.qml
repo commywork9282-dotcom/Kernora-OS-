@@ -33,6 +33,7 @@ PlasmaExtras.Representation {
     id: fullRep
 
     property bool inShade: false
+    property real stackFraction: 1
     readonly property bool shown: inShade ? root.shadeShown : root.expanded
     readonly property bool glassy: inShade && !M3.classic
     readonly property color cardColor: glassy ? MShade.tile : M3.surfaceContainerHigh
@@ -512,7 +513,7 @@ PlasmaExtras.Representation {
             id: footerButtons
             parent: fullRep.inShade ? list.contentItem : pageFooter
             x: fullRep.inShade ? 0 : 4
-            y: fullRep.inShade ? list.originY + list.contentHeight + list.heightLag + 14 : 8
+            y: fullRep.inShade ? list.originY + (list.contentHeight + list.heightLag) * fullRep.stackFraction + 14 : 8
             width: (parent ? parent.width : 0) - x * 2
             height: implicitHeight
             visible: !fullRep.inShade || list.count > 0 || root.silentRows > 0
@@ -945,6 +946,26 @@ PlasmaExtras.Representation {
                 return position >= 0 && position < shadeModel.items.count && grouped(shadeModel.items.get(position).model) && !overflowAt(position);
             }
 
+            function blockOf(row: Item): var {
+                let first = row;
+                let last = row;
+                for (let p = row.position - 1; p >= 0; --p) {
+                    const item = itemAtIndex(p);
+                    if (!item || !item.joinBelow) {
+                        break;
+                    }
+                    first = item;
+                }
+                for (let p = row.position + 1; last.joinBelow; ++p) {
+                    const item = itemAtIndex(p);
+                    if (!item) {
+                        break;
+                    }
+                    last = item;
+                }
+                return { top: first.y, height: last.y + last.height - last.gap - first.y, radius: last.baseBottom };
+            }
+
             function tailAfter(position) {
                 if (position < 0) {
                     return false;
@@ -1163,6 +1184,9 @@ PlasmaExtras.Representation {
 
                     width: parent.width
                     height: 45
+                    transform: Translate {
+                        y: (silentSection.y + silentHeader.y - list.originY) * (fullRep.stackFraction - 1)
+                    }
                     opacity: fullRep.silentHeaderFading ? 0 : 1
 
                     Behavior on opacity {
@@ -1301,6 +1325,9 @@ PlasmaExtras.Representation {
                                 id: silentLift
                             },
                             Translate {
+                                y: (silentSection.y + silentCard.y - list.originY) * (fullRep.stackFraction - 1)
+                            },
+                            Translate {
                                 x: silentCard.clearProgress * (silentCard.width + 4) + silentCard.swipeX
                             }
                         ]
@@ -1317,6 +1344,7 @@ PlasmaExtras.Representation {
                         rightPadding: 16
                         topPadding: 16
                         bottomPadding: 16
+                        bottomInset: height * (1 - fullRep.stackFraction)
                         clip: silentDelegate.gutsShown || silentDelegate.morphing
                         magnet: silentMagnet
                         draggable: !silentDelegate.gutsShown && !fullRep.clearing
@@ -1628,14 +1656,17 @@ PlasmaExtras.Representation {
                     readonly property bool stackMoving: yMove.running || appearAnim.running || ListView.delayRemove
                     readonly property real visualTop: y + transl.y
                     readonly property real appearShift: leaving || pinned ? 0 : -(1 - reveal) * height
+                    readonly property var block: fullRep.stackFraction < 1 && !pinned && !leaving && position >= 0 ? list.blockOf(delegate) : null
+                    readonly property real blockRoom: block ? block.height * fullRep.stackFraction - (y - block.top) : height
+                    readonly property bool squashed: block !== null && blockRoom < height - gap
                     readonly property real stackHeight: pinned ? height : stackTransient ? implicitHeight * fold : height * reveal + appearShift
                     property real overlapTop: 0
                     property real overlapBottom: 0
                     readonly property real drawShift: leaving ? -(1 - leave) * stackHeight : appearShift
                     readonly property real drawTop: drawShift + overlapTop
                     readonly property real clipBottom: leaving ? drawShift + Math.min(leave * stackHeight, stackHeight - overlapBottom)
-                                                               : drawShift + Math.min(height * reveal, height - overlapBottom - (growClip > 0 ? growClip + gap : 0))
-                    readonly property bool overlapClipped: overlapTop > 0 || overlapBottom > 0 || growClip > 0 || leaving || reveal < 1 || unfold < 1
+                                                               : drawShift + Math.min(height * reveal, height - overlapBottom - (growClip > 0 ? growClip + gap : 0), squashed ? Math.max(0, blockRoom) : height)
+                    readonly property bool overlapClipped: overlapTop > 0 || overlapBottom > 0 || growClip > 0 || leaving || reveal < 1 || unfold < 1 || squashed
                     property real pinY: 0
                     property Item pinAfter: null
                     readonly property real pinShifted: pinY - list.dissolveSpan * list.dissolveProgress
@@ -1737,6 +1768,9 @@ PlasmaExtras.Representation {
                         Translate {
                             id: transl
                             y: yMove.value
+                        },
+                        Translate {
+                            y: delegate.block ? (delegate.block.top - list.originY) * (fullRep.stackFraction - 1) : 0
                         },
                         Translate {
                             x: delegate.clearProgress * (delegate.width + 4) + delegate.swipeX
@@ -2038,6 +2072,7 @@ PlasmaExtras.Representation {
                     leftPadding: 16
                     rightPadding: 16
                     background: Rectangle {
+                        visible: !delegate.squashed || delegate.blockRoom > 0
                         y: delegate.drawTop - delegate.joinCover
                         height: Math.max(0, (delegate.leaving ? delegate.clipBottom : Math.min(delegate.clipBottom, delegate.drawShift + delegate.height - delegate.gap)) - delegate.drawTop) + delegate.joinCover
                         color: delegate.colorized
@@ -2046,7 +2081,7 @@ PlasmaExtras.Representation {
                                : fullRep.glassy && delegate.headsUpLayout ? M3.surfaceContainer : fullRep.cardColor
                         topLeftRadius: Math.max(delegate.boxClipped ? list.dissolveTopRadius : delegate.baseTop, delegate.swipeTop * delegate.outerRadius)
                         topRightRadius: topLeftRadius
-                        bottomLeftRadius: Math.max(delegate.baseBottom, delegate.swipeBottom * delegate.outerRadius)
+                        bottomLeftRadius: Math.max(delegate.squashed ? delegate.block.radius : delegate.baseBottom, delegate.swipeBottom * delegate.outerRadius)
                         bottomRightRadius: bottomLeftRadius
                     }
 
@@ -2318,6 +2353,7 @@ PlasmaExtras.Representation {
                                         gutsBottomRadius: delegate.lastInList || delegate.position === fullRep.fgsRows - 1 ? delegate.outerRadius : delegate.innerRadius
                                         headsUp: delegate.headsUpLayout
                                         expanded: delegate.position === 0 && !delegate.headsUpLayout
+                                        cramped: delegate.block !== null && delegate.blockRoom <= baseHeight + 32
                                     }
                                 }
                                 Component {
@@ -2328,6 +2364,7 @@ PlasmaExtras.Representation {
                                         gutsBottomRadius: delegate.lastInList ? delegate.outerRadius : delegate.groupChild ? 0 : delegate.innerRadius
                                         headsUp: delegate.headsUpLayout
                                         expanded: !delegate.groupChild && delegate.position === 0 && !delegate.headsUpLayout
+                                        cramped: delegate.block !== null && delegate.blockRoom <= baseHeight + 32
                                         showIcon: delegate.headsUpLayout || !delegate.groupChild
                                         single: delegate.groupFolded
                                         contentTop: delegate.topPadding

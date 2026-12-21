@@ -41,6 +41,7 @@ static constexpr qreal kHomeDepth = 0.05;
 static constexpr qreal kAppDepth = 0.025;
 static constexpr int kReach = 64;
 static constexpr int kGrid = 32;
+static constexpr int kGrace = 100;
 
 static constexpr int kMark = 1 << 20;
 static constexpr int kMarkUnit = 1000;
@@ -238,11 +239,22 @@ void BlurEffect::update(KWin::EffectWindow *w)
     }
 
     const auto it = m_panes.find(w);
-    if (!content && !frame) {
-        if (it != m_panes.end()) {
-            KWin::effects->makeOpenGLContextCurrent();
-            m_panes.erase(it);
+    if (!content && surface && it != m_panes.end() && it->second.content) {
+        Pane &pane = it->second;
+        if (!pane.grace) {
+            pane.grace = std::make_unique<QTimer>();
+            pane.grace->setSingleShot(true);
+            connect(pane.grace.get(), &QTimer::timeout, this, [this, w]() {
+                update(w);
+            });
+            pane.grace->start(kGrace);
         }
+        if (pane.grace->isActive()) {
+            return;
+        }
+    }
+    if (!content && !frame) {
+        drop(w);
         return;
     }
 
@@ -251,6 +263,7 @@ void BlurEffect::update(KWin::EffectWindow *w)
     const qreal before = fresh ? 0 : pane.strength;
     pane.content = content ? std::optional<QRegion>(unmark(*content, pane)) : std::nullopt;
     pane.frame = frame;
+    pane.grace.reset();
     if (fresh) {
         pane.item = KWin::ItemEffect(w->windowItem());
     }
@@ -263,6 +276,20 @@ void BlurEffect::update(KWin::EffectWindow *w)
             KWin::effects->addRepaint(sampleOf(w, pane, anchorOf(pane, shape.boundingRect())));
         }
     }
+}
+
+void BlurEffect::drop(KWin::EffectWindow *w)
+{
+    const auto it = m_panes.find(w);
+    if (it == m_panes.end()) {
+        return;
+    }
+    const QRegion shape = it->second.strength > 0 ? shapeOf(w, it->second) : QRegion();
+    if (!shape.isEmpty()) {
+        KWin::effects->addRepaint(shape);
+    }
+    KWin::effects->makeOpenGLContextCurrent();
+    m_panes.erase(it);
 }
 
 void BlurEffect::windowAdded(KWin::EffectWindow *w)

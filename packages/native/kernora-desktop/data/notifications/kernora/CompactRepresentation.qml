@@ -37,6 +37,31 @@ MouseArea {
     readonly property bool clear: bar && !(Plasmoid.containmentDisplayHints & PlasmaCore.Types.ContainmentPrefersOpaqueBackground)
     readonly property color ink: root.shadeOpening ? (bar ? M3.primaryContent : M3.secondaryContainerContent) : clear ? BarTint.ink(Screen.name, "right") : M3.surfaceContent
 
+    readonly property bool covered: root.shadeCovering
+    onCoveredChanged: {
+        emerge.stop();
+        if (covered) {
+            opacity = 0;
+        } else {
+            emerge.start();
+        }
+    }
+
+    SequentialAnimation {
+        id: emerge
+        PauseAnimation {
+            duration: Math.round(50 * M3.motionScale)
+        }
+        NumberAnimation {
+            target: compactRoot
+            property: "opacity"
+            to: 1
+            duration: Math.round(320 * M3.motionScale)
+            easing.type: Easing.Bezier
+            easing.bezierCurve: [0.4, 0, 1, 1, 1, 1]
+        }
+    }
+
     property bool wasExpanded: false
     onPressed: wasExpanded = root.shadeOpening
     onClicked: mouse => {

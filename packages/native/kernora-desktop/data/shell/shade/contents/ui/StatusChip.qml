@@ -25,7 +25,8 @@ Item {
 
     signal mediaRequested()
 
-    readonly property bool active: controller.opening
+    readonly property bool covered: controller.phone && controller.opening
+    readonly property bool active: controller.opening && !controller.phone
     readonly property bool vertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
     readonly property bool bar: Plasmoid.location === PlasmaCore.Types.TopEdge && !vertical
     readonly property bool clear: bar && !(Plasmoid.containmentDisplayHints & PlasmaCore.Types.ContainmentPrefersOpaqueBackground)
@@ -50,6 +51,30 @@ Item {
     Layout.fillWidth: vertical
     implicitWidth: vertical ? 40 : bar ? mediaSpace + barContent.implicitWidth + 20 : content.implicitWidth + 32
     implicitHeight: vertical ? column.implicitHeight + 28 : 40
+
+    onCoveredChanged: {
+        emerge.stop();
+        if (covered) {
+            opacity = 0;
+        } else {
+            emerge.start();
+        }
+    }
+
+    SequentialAnimation {
+        id: emerge
+        PauseAnimation {
+            duration: Math.round(50 * M3.motionScale)
+        }
+        NumberAnimation {
+            target: root
+            property: "opacity"
+            to: 1
+            duration: Math.round(320 * M3.motionScale)
+            easing.type: Easing.Bezier
+            easing.bezierCurve: [0.4, 0, 1, 1, 1, 1]
+        }
+    }
 
     Accessible.role: Accessible.Button
     Accessible.name: i18n("Quick Settings")
@@ -316,7 +341,7 @@ Item {
     }
 
     onActiveChanged: {
-        if (active) {
+        if (controller.opening) {
             resetPlugEvent();
         }
     }
@@ -342,7 +367,7 @@ Item {
         id: plugDebounce
         interval: 100
         onTriggered: {
-            if (!root.bar || !root.plugEventsReady || root.active || plugEvent.running
+            if (!root.bar || !root.plugEventsReady || root.controller.opening || plugEvent.running
                     || !root.backend.hasBattery || !root.backend.pluggedIn) {
                 return;
             }

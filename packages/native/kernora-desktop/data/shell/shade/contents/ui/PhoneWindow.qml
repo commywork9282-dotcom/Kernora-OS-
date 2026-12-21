@@ -81,12 +81,12 @@ PlasmaCore.Dialog {
         if (blur) {
             blur.window = root;
             blur.radius = 32;
-            blur.rect = Qt.binding(() => Qt.rect(sheet.x, sheet.y - 40, sheet.width, sheet.visibleHeight + 40));
+            blur.rect = Qt.binding(() => Qt.rect(sheet.x, sheet.y - 40, sheet.width, sheet.height + 40));
             if (blur.strength !== undefined) {
                 blur.extent = Qt.binding(() => sheet.height);
                 blur.strength = Qt.binding(() => sheet.progress * (1 - sheet.mirror));
             }
-            blur.enabled = Qt.binding(() => root.visible && !root.refreshingBlur && sheet.visibleHeight > 1 && sheet.mirror < 1);
+            blur.enabled = Qt.binding(() => root.visible && !root.refreshingBlur && sheet.progress > 0 && sheet.mirror < 1);
         }
     }
     Component.onDestruction: ShadeState.unregister(registered)

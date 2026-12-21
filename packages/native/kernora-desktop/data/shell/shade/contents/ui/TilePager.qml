@@ -17,6 +17,7 @@ Item {
     property real inset: 16
     property real gap: 8
     property real tileHeight: 72
+    property real squish: 1
     property real expansion: 1
     property int page: 0
 
@@ -156,9 +157,9 @@ Item {
                 }
 
                 x: sheet * pager.width + pager.inset + modelData.column * (pager.cell + pager.gap)
-                y: line * pager.pitch
+                y: line * (pager.tileHeight * pager.squish + pager.gap)
                 width: modelData.span * pager.cell + (modelData.span - 1) * pager.gap
-                height: pager.tileHeight
+                height: pager.tileHeight * pager.squish
                 opacity: quick ? 1 : pager.reveal
                 visible: opacity > 0 && x + strip.x < pager.width && x + width + strip.x > 0
 
@@ -199,6 +200,7 @@ Item {
                     sourceComponent: pager.tiles[slot.modelData.id]
                     onLoaded: {
                         item.compact = Qt.binding(() => slot.modelData.span === 1);
+                        item.squish = Qt.binding(() => pager.squish);
                         item.flipped.connect(() => pager.flipped(slot.modelData.id));
                     }
                 }
