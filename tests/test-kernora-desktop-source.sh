@@ -3183,7 +3183,7 @@ grep -Fxq 'PAD_SIDE = 20' "$package_root/tools/gen-aurorae-theme" \
 
 grep -Fxq 'TYPEFACES = {"md1": "Roboto", "md2": "Roboto", "md3": "Google Sans Flex"}' "$package_root/tools/kernora_design.py" \
   && grep -Fq 'readonly property string typeface: [{faces}][tokens.generationIndex]' "$package_root/tools/gen-qml-tokens" \
-  && grep -Fq 'opsz\": {pick(style, 0, emphasized)}, \"ROND\": 100' "$package_root/tools/gen-qml-tokens" \
+  && grep -Fq 'opsz\": {pick(style, 0, emphasized)}, \"ROND\": 98' "$package_root/tools/gen-qml-tokens" \
   && grep -Fq 'opsz\": {pick(style, 0)}, \"ROND\": 2 }' "$package_root/tools/gen-qml-tokens" \
   && grep -Fq 'weight = min(1000, weight + 100)' "$package_root/tools/kernora_design.py" \
   && grep -Fq 'role: "titleSmallEmphasized"' "$package_root/data/shell/m3/MTile.qml" \

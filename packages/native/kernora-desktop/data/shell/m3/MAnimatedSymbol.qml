@@ -20,6 +20,8 @@ Item {
     property color color: M3.surfaceContent
     property real size: 24
 
+    readonly property color ink: Qt.rgba(color.r, color.g, color.b, 1)
+    readonly property size canvas: Qt.size(Math.ceil(size * Screen.devicePixelRatio) * 2, Math.ceil(size * Screen.devicePixelRatio) * 2)
     readonly property bool available: Library.symbols[symbol] !== undefined
     readonly property var current: available ? Library.symbols[symbol][phase] : null
     property string phase: phaseFor(symbol, mode)
@@ -223,7 +225,7 @@ Item {
     component Glyph: Shape {
         id: glyph
         required property var node
-        property color tint: root.color
+        property color tint: root.ink
         property bool solid: false
         width: root.size
         height: root.size
@@ -247,46 +249,57 @@ Item {
         }
     }
 
-    Repeater {
-        model: root.current ? root.current.paths : []
-        delegate: Item {
-            id: slot
-            required property var modelData
-            readonly property var clipNode: modelData.clip ? root.current.clips.find(entry => entry.name === modelData.clip) : null
-            width: root.size
-            height: root.size
+    Item {
+        width: root.size
+        height: root.size
+        opacity: root.color.a
+        layer.enabled: root.available
+        layer.smooth: true
+        layer.textureSize: root.canvas
 
-            Glyph {
-                id: content
-                node: slot.modelData
-                visible: !slot.clipNode
-            }
+        Repeater {
+            model: root.current ? root.current.paths : []
+            delegate: Item {
+                id: slot
+                required property var modelData
+                readonly property var clipNode: modelData.clip ? root.current.clips.find(entry => entry.name === modelData.clip) : null
+                width: root.size
+                height: root.size
 
-            Item {
-                anchors.fill: parent
-                visible: !!slot.clipNode
-                layer.enabled: !!slot.clipNode
-                layer.effect: MultiEffect {
-                    maskEnabled: true
-                    maskSource: mask
-                    maskThresholdMin: 0.5
-                    maskSpreadAtMin: 1.0
-                }
                 Glyph {
+                    id: content
                     node: slot.modelData
+                    visible: !slot.clipNode
                 }
-            }
-            Item {
-                id: mask
-                anchors.fill: parent
-                visible: false
-                layer.enabled: !!slot.clipNode
-                Loader {
-                    active: !!slot.clipNode
-                    sourceComponent: Glyph {
-                        node: slot.clipNode
-                        tint: "white"
-                        solid: true
+
+                Item {
+                    anchors.fill: parent
+                    visible: !!slot.clipNode
+                    layer.enabled: !!slot.clipNode
+                    layer.textureSize: root.canvas
+                    layer.effect: MultiEffect {
+                        maskEnabled: true
+                        maskSource: mask
+                        maskThresholdMin: 0.5
+                        maskSpreadAtMin: 1.0
+                    }
+                    Glyph {
+                        node: slot.modelData
+                    }
+                }
+                Item {
+                    id: mask
+                    anchors.fill: parent
+                    visible: false
+                    layer.enabled: !!slot.clipNode
+                    layer.textureSize: root.canvas
+                    Loader {
+                        active: !!slot.clipNode
+                        sourceComponent: Glyph {
+                            node: slot.clipNode
+                            tint: "white"
+                            solid: true
+                        }
                     }
                 }
             }

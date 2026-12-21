@@ -516,7 +516,7 @@ Item {
                         readonly property real zoom: root.lerp(14 / 36, 1, root.expansion)
                         readonly property real smallWidth: implicitWidth * 14 / 36
                         readonly property real box: Math.max(48, smallWidth)
-                        font: Qt.font({ family: M3.displaySmallEmphasized.family, weight: M3.displaySmallEmphasized.weight, pixelSize: Math.round(36 * root.headerFactor), letterSpacing: 0.36 * root.headerFactor, variableAxes: M3.displaySmallEmphasized.variableAxes })
+                        font: Qt.font({ family: M3.displaySmallEmphasized.family, weight: M3.displaySmallEmphasized.weight, pixelSize: Math.round(36 * root.headerFactor), letterSpacing: 0.52 * root.headerFactor, variableAxes: M3.displaySmallEmphasized.variableAxes })
                         lineHeightMode: Text.ProportionalHeight
                         lineHeight: 1
                         renderType: Text.CurveRendering
@@ -525,14 +525,14 @@ Item {
                         transformOrigin: Item.Left
                         scale: zoom
                         x: root.lerp(16 + (box - smallWidth) / 2, 16, root.expansion)
-                        y: root.lerp(24, 80 - root.headerRow, root.expansion) - height / 2
+                        y: root.lerp(24, 80.8 - root.headerRow, root.expansion) - height / 2
                     }
 
                     MText {
                         x: 16 + clock.box + 12.6
                         y: 24 - height / 2 + 48 * root.expansion
                         role: "bodyMediumEmphasized"
-                        tracking: 0.14
+                        tracking: -0.08
                         color: root.ink
                         text: root.backend.shortDate
                         opacity: 1 - root.span(root.expansion, 0, 0.14)
@@ -561,7 +561,7 @@ Item {
                             x: 16
                             anchors.verticalCenter: parent.verticalCenter
                             role: "bodyMediumEmphasized"
-                            tracking: 0.14
+                            tracking: -0.08
                             color: root.ink
                             text: root.backend.shortDate
                         }

@@ -392,7 +392,7 @@ def type_lines() -> list[str]:
             f"    readonly property font {style}Emphasized: Qt.font({{"
             f" family: tokens.typeface, pixelSize: Math.round(tokens.sp({pick(style, 0, emphasized)})),"
             f" weight: {pick(style, 2, emphasized)}, letterSpacing: {pick(style, 3, emphasized)},"
-            f" variableAxes: {{ \"opsz\": {pick(style, 0, emphasized)}, \"ROND\": 100 }} }})"
+            f" variableAxes: {{ \"opsz\": {pick(style, 0, emphasized)}, \"ROND\": 98 }} }})"
         )
     lines.append("    // The system windows: Android sets their titles in the brand face and the rest in")
     lines.append("    // the plain one, both Google Sans at a fixed optical size.")

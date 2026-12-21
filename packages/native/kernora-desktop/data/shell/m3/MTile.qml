@@ -279,11 +279,14 @@ Item {
             scale: root.textBounce
             x: 70
             width: container.width - x - (root.dimmed ? 12 : 8)
+            readonly property bool twoLines: root.supportingText.length > 0 && !root.editLook
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 0
+            anchors.verticalCenterOffset: twoLines ? 0.5 : 0.7
+            spacing: twoLines ? -1.9 : 0
 
             Ticker {
                 width: parent.width
+                tracking: -0.12
                 role: "titleSmallEmphasized"
                 text: root.title
             }
@@ -307,6 +310,7 @@ Item {
 
         property string text
         property string role
+        property real tracking: 0
         readonly property bool overflowing: first.implicitWidth > width
         readonly property real lap: first.implicitWidth + width / 3
         property real shift: 0
@@ -337,6 +341,7 @@ Item {
                 x: -ticker.shift
                 width: implicitWidth
                 role: ticker.role
+                tracking: ticker.tracking
                 text: ticker.text
                 color: root.bodyContent
                 elide: Text.ElideNone
@@ -346,6 +351,7 @@ Item {
                 width: implicitWidth
                 visible: ticker.shift > 0
                 role: ticker.role
+                tracking: ticker.tracking
                 text: ticker.text
                 color: root.bodyContent
                 elide: Text.ElideNone
