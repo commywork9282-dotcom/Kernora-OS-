@@ -10,7 +10,7 @@ done
 load_upstream_config
 
 "$PROJECT_ROOT/scripts/build-kwin-effect-kernora-launch-source"
-"$PROJECT_ROOT/scripts/create-qt-build-rootfs" "$PROJECT_ROOT/packages/native/kwin-effect-rounded-corners/debian/control" rounded-corners
+"$PROJECT_ROOT/scripts/create-qt-build-rootfs" "$PROJECT_ROOT/packages/native/kwin-effect-kernora-launch/debian/control" launch
 
 package_root="$PROJECT_ROOT/packages/native/kwin-effect-kernora-launch"
 package_version=$(dpkg-parsechangelog -l"$package_root/debian/changelog" -S Version)
@@ -19,7 +19,7 @@ SOURCE_DATE_EPOCH=$(dpkg-parsechangelog \
 export SOURCE_DATE_EPOCH
 source_dir="$PROJECT_ROOT/_build/source-packages"
 output_dir="$PROJECT_ROOT/_build/binary-packages"
-cache_file="$PROJECT_ROOT/_cache/chroots/trixie-amd64-buildd-rounded-corners.tar.xz"
+cache_file="$PROJECT_ROOT/_cache/chroots/trixie-amd64-buildd-launch.tar.xz"
 dsc_name="kwin-effect-kernora-launch_${package_version}.dsc"
 tar_name="kwin-effect-kernora-launch_${package_version}.tar.xz"
 binary_name="kwin-effect-kernora-launch_${package_version}_${BASE_ARCH}.deb"

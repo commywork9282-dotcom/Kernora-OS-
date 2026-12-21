@@ -34,7 +34,7 @@ Depends:
  kernora-wallpapers (>= 1.0),
  fonts-google-sans (>= 1.0),
  kwin-effect-rounded-corners (>= 0.11.0+kernora1),
- kwin-effect-kernora-launch (>= 1.0.2),
+ kwin-effect-kernora-launch (>= 1.0.4),
  kwin-decoration-kernora (>= 1.0.1)
 Recommends:
  plymouth,

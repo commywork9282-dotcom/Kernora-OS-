@@ -126,12 +126,12 @@ SettingsPage {
     ConfigEntry { id: reduceBlur; file: "kernorarc"; group: "Accessibility"; key: "ReduceBlur"; defaultValue: false }
 
     function setReduceBlur(on: bool): void {
-        Config.write("kwinrc", "Plugins", "blurEnabled", !on, true);
+        Config.write("kwinrc", "Plugins", "kernorablurEnabled", !on, true);
         Config.write("kwinrc", "Plugins", "contrastEnabled", !on, true);
         Config.write("kwinrc", "Effect-overview", "BlurBackground", !on, true);
         Config.write("kernorarc", "Accessibility", "ReduceBlur", on, true);
         reconfigureKWin();
-        for (const effect of ["blur", "contrast"]) {
+        for (const effect of ["kernorablur", "contrast"]) {
             DBus.call("session", "org.kde.KWin", "/Effects", "org.kde.kwin.Effects", on ? "unloadEffect" : "loadEffect",
                       [{ type: "s", value: effect }], null);
         }

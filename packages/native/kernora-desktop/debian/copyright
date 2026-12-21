@@ -98,6 +98,12 @@ Comment: The battery shapes, digit glyphs, colours and layout are ported from
  the AOSP SystemUI unified battery (BatteryFrame, BatteryGlyph, BatteryColors
  and UnifiedBattery).
 
+Files: data/shell/shade/contents/ui/EthernetSignal.qml
+Copyright: 2015 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The cable shape is the SystemUI vector stat_sys_ethernet.
+
 Files: data/shell/shade/contents/ui/WifiSignal.qml
 Copyright: 2025 The Android Open Source Project
            2026 Kernora Developers

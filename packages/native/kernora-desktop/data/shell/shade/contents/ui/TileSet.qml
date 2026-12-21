@@ -151,7 +151,7 @@ Item {
             symbol: !wifi || linked ? "" : wifi.wifiPhase === "scanning" ? "wifi_connecting" : "wifi"
             symbolOn: wifi !== null && wifi.wifiOn
             glyph: linked ? wifiGlyph : null
-            icon: linked ? wifi.wifiRow.icon : !M3.classic && set.backend.internetIcon.startsWith("network-wired") ? "kernora-bar-ethernet" : set.backend.internetIcon
+            icon: linked ? wifi.wifiRow.icon : !M3.classic && set.backend.internetIcon.startsWith("network-wired") ? "kernora-platform-ethernet" : set.backend.internetIcon
             title: wifi || (set.backend.wifiAvailable && !set.backend.wiredOn) ? i18n("Wi-Fi") : i18n("Internet")
             subtitle: wifi ? wifi.wifiState : set.backend.internetOn ? set.backend.internetSubtitle : ""
             available: set.backend.internetAvailable

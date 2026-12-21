@@ -1,0 +1,4 @@
+Version=6
+
+Id=kernora_pixel_blur
+Script=kernora-pixel-blur.sh,sh

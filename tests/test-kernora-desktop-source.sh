@@ -83,6 +83,10 @@ grep -Fq '"org.kernora.shapes"' "$package_root/data/shell-updates/kernora_tower_
 grep -Fq 'wallpaper=org.kernora.shapes' "$package_root/debian/kernora-desktop.postinst" \
   || fail "a login screen with Tower does not move to Shapes"
 rm -rf "$tower_home"
+sh -n "$package_root/data/kconf_update/kernora-pixel-blur.sh" || fail "the blur migration does not parse"
+grep -Fq -- '--key kernorablurEnabled false' "$package_root/data/kconf_update/kernora-pixel-blur.sh" \
+  && grep -Fq -- '--key blurEnabled --delete' "$package_root/data/kconf_update/kernora-pixel-blur.sh" \
+  || fail "a switched off blur comes back after the update"
 sh -n "$package_root/data/plasma-env/kernora-video-decoding.sh" || fail "the VLC decoding script does not parse"
 video_home=$(mktemp -d)
 mkdir -p "$video_home/sys/module/nvidia" "$video_home/.var/app/org.videolan.VLC/config/vlc"
@@ -1622,7 +1626,9 @@ grep -Fq 'id="square-center"' "$theme_out/kernora/widgets/panel-background.svg" 
   || fail "the theme has no square panel"
 rm -rf "$theme_out"
 grep -Fq '"kernora-bar-notifications"' "$package_root/tools/symbols_map.py" \
-  && grep -Fq '"kernora-bar-ethernet"' "$package_root/tools/symbols_map.py" \
+  && grep -Fq 'implicitHeight: 13 * iconScale' "$package_root/data/shell/shade/contents/ui/EthernetSignal.qml" \
+  && grep -Fq 'EthernetSignal {' "$package_root/data/shell/shade/contents/ui/StatusIcons.qml" \
+  && grep -Fxq 'Files: data/shell/shade/contents/ui/EthernetSignal.qml' "$package_root/debian/copyright" \
   && grep -Fq '"kernora-bar-wifi-4"' "$package_root/tools/symbols_map.py" \
   && grep -Fq 'UnifiedBattery {' "$package_root/data/shell/shade/contents/ui/StatusChip.qml" \
   && grep -Fq '"kernora-bar-wifi-off"' "$package_root/data/shell/shade/contents/ui/StatusIcons.qml" \
@@ -2745,8 +2751,9 @@ grep -Fq 'readonly property real dim: 0.32 * sheet.progress * (1 - sheet.mirror)
   && grep -Fq 'color: root.frosted ? MShade.overDim(MShade.glass, root.dim) : MShade.solid' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
   && grep -Fq 'const alpha = 1 - (1 - fill.a) / (1 - dim);' "$package_root/data/shell/m3/MShade.qml" \
   && grep -Fq 'over(M3.withAlpha(M3.accent1_800, 0.32), M3.withAlpha(M3.surfaceDim, 0.32))' "$package_root/data/shell/m3/MShade.qml" \
-  && grep -Fxq 'BlurStrength=6' "$package_root/data/xdg-kwinrc/kwinrc" \
-  && grep -Fxq 'NoiseStrength=0' "$package_root/data/xdg-kwinrc/kwinrc" \
+  && grep -Fxq 'blurEnabled=false' "$package_root/data/xdg-kwinrc/kwinrc" \
+  && grep -Fq 'blur.strength = Qt.binding(() => sheet.progress * (1 - sheet.mirror));' "$package_root/data/shell/shade/contents/ui/PhoneWindow.qml" \
+  && grep -Fq 'data/kconf_update/kernora-pixel-blur.upd usr/share/kconf_update' "$package_root/debian/kernora-desktop.install" \
   || fail "the shade panel is denser or blurs differently than the Android 17 shade panel"
 grep -Fq 'readonly property color ripple: M3.dark ? Qt.rgba(1, 1, 1, 1) : Qt.rgba(0, 0, 0, 1)' "$package_root/data/shell/m3/MShade.qml" \
   && grep -Fq 'easing.type: root.stateLinear ? Easing.Linear : Easing.Bezier' "$package_root/data/shell/m3/MStateLayer.qml" \

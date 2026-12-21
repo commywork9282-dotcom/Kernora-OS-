@@ -23,6 +23,7 @@ trap 'find "$temporary_root" -depth -delete' EXIT
 dpkg-deb --extract "$deb" "$temporary_root/root"
 plugin=$(find "$temporary_root/root/usr/lib" -path '*/kwin/effects/plugins/kernoralaunch.so' -print -quit)
 [[ -n "$plugin" && -s "$plugin" ]] || fail "the KWin effect plugin is missing"
+[[ -s "${plugin%/*}/kernorablur.so" ]] || fail "the blur plugin is missing"
 [[ -s "$temporary_root/root/usr/share/doc/kwin-effect-kernora-launch/copyright" ]] || fail "copyright is missing"
 
 printf 'kwin-effect-kernora-launch binary test: OK\n'

@@ -15,7 +15,7 @@ for dependency in dpkg-parsechangelog grep python3; do
     || fail "required command not found: $dependency"
 done
 
-[[ "$(dpkg-parsechangelog -l"$package_root/debian/changelog" -S Version)" == "1.0.2" ]] \
+[[ "$(dpkg-parsechangelog -l"$package_root/debian/changelog" -S Version)" == "1.0.4" ]] \
   || fail "unexpected source version"
 [[ "$(dpkg-parsechangelog -l"$package_root/debian/changelog" -S Distribution)" == "UNRELEASED" ]] \
   || fail "development package must remain UNRELEASED"
@@ -32,6 +32,13 @@ grep -Fq 'static constexpr qreal kDuration = 1750;' "$package_root/src/charging/
   && grep -Fq 'SPDX-License-Identifier: Apache-2.0' "$package_root/src/charging/rippleshader.h" \
   && grep -Fxq 'Files: src/charging/rippleshader.h' "$package_root/debian/copyright" \
   || fail "the charging ripple is not the AOSP one or is not credited"
+grep -Fq 'kcoreaddons_add_plugin(kernorablur' "$package_root/CMakeLists.txt" \
+  && grep -Fxq ' libkdecorations3-dev (>= 4:6.3),' "$control" \
+  && grep -Fq 'static constexpr qreal kHomeDepth = 0.05;' "$package_root/src/blur/blur.cpp" \
+  && grep -Fq 'static constexpr qreal kAppDepth = 0.025;' "$package_root/src/blur/blur.cpp" \
+  && grep -Fq 'static constexpr double kRadiusToSigma = 0.57735;' "$package_root/src/blur/kawase.h" \
+  && grep -Fxq 'Files: src/blur/kawase.h' "$package_root/debian/copyright" \
+  || fail "the blur is not the one of Android 17 or is not credited"
 grep -Fq 'INSTALL_NAMESPACE "kwin/effects/plugins"' "$package_root/CMakeLists.txt" || fail "effect is not installed as a KWin plugin"
 grep -Fq 'w->windowClass().startsWith(QLatin1String("ksplashqml "))' "$package_root/src/launch.cpp" \
   && grep -Fq 'static constexpr qreal kSplashOutDuration = 150;' "$package_root/src/launch.cpp" \
@@ -84,13 +91,19 @@ meta = json.load(open(sys.argv[1], encoding="utf-8"))
 assert meta["KPlugin"]["EnabledByDefault"] is True
 PY
 
+python3 -I - "$package_root/src/blur/metadata.json" <<'PY' || fail "blur metadata is wrong"
+import json, sys
+meta = json.load(open(sys.argv[1], encoding="utf-8"))
+assert meta["KPlugin"]["EnabledByDefault"] is True
+PY
+
 python3 -I - "$kwinrc" <<'PY' || fail "kwinrc does not hand open, close and minimise to the launch effect"
 import configparser, sys
 config = configparser.ConfigParser(interpolation=None, strict=False)
 config.optionxform = str
 config.read(sys.argv[1])
 plugins = config["Plugins"]
-expected = {"kernoralaunchEnabled": "true", "loginEnabled": "false", "maximizeEnabled": "false", "scaleEnabled": "false", "squashEnabled": "false", "fadingpopupsEnabled": "false", "slidingpopupsEnabled": "false", "morphingpopupsEnabled": "false", "dialogparentEnabled": "false", "dimscreenEnabled": "false", "windowapertureEnabled": "false", "fullscreenEnabled": "false"}
+expected = {"kernoralaunchEnabled": "true", "blurEnabled": "false", "loginEnabled": "false", "maximizeEnabled": "false", "scaleEnabled": "false", "squashEnabled": "false", "fadingpopupsEnabled": "false", "slidingpopupsEnabled": "false", "morphingpopupsEnabled": "false", "dialogparentEnabled": "false", "dimscreenEnabled": "false", "windowapertureEnabled": "false", "fullscreenEnabled": "false"}
 for key, value in expected.items():
     if plugins.get(key) != value:
         raise SystemExit(key)

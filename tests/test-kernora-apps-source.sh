@@ -423,7 +423,7 @@ grep -Fq 'filterRowCallback: (row, parent) => !!sourceModel.get(row, "fileIsDir"
   && grep -Fq 'rectOf: row => app.rectOf(row)' "$package_root/apps/files/qml/Main.qml" \
   || fail "Files does not show folders as chips above the files"
 grep -Fq 'readEntry("ReduceBlur", false)' "$package_root/src/shell/windowblur.cpp" \
-  && grep -Fq 'Config.write("kwinrc", "Plugins", "blurEnabled", !on, true);' "$package_root/apps/settings/qml/pages/AccessibilityPage.qml" \
+  && grep -Fq 'Config.write("kwinrc", "Plugins", "kernorablurEnabled", !on, true);' "$package_root/apps/settings/qml/pages/AccessibilityPage.qml" \
   && grep -Fq 'WindowBlur {' "$package_root/apps/appgroup/qml/Main.qml" \
   || fail "Reduce blur or the app group blur is missing"
 grep -Fq 'add_subdirectory(src/terminal)' "$package_root/CMakeLists.txt" \

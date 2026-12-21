@@ -350,7 +350,6 @@ ICONS: list[tuple[str, bool, str, list[str]]] = [
     ("verified", True, "status", ["kernora-verified"]),
     ("notifications", True, "status", ["kernora-bar-notifications"]),
     ("notifications_off", True, "status", ["kernora-bar-notifications-off"]),
-    ("settings_ethernet", False, "status", ["kernora-bar-ethernet"]),
     ("do_not_disturb_on", True, "status", ["kernora-bar-dnd"]),
     ("volume_off", True, "status", ["kernora-bar-volume-off"]),
     ("airplanemode_active", True, "status", ["kernora-bar-airplane"]),

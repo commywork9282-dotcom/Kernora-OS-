@@ -12,6 +12,22 @@ Files: *
 Copyright: 2026 Kernora Developers
 License: GPL-3+
 
+Files: src/blur/*
+Copyright: 2010 Fredrik Höglund <fredrik@kde.org>
+           2011 Philipp Knechtges <philipp-dev@knechtges.com>
+           2018 Alex Nemeth <alex.nemeth329@gmail.com>
+           2026 Kernora Developers
+License: GPL-3+
+Comment: The window and region handling follows the blur effect of KWin
+ (GPL-2.0-or-later).
+
+Files: src/blur/kawase.h
+Copyright: 2024 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The filter is ported from KawaseBlurDualFilterV2 in AOSP
+ frameworks/native (RenderEngine).
+
 Files: src/charging/rippleshader.h
 Copyright: 2022 The Android Open Source Project
            2026 Kernora Developers

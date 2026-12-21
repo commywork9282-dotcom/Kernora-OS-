@@ -8,6 +8,7 @@ Build-Depends: debhelper-compat (= 13),
  extra-cmake-modules,
  kwin-dev (>= 4:6.3.6),
  libepoxy-dev,
+ libkdecorations3-dev (>= 4:6.3),
  libkf6config-dev,
  libkf6coreaddons-dev,
  pkgconf,
@@ -25,4 +26,5 @@ Description: KWin effect that opens apps from their icon like a Pixel
  that was clicked in the dock, the apps menu or on the desktop, and flies
  back into its dock icon when it closes or is minimised, with the timings
  and springs of the Pixel launcher in Android 17. Unlocking and plugging
- in the charger animate like on a Pixel too.
+ in the charger animate like on a Pixel too. Translucent windows blur what
+ is behind them with the same filter as Android 17.
