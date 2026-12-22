@@ -127,11 +127,15 @@ struct Clip {
     Rect rect;
     Corners corners;
     int outer = -1;
+
+    bool operator==(const Clip &) const = default;
 };
 
 struct Body {
     Rect rect;
     Look look;
+
+    bool operator==(const Body &) const = default;
 };
 
 enum class Paint {
@@ -158,6 +162,8 @@ struct Item {
     std::vector<Rect> panes;
     float light = 1;
     int group = -1;
+
+    bool operator==(const Item &) const = default;
 };
 
 struct Group {
@@ -221,7 +227,7 @@ public:
     void setPose(LayerId id, std::shared_ptr<const Pose> pose);
     void setLight(LayerId id, float light);
     Frame frame(const View &view, Nanoseconds now, const Guard &guard = {});
-    Frame picture(const std::vector<LayerId> &layers, const View &view, Nanoseconds now) const;
+    Frame picture(const std::vector<LayerId> &layers, const View &view, Nanoseconds now, bool bare = false) const;
     std::optional<Rect> bounds(LayerId id, Nanoseconds now) const;
     std::optional<Point> inside(LayerId id, Point point, Nanoseconds now) const;
     std::optional<Size> size(LayerId id, Nanoseconds now) const;

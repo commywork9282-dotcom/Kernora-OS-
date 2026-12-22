@@ -28,6 +28,9 @@ constexpr float maximiseZone = 5;
 constexpr float leastSplit = 0.15f;
 constexpr float leastBar = 100;
 constexpr int32_t aboveAll = 1 << 28;
+constexpr float farthestPart = 256;
+constexpr uint32_t typeShift = 16;
+constexpr uint32_t traitShift = 24;
 
 float within(float value, float least, float most)
 {
@@ -293,6 +296,9 @@ void Desktop::stopWatchingLock()
 void Desktop::resetLockInput()
 {
     m_shortcuts.lockTransition(locked());
+    if (m_keyHolder) {
+        holdKeys(*m_keyHolder, KeyHold::None);
+    }
     m_drag.cancel();
     if (m_grab) {
         cancelGrab();
@@ -818,6 +824,12 @@ void Desktop::ownerGone(WindowOwner &owner)
     if (ownerOf(m_focused) == &owner) {
         m_focused = 0;
     }
+    if (m_keyHolder == &owner) {
+        m_keyHolder = nullptr;
+        m_keyHold = KeyHold::None;
+        m_theatre.quieten(false);
+        tellFocus(true);
+    }
     std::vector<WindowId> gone;
     for (const auto &[id, window] : m_windows) {
         if (window->owner == &owner) {
@@ -836,7 +848,7 @@ void Desktop::ownerGone(WindowOwner &owner)
 
 void Desktop::greet(WindowOwner &owner)
 {
-    if (const Window *window = find(m_focused); window && window->owner == &owner) {
+    if (const Window *window = m_keyHolder ? nullptr : find(m_focused); window && window->owner == &owner) {
         owner.keyboardEnter(serial(), window->object, {m_keys.begin(), m_keys.end()});
         owner.modifiers(serial(), m_modifiers);
     }
@@ -1121,8 +1133,8 @@ uint32_t Desktop::levelOf(const Window &window) const
         return std::numeric_limits<uint32_t>::max();
     }
     uint32_t level = window.popup() || (window.hints & x11Hints) ? uint32_t{PopupLevel} : window.level;
-    if (level == NormalLevel && coversDocks(window)) {
-        level = ActiveLevel;
+    if (level == NormalLevel) {
+        level = window.states & KeptBelow ? BelowLevel : coversDocks(window) ? ActiveLevel : window.states & KeptAbove ? AboveLevel : NormalLevel;
     }
     if (m_desktopShown && level == DesktopLevel) {
         level = AboveLevel;
@@ -1560,6 +1572,12 @@ void Desktop::raise(Window &window)
     }
 }
 
+void Desktop::lower(const Window &window)
+{
+    std::ranges::stable_partition(m_stack, [&](WindowId other) { return belongs(other, window.id); });
+    arrangeStack();
+}
+
 void Desktop::focus(WindowId id)
 {
     if (const Window *window = find(id); window && !acceptsInput(*window)) {
@@ -1571,9 +1589,7 @@ void Desktop::focus(WindowId id)
     m_shortcuts.interrupt();
     const WindowId before = baseOf(m_focused);
     const WindowId after = baseOf(id);
-    if (const Window *old = find(m_focused); old && old->owner) {
-        old->owner->keyboardLeave(serial(), old->object);
-    }
+    tellFocus(false);
     m_focused = id;
     if (shortcutsBlocked()) {
         m_shortcuts.inhibit();
@@ -1593,12 +1609,54 @@ void Desktop::focus(WindowId id)
         }
         arrangeStack();
     }
-    if (const Window *now = find(id); now && now->owner) {
-        now->owner->keyboardEnter(serial(), now->object, {m_keys.begin(), m_keys.end()});
-        now->owner->modifiers(serial(), m_modifiers);
-    }
+    tellFocus(true);
     if (before != after) {
         dismissX11Popups(0);
+    }
+}
+
+void Desktop::tellFocus(bool on)
+{
+    const Window *window = m_keyHolder ? nullptr : find(m_focused);
+    if (!window || !window->owner) {
+        return;
+    }
+    if (on) {
+        window->owner->keyboardEnter(serial(), window->object, {m_keys.begin(), m_keys.end()});
+        window->owner->modifiers(serial(), m_modifiers);
+    } else {
+        window->owner->keyboardLeave(serial(), window->object);
+    }
+}
+
+WindowOwner *Desktop::keyOwner() const
+{
+    return m_keyHolder ? m_keyHolder : ownerOf(m_focused);
+}
+
+void Desktop::holdKeys(WindowOwner &owner, KeyHold hold)
+{
+    if (hold == KeyHold::None) {
+        if (m_keyHolder == &owner) {
+            owner.keyboardLeave(serial(), 0);
+            m_keyHolder = nullptr;
+            m_keyHold = KeyHold::None;
+            m_theatre.quieten(false);
+            tellFocus(true);
+        }
+        return;
+    }
+    if (locked() || (m_keyHolder && m_keyHolder != &owner)) {
+        owner.keyboardLeave(serial(), 0);
+        return;
+    }
+    m_keyHold = hold;
+    m_theatre.quieten(hold == KeyHold::AfterShortcuts);
+    if (!m_keyHolder) {
+        tellFocus(false);
+        m_keyHolder = &owner;
+        owner.keyboardEnter(serial(), 0, {m_keys.begin(), m_keys.end()});
+        owner.modifiers(serial(), m_modifiers);
     }
 }
 
@@ -1703,11 +1761,25 @@ void Desktop::setState(WindowId id, uint32_t state, bool on)
         changed();
         return;
     }
+    if (state & anyKeeping) {
+        keep(*window, on ? state : window->states & anyKeeping & ~state);
+        return;
+    }
     if (bool(window->states & state) == on) {
         settle(*window);
         return;
     }
     change(*window, on ? (window->states | state) & ~(state == Maximised ? anyTile : 0) : window->states & ~state);
+}
+
+void Desktop::keep(Window &window, uint32_t where)
+{
+    if ((window.states & anyKeeping) != where) {
+        window.states = (window.states & ~anyKeeping) | where;
+        arrangeStack();
+        refreshPointer(frameTime());
+        changed();
+    }
 }
 
 void Desktop::unhide(Window &window)
@@ -1838,6 +1910,54 @@ void Desktop::moveSplit(const Window &window, Point to)
 void Desktop::setCamera(std::function<void(Shot)> camera)
 {
     m_camera = std::move(camera);
+}
+
+void Desktop::setProjector(StreamKeeper *projector)
+{
+    m_projector = projector;
+}
+
+StreamKeeper *Desktop::projector() const
+{
+    return m_projector;
+}
+
+bool Desktop::has(const StreamWish &wish) const
+{
+    return wish.kind != StreamWish::Kind::Window || find(wish.window);
+}
+
+std::optional<Portrait> Desktop::portrait(const StreamWish &wish, Nanoseconds now) const
+{
+    if (wish.kind == StreamWish::Kind::Area) {
+        std::vector<LayerId> layers{m_windowSpace};
+        if (wish.cursor) {
+            layers.push_back(m_cursorSpace);
+        }
+        return Portrait{m_scene.picture(layers, {wish.area, wish.scale}, now), wish.area, {wish.area.width, wish.area.height}};
+    }
+    const Window *window = find(wish.window);
+    const Size size = window ? sizeOf(*window) : Size{};
+    if (size.width <= 0 || size.height <= 0) {
+        return std::nullopt;
+    }
+    const float scale = wish.scale;
+    const Rect frame{0, 0, std::ceil(size.width * scale), std::ceil(size.height * scale)};
+    Rect reach = frame;
+    const Frame whole = m_scene.picture({window->frame}, {{window->at.x, window->at.y, size.width, size.height}, scale}, now, true);
+    for (const Item &item : whole.items) {
+        Rect part = item.rect;
+        for (int clip = item.clip; clip >= 0; clip = whole.clips[static_cast<size_t>(clip)].outer) {
+            part = part.intersected(whole.clips[static_cast<size_t>(clip)].rect);
+        }
+        reach = reach.united(part);
+    }
+    const float most = std::ceil(farthestPart * scale);
+    reach = reach.intersected({-most, -most, frame.width + 2 * most, frame.height + 2 * most});
+    const float left = std::ceil(-reach.x - 0.01f);
+    const float top = std::ceil(-reach.y - 0.01f);
+    const Rect shown{-left / scale, -top / scale, (left + std::ceil(reach.right() - 0.01f)) / scale, (top + std::ceil(reach.bottom() - 0.01f)) / scale};
+    return Portrait{m_scene.picture({window->frame}, {{window->at.x + shown.x, window->at.y + shown.y, shown.width, shown.height}, scale}, now, true), shown, size};
 }
 
 bool Desktop::takeArea(std::shared_ptr<SharedCanvas> canvas, const View &view, bool cursor, std::function<void(bool, Nanoseconds)> done)
@@ -2219,14 +2339,23 @@ void Desktop::shortcutWindowCommand(WindowId id, uint32_t command)
         raise(*window);
         break;
     case 2:
-        std::ranges::stable_partition(m_stack, [&](WindowId other) { return belongs(other, id); });
-        arrangeStack();
+        lower(*window);
         break;
     case 3:
-        setLevel(id, window->level == AboveLevel ? NormalLevel : AboveLevel);
+        if (window->states & KeptAbove) {
+            keep(*window, 0);
+            raise(*window);
+        } else {
+            keep(*window, KeptAbove);
+        }
         break;
     case 4:
-        setLevel(id, window->level == BelowLevel ? NormalLevel : BelowLevel);
+        if (window->states & KeptBelow) {
+            keep(*window, 0);
+            lower(*window);
+        } else {
+            keep(*window, KeptBelow);
+        }
         break;
     case 5:
     case 6: {
@@ -2301,7 +2430,7 @@ WindowInfo Desktop::infoOf(const Window &window) const
     const Window *parent = find(window.parent);
     return {window.owner ? window.owner->process() : 0,
             window.level,
-            window.hints | (window.kind == WindowKind::Docked ? uint32_t{IsDocked} : 0u),
+            window.hints | (window.kind == WindowKind::Docked ? uint32_t{IsDocked} : 0u) | static_cast<uint32_t>(window.type) << typeShift | window.traits << traitShift,
             window.title,
             window.app,
             parent && parent->listed ? parent->id : 0,
@@ -2889,8 +3018,8 @@ Shortcuts &Desktop::shortcuts()
 
 bool Desktop::shortcutsBlocked() const
 {
-    const Window *window = find(m_focused);
-    return locked() || (window && m_shortcutInhibitors.contains(window->root));
+    const Window *window = m_keyHolder ? nullptr : find(m_focused);
+    return locked() || m_keyHold == KeyHold::Everything || (window && m_shortcutInhibitors.contains(window->root));
 }
 
 void Desktop::inhibitShortcuts(LayerId layer, bool on)
@@ -2930,8 +3059,8 @@ void Desktop::deliverKey(Nanoseconds time, uint32_t code, bool pressed)
         cancelGrab();
         return;
     }
-    if (WindowOwner *owner = ownerOf(m_focused)) {
-        if (pressed) {
+    if (WindowOwner *owner = keyOwner()) {
+        if (pressed && !m_keyHolder) {
             find(baseOf(m_focused))->lastInput = activationTimestamp();
         }
         owner->key(serial(), time, code, pressed);
@@ -2945,7 +3074,7 @@ void Desktop::setModifiers(const Modifiers &modifiers)
     }
     m_modifiers = modifiers;
     m_drag.modifiers();
-    if (WindowOwner *owner = ownerOf(m_focused)) {
+    if (WindowOwner *owner = keyOwner()) {
         owner->modifiers(serial(), modifiers);
     }
 }

@@ -65,7 +65,12 @@ void Theatre::furnish(Props props)
 bool Theatre::plays()
 {
     m_speed = m_props.speed ? m_props.speed() : 0;
-    return m_speed > 0;
+    return m_speed > 0 && !m_quiet;
+}
+
+void Theatre::quieten(bool on)
+{
+    m_quiet = on;
 }
 
 std::optional<Player> Theatre::find(PlayerId id) const
@@ -153,6 +158,9 @@ Theatre::Surface Theatre::surfaceOf(const Player &player)
     }
     if (player.program == "ksplashqml") {
         return Surface::Window;
+    }
+    if (player.program == "kdp-desk") {
+        return Surface::Skip;
     }
     if (player.program == "ksmserver-logout-greeter") {
         return Surface::Backdrop;

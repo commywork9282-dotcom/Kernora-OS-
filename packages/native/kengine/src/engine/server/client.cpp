@@ -42,6 +42,9 @@ constexpr uint32_t captureRole = 4;
 constexpr uint32_t lockRole = 8;
 constexpr uint32_t lockOverlayRole = 32;
 constexpr uint32_t withCursor = 1;
+constexpr uint32_t sharedMemoryOfGpu = 2;
+constexpr float largestStream = 16384;
+constexpr uint32_t mostStreams = 512;
 constexpr size_t mostShots = 64;
 constexpr size_t mostPanels = 64;
 constexpr uint32_t longestGlow = 3600000;
@@ -1041,6 +1044,7 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     }
     ~DeskObject() override
     {
+        client.m_desktop.holdKeys(client, KeyHold::None);
         client.m_desktop.shortcuts().remove(*this);
         client.m_desktop.withdrawFrames(client);
         client.m_desktop.unwatch(*this);
@@ -1073,7 +1077,7 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         if (!client.allowed(shellRole, id)) {
             return;
         }
-        if (state != Maximised && state != FullScreen && state != Minimised) {
+        if (state != Maximised && state != FullScreen && state != Minimised && state != KeptAbove && state != KeptBelow) {
             client.fail(id, BadValue, "bad state");
             return;
         }
@@ -1194,6 +1198,17 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
             return;
         }
         client.m_desktop.theatre().ripple({red, green, blue, 1});
+    }
+    void hold_keys(uint32_t mode) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (mode > static_cast<uint32_t>(KeyHold::Everything)) {
+            client.fail(id, BadValue, "bad way to hold the keys");
+            return;
+        }
+        client.m_desktop.holdKeys(client, static_cast<KeyHold>(mode));
     }
 
     void set_shortcuts(std::span<const std::byte> table) override
@@ -1576,6 +1591,7 @@ struct Client::CaptureObject final : Object, ContentWatcher, kdp::CaptureRequest
             taken(number, client.m_desktop.takeWindow(canvas, window, scale, answer(number)));
         }
     }
+    void stream(uint32_t made, uint32_t kind, uint32_t window, float x, float y, float width, float height, float scale, uint32_t options) override;
     void watch(uint32_t window, uint32_t on) override
     {
         if (on) {
@@ -1643,6 +1659,91 @@ struct Client::CaptureObject final : Object, ContentWatcher, kdp::CaptureRequest
     std::set<uint32_t> waiting;
     std::shared_ptr<size_t> shots = std::make_shared<size_t>(0);
 };
+
+struct Client::StreamObject final : Object, kdp::StreamRequests, StreamSink {
+    static constexpr Kind own = Kind::Stream;
+
+    StreamObject(Client &made, uint32_t number)
+        : Object(made, number, own)
+    {
+    }
+    ~StreamObject() override
+    {
+        if (StreamKeeper *projector = client.m_desktop.projector()) {
+            projector->close(name);
+        }
+    }
+    bool take(kdp::Reader &message) override
+    {
+        return kdp::dispatch(static_cast<kdp::StreamRequests &>(*this), message);
+    }
+    void start(const StreamWish &wish)
+    {
+        if (StreamKeeper *projector = client.m_desktop.projector()) {
+            name = projector->open(wish, *this);
+        }
+    }
+
+    void destroy() override
+    {
+        client.remove(id);
+    }
+    void release(uint32_t index) override
+    {
+        StreamKeeper *projector = client.m_desktop.projector();
+        if (projector && !projector->release(name, index)) {
+            client.fail(id, WrongOrder, "this picture was not given");
+        }
+    }
+    void pause(uint32_t on) override
+    {
+        if (StreamKeeper *projector = client.m_desktop.projector()) {
+            projector->pause(name, on);
+        }
+    }
+
+    void streamBuffer(uint32_t index, const DmaBuffer &buffer, bool dma) override
+    {
+        for (uint32_t i = 0; i < buffer.count; ++i) {
+            const DmaPlane &plane = buffer.planes[i];
+            kdp::stream_event::plane(client.m_channel, id, kdp::UniqueFd(fcntl(plane.fd.get(), F_DUPFD_CLOEXEC, 3)), plane.offset, plane.stride);
+        }
+        kdp::stream_event::buffer(client.m_channel, id, index, buffer.width, buffer.height, buffer.format, buffer.modifier, dma);
+    }
+    void streamForgets(uint32_t index) override
+    {
+        kdp::stream_event::forget(client.m_channel, id, index);
+    }
+    void streamFrame(uint32_t index, Nanoseconds time, const Rect &shown, Size size) override
+    {
+        kdp::stream_event::frame(client.m_channel, id, index, static_cast<uint64_t>(time), shown.x, shown.y, shown.width, shown.height, size.width, size.height);
+        client.send();
+    }
+    void streamEnded() override
+    {
+        kdp::stream_event::ended(client.m_channel, id);
+        client.send();
+    }
+
+    uint32_t name = 0;
+};
+
+void Client::CaptureObject::stream(uint32_t made, uint32_t kind, uint32_t window, float x, float y, float width, float height, float scale, uint32_t options)
+{
+    const bool area = kind == static_cast<uint32_t>(StreamWish::Kind::Area);
+    if ((!area && kind != static_cast<uint32_t>(StreamWish::Kind::Window)) || options > (withCursor | sharedMemoryOfGpu) || !between(scale, 0.001f, 16)
+        || (area && (!between(x, -farthest, farthest) || !between(y, -farthest, farthest) || !between(width * scale, 1, largestStream) || !between(height * scale, 1, largestStream)))) {
+        client.fail(id, BadValue, "bad stream");
+        return;
+    }
+    if (client.count(Kind::Stream) >= mostStreams) {
+        client.fail(id, TooMuch, "too many streams");
+        return;
+    }
+    if (StreamObject *object = client.make<StreamObject>(made)) {
+        object->start({static_cast<StreamWish::Kind>(kind), window, {x, y, width, height}, scale, (options & withCursor) != 0, (options & sharedMemoryOfGpu) != 0});
+    }
+}
 
 struct Client::SourceObject final : Object, kdp::SourceRequests {
     static constexpr Kind own = Kind::Source;

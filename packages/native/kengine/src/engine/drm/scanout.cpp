@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "scanout.h"
 
+#include "canvas.h"
 #include "choices.h"
 #include "edid.h"
 #include "loop.h"
@@ -1212,6 +1213,10 @@ Scanout::~Scanout()
 bool Scanout::start() { return m_card->start(); }
 void Scanout::stop(bool restore) { m_card->stop(restore); }
 Gpu &Scanout::gpu() { return *m_card->gpu; }
+std::optional<DmaBuffer> Scanout::allocate(uint32_t width, uint32_t height, uint32_t format, std::span<const uint64_t> modifiers)
+{
+    return drm::allocate(m_card->gbm.get(), width, height, format, modifiers);
+}
 void Scanout::hotplug(std::function<void(bool)> done) { m_card->hotplug(std::move(done)); }
 void Scanout::pause() { m_card->pause(); }
 bool Scanout::resume() { return m_card->resume(); }

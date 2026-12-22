@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "buffer.h"
 #include "displays.h"
 #include "geometry.h"
 #include "motion.h"
@@ -78,6 +79,10 @@ public:
         return false;
     }
     virtual void refresh(std::function<void(bool)> done) = 0;
+    virtual std::optional<DmaBuffer> allocate(uint32_t, uint32_t, uint32_t, std::span<const uint64_t>)
+    {
+        return std::nullopt;
+    }
     virtual void stop() = 0;
 };
 }

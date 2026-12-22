@@ -16,8 +16,8 @@ target_link_libraries(kengine_render PUBLIC kengine_core PkgConfig::EGL PRIVATE 
 add_library(kengine_server STATIC server/art.cpp server/client.cpp server/clipboard.cpp server/cursor.cpp server/xcursor.cpp server/desktop.cpp server/dock.cpp server/ornament.cpp server/panels.cpp server/popup.cpp server/server.cpp server/shared_image.cpp server/dmabuf_image.cpp)
 target_link_libraries(kengine_server PUBLIC kengine_core kdp_wire PRIVATE PkgConfig::DRM)
 
-add_library(kengine_engine STATIC engine.cpp headless.cpp keyboard.cpp)
-target_link_libraries(kengine_engine PUBLIC kengine_server kengine_render PRIVATE PkgConfig::XKB)
+add_library(kengine_engine STATIC engine.cpp headless.cpp keyboard.cpp projector.cpp)
+target_link_libraries(kengine_engine PUBLIC kengine_server kengine_render PRIVATE PkgConfig::XKB PkgConfig::DRM)
 
 add_subdirectory(drm)
 

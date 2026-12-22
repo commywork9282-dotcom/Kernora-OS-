@@ -238,6 +238,7 @@ struct Scene::Place {
     int body = -1;
     int group = -1;
     bool still = true;
+    bool bare = false;
     const Guard *guard = nullptr;
 };
 
@@ -485,14 +486,16 @@ Frame Scene::frame(const View &view, Nanoseconds now, const Guard &guard)
     return frame;
 }
 
-Frame Scene::picture(const std::vector<LayerId> &layers, const View &view, Nanoseconds now) const
+Frame Scene::picture(const std::vector<LayerId> &layers, const View &view, Nanoseconds now, bool bare) const
 {
     Frame frame;
     frame.scale = view.scale;
     frame.room = {view.area.width * view.scale, view.area.height * view.scale};
+    Place place = placeOf(view);
+    place.bare = bare;
     for (const LayerId id : layers) {
         if (const Layer *layer = find(id)) {
-            collectPlain(*layer, placeOf(view), now, frame);
+            collectPlain(*layer, place, now, frame);
         }
     }
     return frame;
@@ -573,6 +576,7 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
     const Sight sight = place.guard ? (*place.guard)(layer.id) : Sight::Open;
     Place inside;
     inside.guard = sight == Sight::Open ? nullptr : place.guard;
+    inside.bare = place.bare;
     inside.size = {box.width, box.height};
     inside.scale = place.scale * own;
     inside.x = place.x + place.scale * (box.x + box.width * (1 - own) / 2);
@@ -612,7 +616,7 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
         corner = std::clamp(corner * inside.scale, 0.0f, std::max(limit, 0.0f));
     }
 
-    const float blur = layer.value(Property::Blur, now) * inside.scale;
+    const float blur = place.bare ? 0 : layer.value(Property::Blur, now) * inside.scale;
     const float dim = layer.value(Property::Dim, now);
     if (sight != Sight::Hidden && !rect.empty() && (layer.buffer || layer.color.alpha > 0 || blur > 0 || dim > 0)) {
         std::vector<Rect> panes;
@@ -629,7 +633,7 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
         frame.clips.push_back({rect, corners, place.clip});
         inside.clip = static_cast<int>(frame.clips.size()) - 1;
     }
-    const bool shaped = layer.looks && inside.body < 0 && !rect.empty();
+    const bool shaped = layer.looks && !place.bare && inside.body < 0 && !rect.empty();
     const size_t first = frame.items.size();
     if (shaped) {
         inside.body = static_cast<int>(frame.bodies.size());

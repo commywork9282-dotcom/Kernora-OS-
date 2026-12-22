@@ -119,6 +119,7 @@ public:
     void reshaped(PlayerId id);
     void settled(PlayerId id);
     void locking(bool locked);
+    void quieten(bool on);
     void ripple(const Color &color);
     const std::optional<Wave> &wave() const;
     bool farewell(LayerId layer) const;
@@ -236,6 +237,7 @@ private:
     Frames m_frames;
     double m_speed = 0;
     bool m_locked = false;
+    bool m_quiet = false;
     std::map<PlayerId, Known> m_known;
     std::map<PlayerId, Live> m_live;
     std::list<Ghost> m_ghosts;

@@ -63,6 +63,10 @@ public:
     Gpu &gpu() override { return m_scanout->gpu(); }
     bool hasLid() const override { return m_input && m_input->hasLid(); }
     void refresh(std::function<void(bool)> done) override;
+    std::optional<DmaBuffer> allocate(uint32_t width, uint32_t height, uint32_t format, std::span<const uint64_t> modifiers) override
+    {
+        return m_scanout->allocate(width, height, format, modifiers);
+    }
     void stop() override { close(); }
 
 private:

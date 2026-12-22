@@ -74,6 +74,12 @@ Engine::Engine(Loop &loop, Backend &backend, Options options)
           [this] {
               return nextFrame();
           }, m_options.cursorTheme, m_options.cursorSize)
+    , m_projector(loop, backend, m_desktop, {[this] {
+                                                 return fastest();
+                                             },
+                                             [this] {
+                                                 return nextFrame();
+                                             }})
     , m_server(loop, m_desktop, m_seat)
 {
     if (!m_options.clock) {
@@ -112,6 +118,7 @@ Engine::~Engine()
         glDeleteSync(exposure.sync);
     }
     m_exposures.clear();
+    m_projector.use(nullptr);
     m_renderer.reset();
     m_backend.stop();
     m_reads.clear();
@@ -145,6 +152,7 @@ bool Engine::start()
         return false;
     }
     m_server.offerDmabufs(m_renderer->dmabufs());
+    m_projector.use(m_renderer.get());
     if (!m_server.listen(m_options.directory)) {
         std::fputs("kengine: no place for the socket\n", stderr);
         return false;
@@ -543,6 +551,18 @@ void Engine::changed()
         head.dirty = true;
         plan(id);
     }
+    if (m_active) {
+        m_projector.wake();
+    }
+}
+
+Nanoseconds Engine::fastest() const
+{
+    Nanoseconds least = intervalOf(60000);
+    for (const auto &[id, head] : m_heads) {
+        least = std::min(least, intervalOf(head.screen.refresh));
+    }
+    return least;
 }
 
 void Engine::checkLockCoverage()
@@ -615,6 +635,7 @@ void Engine::draw(uint32_t id)
         pollRead(id);
     }
     m_server.animationsFinished(frame.finished);
+    m_projector.wake();
     if (head.inFlight) {
         m_server.frameDrawn(id);
     } else {

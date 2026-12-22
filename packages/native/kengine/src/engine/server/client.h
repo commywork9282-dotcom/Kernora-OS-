@@ -91,6 +91,7 @@ private:
         Source,
         Desk,
         Capture,
+        Stream,
         Activation,
         Drag,
         Screens,
@@ -106,6 +107,7 @@ private:
     struct SourceObject;
     struct DeskObject;
     struct CaptureObject;
+    struct StreamObject;
     struct ActivationObject;
     struct DragObject;
     struct ScreensObject;

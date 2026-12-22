@@ -4,6 +4,7 @@
 
 #include "backend.h"
 #include "keyboard.h"
+#include "projector.h"
 #include "server/desktop.h"
 #include "server/server.h"
 
@@ -103,6 +104,7 @@ private:
     void arrange();
     Nanoseconds aim(const Head &head) const;
     Nanoseconds nextFrame() const;
+    Nanoseconds fastest() const;
     void changed();
     void checkLockCoverage();
     void plan(uint32_t id);
@@ -140,6 +142,7 @@ private:
     std::set<int32_t> m_wakeTouches;
     std::shared_ptr<Engine *> m_self = std::make_shared<Engine *>(this);
     Desktop m_desktop;
+    Projector m_projector;
     Server m_server;
 };
 }

@@ -10,6 +10,7 @@
 #include "../effects/theatre.h"
 #include "../scene.h"
 #include "../shot.h"
+#include "../stream.h"
 #include "dock.h"
 #include "ornament.h"
 #include "popup.h"
@@ -43,7 +44,10 @@ enum WindowState : uint32_t {
     TiledBottom = 2048,
     Moving = 4096,
     DemandsAttention = 8192,
+    KeptAbove = 16384,
+    KeptBelow = 32768,
 };
+inline constexpr uint32_t anyKeeping = KeptAbove | KeptBelow;
 inline constexpr uint32_t anyTile = TiledLeft | TiledTop | TiledRight | TiledBottom;
 inline constexpr uint32_t tileShift = 8;
 
@@ -106,6 +110,12 @@ struct FrameOffer {
     Borders borders;
     float grip = 0;
     float corner = 0;
+};
+
+enum class KeyHold : uint32_t {
+    None,
+    AfterShortcuts,
+    Everything,
 };
 
 struct Modifiers {
@@ -264,11 +274,16 @@ public:
     void setSnapping(const Snapping &snapping);
     void setOrnament(Ornament ornament);
     void setCamera(std::function<void(Shot)> camera);
+    void setProjector(StreamKeeper *projector);
+    StreamKeeper *projector() const;
+    std::optional<Portrait> portrait(const StreamWish &wish, Nanoseconds now) const;
+    bool has(const StreamWish &wish) const;
     bool takeArea(std::shared_ptr<SharedCanvas> canvas, const View &view, bool cursor, std::function<void(bool, Nanoseconds)> done);
     bool takeWindow(std::shared_ptr<SharedCanvas> canvas, WindowId window, float scale, std::function<void(bool, Nanoseconds)> done);
     void watchContent(ContentWatcher &watcher);
     void unwatchContent(ContentWatcher &watcher);
     bool beginMove(WindowId window, uint32_t serial);
+    void holdKeys(WindowOwner &owner, KeyHold hold);
     bool beginResize(WindowId window, uint32_t serial, uint32_t edges);
     void activate(WindowId window);
     void activate(WindowId window, bool authorized);
@@ -398,10 +413,14 @@ private:
     void showOutline(WindowId window, const Rect &place);
     void cancelGrab();
     void raise(Window &window);
+    void lower(const Window &window);
+    void keep(Window &window, uint32_t where);
     void focus(WindowId id);
     bool shortcutsBlocked() const;
     void deliverKey(Nanoseconds time, uint32_t code, bool pressed);
     void focusNext();
+    WindowOwner *keyOwner() const;
+    void tellFocus(bool on);
     void closePopups(WindowId above);
     WindowId topPopup() const;
     bool acceptsInput(const Window &window) const;
@@ -444,6 +463,9 @@ private:
     Snapping m_snapping;
     Ornament m_ornament;
     std::function<void(Shot)> m_camera;
+    StreamKeeper *m_projector = nullptr;
+    WindowOwner *m_keyHolder = nullptr;
+    KeyHold m_keyHold = KeyHold::None;
     std::vector<ContentWatcher *> m_contentWatchers;
     bool m_desktopShown = false;
     std::vector<DeskWatcher *> m_watchers;

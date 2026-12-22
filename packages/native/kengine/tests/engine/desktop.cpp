@@ -855,6 +855,52 @@ CASE("a window that opens at the pointer has its corner there and stays on the s
     CHECK(room.at(open(950, 790, 2), 800, 700, 200, 100));
 }
 
+CASE("a window is kept above or below the others until it is told otherwise")
+{
+    Room room;
+    Owner owner;
+    Watched watched;
+    const WindowId first = room.window(owner, room.layer(0, 0, 200, 100), 1);
+    const WindowId second = room.window(owner, room.layer(0, 0, 200, 100), 2);
+    const WindowId third = room.window(owner, room.layer(0, 0, 200, 100), 3);
+    room.desktop.watch(watched);
+    const auto order = [&](std::vector<WindowId> wanted) {
+        room.desktop.publish();
+        return watched.stack == wanted;
+    };
+    constexpr uint32_t keepAbove = 3, keepBelow = 4;
+    CHECK(order({first, second, third}));
+    room.desktop.setState(first, KeptAbove, true);
+    CHECK(order({second, third, first}));
+    CHECK(watched.known[first].states & KeptAbove && watched.known[first].level == NormalLevel);
+    room.desktop.activate(second);
+    CHECK(order({third, second, first}));
+    room.desktop.setState(first, KeptBelow, true);
+    CHECK(order({first, third, second}));
+    CHECK((watched.known[first].states & (KeptAbove | KeptBelow)) == KeptBelow);
+    room.desktop.activate(first);
+    CHECK(order({first, third, second}));
+    room.desktop.setState(first, FullScreen, true);
+    room.obey(owner, first);
+    CHECK(order({first, third, second}));
+    room.desktop.setState(first, FullScreen, false);
+    room.obey(owner, first);
+    room.desktop.shortcutWindowCommand(first, keepBelow);
+    CHECK(order({first, third, second}));
+    room.desktop.shortcutWindowCommand(third, keepAbove);
+    CHECK(order({first, second, third}));
+    room.desktop.activate(second);
+    CHECK(order({first, second, third}));
+    room.desktop.shortcutWindowCommand(second, keepAbove);
+    CHECK(order({first, third, second}));
+    room.desktop.shortcutWindowCommand(third, keepAbove);
+    CHECK(order({first, third, second}));
+    room.desktop.shortcutWindowCommand(second, keepAbove);
+    CHECK(order({first, third, second}));
+    CHECK(!(watched.known[second].states & (KeptAbove | KeptBelow)));
+    room.desktop.unwatch(watched);
+}
+
 CASE("the desk hears of windows, their order and their end")
 {
     Room room;
