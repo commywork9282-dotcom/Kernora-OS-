@@ -23,6 +23,7 @@ public:
         std::string layout;
         std::string variant;
         std::string options;
+        bool operator==(const Layout &) const = default;
     };
 
     static std::unique_ptr<Keyboard> make(const Layout &layout);

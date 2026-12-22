@@ -1,0 +1,71 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "client.h"
+#include "habits.h"
+
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusVirtualObject>
+#include <QFileSystemWatcher>
+#include <QMap>
+#include <QTimer>
+
+namespace desk
+{
+class Desk;
+
+class InputSettings final : public QDBusVirtualObject, private kdp::InputSettingsEvents
+{
+public:
+    InputSettings(Desk &desk, QDBusConnection bus);
+    ~InputSettings() override;
+    bool publish();
+
+private:
+    struct Device {
+        QString name;
+        uint vendor = 0;
+        uint product = 0;
+        uint capabilities = 0;
+        uint buttons = 0;
+        uint taps = 0;
+        std::array<kengine::DeviceProperty, kengine::deviceSettingKeys.size()> fields{};
+        bool announced = false;
+    };
+    struct Change {
+        QDBusMessage call;
+        QDBusConnection bus;
+        QString sysname;
+        uint index;
+        uint mask;
+        float requested;
+        float previous;
+        float value;
+    };
+
+    QString introspect(const QString &path) const override;
+    bool handleMessage(const QDBusMessage &message, const QDBusConnection &bus) override;
+    QVariantMap properties(const Device &device) const;
+    bool setProperty(const QDBusMessage &message, const QDBusConnection &bus, const QString &sysname, const QString &name, const QVariant &value);
+    void watchConfig();
+    void sendChange(uint serial);
+    void sendNext(const QString &sysname, uint index);
+
+    void property(std::string_view sysname, uint32_t setting, float value, float fallback, uint32_t supported) override;
+    void added(std::string_view sysname, std::string_view name, uint32_t vendor, uint32_t product, uint32_t capabilities, uint32_t buttons, uint32_t taps) override;
+    void removed(std::string_view sysname) override;
+    void applied(uint32_t serial, uint32_t accepted) override;
+
+    Desk &m_desk;
+    kdp::Display &m_display;
+    QDBusConnection m_bus;
+    QFileSystemWatcher m_files;
+    QTimer m_reload;
+    QMap<QString, Device> m_devices;
+    QMap<uint, Change> m_changes;
+    uint m_object = 0;
+    uint m_serial = 0;
+};
+}

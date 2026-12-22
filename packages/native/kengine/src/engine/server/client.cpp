@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "client.h"
+#include "input_devices.h"
 
 #include "art.h"
 
@@ -1314,6 +1315,67 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     }
 };
 
+struct Client::InputSettingsObject final : Object, InputDeviceWatch, kdp::InputSettingsRequests {
+    static constexpr Kind own = Kind::InputSettings;
+
+    InputSettingsObject(Client &made, uint32_t number)
+        : Object(made, number, own)
+    {
+    }
+
+    ~InputSettingsObject() override
+    {
+        client.m_seatInfo.devices->unwatch(*this);
+    }
+
+    bool take(kdp::Reader &message) override
+    {
+        return kdp::dispatch(static_cast<kdp::InputSettingsRequests &>(*this), message);
+    }
+
+    void destroy() override
+    {
+        client.remove(id);
+    }
+
+    void set(uint32_t serial, std::string_view sysname, uint32_t setting, float value) override
+    {
+        const bool accepted = validDeviceSysname(sysname) && client.m_seatInfo.devices->set(sysname, setting, value);
+        kdp::input_settings_event::applied(client.m_channel, id, serial, accepted);
+        client.send();
+    }
+
+    void reload_keyboard() override
+    {
+        if (client.m_seatInfo.reloadKeyboard) {
+            client.m_seatInfo.reloadKeyboard();
+        }
+    }
+
+    void added(const InputDevice &device) override
+    {
+        for (size_t index = 0; index < device.properties.size(); ++index) {
+            property(device, index);
+        }
+        kdp::input_settings_event::added(client.m_channel, id, device.sysname, device.name, device.vendor,
+                                         device.product, device.capabilities, device.buttons, device.taps);
+        client.send();
+    }
+
+    void removed(std::string_view sysname) override
+    {
+        kdp::input_settings_event::removed(client.m_channel, id, sysname);
+        client.send();
+    }
+
+    void property(const InputDevice &device, size_t index) override
+    {
+        const auto &field = device.properties[index];
+        kdp::input_settings_event::property(client.m_channel, id, device.sysname, index, field.value, field.fallback, field.supported);
+        client.send();
+    }
+};
+
 struct Client::LockObject final : Object, kdp::LockRequests {
     static constexpr Kind own = Kind::Lock;
 
@@ -2142,6 +2204,20 @@ void Client::get_lock(uint32_t id)
     }
 }
 
+void Client::get_input_settings(uint32_t id)
+{
+    if (!allowed(shellRole, id)) {
+        return;
+    }
+    if (!m_seatInfo.devices || count(Kind::InputSettings)) {
+        fail(id, WrongOrder, "input settings unavailable or already open");
+        return;
+    }
+    if (auto *object = make<InputSettingsObject>(id)) {
+        m_seatInfo.devices->watch(*object);
+    }
+}
+
 void Client::get_idle(uint32_t id)
 {
     if (count(Kind::Idle) >= 256) {
@@ -2171,11 +2247,7 @@ void Client::get_seat(uint32_t id)
     }
     m_seat = id;
     seatChanged();
-    kdp::seat_event::repeat(m_channel, id, m_seatInfo.repeatDelay, m_seatInfo.repeatInterval);
-    if (m_seatInfo.keymap >= 0) {
-        kdp::seat_event::keymap(m_channel, id, 1, kdp::UniqueFd(fcntl(m_seatInfo.keymap, F_DUPFD_CLOEXEC, 3)), m_seatInfo.keymapSize);
-    }
-    layoutsChanged();
+    keyboardChanged();
     m_desktop.greet(*this);
 }
 
@@ -2438,6 +2510,18 @@ void Client::apply(uint32_t transaction, uint32_t serial, std::vector<Change> &c
         m_waiting.push_back({transaction, serial, 0});
     }
     m_desktop.committed(*this);
+}
+
+void Client::keyboardChanged()
+{
+    if (m_seat) {
+        kdp::seat_event::repeat(m_channel, m_seat, m_seatInfo.repeatDelay, m_seatInfo.repeatInterval);
+        if (m_seatInfo.keymap >= 0) {
+            kdp::seat_event::keymap(m_channel, m_seat, 1, kdp::UniqueFd(fcntl(m_seatInfo.keymap, F_DUPFD_CLOEXEC, 3)), m_seatInfo.keymapSize);
+        }
+        layoutsChanged();
+        send();
+    }
 }
 
 void Client::layoutsChanged()

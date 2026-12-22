@@ -23,6 +23,7 @@ interface connection {
   request get_idle(id: new idle);
   request get_lock(id: new lock);
   request allow_lock_overlay(layer: object layer);
+  request get_input_settings(id: new input_settings);
 
   event welcome(version: u32, roles: u32, capabilities: u32);
   event done(serial: u32);
@@ -253,4 +254,15 @@ interface lock {
   request end();
 
   event state(value: u32);
+}
+
+interface input_settings {
+  request destroy();
+  request set(serial: u32, sysname: string, setting: u32, value: f32);
+  request reload_keyboard();
+
+  event property(sysname: string, setting: u32, value: f32, fallback: f32, supported: u32);
+  event added(sysname: string, name: string, vendor: u32, product: u32, capabilities: u32, buttons: u32, taps: u32);
+  event removed(sysname: string);
+  event applied(serial: u32, accepted: u32);
 }

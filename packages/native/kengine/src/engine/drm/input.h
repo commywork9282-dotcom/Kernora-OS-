@@ -3,6 +3,7 @@
 #pragma once
 
 #include "backend.h"
+#include "habits.h"
 
 #include <libinput.h>
 #include <sys/types.h>
@@ -35,6 +36,9 @@ private:
     void event(libinput_event *event);
     void key(libinput_device *device, Nanoseconds time, uint32_t code, bool down);
     void cancelTouches();
+    void configureDevice(libinput_device *device);
+    void publishDevice(libinput_device *device);
+    bool changeDevice(libinput_device *device, DeviceSetting setting, float value);
 
     Session &m_session;
     kengine::Loop &m_loop;
@@ -49,5 +53,6 @@ private:
     std::map<libinput_device *, double> m_scrollFactors;
     std::set<uint32_t> m_buttons;
     std::set<int32_t> m_touches;
+    std::map<libinput_device *, uint32_t> m_sendModes;
 };
 }

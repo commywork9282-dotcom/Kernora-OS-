@@ -223,6 +223,13 @@ void Server::animationsFinished(const std::vector<Finished> &finished)
     }
 }
 
+void Server::keyboardChanged()
+{
+    for (auto &[number, client] : m_clients) {
+        client->keyboardChanged();
+    }
+}
+
 void Server::layoutsChanged()
 {
     for (const auto &[number, client] : m_clients) {

@@ -177,6 +177,16 @@ bool Shortcuts::replace(DeskWatcher &desk, Loop &loop, int keymap, uint32_t size
     return true;
 }
 
+void Shortcuts::keyboardChanged(int keymap, uint32_t size, uint32_t delay, uint32_t interval)
+{
+    if (m_desk) {
+        clearRepeat();
+        m_layout = std::make_unique<Layout>(keymap, size);
+        m_delay = delay;
+        m_interval = interval;
+    }
+}
+
 void Shortcuts::remove(const DeskWatcher &desk)
 {
     if (m_desk != &desk) {

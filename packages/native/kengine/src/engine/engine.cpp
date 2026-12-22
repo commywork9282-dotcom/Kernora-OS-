@@ -118,8 +118,13 @@ Engine::~Engine()
     m_reads.clear();
 }
 
-bool Engine::start()
+bool Engine::loadKeyboard()
 {
+    if (!m_keyboardDown.empty()) {
+        m_keyboardReload = true;
+        return true;
+    }
+    m_keyboardReload = false;
     const auto layoutSettings = Settings::read(Settings::places("kxkbrc"));
     const auto inputSettings = Settings::read(Settings::places("kcminputrc"));
     const auto habits = KeyboardHabits::read(layoutSettings, inputSettings);
@@ -130,8 +135,52 @@ bool Engine::start()
         layout.variant = habits.variants;
         layout.options = habits.options.value_or(layout.options);
     }
-    m_keyboard = Keyboard::make(layout);
-    if (!m_keyboard) {
+    const bool replace = !m_keyboard || m_loadedLayout != layout;
+    if (replace) {
+        auto keyboard = Keyboard::make(layout);
+        if (!keyboard) {
+            return false;
+        }
+        if (m_keyboard && m_seat.layoutNames == keyboard->layouts()) {
+            keyboard->selectLayout(m_seat.layoutGroup);
+        }
+        m_keyboard = std::move(keyboard);
+        m_loadedLayout = std::move(layout);
+    }
+    if (habits.numLock && (replace || m_numLock != habits.numLock)) {
+        m_keyboard->setNumLock(*habits.numLock);
+    }
+    m_numLock = habits.numLock;
+    const uint32_t delay = static_cast<uint32_t>(habits.delay) * 1000;
+    const uint32_t interval = habits.rate ? 1000000 / static_cast<uint32_t>(habits.rate) : 0;
+    const bool changed = replace || m_seat.repeatDelay != delay || m_seat.repeatInterval != interval;
+    m_seat.keymap = m_keyboard->memory();
+    m_seat.keymapSize = m_keyboard->size();
+    m_seat.repeatDelay = delay;
+    m_seat.repeatInterval = interval;
+    m_seat.layoutNames = m_keyboard->layouts();
+    m_seat.layoutGroup = m_keyboard->modifiers().group;
+    if (changed) {
+        m_desktop.shortcuts().keyboardChanged(m_seat.keymap, m_seat.keymapSize, delay, interval);
+        m_server.keyboardChanged();
+    } else {
+        m_server.layoutsChanged();
+    }
+    setKeyboardModifiers(m_keyboard->modifiers());
+    return true;
+}
+
+bool Engine::start()
+{
+    m_seat.capabilities = HasPointer | HasKeyboard;
+    m_seat.devices = &m_inputDevices;
+    m_seat.selectLayout = [this](uint32_t group) {
+        if (m_keyboard->selectLayout(group)) {
+            setKeyboardModifiers(m_keyboard->modifiers());
+        }
+    };
+    m_seat.reloadKeyboard = [this] { loadKeyboard(); };
+    if (!loadKeyboard()) {
         std::fputs("kengine: no keymap\n", stderr);
         return false;
     }
@@ -142,21 +191,6 @@ bool Engine::start()
             m_desktop.beginLock();
         }
     }
-    m_seat.capabilities = HasPointer | HasKeyboard;
-    m_seat.keymap = m_keyboard->memory();
-    m_seat.keymapSize = m_keyboard->size();
-    m_seat.repeatDelay = static_cast<uint32_t>(habits.delay) * 1000;
-    m_seat.repeatInterval = habits.rate ? 1000000 / static_cast<uint32_t>(habits.rate) : 0;
-    m_seat.layoutNames = m_keyboard->layouts();
-    m_seat.selectLayout = [this](uint32_t group) {
-        if (m_keyboard->selectLayout(group)) {
-            setKeyboardModifiers(m_keyboard->modifiers());
-        }
-    };
-    if (habits.numLock) {
-        m_keyboard->setNumLock(*habits.numLock);
-    }
-    setKeyboardModifiers(m_keyboard->modifiers());
     if (!m_backend.start(m_loop, *this)) {
         return false;
     }
@@ -873,9 +907,27 @@ void Engine::keyChanged(Nanoseconds time, uint32_t key, bool pressed)
     if (wake) {
         return;
     }
+    if (pressed) {
+        m_keyboardDown.insert(key);
+    } else {
+        m_keyboardDown.erase(key);
+    }
     const Modifiers modifiers = m_keyboard->change(key, pressed);
     m_desktop.key(time, key, pressed);
     setKeyboardModifiers(modifiers);
+    if (m_keyboardReload && m_keyboardDown.empty()) {
+        loadKeyboard();
+    }
+}
+
+void Engine::deviceAdded(InputDevice device)
+{
+    m_inputDevices.deviceAdded(std::move(device));
+}
+
+void Engine::deviceRemoved(std::string_view sysname)
+{
+    m_inputDevices.deviceRemoved(sysname);
 }
 
 void Engine::setKeyboardModifiers(const Modifiers &modifiers)

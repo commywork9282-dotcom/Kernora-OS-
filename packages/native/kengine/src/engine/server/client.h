@@ -30,6 +30,8 @@ enum SeatCapability : uint32_t {
     HasTouch = 4,
 };
 
+class InputDevices;
+
 struct SeatInfo {
     uint32_t capabilities = 0;
     int keymap = -1;
@@ -39,6 +41,8 @@ struct SeatInfo {
     uint32_t layoutGroup = 0;
     std::string layoutNames;
     std::function<void(uint32_t)> selectLayout;
+    InputDevices *devices = nullptr;
+    std::function<void()> reloadKeyboard;
 };
 
 class Client final : private kdp::ConnectionRequests, public WindowOwner, private SelectionOwner
@@ -62,6 +66,7 @@ public:
     void animationFinished(const Finished &finished);
     void seatChanged();
     void layoutsChanged();
+    void keyboardChanged();
     bool watchesSelection() const { return m_watchesSelection; }
     void showSelection(Clipboard::Kind kind);
 
@@ -102,6 +107,7 @@ private:
         Screens,
         Idle,
         Lock,
+        InputSettings,
     };
     struct Object;
     struct LayerObject;
@@ -117,6 +123,7 @@ private:
     struct ScreensObject;
     struct IdleObject;
     struct LockObject;
+    struct InputSettingsObject;
     class Attached;
     struct Shown {
         uint32_t transaction;
@@ -143,6 +150,7 @@ private:
     void get_idle(uint32_t id) override;
     void get_lock(uint32_t id) override;
     void allow_lock_overlay(uint32_t layer) override;
+    void get_input_settings(uint32_t id) override;
     void selectionWanted(uint32_t source, std::string_view type, kdp::UniqueFd to) override;
     void selectionCancelled(uint32_t source) override;
 
