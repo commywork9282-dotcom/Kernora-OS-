@@ -139,7 +139,7 @@ QString textOf(const Action &action)
 }
 }
 
-Actions::Actions(Desk &desk)
+Actions::Actions(Desk &desk, NightLight &nightLight)
     : m_desk(desk)
     , m_workspace(desk)
 {
@@ -184,6 +184,7 @@ Actions::Actions(Desk &desk)
         {"MoveMouseToCenter", [this] { command(centerPointer); }},
         {"Activate Window Demanding Attention", [this] { attention(); }},
         {"Kill Window", [this] { killWindow(); }},
+        {"Toggle Night Color", [&nightLight] { nightLight.toggle(); }},
     };
     for (const Action &entry : actions) {
         const auto run = runs.find(entry.name);

@@ -5,6 +5,7 @@
 #include "camera.h"
 #include "decorations.h"
 #include "desk.h"
+#include "nightlight.h"
 #include "places.h"
 #include "screenshot.h"
 #include "workspace.h"
@@ -68,7 +69,8 @@ int main(int count, char **words)
     if (!accelerator.init()) {
         return cannotStart;
     }
-    desk::Actions actions(desk);
+    desk::NightLight nightLight(desk);
+    desk::Actions actions(desk, nightLight);
     platform->publish();
     desk.display().flush();
     desk::Places places;
@@ -82,7 +84,8 @@ int main(int count, char **words)
     QDBusConnection bus = QDBusConnection::sessionBus();
     bus.registerObject(QStringLiteral("/KWin"), &actions, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals);
     bus.registerObject(QStringLiteral("/org/kde/KWin/ScreenShot2"), &screenshot, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
-    for (const QString &name : {QStringLiteral("org.kde.KWin"), QStringLiteral("org.kde.KWin.ScreenShot2")}) {
+    bus.registerObject(desk::NightLight::path(), &nightLight, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
+    for (const QString &name : {QStringLiteral("org.kde.KWin"), QStringLiteral("org.kde.KWin.ScreenShot2"), desk::NightLight::service()}) {
         if (!bus.registerService(name)) {
             qWarning() << "kdp-desk: the name" << name << "is taken";
         }

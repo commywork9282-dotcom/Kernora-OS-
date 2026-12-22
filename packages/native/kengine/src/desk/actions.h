@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "nightlight.h"
 #include "workspace.h"
 
 #include <functional>
@@ -14,7 +15,7 @@ class Actions final : public QObject
     Q_CLASSINFO("D-Bus Interface", "org.kde.KWin")
 
 public:
-    explicit Actions(Desk &desk);
+    Actions(Desk &desk, NightLight &nightLight);
 
 public Q_SLOTS:
     void showDesktop(bool show);

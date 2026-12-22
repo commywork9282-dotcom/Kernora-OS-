@@ -30,4 +30,12 @@ target_include_directories(test-desk-shortcuts PRIVATE ${CMAKE_CURRENT_SOURCE_DI
 target_link_libraries(test-desk-shortcuts PRIVATE kengine_engine KF6::GlobalAccel Qt6::Core Qt6::DBus Qt6::Gui)
 add_test(NAME desk-shortcuts COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-shortcuts>
          $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins)
+find_package(KF6Config REQUIRED)
+add_executable(test-desk-night nightlight.cpp)
+set_target_properties(test-desk-night PROPERTIES AUTOMOC ON)
+target_include_directories(test-desk-night PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../support)
+target_link_libraries(test-desk-night PRIVATE kengine_engine KF6::ConfigCore KF6::GlobalAccel Qt6::Core Qt6::DBus Qt6::Gui)
+add_test(NAME desk-night COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-night>
+         $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins)
+set_tests_properties(desk-night PROPERTIES TIMEOUT 25 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=halt_on_error=1" PROCESSORS 2)
 set_tests_properties(desk-shortcuts PROPERTIES TIMEOUT 25 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=halt_on_error=1" PROCESSORS 2)

@@ -1,26 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "check.h"
-#include "engine.h"
-#include "headless.h"
-#include "loop.h"
+#include "desk_session.h"
 
 #include <KGlobalAccel>
 #include <QAction>
-#include <QDBusConnectionInterface>
 #include <QDBusInterface>
-#include <QDBusReply>
-#include <QDir>
-#include <QElapsedTimer>
-#include <QFile>
 #include <QGuiApplication>
-#include <QProcess>
-#include <QTemporaryDir>
 
 #include <csignal>
-#include <fcntl.h>
 #include <linux/input-event-codes.h>
-#include <sys/socket.h>
 
 namespace
 {
@@ -45,69 +33,26 @@ public Q_SLOTS:
 int main(int argc, char **argv)
 {
     CHECK(argc == 4);
-    QTemporaryDir directory;
-    CHECK(directory.isValid());
-    const auto config = directory.filePath(QStringLiteral("config"));
-    CHECK(QDir().mkpath(config));
-    const auto shortcuts = config + QStringLiteral("/kglobalshortcutsrc");
-    {
-        QFile file(shortcuts);
-        CHECK(file.open(QIODevice::WriteOnly));
-        CHECK(file.write("[kwin]\n_k_friendly_name=KWin\nShow Desktop=Meta+F8,Meta+D,Show Desktop\n"
-                         "Custom Effect=Ctrl+F11,none,Custom Effect\n") > 0);
-        QFile kwin(config + QStringLiteral("/kwinrc"));
-        CHECK(kwin.open(QIODevice::WriteOnly));
-        CHECK(kwin.write("[org.kde.kdecoration2]\nlibrary=test-bar\n") > 0);
-    }
-    qputenv("XDG_RUNTIME_DIR", directory.path().toUtf8());
-    qputenv("XDG_CONFIG_HOME", config.toUtf8());
-    qputenv("QT_QPA_PLATFORM", "offscreen");
-    qputenv("QT_PLUGIN_PATH", argv[3]);
+    const DeskFolder folder(argv[3]);
+    const auto shortcuts = folder.config() + QStringLiteral("/kglobalshortcutsrc");
+    folder.write(QStringLiteral("kglobalshortcutsrc"), "[kwin]\n_k_friendly_name=KWin\nShow Desktop=Meta+F8,Meta+D,Show Desktop\n"
+                                                       "Custom Effect=Ctrl+F11,none,Custom Effect\n");
+    folder.write(QStringLiteral("kwinrc"), "[org.kde.kdecoration2]\nlibrary=test-bar\n");
     QGuiApplication application(argc, argv);
     application.setApplicationName(QStringLiteral("desk-shortcut-test"));
 
-    kengine::Loop loop;
-    kengine::Headless backend({400, 300, 60000}, kengine::Headless::Clock::Stepped);
-    kengine::Engine engine(loop, backend, {directory.path().toStdString(), {"evdev", "pc105", "us", "", ""}, 1.0f, kengine::Color{0, 0, 0, 1}, kengine::monotonicNow});
-    CHECK(engine.start());
-    int sockets[2];
-    CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, sockets) == 0);
-    CHECK(engine.server().adopt(kdp::UniqueFd(sockets[0]), 7));
-
-    QProcess bridge;
-    bridge.setProcessChannelMode(QProcess::ForwardedChannels);
-    auto environment = QProcessEnvironment::systemEnvironment();
-    environment.insert(QStringLiteral("KDP_SOCKET"), QString::number(sockets[1]));
-    bridge.setProcessEnvironment(environment);
-    bridge.setChildProcessModifier([fd = sockets[1]] { fcntl(fd, F_SETFD, 0); });
-    bridge.start(QString::fromLocal8Bit(argv[1]), {QStringLiteral("--desk"), QString::fromLocal8Bit(argv[2])});
-    CHECK(bridge.waitForStarted());
-    close(sockets[1]);
-
-    const auto step = [&] {
-        loop.turn(1000000);
-        backend.show(kengine::monotonicNow());
-        QCoreApplication::processEvents();
-    };
+    DeskSession session(folder, argv[1], argv[2]);
     const auto until = [&]<typename Predicate>(Predicate ready, int milliseconds = 5000) {
-        QElapsedTimer timer;
-        timer.start();
-        while (!ready() && !timer.hasExpired(milliseconds)) {
-            CHECK(bridge.state() == QProcess::Running);
-            step();
-        }
-        return ready();
+        return session.until(ready, milliseconds);
     };
     auto bus = QDBusConnection::sessionBus();
-    const auto owner = [&] { return bus.interface()->serviceOwner(accelName).value(); };
-    const auto first = [&] {
-        CHECK(until([&] { return !owner().isEmpty() && bus.interface()->isServiceRegistered(kwinName).value(); }));
-        return owner();
-    }();
+    const auto owner = [&] { return DeskSession::owner(accelName); };
+    CHECK(until([&] { return !owner().isEmpty() && bus.interface()->isServiceRegistered(kwinName).value(); }));
+    const QString first = owner();
     Observer observer;
     CHECK(bus.connect(kwinName, QStringLiteral("/KWin"), kwinName, QStringLiteral("showDesktopChanged"),
                       &observer, SLOT(shown(bool))));
-    auto &input = backend.input();
+    auto &input = session.backend.input();
     const auto key = [&](uint32_t code, bool down) { input.keyChanged(kengine::monotonicNow(), code, down); };
     const auto tap = [&](uint32_t code) { key(code, true); key(code, false); };
     key(KEY_LEFTMETA, true);
@@ -166,9 +111,8 @@ int main(int argc, char **argv)
             && saved.contains("Custom Effect=Ctrl+F11,none,Custom Effect");
     }, 10000));
 
-    const auto deskPid = bus.interface()->servicePid(accelName);
-    CHECK(deskPid.isValid() && deskPid.value() > 1);
-    CHECK(kill(static_cast<pid_t>(deskPid.value()), SIGKILL) == 0);
+    const auto deskPid = static_cast<pid_t>(DeskSession::process(accelName));
+    CHECK(deskPid > 1 && kill(deskPid, SIGKILL) == 0);
     CHECK(until([&] { return owner() != first && !owner().isEmpty() && bus.interface()->isServiceRegistered(kwinName).value(); }));
     tryVolume();
     observer.desktop.clear();
@@ -177,8 +121,6 @@ int main(int argc, char **argv)
     key(KEY_LEFTMETA, false);
     CHECK(until([&] { return observer.desktop == QList<bool>{true}; }));
 
-    bridge.terminate();
-    CHECK(bridge.waitForFinished());
     return check::failures != 0;
 }
 
