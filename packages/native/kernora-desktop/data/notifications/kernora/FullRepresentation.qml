@@ -37,9 +37,14 @@ PlasmaExtras.Representation {
     readonly property bool shown: inShade ? root.shadeShown : root.expanded
     readonly property bool glassy: inShade && !M3.classic
     readonly property color cardColor: glassy ? MShade.tile : M3.surfaceContainerHigh
-    readonly property bool scrollable: list.contentHeight + list.topMargin + list.bottomMargin > list.height + 1
-    readonly property bool atEnd: !scrollable || list.atYEnd
-    readonly property bool atStart: !scrollable || list.atYBeginning
+    readonly property real stackLength: 10 + list.topMargin + list.contentHeight + list.bottomMargin
+    readonly property real scrolled: inShade ? list.contentY - list.originY + list.topMargin : 0
+    readonly property real scrollRoom: Math.max(0, list.topMargin + list.contentHeight + list.bottomMargin - list.height)
+    readonly property real cutoff: height - 16
+    property bool shelved: false
+    readonly property real floorAt: inShade ? 16 - scrolled + (cutoff - 16 + scrolled) * stackFraction - (shelved ? 50 : 0) : 1e9
+    readonly property real floorBend: 48 * Math.max(0.02, 2 * stackFraction - 1)
+    readonly property bool footerFits: 5 + list.originY + list.contentHeight + list.heightLag + 62 - list.contentY <= cutoff + 1
     readonly property bool bar: Plasmoid.location === PlasmaCore.Types.TopEdge
     property bool held: false
     readonly property bool stretching: stretch.active
@@ -231,6 +236,140 @@ PlasmaExtras.Representation {
             fullRep.stretchSettled();
         }
     }
+
+    function scrollBy(step: real): real {
+        const from = list.contentY;
+        const start = list.originY - list.topMargin;
+        list.sliding = true;
+        list.contentY = Math.max(start, Math.min(start + scrollRoom, from + step));
+        list.sliding = false;
+        return list.contentY - from;
+    }
+
+    function bendAt(edge: real): real {
+        return Math.max(0, Math.min(1, (edge - floorAt - 2 + floorBend) / floorBend));
+    }
+
+    QtObject {
+        id: shelf
+
+        property real amount: 1
+        property bool due: true
+        readonly property real alpha: {
+            let low = 0;
+            let high = 1;
+            for (let step = 0; step < 16; ++step) {
+                const t = (low + high) / 2;
+                if (1.8 * t * (1 - t) + t * t * t < amount) {
+                    low = t;
+                } else {
+                    high = t;
+                }
+            }
+            return Math.pow((low + high) / 2, 3);
+        }
+
+        function entryOf(m: var): var {
+            return {
+                notificationId: String(m.notificationId),
+                iconName: String(m.iconName || ""),
+                notifyRcName: String(m.notifyRcName || ""),
+                applicationIconSource: String(m.applicationIconName || ""),
+                applicationName: String(m.applicationName || ""),
+                desktopEntry: String(m.desktopEntry || ""),
+                originName: String(m.originName || "")
+            };
+        }
+
+        function sync(found: var): void {
+            const ids = found.map(entry => entry.notificationId);
+            for (let i = shelfEntries.count - 1; i >= 0; --i) {
+                if (!ids.includes(shelfEntries.get(i).notificationId)) {
+                    shelfEntries.remove(i);
+                }
+            }
+            for (let i = 0; i < ids.length; ++i) {
+                let from = i;
+                while (from < shelfEntries.count && shelfEntries.get(from).notificationId !== ids[i]) {
+                    ++from;
+                }
+                if (from >= shelfEntries.count) {
+                    shelfEntries.insert(i, found[i]);
+                } else if (from !== i) {
+                    shelfEntries.move(from, i, 1);
+                }
+            }
+        }
+
+        function survey(): void {
+            due = false;
+            const line = fullRep.cutoff - 50;
+            const found = [];
+            let first = true;
+            let below = 1e9;
+            let share = 1;
+            const visit = (top, model) => {
+                if (first || top >= line) {
+                    if (first && top < line) {
+                        return false;
+                    }
+                    first = false;
+                    found.push(entryOf(model));
+                    below = top;
+                    return true;
+                }
+                const room = Math.max(1, Math.min(48, below - top - 24));
+                const amount = 1 - Math.max(0, Math.min(1, (line - top - 24) / room));
+                if (amount > 0) {
+                    share = amount;
+                    found.push(entryOf(model));
+                }
+                return false;
+            };
+            let going = true;
+            const cards = [];
+            if (list.footerItem && list.footerItem.visible) {
+                for (const child of list.footerItem.children) {
+                    if (child.magnet === silentMagnet && child.position >= 0) {
+                        cards[child.position] = child;
+                    }
+                }
+            }
+            for (let i = cards.length - 1; i >= 0 && going; --i) {
+                if (cards[i]) {
+                    going = visit(5 + list.footerItem.y + cards[i].y - list.contentY, cards[i].model);
+                }
+            }
+            let met = false;
+            for (let p = list.count - 1; p >= 0 && going; --p) {
+                const row = shadeModel.items.get(p).model;
+                if (list.grouped(row) || row.isGroup && row.index === list.prunedGroupRow) {
+                    continue;
+                }
+                const item = list.itemAtIndex(p);
+                met = met || item !== null;
+                going = visit(item ? 5 + item.y - list.contentY : met ? -1e9 : 1e8, row);
+            }
+            found.reverse();
+            sync(found);
+            amount = share;
+            fullRep.shelved = found.length > 0;
+        }
+    }
+
+    ListModel {
+        id: shelfEntries
+    }
+
+    Connections {
+        target: fullRep.inShade && fullRep.shown ? fullRep.Window.window : null
+        enabled: shelf.due
+        function onAfterAnimating() {
+            shelf.survey();
+        }
+    }
+
+    onCutoffChanged: shelf.due = true
 
     Keys.onDownPressed: list.forceActiveFocus(Qt.TabFocusReason);
 
@@ -589,6 +728,7 @@ PlasmaExtras.Representation {
             fgsRows = blocks.filter(block => block.colorized).length;
         }
         ordering = false;
+        shelf.due = true;
     }
 
     property bool clearing: false
@@ -689,8 +829,18 @@ PlasmaExtras.Representation {
             y: fullRep.inShade ? list.originY + (list.contentHeight + list.heightLag) * fullRep.stackFraction + 14 : 8
             width: (parent ? parent.width : 0) - x * 2
             height: implicitHeight
-            visible: !fullRep.inShade || list.count > 0 || root.silentRows > 0
+            visible: !fullRep.inShade || (list.count > 0 || root.silentRows > 0) && opacity > 0
+            opacity: !fullRep.inShade || fullRep.footerFits ? 1 : 0
             implicitHeight: 48
+
+            Behavior on opacity {
+                enabled: fullRep.shown && !fullRep.opening && fullRep.stackFraction >= 1
+                NumberAnimation {
+                    duration: Math.round(260 * M3.motionScale)
+                    easing.type: Easing.Bezier
+                    easing.bezierCurve: fullRep.footerFits ? [0.4, 0, 1, 1, 1, 1] : [0, 0, 0.8, 1, 1, 1]
+                }
+            }
 
             Components.FooterButton {
                 id: historyButton
@@ -763,7 +913,9 @@ PlasmaExtras.Representation {
             }
             focus: true
             currentIndex: -1
-            interactive: !fullRep.held && (!fullRep.inShade || fullRep.scrollable)
+            interactive: !fullRep.inShade
+            cacheBuffer: fullRep.inShade && !fullRep.opening ? 2400 : 320
+            property bool sliding: false
 
             topMargin: fullRep.inShade ? 11 : 4
             bottomMargin: fullRep.inShade ? 73 : 4
@@ -777,11 +929,13 @@ PlasmaExtras.Representation {
             onAllRowsChanged: {
                 rowsChangedAt = Date.now();
                 stretch.cancel();
+                shelf.due = true;
             }
             onContentYChanged: {
                 const delta = contentY - lastContentY;
                 lastContentY = contentY;
-                if (delta < -0.5 && atYEnd && !dragging && !flicking && !fullRep.opening && Date.now() - rowsChangedAt < 800) {
+                shelf.due = true;
+                if (!sliding && delta < -0.5 && atYEnd && !dragging && !flicking && !fullRep.opening && Date.now() - rowsChangedAt < 800) {
                     contentShift.from = contentLift.y + delta;
                     contentShift.restart();
                 }
@@ -898,6 +1052,7 @@ PlasmaExtras.Representation {
             onContentHeightChanged: {
                 const delta = contentHeight - lastContentHeight;
                 lastContentHeight = contentHeight;
+                shelf.due = true;
                 if (fullRep.opening) {
                     toStart();
                 }
@@ -1144,7 +1299,7 @@ PlasmaExtras.Representation {
 
             function mouldOf(row: Item): var {
                 let last = row;
-                for (let p = row.position + 1; last.joinBelow; ++p) {
+                for (let p = row.position + 1; last.joinBelow && !last.cut; ++p) {
                     const item = itemAtIndex(p);
                     if (!item) {
                         break;
@@ -1153,7 +1308,7 @@ PlasmaExtras.Representation {
                 }
                 return {
                     below: last === row ? 0 : Math.max(0, last.y + Math.min(last.clipBottom, last.height - last.gap) - row.y - row.height),
-                    corner: last.wantBottom
+                    corner: last.cut ? last.floorCorner : last.wantBottom
                 };
             }
 
@@ -1379,6 +1534,7 @@ PlasmaExtras.Representation {
                         y: (silentSection.y + silentHeader.y - list.originY) * (fullRep.stackFraction - 1)
                     }
                     opacity: fullRep.silentHeaderFading ? 0 : 1
+                    visible: !fullRep.inShade || 5 + silentSection.y + y + height - list.contentY + (silentSection.y + y - list.originY) * (fullRep.stackFraction - 1) <= fullRep.floorAt + 50
 
                     Behavior on opacity {
                         NumberAnimation {
@@ -1535,19 +1691,25 @@ PlasmaExtras.Representation {
                         rightPadding: 16
                         topPadding: 16
                         bottomPadding: 16
-                        bottomInset: height * (1 - fullRep.stackFraction)
+                        readonly property real viewTop: 5 + silentSection.y + y + silentLift.y + sectionTranslate.y - list.contentY
+                                                        + (silentSection.y + y - list.originY) * (fullRep.stackFraction - 1)
+                        readonly property real cutRoom: fullRep.inShade ? fullRep.floorAt - viewTop : 1e9
+                        readonly property bool cut: cutRoom < height * fullRep.stackFraction
+                        readonly property bool nearFloor: fullRep.inShade && viewTop + height > fullRep.floorAt - 50
+                        bottomInset: Math.max(height * (1 - fullRep.stackFraction), Math.min(height, height - cutRoom))
                         clip: silentDelegate.gutsShown || silentDelegate.morphing
                         magnet: silentMagnet
                         draggable: !silentDelegate.gutsShown && !fullRep.clearing && !fullRep.held
                                    && (silentCard.model.type !== NotificationManager.Notifications.JobType || silentCard.clearable)
                         onDismissRequested: silentModel.close(silentModel.index(silentCard.index, 0))
 
-                        background: Rectangle {
+                        background: Components.CardPlate {
+                            visible: silentCard.cutRoom > 0
                             color: fullRep.cardColor
-                            topLeftRadius: Math.max(silentCard.position === 0 ? M3.cornerCard : M3.cornerCardInner, silentCard.swipeTop * M3.cornerCard)
-                            topRightRadius: topLeftRadius
-                            bottomLeftRadius: Math.max(silentCard.position === root.silentRows - 1 ? M3.cornerCard : M3.cornerCardInner, silentCard.swipeBottom * M3.cornerCard)
-                            bottomRightRadius: bottomLeftRadius
+                            topRadius: Math.max(silentCard.position === 0 ? M3.cornerCard : M3.cornerCardInner, silentCard.swipeTop * M3.cornerCard,
+                                                silentCard.nearFloor ? fullRep.bendAt(silentCard.viewTop) * M3.cornerCard : 0)
+                            bottomRadius: Math.max(silentCard.position === root.silentRows - 1 ? M3.cornerCard : M3.cornerCardInner, silentCard.swipeBottom * M3.cornerCard,
+                                                   silentCard.nearFloor ? fullRep.bendAt(silentCard.viewTop + silentCard.height) * M3.cornerCard : 0)
                         }
 
                         HoverHandler {
@@ -1724,8 +1886,8 @@ PlasmaExtras.Representation {
                     property real bottomTo: 0
                     readonly property bool moulded: groupChild && !groupRow && !leaving && !pinned && (joined || seamRest.running)
                     readonly property var mould: moulded ? list.mouldOf(delegate) : null
-                    readonly property real plateBottom: mould && mould.below > 0 || groupRow && joinBelow && growClip > 0 && !leaving && !squashed && reveal >= 1 ? drawShift + height
-                                                      : leaving ? clipBottom : Math.min(clipBottom, drawShift + height - gap)
+                    readonly property real plateBottom: Math.min(cutRoom, mould && mould.below > 0 || groupRow && joinBelow && growClip > 0 && !leaving && !squashed && reveal >= 1 ? drawShift + height
+                                                      : leaving ? clipBottom : Math.min(clipBottom, drawShift + height - gap))
                     readonly property real pullFold: pullLate ? 1 : stretch.span > 0 ? Math.max(0, Math.min(1, stretch.grown / stretch.span)) : 0
 
                     function joinPull(last: bool): void {
@@ -1913,7 +2075,19 @@ PlasmaExtras.Representation {
                     readonly property bool stackMoving: yMove.running || appearAnim.running || ListView.delayRemove
                     readonly property real visualTop: y + transl.y
                     readonly property real appearShift: leaving || pinned ? 0 : -(1 - reveal) * height
-                    readonly property var block: fullRep.stackFraction < 1 && !pinned && !leaving && position >= 0 ? list.blockOf(delegate) : null
+                    readonly property real flatTop: 5 + visualTop - list.contentY
+                    readonly property bool nearFloor: fullRep.inShade && flatTop + height > fullRep.floorAt - 50
+                    readonly property var block: (fullRep.stackFraction < 1 || nearFloor) && !pinned && !leaving && position >= 0 ? list.blockOf(delegate) : null
+                    readonly property real viewTop: flatTop + (block ? (block.top - list.originY) * (fullRep.stackFraction - 1) : 0)
+                    readonly property real cutRoom: nearFloor || fullRep.stackFraction < 1 ? fullRep.floorAt - viewTop : 1e9
+                    readonly property bool cut: cutRoom < height - gap
+                    readonly property real blockTop: block ? viewTop - (y - block.top) : viewTop
+                    readonly property real blockEnd: block ? blockTop + block.height * fullRep.stackFraction : viewTop + height
+                    readonly property real floorSqueeze: block ? Math.min(1, Math.max(0, Math.min(blockEnd, fullRep.floorAt) - blockTop)
+                                                                          / Math.max(1, Math.max(innerRadius, fullRep.bendAt(blockTop) * outerRadius) + fullRep.bendAt(blockEnd) * outerRadius)) : 1
+                    readonly property real floorCorner: nearFloor ? fullRep.bendAt(blockEnd) * outerRadius * floorSqueeze : 0
+                    readonly property real floorBelow: nearFloor && block && joinBelow && !cut ? Math.min(blockEnd, fullRep.floorAt) - viewTop - height + gap : 0
+                    readonly property bool floorShaped: (groupChild || joinBelow) && nearFloor && (cut || floorBelow > 0 && floorBelow < floorCorner)
                     readonly property real blockRoom: block ? block.height * fullRep.stackFraction - (y - block.top) : height
                     readonly property bool squashed: block !== null && blockRoom < height - gap
                     readonly property real stackHeight: pinned ? height : stackTransient ? implicitHeight * fold : height * reveal + appearShift
@@ -1922,8 +2096,8 @@ PlasmaExtras.Representation {
                     readonly property real drawShift: leaving ? -(1 - leave) * stackHeight : appearShift
                     readonly property real drawTop: drawShift + overlapTop
                     readonly property real clipBottom: leaving ? drawShift + Math.min(leave * stackHeight, stackHeight - overlapBottom)
-                                                               : drawShift + Math.min(height * reveal, height - overlapBottom - (growClip > 0 ? growClip + gap : 0), squashed ? Math.max(0, blockRoom) : height)
-                    readonly property bool overlapClipped: overlapTop > 0 || overlapBottom > 0 || growClip > 0 || leaving || reveal < 1 || unfold < 1 || squashed
+                                                               : Math.min(Math.max(0, cutRoom), drawShift + Math.min(height * reveal, height - overlapBottom - (growClip > 0 ? growClip + gap : 0), squashed ? Math.max(0, blockRoom) : height))
+                    readonly property bool overlapClipped: overlapTop > 0 || overlapBottom > 0 || growClip > 0 || leaving || reveal < 1 || unfold < 1 || squashed || cut
                     property real pinY: 0
                     property Item pinAfter: null
                     readonly property real pinShifted: pinY - list.dissolveSpan * list.dissolveProgress
@@ -2328,34 +2502,22 @@ PlasmaExtras.Representation {
                     }
                     leftPadding: 16
                     rightPadding: 16
-                    background: Rectangle {
-                        visible: !delegate.squashed || delegate.blockRoom > 0
+                    background: Components.CardPlate {
+                        visible: (!delegate.squashed || delegate.blockRoom > 0) && delegate.cutRoom > 0
                         y: delegate.drawTop - delegate.joinCover
                         height: Math.max(0, delegate.plateBottom - delegate.drawTop + delegate.joinCover)
-                        color: delegate.moulded ? "transparent" : delegate.colorized
+                        color: delegate.moulded ? fullRep.cardColor : delegate.colorized
                                ? (fullRep.glassy ? M3.withAlpha(delegateLoader.modelInterface.colorizedFill, delegate.headsUpLayout ? 1 : 0.9)
                                                  : M3.layer(delegateLoader.modelInterface.colorizedFill, Qt.rgba(1, 1, 1, 1), M3.dark || !M3.classic ? 0 : 0.06))
                                : fullRep.glassy && delegate.headsUpLayout ? M3.surfaceContainer : fullRep.cardColor
-                        topLeftRadius: Math.max(delegate.boxClipped ? list.dissolveTopRadius : delegate.baseTop, delegate.swipeTop * delegate.outerRadius)
-                        topRightRadius: topLeftRadius
-                        bottomLeftRadius: Math.max(delegate.squashed ? delegate.block.radius : delegate.baseBottom, delegate.swipeBottom * delegate.outerRadius)
-                        bottomRightRadius: bottomLeftRadius
-
-                        Item {
-                            anchors.fill: parent
-                            clip: true
-                            visible: delegate.moulded
-
-                            Rectangle {
-                                readonly property real corner: delegate.mould ? delegate.mould.corner : 0
-                                y: -2 * corner
-                                width: parent.width
-                                height: parent.height + 2 * corner + (delegate.mould ? Math.min(delegate.mould.below, corner) : 0)
-                                color: fullRep.cardColor
-                                bottomLeftRadius: corner
-                                bottomRightRadius: corner
-                            }
-                        }
+                        loose: delegate.moulded || delegate.floorShaped
+                        below: delegate.moulded ? (delegate.mould ? Math.min(delegate.mould.below, delegate.mould.corner) : 0)
+                             : delegate.floorShaped ? Math.min(delegate.floorBelow, delegate.floorCorner) : 0
+                        topRadius: Math.max(delegate.boxClipped ? list.dissolveTopRadius : delegate.baseTop, delegate.swipeTop * delegate.outerRadius,
+                                            delegate.nearFloor && !delegate.groupChild ? fullRep.bendAt(delegate.blockTop) * delegate.outerRadius : 0)
+                        bottomRadius: delegate.moulded ? (delegate.mould ? delegate.mould.corner : 0)
+                                    : Math.max(delegate.squashed ? delegate.block.radius : delegate.baseBottom, delegate.swipeBottom * delegate.outerRadius,
+                                               delegate.floorShaped || !delegate.joinBelow ? delegate.floorCorner : 0)
                     }
 
                     onDismissRequested: historyModel.close(historyModel.index(index, 0));
@@ -2725,6 +2887,54 @@ PlasmaExtras.Representation {
                                 ? i18nc("Vendor and product name", "Notifications are currently provided by '%1 %2'", currentOwner.vendor, currentOwner.name)
                                 : ""
                 }
+            }
+        }
+    }
+
+    MouseArea {
+        id: shelfPlate
+
+        readonly property int fitting: Math.floor((width - 26) / 22)
+        readonly property bool overflowing: shelfEntries.count > fitting
+
+        x: 16
+        y: fullRep.floorAt + 2
+        width: fullRep.width - 32
+        height: Math.max(48, fullRep.height - y)
+        visible: fullRep.inShade && fullRep.shelved
+        hoverEnabled: true
+        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+
+        Rectangle {
+            width: parent.width
+            height: 48
+            radius: 24
+            color: fullRep.cardColor
+
+            Repeater {
+                model: shelfEntries
+
+                Components.ShelfIcon {
+                    required property int index
+                    required property var model
+                    x: 16.5 + (index > 0 ? 22 * (index - 1 + shelf.amount) : 0)
+                    y: 16.5
+                    width: 15
+                    height: 15
+                    visible: index < shelfPlate.fitting
+                    entry: model
+                    opacity: index > 0 ? 1 : shelf.alpha
+                }
+            }
+
+            Rectangle {
+                visible: shelfPlate.overflowing
+                x: 13 + 22 * (shelfPlate.fitting - 1 + shelf.amount)
+                y: 22
+                width: 4
+                height: 4
+                radius: 2
+                color: M3.surfaceContent
             }
         }
     }

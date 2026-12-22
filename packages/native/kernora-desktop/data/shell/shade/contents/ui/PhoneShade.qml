@@ -32,7 +32,10 @@ Item {
     readonly property real late: span(progress, 0.58, 1)
     readonly property real sag: controller.sag
     readonly property real tileSag: Math.max(0, sag) * 0.5 * (1 - expansion)
-    readonly property bool moving: progress < 1 || expansion > 0 || sag !== 0
+    readonly property real climb: scroller.climb
+    readonly property bool moving: progress < 1 || expansion > 0 || sag !== 0 || climb > 0
+    readonly property real leaving: 1 - Math.min(1, editMorph.value / 0.5)
+    readonly property real entering: Math.max(0, (editMorph.value - 0.5) / 0.5)
     readonly property color ink: M3.dark ? "#ffffff" : "#000000"
     readonly property bool mirrored: brightnessSlider.dragging
     readonly property real mirror: Math.max(0, Math.min(1, mirrorMorph.value))
@@ -127,7 +130,34 @@ Item {
         feedbackTimer.stop();
         feedback = "";
         editing = false;
+        editMorph.stop();
+        editMorph.value = 0;
         pager.goTo(0, false);
+        scroller.reset();
+    }
+
+    onEditingChanged: {
+        editMorph.stop();
+        editMorph.to = editing ? 1 : 0;
+        editMorph.start();
+    }
+
+    NumberAnimation {
+        id: editMorph
+        property real value: 0
+        target: editMorph
+        property: "value"
+        duration: Math.max(1, Math.round(500 * M3.motionScale))
+        easing.type: Easing.Bezier
+        easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
+    }
+
+    ShadeScroll {
+        id: scroller
+        controller: root.controller
+        list: notificationSlot.guest
+        room: root.listTop - root.quickTop
+        restHeight: root.height - root.listTop
     }
 
     MMorph {
@@ -146,7 +176,7 @@ Item {
     Binding {
         target: root.controller
         property: "spreadTravel"
-        value: Math.max(200, root.height - root.listTop)
+        value: Math.max(200, root.height - root.listTop + root.climb)
     }
 
     P5Support.DataSource {
@@ -226,9 +256,23 @@ Item {
         property double lastAt: 0
         enabled: !root.editing
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onActiveChanged: {
+            if (!active) {
+                grip.settlePad();
+            }
+        }
         onWheel: event => {
             const raw = event.angleDelta.y !== 0 ? event.angleDelta.y : event.pixelDelta.y * 2;
             const delta = event.inverted ? -raw : raw;
+            if (!root.controller.expanding || grip.pad) {
+                if (event.pixelDelta.y !== 0) {
+                    const spot = parent.mapToItem(null, event.x, event.y);
+                    grip.padBy(spot.x, spot.y, event.inverted ? -event.pixelDelta.y : event.pixelDelta.y);
+                } else if (grip.mode === "") {
+                    scroller.turnBy(-delta / 120 * 64);
+                }
+                return;
+            }
             if (delta * turned < 0) {
                 turned = 0;
             }
@@ -244,17 +288,11 @@ Item {
 
     function notch(down: bool): void {
         if (down) {
-            if (!controller.expanding) {
-                controller.expand();
-            } else {
-                pager.goTo(pager.page + 1, true);
-            }
-        } else if (controller.expanding) {
-            if (pager.page > 0) {
-                pager.goTo(pager.page - 1, true);
-            } else {
-                controller.collapse();
-            }
+            pager.goTo(pager.page + 1, true);
+        } else if (pager.page > 0) {
+            pager.goTo(pager.page - 1, true);
+        } else {
+            controller.collapse();
         }
     }
 
@@ -379,16 +417,8 @@ Item {
                         y: root.sag * root.expansion
                         width: parent.width
                         height: root.height
-                        opacity: root.editing ? 0 : 1
+                        opacity: root.leaving
                         visible: opacity > 0
-
-                        Behavior on opacity {
-                            NumberAnimation {
-                                duration: Math.round(M3.durationMedium2 * M3.motionScale)
-                                easing.type: Easing.Bezier
-                                easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
-                            }
-                        }
 
                         Item {
                             id: controls
@@ -693,6 +723,7 @@ Item {
                         width: root.width
                         height: root.height
                         active: root.editing
+                        opacity: root.entering
                         tiles: tileSet.components
                         names: tileSet.names
                         icons: tileSet.icons
@@ -746,11 +777,11 @@ Item {
 
             Item {
                 id: listPanel
-                readonly property real fullHeight: root.height - root.listTop
+                readonly property real fullHeight: root.height - root.listTop + root.climb
                 readonly property real shoulder: 32 * root.span(root.progress, 0, 0.1)
                 width: parent.width
                 height: fullHeight
-                y: root.snap(root.progress * root.lerp(root.listTop, root.height, root.expansion) + root.sag * (1 - root.expansion))
+                y: root.snap(root.progress * root.lerp(root.listTop - root.climb, root.height, root.expansion) + root.sag * (1 - root.expansion))
                 visible: y < root.height
 
                 Item {
@@ -791,31 +822,76 @@ Item {
                 }
 
                 Item {
+                    id: window
+                    readonly property bool scrolled: scroller.scrolled > 0.5
+                    readonly property real brim: scrolled ? Math.min(height, 5) : 0
                     width: parent.width
-                    height: Math.max(0, Math.min(parent.height, root.height - parent.y) - 5)
-                    clip: root.moving
+                    height: Math.max(0, Math.min(parent.height, root.height - parent.y))
+
+                    ShaderEffectSource {
+                        id: rim
+                        width: parent.width
+                        height: 5
+                        visible: false
+                        live: window.scrolled
+                        sourceItem: window.scrolled ? notificationSlot : null
+                        sourceRect: Qt.rect(0, 0, width, height)
+                    }
+                    Item {
+                        id: rimShape
+                        width: parent.width
+                        height: 5
+                        visible: false
+                        layer.enabled: window.scrolled
+
+                        Rectangle {
+                            width: parent.width
+                            height: 128
+                            topLeftRadius: listPanel.shoulder
+                            topRightRadius: listPanel.shoulder
+                        }
+                    }
+                    MultiEffect {
+                        width: parent.width
+                        height: 5
+                        visible: window.scrolled
+                        opacity: notificationSlot.opacity
+                        source: rim
+                        maskEnabled: true
+                        maskSource: rimShape
+                        maskThresholdMin: 0.5
+                        maskSpreadAtMin: 1
+                    }
 
                     Item {
-                        id: notificationSlot
-                        readonly property Item guest: ShadeState.guests[root.screenName] ?? null
-                        width: listPanel.width
-                        height: listPanel.height
-                        opacity: root.lerp(root.legacy(root.span(root.progress, 0.42, 1)), root.legacy(root.span(root.progress, 0.1, 1)), root.expansion)
+                        y: window.brim
+                        width: parent.width
+                        height: parent.height - y
+                        clip: root.moving || window.scrolled
 
-                        function settle(): void {
-                            if (!guest) {
-                                return;
+                        Item {
+                            id: notificationSlot
+                            y: -window.brim
+                            readonly property Item guest: ShadeState.guests[root.screenName] ?? null
+                            width: listPanel.width
+                            height: listPanel.height
+                            opacity: root.lerp(root.legacy(root.span(root.progress, 0.42, 1)), root.legacy(root.span(root.progress, 0.1, 1)), root.expansion)
+
+                            function settle(): void {
+                                if (!guest) {
+                                    return;
+                                }
+                                guest.parent = notificationSlot;
+                                guest.x = 0;
+                                guest.y = 0;
+                                guest.width = Qt.binding(() => notificationSlot.width);
+                                guest.height = Qt.binding(() => notificationSlot.height);
+                                guest.stackFraction = Qt.binding(() => 0.5 + 0.5 * root.lerp(root.progress, root.span(root.progress, 0.15, 0.45), root.expansion));
                             }
-                            guest.parent = notificationSlot;
-                            guest.x = 0;
-                            guest.y = 0;
-                            guest.width = Qt.binding(() => notificationSlot.width);
-                            guest.height = Qt.binding(() => notificationSlot.height);
-                            guest.stackFraction = Qt.binding(() => 0.5 + 0.5 * root.lerp(root.progress, root.span(root.progress, 0.15, 0.45), root.expansion));
-                        }
 
-                        onGuestChanged: settle()
-                        Component.onCompleted: settle()
+                            onGuestChanged: settle()
+                            Component.onCompleted: settle()
+                        }
                     }
                 }
 
@@ -827,44 +903,80 @@ Item {
                         property string mode: ""
                         property bool decided: false
                         property real origin: 0
+                        property real reached: 0
+                        property bool pad: false
+                        property real padX: 0
+                        property real padY: 0
+                        property real padMoved: 0
+                        property var padTrace: []
                         readonly property int slop: 8
                         enabled: !dialog.visible && (active || !root.controller.expanding)
                         onActiveChanged: {
                             if (active) {
+                                settlePad();
                                 decided = false;
+                                if (scroller.running) {
+                                    decided = true;
+                                    begin(notificationSlot.guest, 0, "scroll");
+                                }
                                 return;
                             }
-                            const speed = root.controller.fingerSpeed();
-                            const guest = notificationSlot.guest;
-                            if (mode === "shade") {
-                                root.controller.endDrag(speed);
-                            } else if (mode === "spread") {
-                                root.controller.endSpread(speed);
-                            } else if (mode === "stretch") {
-                                if (!guest || guest.endStretch(speed ?? 0)) {
-                                    root.controller.endPull(speed);
-                                }
-                            }
-                            mode = "";
-                            if (guest) {
-                                guest.held = false;
-                            }
+                            finish(root.controller.fingerSpeed());
                         }
                         onPointChanged: {
                             if (!active) {
                                 return;
                             }
-                            const guest = notificationSlot.guest;
                             const dx = point.scenePosition.x - point.scenePressPosition.x;
                             const dy = point.scenePosition.y - point.scenePressPosition.y;
                             if (!decided && Math.max(Math.abs(dx), Math.abs(dy)) >= slop) {
                                 decided = true;
                                 if (Math.abs(dx) <= Math.abs(dy)) {
-                                    begin(guest, dy > 0);
+                                    const down = dy > 0;
+                                    begin(notificationSlot.guest, down ? slop : -slop, choose(notificationSlot.guest, point.scenePressPosition.x, point.scenePressPosition.y, down));
                                 }
                             }
-                            const moved = point.scenePosition.y - origin;
-                            if (mode === "shade") {
+                            moveTo(dy - origin);
+                        }
+
+                        function choose(guest: Item, x: real, y: real, down: bool): string {
+                            if (scroller.canMove(down)) {
+                                return "scroll";
+                            }
+                            if (!down) {
+                                return "shade";
+                            }
+                            const spot = guest ? guest.mapFromItem(null, x, y) : Qt.point(0, 0);
+                            return guest && guest.beginStretch(spot.x, spot.y) ? "stretch" : "spread";
+                        }
+
+                        function begin(guest: Item, from: real, kind: string): void {
+                            mode = kind;
+                            origin = from;
+                            reached = 0;
+                            if (kind === "scroll") {
+                                scroller.grab();
+                            } else if (kind === "stretch") {
+                                root.controller.beginPull();
+                            } else if (kind === "spread") {
+                                root.controller.beginSpread();
+                            } else {
+                                root.controller.beginDrag();
+                            }
+                            if (guest) {
+                                guest.held = true;
+                            }
+                        }
+
+                        function moveTo(moved: real): void {
+                            const guest = notificationSlot.guest;
+                            if (mode === "scroll") {
+                                const step = moved - reached;
+                                reached = moved;
+                                if (step !== 0) {
+                                    scroller.dragBy(step);
+                                }
+                            } else if (mode === "shade") {
                                 root.controller.dragTo(-moved);
                             } else if (mode === "spread") {
                                 root.controller.spreadTo(moved);
@@ -873,26 +985,67 @@ Item {
                             }
                         }
 
-                        function begin(guest: Item, down: bool): void {
-                            const spot = guest ? guest.mapFromItem(null, point.scenePressPosition.x, point.scenePressPosition.y) : Qt.point(0, 0);
-                            if (down && guest && guest.beginStretch(spot.x, spot.y)) {
-                                mode = "stretch";
-                                root.controller.beginPull();
-                            } else if (down && (!guest || guest.atStart)) {
-                                mode = "spread";
-                                root.controller.beginSpread();
-                            } else if (!down && (!guest || guest.atEnd)) {
-                                mode = "shade";
-                                root.controller.beginDrag();
-                            } else {
+                        function finish(speed: var): void {
+                            const guest = notificationSlot.guest;
+                            if (mode === "scroll") {
+                                scroller.release(speed);
+                            } else if (mode === "shade") {
+                                root.controller.endDrag(speed);
+                            } else if (mode === "spread") {
+                                root.controller.endSpread(speed);
+                            } else if (mode === "stretch" && (!guest || guest.endStretch(speed ?? 0))) {
+                                root.controller.endPull(speed);
+                            }
+                            mode = "";
+                            if (guest) {
+                                guest.held = false;
+                            }
+                        }
+
+                        function padBy(x: real, y: real, downwards: real): void {
+                            if (active || dialog.visible) {
                                 return;
                             }
-                            origin = point.scenePressPosition.y + (down ? slop : -slop);
-                            if (guest) {
-                                guest.held = true;
+                            if (!pad) {
+                                pad = true;
+                                padX = x;
+                                padY = y;
+                                padMoved = 0;
+                                padTrace = [];
+                                decided = false;
+                                scroller.halt();
+                            }
+                            padMoved += downwards;
+                            const now = Date.now();
+                            padTrace.push({ t: now, v: padMoved });
+                            while (padTrace.length > 2 && now - padTrace[0].t > 100) {
+                                padTrace.shift();
+                            }
+                            if (!decided && Math.abs(padMoved) >= slop) {
+                                decided = true;
+                                const down = padMoved > 0;
+                                begin(notificationSlot.guest, down ? slop : -slop, choose(notificationSlot.guest, padX, padY, down));
+                            }
+                            if (decided) {
+                                moveTo(padMoved - origin);
+                            }
+                        }
+
+                        function settlePad(): void {
+                            if (!pad) {
+                                return;
+                            }
+                            pad = false;
+                            const first = padTrace[0];
+                            const last = padTrace[padTrace.length - 1];
+                            const span = last && first ? (last.t - first.t) / 1000 : 0;
+                            if (mode !== "") {
+                                finish(span > 0 ? (last.v - first.v) / span : 0);
                             }
                         }
                     }
+
+                    NotchHandler {}
 
                     DragHandler {
                         target: null

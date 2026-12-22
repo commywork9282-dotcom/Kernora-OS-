@@ -23,15 +23,6 @@ Item {
     signal back()
 
     visible: opacity > 0
-    opacity: active ? 1 : 0
-
-    Behavior on opacity {
-        NumberAnimation {
-            duration: Math.round(M3.durationMedium2 * M3.motionScale)
-            easing.type: Easing.Bezier
-            easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
-        }
-    }
 
     onActiveChanged: {
         confirmReset = false;

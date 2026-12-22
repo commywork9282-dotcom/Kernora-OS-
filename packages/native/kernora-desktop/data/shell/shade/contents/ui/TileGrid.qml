@@ -37,9 +37,27 @@ Item {
     property real placedAt: 0
     readonly property bool canUndo: history.length > 0
 
+    readonly property real boxHeight: flow.implicitHeight + inset * 2 + gap
+    readonly property real boxStart: tileHeight + inset * 2 + gap
+
     signal resetRequested()
     signal scrollToTopRequested()
 
+    onBoxHeightChanged: {
+        if (editing && !idle) {
+            boxSpring.animateTo(boxHeight);
+        } else {
+            boxSpring.jumpTo(boxHeight);
+        }
+    }
+    onIdleChanged: {
+        if (!idle && editing) {
+            boxSpring.jumpTo(Math.min(boxHeight, boxStart));
+            boxSpring.animateTo(boxHeight, 0);
+            firstRows.jumpTo(0);
+            firstRows.animateTo(1, 0);
+        }
+    }
     onEditingChanged: {
         if (!editing) {
             history = [];
@@ -379,16 +397,11 @@ Item {
         visible: grid.editing
         y: grid.editTop
         width: parent.width
-        height: flow.implicitHeight + grid.inset * 2 + grid.gap
+        height: boxSpring.value
         radius: 28
         color: M3.withAlpha(M3.primary, 0.15)
         border.width: 2
         border.color: M3.primary
-
-        Behavior on height {
-            enabled: grid.editing && M3.motionScale > 0
-            NumberAnimation { duration: M3.durationMedium4; easing.type: Easing.Bezier; easing.bezierCurve: M3.easingEmphasizedDecelerate }
-        }
 
         MouseArea {
             anchors.fill: parent
@@ -423,6 +436,7 @@ Item {
 
             width: lifted && outside ? -grid.gap : spanWidth
             height: lifted && outside ? 0 : grid.tileHeight
+            opacity: grid.editing && y < grid.boxStart - grid.inset ? firstRows.value : 1
 
             readonly property real bounce: bounceSpring.value
             readonly property Item before: grid.neighbour(slot, -1)
@@ -733,25 +747,44 @@ Item {
         onTriggered: grid.placeGhost()
     }
 
-    Flow {
-        id: flow
-        x: grid.editing ? grid.inset : 0
-        y: grid.editing ? grid.editTop + grid.inset : 0
-        width: parent.width - x * 2
-        spacing: grid.gap
+    MSpring {
+        id: boxSpring
+        dampingRatio: 1
+        response: 2 * Math.PI / Math.sqrt(1500)
+    }
 
-        move: Transition {
-            NumberAnimation {
-                properties: "x,y"
-                duration: Math.max(1, Math.round(450 * M3.motionScale))
-                easing.type: Easing.OutBack
-                easing.overshoot: 0.8
+    MSpring {
+        id: firstRows
+        value: 1
+        dampingRatio: 1
+        response: 2 * Math.PI / Math.sqrt(400)
+    }
+
+    Item {
+        width: grid.width
+        height: clip ? currentBox.y + currentBox.height - 2 : grid.height
+        clip: grid.editing && currentBox.height < grid.boxHeight - 0.5
+
+        Flow {
+            id: flow
+            x: grid.editing ? grid.inset : 0
+            y: grid.editing ? grid.editTop + grid.inset : 0
+            width: parent.width - x * 2
+            spacing: grid.gap
+
+            move: Transition {
+                NumberAnimation {
+                    properties: "x,y"
+                    duration: Math.max(1, Math.round(450 * M3.motionScale))
+                    easing.type: Easing.OutBack
+                    easing.overshoot: 0.8
+                }
             }
-        }
 
-        Repeater {
-            id: tileRepeater
-            model: visual
+            Repeater {
+                id: tileRepeater
+                model: visual
+            }
         }
     }
 
