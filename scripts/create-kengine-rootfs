@@ -40,8 +40,8 @@ install -m 0644 "$archive_keyring" "$temporary_root/keyring.gpg"
   --aptopt='Acquire::Languages "none"' \
   --customize-hook='rm -f "$1/etc/hostname" "$1/etc/resolv.conf"' \
   "$BASE_CODENAME" \
-  "$temporary_root/root.tar" \
+  "$temporary_root/root.tar.xz" \
   "deb $DEBIAN_SNAPSHOT/$SNAPSHOT_TIMESTAMP $BASE_CODENAME main"
 
-mv -- "$temporary_root/root.tar" "$output"
+mv -- "$temporary_root/root.tar.xz" "$output"
 printf 'created %s\n' "$output"
