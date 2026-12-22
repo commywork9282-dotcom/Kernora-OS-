@@ -299,6 +299,9 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "failed"});
     }
+    void bounds(float, float) override
+    {
+    }
     void placed(float x, float y) override
     {
         note({.what = "placed", .x = x, .y = y});
@@ -471,14 +474,14 @@ CASE("a client is greeted, told about the screen and answered")
     CHECK(trusted.last("welcome").b == 5);
 
     CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, pair) == 0);
-    kdp::connection::open_connection(trusted.channel, home, kdp::UniqueFd(pair[0]), 1);
+    kdp::connection::open_connection(trusted.channel, home, kdp::UniqueFd(pair[0]), 1, 0);
     trusted.talk();
     Peer second(world, kdp::UniqueFd(pair[1]));
     kdp::connection::hello(second.channel, home, 1, "opened by the shell");
     second.talk();
     CHECK(trusted.open && second.last("welcome").b == 1);
     CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, pair) == 0);
-    kdp::connection::open_connection(second.channel, home, kdp::UniqueFd(pair[0]), 4);
+    kdp::connection::open_connection(second.channel, home, kdp::UniqueFd(pair[0]), 4, 0);
     second.talk();
     CHECK(second.last("error").a == 6);
     const kdp::UniqueFd unused(pair[1]);
@@ -883,7 +886,14 @@ CASE("a mistake ends only the client that made it")
              const kdp::UniqueFd other(ends[1]);
              kdp::connection::create_shm_buffer(p.channel, home, 50, kdp::UniqueFd(ends[0]), 0, 4, 4, 16, argb);
          }},
-        {"a panel without the role", 6, [](Peer &p) { p.window(p.layer(), 17); }},
+        {"a panel without the role", 6, [](Peer &p) { p.window(p.layer(), 16); }},
+        {"a level without the role", 6, [](Peer &p) { kdp::window::set_level(p.channel, p.window(p.layer()), 9); }},
+        {"a place without the role", 6, [](Peer &p) { kdp::window::set_place(p.channel, p.window(p.layer()), 9, 9); }},
+        {"the keys without the role", 6, [](Peer &p) { kdp::window::set_keys(p.channel, p.window(p.layer()), 0); }},
+        {"hints without the role", 6, [](Peer &p) { kdp::window::set_hints(p.channel, p.window(p.layer()), 1); }},
+        {"a dock without the role", 6, [](Peer &p) { kdp::window::set_dock(p.channel, p.window(p.layer()), 0, 15, 0, 0, 0, 0, 0, 0, 0); }},
+        {"the desk without the role", 6, [](Peer &p) { kdp::connection::get_desk(p.channel, home, 77); }},
+        {"the clipboard without the role", 6, [](Peer &p) { kdp::seat::watch_selection(p.channel, p.seat(), 1); }},
         {"an unknown window", 5, [](Peer &p) { p.window(p.layer(), 3); }},
         {"two windows in one layer", 5, [](Peer &p) {
              const uint32_t layer = p.layer();
@@ -924,7 +934,7 @@ CASE("a mistake ends only the client that made it")
              int pair[2];
              CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
              const kdp::UniqueFd rest(pair[1]);
-             kdp::connection::open_connection(p.channel, home, kdp::UniqueFd(pair[0]), 0);
+             kdp::connection::open_connection(p.channel, home, kdp::UniqueFd(pair[0]), 0, 0);
          }},
         {"two seats", 8, [](Peer &p) {
              p.seat();

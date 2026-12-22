@@ -3,6 +3,8 @@
 #include "bridge.h"
 
 #include "image.h"
+#include "layer.h"
+#include "manner.h"
 #include "seat.h"
 #include "selection.h"
 #include "shell.h"
@@ -15,6 +17,7 @@ namespace bridge
 {
 namespace
 {
+constexpr uint32_t shellRole = 1;
 constexpr uint32_t bridgeRole = 2;
 constexpr size_t largestQueue = size_t{4} << 20;
 constexpr std::chrono::seconds patience{5};
@@ -61,6 +64,10 @@ bool Bridge::start(const std::string &display)
     Seat::announce(m_wayland);
     Selection::announce(m_wayland);
     Shell::announce(m_wayland);
+    if (m_roles & shellRole) {
+        LayerSurface::announce(m_wayland);
+        Manner::announce(m_wayland);
+    }
     if (m_dmabuf) {
         m_dmabuf->announce(m_wayland);
     }
@@ -126,9 +133,11 @@ const Dmabuf *Bridge::dmabuf() const
     return m_dmabuf.get();
 }
 
-void Bridge::introduce(kdp::UniqueFd socket)
+void Bridge::introduce(kdp::UniqueFd socket, wl_client *client)
 {
-    kdp::connection::open_connection(m_engine->channel(), Client::home, std::move(socket), 0);
+    pid_t process = 0;
+    wl_client_get_credentials(client, &process, nullptr, nullptr);
+    kdp::connection::open_connection(m_engine->channel(), Client::home, std::move(socket), m_roles & shellRole, static_cast<uint32_t>(process));
 }
 
 void Bridge::arrived(Client &client)

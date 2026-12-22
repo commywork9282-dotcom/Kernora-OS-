@@ -21,6 +21,7 @@ enum class RoleKind {
     Toplevel,
     Popup,
     DragIcon,
+    Layer,
 };
 
 class Role
@@ -32,6 +33,10 @@ public:
     virtual bool waits() const = 0;
     virtual bool hidden() const = 0;
     virtual void surfaceGone() = 0;
+    virtual uint32_t window() const
+    {
+        return 0;
+    }
 };
 
 struct Part {
@@ -144,6 +149,7 @@ public:
     bool visible() const;
     bool hidden() const;
     Box bounds() const;
+    Extent size() const;
     void setOrigin(int64_t x, int64_t y);
     int64_t originX() const;
     int64_t originY() const;
@@ -157,6 +163,7 @@ public:
 
     Link<class Viewport> viewport;
     Link<class Fraction> fraction;
+    Link<class Manner> manner;
 
 private:
     bool applyState(std::vector<Link<FrameAnswer>> &answers);

@@ -30,6 +30,7 @@ constexpr size_t mostSources = 64;
 constexpr size_t mostTypes = 256;
 constexpr size_t longestType = 255;
 constexpr size_t mostTypeBytes = 32768;
+constexpr uint32_t shellRole = 1;
 constexpr uint32_t bridgeRole = 2;
 constexpr float farthest = 1 << 20;
 constexpr size_t mostChanges = 16384;
@@ -48,12 +49,6 @@ enum ErrorCode : uint32_t {
     NotAllowed = 6,
     TooMuch = 7,
     WrongOrder = 8,
-};
-
-enum WindowKind : uint32_t {
-    NormalWindow = 1,
-    PopupWindow = 2,
-    FirstShellKind = 16,
 };
 
 Nanoseconds fromMicroseconds(uint32_t value)
@@ -438,9 +433,10 @@ private:
 struct Client::WindowObject final : Object, kdp::WindowRequests {
     static constexpr Kind own = Kind::Window;
 
-    WindowObject(Client &made, uint32_t number, uint32_t root)
+    WindowObject(Client &made, uint32_t number, uint32_t root, WindowKind wanted)
         : Object(made, number, own)
         , layer(root)
+        , kind(wanted)
     {
     }
     ~WindowObject() override
@@ -553,8 +549,80 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
         }
         client.m_desktop.beginResize(window, serial, edges);
     }
+    bool shell()
+    {
+        return client.allowed(shellRole, id);
+    }
+    void set_dock(uint32_t output, uint32_t edges, float width, float height, float left, float top, float right, float bottom, float reserve) override
+    {
+        if (!shell()) {
+            return;
+        }
+        for (const float side : {width, height}) {
+            if (!between(side, 0, farthest)) {
+                client.fail(id, BadValue, "bad size");
+                return;
+            }
+        }
+        for (const float margin : {left, top, right, bottom, reserve}) {
+            if (!between(margin, -farthest, farthest)) {
+                client.fail(id, BadValue, "bad margin");
+                return;
+            }
+        }
+        if (kind != WindowKind::Docked || edges > allEdges) {
+            client.fail(id, BadValue, "bad dock");
+            return;
+        }
+        client.m_desktop.setDock(window, {output, edges, {width, height}, {left, top, right, bottom}, reserve});
+    }
+    void set_level(uint32_t level) override
+    {
+        if (!shell()) {
+            return;
+        }
+        if (level > OverlayLevel || kind == WindowKind::Popup) {
+            client.fail(id, BadValue, "bad level");
+            return;
+        }
+        client.m_desktop.setLevel(window, level);
+    }
+    void set_place(float x, float y) override
+    {
+        if (!shell()) {
+            return;
+        }
+        if (!between(x, -farthest, farthest) || !between(y, -farthest, farthest)) {
+            client.fail(id, BadValue, "bad position");
+            return;
+        }
+        client.m_desktop.setPlace(window, {x, y});
+    }
+    void set_keys(uint32_t mode) override
+    {
+        if (!shell()) {
+            return;
+        }
+        if (mode > static_cast<uint32_t>(Keys::Always)) {
+            client.fail(id, BadValue, "bad mode");
+            return;
+        }
+        client.m_desktop.setKeys(window, static_cast<Keys>(mode));
+    }
+    void set_hints(uint32_t hints) override
+    {
+        if (!shell()) {
+            return;
+        }
+        if (hints & ~allHints) {
+            client.fail(id, BadValue, "bad hints");
+            return;
+        }
+        client.m_desktop.setHints(window, hints);
+    }
 
     uint32_t layer;
+    WindowKind kind;
     WindowId window = 0;
 };
 
@@ -595,6 +663,96 @@ struct Client::SeatObject final : Object, kdp::SeatRequests {
             return;
         }
         client.m_clipboard.receive(static_cast<Clipboard::Kind>(kind), number, type, std::move(to));
+    }
+    void set_cursor_shape(uint32_t, uint32_t) override
+    {
+    }
+    void watch_selection(uint32_t on) override
+    {
+        if (client.allowed(shellRole, id)) {
+            client.m_watchesSelection = on != 0;
+        }
+    }
+};
+
+struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
+    static constexpr Kind own = Kind::Desk;
+
+    DeskObject(Client &made, uint32_t number)
+        : Object(made, number, own)
+    {
+    }
+    ~DeskObject() override
+    {
+        client.m_desktop.unwatch(*this);
+    }
+    bool take(kdp::Reader &message) override
+    {
+        return kdp::dispatch(static_cast<kdp::DeskRequests &>(*this), message);
+    }
+
+    void destroy() override
+    {
+        client.remove(id);
+    }
+    void activate(uint32_t window) override
+    {
+        client.m_desktop.activate(window);
+    }
+    void close(uint32_t window) override
+    {
+        client.m_desktop.askToClose(window);
+    }
+    void set_state(uint32_t window, uint32_t state, uint32_t on) override
+    {
+        if (state != Maximised && state != FullScreen && state != Minimised) {
+            client.fail(id, BadValue, "bad state");
+            return;
+        }
+        client.m_desktop.setState(window, state, on != 0);
+    }
+    void show_desktop(uint32_t on) override
+    {
+        client.m_desktop.showDesktop(on != 0);
+    }
+
+    void windowChanged(WindowId window, const WindowInfo *before, const WindowInfo &now) override
+    {
+        kdp::Channel &channel = client.m_channel;
+        if (!before || before->level != now.level || before->hints != now.hints) {
+            kdp::desk_event::opened(channel, id, window, now.process, now.level, now.hints);
+        }
+        if (!before || before->title != now.title) {
+            kdp::desk_event::title(channel, id, window, now.title);
+        }
+        if (!before || before->app != now.app) {
+            kdp::desk_event::app(channel, id, window, now.app);
+        }
+        if (!before || before->parent != now.parent) {
+            kdp::desk_event::parent(channel, id, window, now.parent);
+        }
+        if (!before || before->states != now.states) {
+            kdp::desk_event::states(channel, id, window, now.states);
+        }
+        if (!before || before->place != now.place) {
+            kdp::desk_event::place(channel, id, window, now.place.x, now.place.y, now.place.width, now.place.height);
+        }
+        client.send();
+    }
+    void windowClosed(WindowId window) override
+    {
+        kdp::desk_event::closed(client.m_channel, id, window);
+        client.send();
+    }
+    void stackChanged(const std::vector<WindowId> &stack) override
+    {
+        kdp::desk_event::stack(client.m_channel, id, std::as_bytes(std::span(stack)));
+        client.send();
+    }
+    void desktopShown(bool on) override
+    {
+        kdp::desk_event::desktop_shown(client.m_channel, id, on ? 1 : 0);
+        client.send();
     }
 };
 
@@ -727,11 +885,12 @@ size_t Client::count(Kind kind) const
     return at == m_counts.end() ? 0 : at->second;
 }
 
-Client::Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, Loop &loop, Desktop &desktop, Clipboard &clipboard, const SeatInfo &seat,
-               const DmaBufFeedback *dmabuf, std::function<bool(kdp::UniqueFd, uint32_t)> adopt)
+Client::Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, uint32_t process, Loop &loop, Desktop &desktop, Clipboard &clipboard,
+               const SeatInfo &seat, const DmaBufFeedback *dmabuf, std::function<bool(kdp::UniqueFd, uint32_t, uint32_t)> adopt)
     : m_number(number)
     , m_channel(std::move(socket))
     , m_roles(roles)
+    , m_process(process)
     , m_loop(loop)
     , m_desktop(desktop)
     , m_clipboard(clipboard)
@@ -991,11 +1150,11 @@ void Client::create_window(uint32_t id, uint32_t layer, uint32_t kind)
         fail(layer, BadValue, "the layer is in use");
         return;
     }
-    if (kind >= FirstShellKind) {
-        fail(id, NotAllowed, "this window needs the role shell");
+    const auto wanted = static_cast<WindowKind>(kind);
+    if (wanted == WindowKind::Docked && !allowed(shellRole, id)) {
         return;
     }
-    if (kind != NormalWindow && kind != PopupWindow) {
+    if (wanted != WindowKind::Normal && wanted != WindowKind::Popup && wanted != WindowKind::Docked) {
         fail(id, BadValue, "bad kind of window");
         return;
     }
@@ -1003,9 +1162,9 @@ void Client::create_window(uint32_t id, uint32_t layer, uint32_t kind)
         fail(id, TooMuch, "too many windows");
         return;
     }
-    if (WindowObject *window = make<WindowObject>(id, layer)) {
+    if (WindowObject *window = make<WindowObject>(id, layer, wanted)) {
         root->window = id;
-        window->window = m_desktop.open(*this, id, global(layer), kind == PopupWindow);
+        window->window = m_desktop.open(*this, id, global(layer), wanted);
     }
 }
 
@@ -1036,7 +1195,7 @@ void Client::create_source(uint32_t id)
     make<SourceObject>(id);
 }
 
-void Client::open_connection(kdp::UniqueFd socket, uint32_t roles)
+void Client::open_connection(kdp::UniqueFd socket, uint32_t roles, uint32_t process)
 {
     if (!m_roles || roles & ~m_roles) {
         fail(connectionId, NotAllowed, "this connection cannot give these roles");
@@ -1051,7 +1210,30 @@ void Client::open_connection(kdp::UniqueFd socket, uint32_t roles)
         fail(connectionId, BadValue, "this is not a socket for a connection");
         return;
     }
-    m_adopt(std::move(socket), roles);
+    m_adopt(std::move(socket), roles, process);
+}
+
+void Client::get_desk(uint32_t id)
+{
+    if (!allowed(shellRole, id)) {
+        return;
+    }
+    if (count(Kind::Desk) > 0) {
+        fail(id, TooMuch, "one desk is enough");
+        return;
+    }
+    if (DeskObject *desk = make<DeskObject>(id)) {
+        m_desktop.watch(*desk);
+    }
+}
+
+bool Client::allowed(uint32_t role, uint32_t object)
+{
+    if (m_roles & role) {
+        return true;
+    }
+    fail(object, NotAllowed, "this needs a role that the connection does not have");
+    return false;
 }
 
 void Client::selectionWanted(uint32_t source, std::string_view type, kdp::UniqueFd to)
@@ -1232,6 +1414,17 @@ void Client::close(uint32_t window)
 {
     kdp::window_event::close(m_channel, window);
     send();
+}
+
+void Client::bounds(uint32_t window, Size room)
+{
+    kdp::window_event::bounds(m_channel, window, room.width, room.height);
+    send();
+}
+
+uint32_t Client::process() const
+{
+    return m_process;
 }
 
 void Client::placed(uint32_t window, Point at)

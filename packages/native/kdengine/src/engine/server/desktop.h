@@ -3,6 +3,7 @@
 #pragma once
 
 #include "../scene.h"
+#include "dock.h"
 #include "popup.h"
 
 #include <cstdint>
@@ -22,7 +23,40 @@ enum WindowState : uint32_t {
     FullScreen = 4,
     Resizing = 8,
     Minimised = 16,
+    Resizable = 32,
 };
+
+enum class WindowKind : uint32_t {
+    Normal = 1,
+    Popup = 2,
+    Docked = 16,
+};
+
+enum Level : uint32_t {
+    DesktopLevel,
+    BelowLevel,
+    NormalLevel,
+    AboveLevel,
+    NotificationLevel,
+    ActiveLevel,
+    PopupLevel,
+    CriticalLevel,
+    OnScreenLevel,
+    OverlayLevel,
+};
+
+enum class Keys : uint32_t {
+    Never,
+    OnClick,
+    Always,
+};
+
+enum WindowHint : uint32_t {
+    NotInTaskBar = 1,
+    NotInSwitcher = 2,
+    UnderPointer = 4,
+};
+inline constexpr uint32_t allHints = 7;
 
 struct Modifiers {
     uint32_t depressed = 0;
@@ -46,6 +80,8 @@ public:
     virtual void configure(uint32_t window, uint32_t serial, Size size, uint32_t states, float scale) = 0;
     virtual void close(uint32_t window) = 0;
     virtual void placed(uint32_t window, Point at) = 0;
+    virtual void bounds(uint32_t window, Size room) = 0;
+    virtual uint32_t process() const = 0;
     virtual void pointerEnter(uint32_t serial, LayerId layer, Point at) = 0;
     virtual void pointerLeave(uint32_t serial, LayerId layer) = 0;
     virtual void pointerMotion(Nanoseconds time, Point at) = 0;
@@ -63,6 +99,27 @@ public:
 
 using WindowId = uint32_t;
 
+struct WindowInfo {
+    uint32_t process = 0;
+    uint32_t level = NormalLevel;
+    uint32_t hints = 0;
+    std::string title;
+    std::string app;
+    WindowId parent = 0;
+    uint32_t states = 0;
+    Rect place;
+};
+
+class DeskWatcher
+{
+public:
+    virtual ~DeskWatcher() = default;
+    virtual void windowChanged(WindowId window, const WindowInfo *before, const WindowInfo &now) = 0;
+    virtual void windowClosed(WindowId window) = 0;
+    virtual void stackChanged(const std::vector<WindowId> &stack) = 0;
+    virtual void desktopShown(bool on) = 0;
+};
+
 class Desktop
 {
 public:
@@ -79,7 +136,7 @@ public:
     void removeScreen(uint32_t name);
     const std::map<uint32_t, Screen> &screens() const;
 
-    WindowId open(WindowOwner &owner, uint32_t object, LayerId root, bool popup);
+    WindowId open(WindowOwner &owner, uint32_t object, LayerId root, WindowKind kind);
     void closeWindow(WindowId window);
     void ownerGone(WindowOwner &owner);
     void greet(WindowOwner &owner);
@@ -89,11 +146,22 @@ public:
     void setParent(WindowId window, WindowId parent);
     void setLimits(WindowId window, Size least, Size most);
     bool setPopup(WindowId window, WindowId parent, const Placement &placement, bool grab);
+    void setDock(WindowId window, const Dock &dock);
+    void setLevel(WindowId window, uint32_t level);
+    void setPlace(WindowId window, Point at);
+    void setKeys(WindowId window, Keys keys);
+    void setHints(WindowId window, uint32_t hints);
     bool acknowledge(WindowId window, uint32_t serial);
     void committed(WindowOwner &owner);
     void setState(WindowId window, uint32_t state, bool on);
     bool beginMove(WindowId window, uint32_t serial);
     bool beginResize(WindowId window, uint32_t serial, uint32_t edges);
+    void activate(WindowId window);
+    void askToClose(WindowId window);
+    void showDesktop(bool on);
+    void watch(DeskWatcher &watcher);
+    void unwatch(DeskWatcher &watcher);
+    void publish();
     bool setCursor(const WindowOwner &owner, uint32_t serial, std::optional<LayerId> layer, Point hot);
 
     void pointerMoved(Nanoseconds time, float dx, float dy);
@@ -111,6 +179,7 @@ public:
     WindowId focused() const;
     const WindowOwner *focusedOwner() const;
     std::optional<Rect> place(WindowId window) const;
+    Rect room(uint32_t screen) const;
 
 private:
     struct Window;
@@ -136,6 +205,16 @@ private:
     WindowOwner *ownerOf(WindowId window) const;
     WindowId baseOf(WindowId window) const;
     bool within(WindowId window, WindowId above) const;
+    bool belongs(WindowId window, WindowId above) const;
+    const Screen *homeOf(const Window &window) const;
+    const Screen *dockScreen(const Dock &dock) const;
+    uint32_t levelOf(const Window &window) const;
+    bool coversDocks(const Window &window) const;
+    bool takesKeys(const Window &window, Keys least) const;
+    Point firstPlace(const Window &window) const;
+    WindowInfo infoOf(const Window &window) const;
+    void arrangeDocks();
+    void arrangeStack();
     Rect roomFor(const Window &parent) const;
     void put(Window &popup, Size size);
     void show(Window &window);
@@ -164,6 +243,14 @@ private:
     std::map<uint32_t, Screen> m_screens;
     std::map<WindowId, std::unique_ptr<Window>> m_windows;
     std::vector<WindowId> m_stack;
+    std::vector<WindowId> m_order;
+    std::vector<WindowId> m_used;
+    std::map<uint32_t, Rect> m_rooms;
+    bool m_desktopShown = false;
+    std::vector<DeskWatcher *> m_watchers;
+    std::map<WindowId, WindowInfo> m_published;
+    std::vector<WindowId> m_publishedStack;
+    bool m_publishedDesktop = false;
     std::map<LayerId, WindowId> m_roots;
     WindowId m_lastWindow = 0;
     uint32_t m_lastSerial = 0;

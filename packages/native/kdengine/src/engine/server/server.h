@@ -24,7 +24,7 @@ public:
     void offerDmabufs(const DmaBufImporter &importer);
     bool listen(const std::string &directory);
     const std::string &display() const;
-    bool adopt(kdp::UniqueFd socket, uint32_t roles);
+    bool adopt(kdp::UniqueFd socket, uint32_t roles, uint32_t process = 0);
     size_t clients() const;
 
     void showOutput(const Screen &screen);

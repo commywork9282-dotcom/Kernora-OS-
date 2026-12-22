@@ -21,11 +21,14 @@ namespace
 constexpr int mostDisplays = 32;
 constexpr size_t mostClients = 512;
 
-bool sameUser(int socket)
+std::optional<uint32_t> ownProcess(int socket)
 {
     ucred peer{};
     socklen_t length = sizeof(peer);
-    return getsockopt(socket, SOL_SOCKET, SO_PEERCRED, &peer, &length) == 0 && peer.uid == geteuid();
+    if (getsockopt(socket, SOL_SOCKET, SO_PEERCRED, &peer, &length) < 0 || peer.uid != geteuid()) {
+        return std::nullopt;
+    }
+    return static_cast<uint32_t>(peer.pid);
 }
 }
 
@@ -119,22 +122,22 @@ void Server::welcomeAll()
         if (!socket) {
             return;
         }
-        if (sameUser(socket.get())) {
-            adopt(std::move(socket), 0);
+        if (const std::optional<uint32_t> process = ownProcess(socket.get())) {
+            adopt(std::move(socket), 0, *process);
         }
     }
 }
 
-bool Server::adopt(kdp::UniqueFd socket, uint32_t roles)
+bool Server::adopt(kdp::UniqueFd socket, uint32_t roles, uint32_t process)
 {
     if (m_clients.size() >= mostClients) {
         return false;
     }
     const uint32_t number = ++m_lastClient;
     const DmaBufFeedback *dmabuf = m_dmabuf && m_dmabuf->table ? &*m_dmabuf : nullptr;
-    auto client = std::make_unique<Client>(number, std::move(socket), roles, m_loop, m_desktop, m_clipboard, m_seat, dmabuf,
-                                           [this](kdp::UniqueFd given, uint32_t given_roles) {
-                                               return adopt(std::move(given), given_roles);
+    auto client = std::make_unique<Client>(number, std::move(socket), roles, process, m_loop, m_desktop, m_clipboard, m_seat, dmabuf,
+                                           [this](kdp::UniqueFd given, uint32_t given_roles, uint32_t user) {
+                                               return adopt(std::move(given), given_roles, user);
                                            });
     if (!client->start([this] {
             planSweep();

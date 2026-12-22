@@ -6,6 +6,9 @@ pkg_get_variable(WAYLAND_SCANNER wayland-scanner wayland_scanner)
 pkg_get_variable(WAYLAND_PROTOCOLS wayland-protocols pkgdatadir)
 pkg_check_modules(DRM REQUIRED IMPORTED_TARGET libdrm)
 
+find_path(PLASMA_PROTOCOLS plasma-shell.xml PATHS /usr/share/plasma-wayland-protocols REQUIRED)
+set(OWN_PROTOCOLS ${PROJECT_SOURCE_DIR}/protocol/wayland)
+
 set(protocols
   stable/linux-dmabuf/linux-dmabuf-v1
   stable/presentation-time/presentation-time
@@ -16,10 +19,15 @@ set(protocols
   unstable/xdg-decoration/xdg-decoration-unstable-v1
   unstable/xdg-output/xdg-output-unstable-v1
 )
+list(TRANSFORM protocols PREPEND ${WAYLAND_PROTOCOLS}/)
+list(APPEND protocols
+  ${OWN_PROTOCOLS}/wlr-layer-shell-unstable-v1
+  ${PLASMA_PROTOCOLS}/plasma-shell
+)
 set(generated)
 foreach(protocol ${protocols})
   get_filename_component(name ${protocol} NAME)
-  set(source "${WAYLAND_PROTOCOLS}/${protocol}.xml")
+  set(source "${protocol}.xml")
   add_custom_command(
     OUTPUT ${name}-server.h ${name}-protocol.c
     COMMAND ${WAYLAND_SCANNER} server-header "${source}" ${name}-server.h
@@ -35,6 +43,8 @@ add_library(kdp_bridge STATIC
   connection.cpp
   dmabuf.cpp
   image.cpp
+  layer.cpp
+  manner.cpp
   region.cpp
   screens.cpp
   seat.cpp

@@ -210,6 +210,7 @@ void Engine::draw(uint32_t id)
     }
     head.aimed = std::max(m_newest, aim(head));
     m_newest = head.aimed;
+    m_desktop.publish();
     const Frame frame = m_desktop.scene().frame({head.screen.area, head.screen.scale}, head.aimed);
     head.dirty = frame.moving;
     auto sampled = m_renderer->draw(frame, framebuffer, head.output->width(), head.output->height(), m_options.background);

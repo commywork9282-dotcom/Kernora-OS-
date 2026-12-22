@@ -3,6 +3,7 @@
 #include "shell.h"
 
 #include "bridge.h"
+#include "manner.h"
 #include "text.h"
 
 #include <algorithm>
@@ -304,6 +305,10 @@ public:
         }
         m_asked = 0;
     }
+    void bounds(int32_t width, int32_t height)
+    {
+        m_room = {width, height};
+    }
     void configure(int32_t width, int32_t height, uint32_t states)
     {
         const int version = wl_resource_get_version(m_resource);
@@ -316,9 +321,7 @@ public:
             xdg_toplevel_send_wm_capabilities(m_resource, can.get());
         }
         if (version >= XDG_TOPLEVEL_CONFIGURE_BOUNDS_SINCE_VERSION) {
-            if (const Output *output = m_owner->client().bridge().screens().main()) {
-                xdg_toplevel_send_configure_bounds(m_resource, whole(output->screen().width), whole(output->screen().height));
-            }
+            xdg_toplevel_send_configure_bounds(m_resource, m_room.width, m_room.height);
         }
         States list;
         if (states & Focused) {
@@ -393,6 +396,7 @@ private:
     Extent m_most;
     std::pair<Extent, Extent> m_limits;
     uint32_t m_asked = 0;
+    Extent m_room;
     bool m_greeted = false;
 };
 
@@ -402,7 +406,7 @@ public:
     Popup(wl_resource *resource, ShellSurface &owner, ShellSurface *parent, const Wish &wish)
         : m_resource(resource)
         , m_owner(owner.link())
-        , m_parent(parent ? parent->link() : Link<ShellSurface>())
+        , m_parent(parent ? parent->surface() : Link<Surface>())
         , m_wish(wish)
     {
         owner.setPopup(this);
@@ -441,12 +445,16 @@ public:
 
     bool hasParent() const
     {
-        return m_parent && m_parent->window();
+        return parentWindow() != 0;
+    }
+    void setParent(Surface &parent)
+    {
+        m_parent = parent.link();
     }
     void place()
     {
         const Box &rect = *m_wish.rect;
-        kdp::window::set_popup(m_owner->client().channel(), m_owner->window(), m_parent ? m_parent->window() : 0, m_grab, static_cast<float>(rect.left),
+        kdp::window::set_popup(m_owner->client().channel(), m_owner->window(), parentWindow(), m_grab, static_cast<float>(rect.left),
                                static_cast<float>(rect.top), static_cast<float>(rect.width()), static_cast<float>(rect.height()), m_wish.anchor, m_wish.gravity,
                                static_cast<float>(m_wish.offsetX), static_cast<float>(m_wish.offsetY), m_wish.adjust, static_cast<float>(m_wish.width),
                                static_cast<float>(m_wish.height));
@@ -470,9 +478,14 @@ public:
     }
 
 private:
+    uint32_t parentWindow() const
+    {
+        return m_parent && m_parent->role() ? m_parent->role()->window() : 0;
+    }
+
     wl_resource *m_resource;
     Link<ShellSurface> m_owner;
-    Link<ShellSurface> m_parent;
+    Link<Surface> m_parent;
     Wish m_wish;
     bool m_grab = false;
     int32_t m_x = 0;
@@ -638,6 +651,13 @@ void Shell::get_xdg_surface(uint32_t id, wl_resource *target)
     make<ShellSurface>(wl_resource_get_client(m_resource), xdg_surface_interface, &surfaceCalls, wl_resource_get_version(m_resource), id, *this, surface);
 }
 
+void Shell::hangPopup(wl_resource *popup, Surface &parent)
+{
+    if (Popup *hung = from<Popup>(popup)) {
+        hung->setParent(parent);
+    }
+}
+
 void Shell::pong(uint32_t)
 {
 }
@@ -766,6 +786,9 @@ void ShellSurface::open()
     kdp::connection::create_window(m_client.channel(), Client::home, m_window, m_surface->node(), m_toplevel ? normalWindow : popupWindow);
     m_client.display().listen(m_window, static_cast<kdp::WindowEvents *>(this));
     if (m_toplevel) {
+        if (m_surface->manner) {
+            m_surface->manner->tell(m_window);
+        }
         m_toplevel->opened();
     } else {
         m_popup->place();
@@ -846,6 +869,11 @@ uint32_t ShellSurface::window() const
     return m_window;
 }
 
+Link<Surface> ShellSurface::surface() const
+{
+    return m_surface;
+}
+
 void ShellSurface::setToplevel(Toplevel *toplevel)
 {
     m_toplevel = toplevel;
@@ -899,6 +927,13 @@ void ShellSurface::close()
         m_toplevel->close();
     } else if (m_popup) {
         m_popup->close();
+    }
+}
+
+void ShellSurface::bounds(float width, float height)
+{
+    if (m_toplevel) {
+        m_toplevel->bounds(whole(width), whole(height));
     }
 }
 

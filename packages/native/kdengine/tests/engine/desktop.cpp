@@ -4,6 +4,7 @@
 #include "server/desktop.h"
 
 #include <algorithm>
+#include <map>
 #include <sstream>
 
 using namespace kdengine;
@@ -37,6 +38,15 @@ public:
     void placed(uint32_t window, Point at) override
     {
         told.push_back({.what = "placed", .target = window, .at = at});
+    }
+    void bounds(uint32_t window, Size size) override
+    {
+        CHECK(window != 0);
+        room = size;
+    }
+    uint32_t process() const override
+    {
+        return 77;
     }
     void pointerEnter(uint32_t serial, LayerId layer, Point at) override
     {
@@ -117,6 +127,7 @@ public:
     }
 
     std::vector<Told> told;
+    Size room;
 };
 
 struct Room {
@@ -146,7 +157,7 @@ struct Room {
     }
     WindowId window(Owner &owner, LayerId root, uint32_t object = 1)
     {
-        const WindowId id = desktop.open(owner, object, root, false);
+        const WindowId id = desktop.open(owner, object, root, WindowKind::Normal);
         obey(owner, id);
         return id;
     }
@@ -186,7 +197,7 @@ CASE("a window appears after its first answer and its first commit")
     Room room;
     Owner owner;
     const LayerId root = room.layer(0, 0, 400, 300);
-    const WindowId window = room.desktop.open(owner, 5, root, false);
+    const WindowId window = room.desktop.open(owner, 5, root, WindowKind::Normal);
     CHECK(owner.list() == "configure");
     CHECK(owner.told.front().size.width == 0 && owner.told.front().target == 5);
     room.desktop.committed(owner);
@@ -373,7 +384,7 @@ CASE("a click outside closes menus and does not go through")
     const WindowId behind = room.window(other, room.layer(0, 0, 900, 700), 9);
     const WindowId window = room.window(owner, room.layer(0, 0, 400, 400), 1);
     const LayerId menuLayer = room.layer(0, 0, 150, 200);
-    const WindowId menu = room.desktop.open(owner, 2, menuLayer, true);
+    const WindowId menu = room.desktop.open(owner, 2, menuLayer, WindowKind::Popup);
     room.desktop.committed(owner);
     CHECK(!room.desktop.place(menu));
     CHECK(room.desktop.setPopup(menu, window, {{30, 40, 0, 0}, 0, RightEdge | BottomEdge, {}, 0, {150, 200}}, true));
@@ -384,7 +395,7 @@ CASE("a click outside closes menus and does not go through")
     CHECK(room.desktop.focused() == menu);
     CHECK(owner.last("focus").target == 2);
     const LayerId deeperLayer = room.layer(0, 0, 100, 100);
-    const WindowId deeper = room.desktop.open(owner, 3, deeperLayer, true);
+    const WindowId deeper = room.desktop.open(owner, 3, deeperLayer, WindowKind::Popup);
     CHECK(!room.desktop.setPopup(deeper, deeper, {}, true));
     CHECK(room.desktop.setPopup(deeper, menu, {{150, 10, 0, 0}, 0, RightEdge | BottomEdge, {}, 0, {}}, true));
     room.obey(owner, deeper);
@@ -417,7 +428,7 @@ CASE("a menu near the edge of the screen turns to the other side")
     Room room;
     Owner owner;
     const WindowId window = room.window(owner, room.layer(0, 0, 1000, 800));
-    const WindowId menu = room.desktop.open(owner, 2, room.layer(0, 0, 200, 300), true);
+    const WindowId menu = room.desktop.open(owner, 2, room.layer(0, 0, 200, 300), WindowKind::Popup);
     const Placement below{{900, 700, 80, 30}, LeftEdge | BottomEdge, RightEdge | BottomEdge, {0, 4}, FlipY | SlideX, {200, 300}};
     CHECK(room.desktop.setPopup(menu, window, below, true));
     room.obey(owner, menu);
@@ -578,3 +589,200 @@ CASE("keys that are held are told to the next window and doubles are dropped")
 }
 
 CHECK_MAIN
+
+CASE("a panel keeps its edge free and maximised windows follow")
+{
+    Room room;
+    Owner shell;
+    Owner owner;
+    const LayerId wall = room.layer(0, 0, 1000, 800);
+    const WindowId background = room.desktop.open(shell, 1, wall, WindowKind::Docked);
+    CHECK(shell.list().empty());
+    room.desktop.setLevel(background, DesktopLevel);
+    room.desktop.setKeys(background, Keys::OnClick);
+    room.desktop.setDock(background, {.edges = allEdges, .reserve = -1});
+    CHECK(shell.last("configure").size.width == 1000 && shell.last("configure").size.height == 800);
+    room.obey(shell, background);
+
+    const WindowId window = room.window(owner, room.layer(0, 0, 400, 300));
+    room.desktop.setState(window, Maximised, true);
+    CHECK(owner.last("configure").size.height == 800);
+
+    const LayerId bar = room.layer(0, 0, 1000, 56);
+    const WindowId panel = room.desktop.open(shell, 2, bar, WindowKind::Docked);
+    room.desktop.setDock(panel, {.edges = LeftEdge | RightEdge | BottomEdge, .size = {0, 56}, .reserve = 56});
+    CHECK(shell.last("configure").size.width == 1000 && shell.last("configure").size.height == 56);
+    CHECK(room.desktop.room(1).height == 800);
+    room.obey(shell, panel);
+    CHECK(room.at(panel, 0, 744, 1000, 56));
+    CHECK(room.at(background, 0, 0, 1000, 800));
+    CHECK(room.desktop.room(1).height == 744);
+    CHECK(owner.last("configure").size.height == 744);
+    CHECK(owner.room.height == 744);
+    CHECK(room.desktop.focused() == window);
+
+    room.desktop.closeWindow(panel);
+    CHECK(room.desktop.room(1).height == 800);
+    CHECK(owner.last("configure").size.height == 800);
+}
+
+CASE("docked windows stand where their edges and margins say")
+{
+    const Rect room{100, 50, 1000, 800};
+    const Dock corner{.edges = TopEdge | RightEdge, .size = {412, 300}, .margins = {5, 10, 20, 30}};
+    CHECK(dockSize(corner, room).width == 412);
+    CHECK(dockPlace(corner, room, {412, 300}).x == 1100 - 20 - 412 && dockPlace(corner, room, {412, 300}).y == 60);
+    const Dock middle{.size = {200, 100}, .margins = {5, 10, 20, 30}};
+    CHECK(dockPlace(middle, room, {200, 100}).x == 500 && dockPlace(middle, room, {200, 100}).y == 400);
+    const Dock wide{.edges = LeftEdge | RightEdge | TopEdge, .size = {0, 40}, .margins = {5, 6, 15, 7}, .reserve = 40};
+    CHECK(dockSize(wide, room).width == 980);
+    CHECK(dockPlace(wide, room, dockSize(wide, room)).x == 105);
+    CHECK((roomBeside(wide, room) == Rect{100, 96, 1000, 754}));
+    CHECK((roomBeside({.edges = LeftEdge | TopEdge, .reserve = 40}, room) == room));
+    CHECK((roomBeside({.edges = RightEdge, .reserve = 5000}, room) == Rect{100, 50, 0, 800}));
+}
+
+CASE("the levels decide what is in front, and full screen covers the panel only with the focus")
+{
+    Room room;
+    Owner shell;
+    Owner owner;
+    const LayerId bar = room.layer(0, 0, 1000, 56);
+    const WindowId panel = room.desktop.open(shell, 2, bar, WindowKind::Docked);
+    room.desktop.setDock(panel, {.edges = LeftEdge | RightEdge | BottomEdge, .size = {0, 56}, .reserve = 56});
+    room.obey(shell, panel);
+    const LayerId big = room.layer(0, 0, 1000, 800);
+    const WindowId window = room.window(owner, big, 1);
+    const LayerId small = room.layer(0, 0, 200, 100);
+    const auto front = [&](float x, float y) {
+        room.point(x, y);
+        const Told &shellSaw = shell.last("enter");
+        const Told &ownerSaw = owner.last("enter");
+        return shellSaw.serial > ownerSaw.serial ? shellSaw.target : ownerSaw.target;
+    };
+    room.desktop.setState(window, FullScreen, true);
+    room.obey(owner, window);
+    CHECK(front(20, 780) == big);
+    CHECK(front(20, 20) == big);
+
+    const WindowId second = room.window(owner, small, 2);
+    CHECK(room.desktop.focused() == second);
+    room.point(20, 21);
+    CHECK(front(20, 780) == bar);
+    room.desktop.activate(window);
+    room.point(20, 21);
+    CHECK(front(20, 780) == big);
+}
+
+CASE("a window that never takes keys leaves the focus alone, and closing gives it to the window used before")
+{
+    Room room;
+    Owner owner;
+    Owner shell;
+    const WindowId first = room.window(owner, room.layer(0, 0, 300, 300), 1);
+    const WindowId second = room.window(owner, room.layer(0, 0, 300, 300), 2);
+    const WindowId third = room.window(owner, room.layer(0, 0, 300, 300), 3);
+    room.desktop.activate(first);
+    room.desktop.activate(third);
+    CHECK(room.desktop.focused() == third);
+
+    const LayerId tip = room.layer(0, 0, 100, 40);
+    const WindowId tooltip = room.desktop.open(shell, 9, tip, WindowKind::Normal);
+    room.desktop.setKeys(tooltip, Keys::Never);
+    room.desktop.setLevel(tooltip, PopupLevel);
+    room.desktop.setPlace(tooltip, {700, 600});
+    room.obey(shell, tooltip);
+    CHECK(room.at(tooltip, 700, 600, 100, 40));
+    CHECK(room.desktop.focused() == third);
+    room.point(710, 610);
+    room.press();
+    room.release();
+    CHECK(room.desktop.focused() == third);
+    CHECK(shell.count("press") == 1);
+
+    room.desktop.closeWindow(third);
+    CHECK(room.desktop.focused() == first);
+    room.desktop.closeWindow(first);
+    CHECK(room.desktop.focused() == second);
+}
+
+CASE("a dialog opens over its parent and stays in front of it")
+{
+    Room room;
+    Owner owner;
+    const LayerId below = room.layer(0, 0, 400, 300);
+    const WindowId window = room.window(owner, below, 1);
+    room.desktop.setPlace(window, {100, 100});
+    const LayerId above = room.layer(0, 0, 200, 100);
+    const WindowId dialog = room.desktop.open(owner, 2, above, WindowKind::Normal);
+    room.desktop.setParent(dialog, window);
+    room.obey(owner, dialog);
+    CHECK(room.at(dialog, 200, 200, 200, 100));
+    room.point(110, 110);
+    room.press();
+    room.release();
+    CHECK(room.desktop.focused() == window);
+    room.point(210, 210);
+    CHECK(owner.last("enter").target == above);
+}
+
+CASE("the desk hears of windows, their order and their end")
+{
+    class Watcher final : public DeskWatcher
+    {
+    public:
+        void windowChanged(WindowId window, const WindowInfo *before, const WindowInfo &now) override
+        {
+            opened += before ? 0 : 1;
+            known.insert_or_assign(window, now);
+        }
+        void windowClosed(WindowId window) override
+        {
+            known.erase(window);
+        }
+        void stackChanged(const std::vector<WindowId> &order) override
+        {
+            stack = order;
+        }
+        void desktopShown(bool on) override
+        {
+            desktop = on;
+        }
+        std::map<WindowId, WindowInfo> known;
+        std::vector<WindowId> stack;
+        int opened = 0;
+        bool desktop = false;
+    };
+    Room room;
+    Owner owner;
+    const WindowId first = room.window(owner, room.layer(0, 0, 300, 300), 1);
+    room.desktop.setTitle(first, "One");
+    Watcher watcher;
+    room.desktop.watch(watcher);
+    CHECK(watcher.known.size() == 1 && watcher.known[first].title == "One" && watcher.known[first].process == 77);
+    CHECK(watcher.known[first].states == (Focused | Resizable));
+    const WindowId second = room.desktop.open(owner, 2, room.layer(0, 0, 200, 200), WindowKind::Normal);
+    room.desktop.publish();
+    CHECK(watcher.opened == 1);
+    room.obey(owner, second);
+    room.desktop.setLimits(second, {200, 200}, {200, 200});
+    room.desktop.publish();
+    CHECK(watcher.opened == 2 && watcher.known[second].states == Focused);
+    CHECK((watcher.stack == std::vector<WindowId>{first, second}));
+    room.desktop.activate(first);
+    room.desktop.publish();
+    CHECK((watcher.stack == std::vector<WindowId>{second, first}));
+    room.desktop.setState(first, Minimised, true);
+    room.desktop.publish();
+    CHECK(watcher.known[first].states & Minimised);
+    CHECK((watcher.stack == std::vector<WindowId>{second}));
+    room.desktop.activate(first);
+    CHECK(room.desktop.focused() == first);
+    room.desktop.showDesktop(true);
+    room.desktop.publish();
+    CHECK(watcher.desktop);
+    room.desktop.closeWindow(second);
+    room.desktop.publish();
+    CHECK(!watcher.known.contains(second));
+    room.desktop.unwatch(watcher);
+}

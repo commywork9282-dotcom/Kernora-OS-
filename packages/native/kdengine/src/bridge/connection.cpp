@@ -74,7 +74,7 @@ bool Client::create(Bridge &bridge, wl_client *client)
         return false;
     }
     kdp::UniqueFd ours(pair[0]);
-    bridge.introduce(kdp::UniqueFd(pair[1]));
+    bridge.introduce(kdp::UniqueFd(pair[1]), client);
     std::unique_ptr<kdp::Display> display = kdp::Display::use(std::move(ours), "wayland");
     if (!display) {
         return false;

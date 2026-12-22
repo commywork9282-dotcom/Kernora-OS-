@@ -746,6 +746,11 @@ bool Surface::hidden() const
     return m_role && m_role->hidden();
 }
 
+Extent Surface::size() const
+{
+    return m_size;
+}
+
 Box Surface::bounds() const
 {
     if (!m_content) {

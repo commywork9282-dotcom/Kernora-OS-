@@ -39,8 +39,8 @@ struct SeatInfo {
 class Client final : private kdp::ConnectionRequests, public WindowOwner, private SelectionOwner
 {
 public:
-    Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, Loop &loop, Desktop &desktop, Clipboard &clipboard, const SeatInfo &seat,
-           const DmaBufFeedback *dmabuf, std::function<bool(kdp::UniqueFd, uint32_t)> adopt);
+    Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, uint32_t process, Loop &loop, Desktop &desktop, Clipboard &clipboard, const SeatInfo &seat,
+           const DmaBufFeedback *dmabuf, std::function<bool(kdp::UniqueFd, uint32_t, uint32_t)> adopt);
     ~Client() override;
     Client(const Client &) = delete;
     Client &operator=(const Client &) = delete;
@@ -60,6 +60,8 @@ public:
     void configure(uint32_t window, uint32_t serial, Size size, uint32_t states, float scale) override;
     void close(uint32_t window) override;
     void placed(uint32_t window, Point at) override;
+    void bounds(uint32_t window, Size room) override;
+    uint32_t process() const override;
     void pointerEnter(uint32_t serial, LayerId layer, Point at) override;
     void pointerLeave(uint32_t serial, LayerId layer) override;
     void pointerMotion(Nanoseconds time, Point at) override;
@@ -82,6 +84,7 @@ private:
         Window,
         Seat,
         Source,
+        Desk,
     };
     struct Object;
     struct LayerObject;
@@ -90,6 +93,7 @@ private:
     struct WindowObject;
     struct SeatObject;
     struct SourceObject;
+    struct DeskObject;
     class Attached;
     struct Shown {
         uint32_t transaction;
@@ -106,7 +110,8 @@ private:
     void create_window(uint32_t id, uint32_t layer, uint32_t kind) override;
     void get_seat(uint32_t id) override;
     void create_source(uint32_t id) override;
-    void open_connection(kdp::UniqueFd socket, uint32_t roles) override;
+    void open_connection(kdp::UniqueFd socket, uint32_t roles, uint32_t process) override;
+    void get_desk(uint32_t id) override;
     void selectionWanted(uint32_t source, std::string_view type, kdp::UniqueFd to) override;
     void selectionCancelled(uint32_t source) override;
 
@@ -115,6 +120,7 @@ private:
     void send();
     void die();
     void fail(uint32_t object, uint32_t code, std::string_view why);
+    bool allowed(uint32_t role, uint32_t object);
     template<typename Made, typename... Arguments>
     Made *make(uint32_t id, Arguments &&...arguments);
     template<typename Wanted>
@@ -138,10 +144,11 @@ private:
     uint32_t m_number;
     kdp::Channel m_channel;
     uint32_t m_roles;
+    uint32_t m_process;
     Loop &m_loop;
     Desktop &m_desktop;
     Clipboard &m_clipboard;
-    std::function<bool(kdp::UniqueFd, uint32_t)> m_adopt;
+    std::function<bool(kdp::UniqueFd, uint32_t, uint32_t)> m_adopt;
     std::function<void()> m_gone;
     int m_watched = -1;
     bool m_greeted = false;
@@ -158,6 +165,7 @@ private:
     const SeatInfo &m_seatInfo;
     const DmaBufFeedback *m_dmabuf;
     uint32_t m_seat = 0;
+    bool m_watchesSelection = false;
     std::array<uint32_t, 64> m_inputs{};
     size_t m_nextInput = 0;
     std::deque<Submission> m_submissions;

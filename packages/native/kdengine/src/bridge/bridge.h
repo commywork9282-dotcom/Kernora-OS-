@@ -28,7 +28,7 @@ public:
     wl_display *wayland() const;
     Screens &screens();
     const Dmabuf *dmabuf() const;
-    void introduce(kdp::UniqueFd socket);
+    void introduce(kdp::UniqueFd socket, wl_client *client);
     void arrived(Client &client);
     void left(Client &client);
 

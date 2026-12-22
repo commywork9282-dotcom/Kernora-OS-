@@ -21,6 +21,7 @@ public:
     void create_positioner(uint32_t id);
     void get_xdg_surface(uint32_t id, wl_resource *surface);
     void pong(uint32_t serial);
+    static void hangPopup(wl_resource *popup, Surface &parent);
     wl_resource *resource() const;
 
     int surfaces = 0;
@@ -63,7 +64,8 @@ public:
 
     wl_resource *resource() const;
     Client &client() const;
-    uint32_t window() const;
+    uint32_t window() const override;
+    Link<Surface> surface() const;
     void setToplevel(Toplevel *toplevel);
     void setPopup(Popup *popup);
     void shut();
@@ -76,6 +78,7 @@ private:
     void configure(uint32_t serial, float width, float height, uint32_t states, float scale) override;
     void close() override;
     void placed(float x, float y) override;
+    void bounds(float width, float height) override;
 
     wl_resource *m_resource;
     Client &m_client;

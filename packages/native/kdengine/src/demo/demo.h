@@ -62,6 +62,7 @@ private:
     void configure(uint32_t serial, float width, float height, uint32_t states, float scale) override;
     void close() override;
     void placed(float x, float y) override;
+    void bounds(float width, float height) override;
     void capabilities(uint32_t mask) override;
     void keymap(uint32_t format, kdp::UniqueFd memory, uint32_t size) override;
     void repeat(uint32_t delay, uint32_t interval) override;

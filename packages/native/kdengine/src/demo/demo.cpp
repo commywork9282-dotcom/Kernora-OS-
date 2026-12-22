@@ -403,6 +403,8 @@ void Demo::dmabuf(uint64_t, kdp::UniqueFd, uint32_t) {}
 void Demo::released() {}
 void Demo::presented(uint32_t, uint64_t, uint32_t) {}
 void Demo::placed(float, float) {}
+
+void Demo::bounds(float, float) {}
 void Demo::capabilities(uint32_t) {}
 void Demo::keymap(uint32_t, kdp::UniqueFd, uint32_t) {}
 void Demo::repeat(uint32_t, uint32_t) {}

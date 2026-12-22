@@ -51,10 +51,9 @@ in nanoseconds of the monotonic clock.
   layer is the size of the window. Its x and y must stay 0; the engine decides where
   the window is. Shadows, corners and blur are layer properties and need no room
   around the window.
-* Kinds: 1 normal, 2 popup. Kinds from 16 need the role shell (error 6): 16
-  background, 17 panel, 18 overlay.
+* Kinds: 1 normal, 2 popup, 16 docked. A docked window needs the role shell (error 6).
 * The engine sends `configure` right after `create_window`, for a popup after its first
-  `set_popup`. Width or height 0 means: choose yourself. The window appears with the
+  `set_popup`, for a docked window after its first `set_dock`. Width or height 0 means: choose yourself. The window appears with the
   first commit after its first `ack_configure`.
 * `set_popup` places a popup next to a rectangle (`x`, `y`, `width`, `height`) of its
   parent, which must be shown. `anchor` is the edge or corner of the rectangle where the
@@ -70,7 +69,51 @@ in nanoseconds of the monotonic clock.
   16 minimised. `set_state` asks for 2, 4 or 16; the answer is a `configure`.
 * `begin_move` and `begin_resize` need the serial of a button press or touch that is
   still down. Edges are bits: 1 left, 2 top, 4 right, 8 bottom.
-* `close` asks; the client decides. A popup that gets `close` is already hidden.
+* `close` asks; the client decides. A popup that gets `close` is already hidden, and so is a
+  docked window whose screen is gone.
+* `bounds` comes before a `configure` when it has changed: the room for a window that
+  chooses its own size. It is the screen without the docked windows.
+
+### For the shell
+
+These need the role shell (error 6).
+
+* `set_dock` places a docked window at the `edges` (bits as above) of the screen `output`;
+  0 is the first screen. Without edges it is in the middle. Two opposite edges with a size
+  of 0 stretch it between them, two opposite edges with a size put it in the middle. The
+  margins `left`, `top`, `right`, `bottom` count from edges that are set. `reserve` above 0
+  keeps that much room free for this window at its edge, together with the margin there: when one
+  edge is set, or one edge and both edges beside it. 0 stays out of the room that others
+  reserve, below 0 ignores it. The answer is `configure`. The place follows from the size
+  that the layer of the window really has.
+* `set_level` says in which level a window stands: 0 desktop, 1 below, 2 normal, 3 above,
+  4 notification, 5 active full screen, 6 popup, 7 critical, 8 on screen display, 9 overlay.
+  The engine puts a full screen window with the focus into 5 and popups into 6 or into the
+  level of their parent, when that is higher. A window with a parent is never below it.
+  Docked windows start in 3, others in 2.
+* `set_place` puts a window at a place that the shell chose. Without it a window is opened in
+  the middle of its parent or of the room; in level 8 at two thirds of the height.
+* `set_keys`: 0 the window never gets the focus, 1 only by a click, 2 also when it opens. In
+  level 3 and above a window that changes to 2 while it is shown gets the focus at once.
+  Docked windows start with 0, others with 2.
+* `set_hints` are bits for the lists of the shell: 1 not in the task bar, 2 not in the window
+  switcher. Bit 4: open under the pointer.
+
+## The desk
+
+The list of windows, for the shell. `get_desk` needs the role shell (error 6); a connection has
+one at most.
+
+* `opened` comes when a window that is not a popup is shown for the first time, and for all
+  that are there when the desk is made. Then follow `title`, `app`, `parent`, `states`, `place`
+  and again whenever they change. `process` is the process of its client. `opened` comes again
+  with the same number when the level or the hints change. Numbers are not used twice.
+* `states` has two more bits for the shell: 32 can be resized, 64 is hidden by "show desktop".
+* `stack` has the numbers of all shown windows, u32 each, the lowest first.
+* `activate` shows a window, brings it to the front and gives it the focus. `set_state` and
+  `close` do what the client itself or its title bar would do. Requests with a number of a
+  window that is gone are ignored.
+* `show_desktop` brings the desktop to the front until a window is activated or opened.
 
 ## Input
 
@@ -83,7 +126,8 @@ in nanoseconds of the monotonic clock.
 * Keys are not repeated by the engine. `repeat` gives the delay before the first
   repeat and the time between repeats, in microseconds; an interval of 0 means none.
 * The keymap is a text in XKB format, format 1, read-only shared memory.
-* `set_cursor` needs the serial of the last `pointer_enter`.
+* `set_cursor` needs the serial of the last `pointer_enter`. `set_cursor_shape` takes a
+  pointer of the theme instead, with the numbers of `wp_cursor_shape_device_v1.shape`.
 
 ## Clipboard
 
@@ -99,10 +143,12 @@ in nanoseconds of the monotonic clock.
   with `send`; the source writes and closes it. An old number closes it at once.
 * `cancelled`: the source is not used any more and can be destroyed. When its client
   is gone, the selection is empty.
+* `watch_selection` needs the role shell (error 6). From then on `selection` comes at once and
+  on every change, also without the focus, and `set_selection` accepts the serial 0.
 
 ## Roles
 
 Bits: 1 shell, 2 bridge, 4 capture, 8 lock. They are given to the connection by the
 engine and are never asked for. A connection with a role can open another one:
-`open_connection` gives the engine a connected `AF_UNIX` stream socket and a part of its
-own roles. Without a role, or with a role it does not have, it is error 6.
+`open_connection` gives the engine a connected `AF_UNIX` stream socket, a part of its
+own roles and the number of the process that will use it, 0 when it is not known. Without a role, or with a role it does not have, it is error 6.

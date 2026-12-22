@@ -165,6 +165,11 @@ struct WindowListener : WindowRequests {
     void set_state(uint32_t, uint32_t) override { ++calls; }
     void begin_move(uint32_t) override { ++calls; }
     void begin_resize(uint32_t, uint32_t) override { ++calls; }
+    void set_dock(uint32_t, uint32_t, float, float, float, float, float, float, float) override { ++calls; }
+    void set_level(uint32_t) override { ++calls; }
+    void set_place(float, float) override { ++calls; }
+    void set_keys(uint32_t) override { ++calls; }
+    void set_hints(uint32_t) override { ++calls; }
 };
 
 struct ConnectionRequestsLog : ConnectionRequests {
@@ -188,7 +193,8 @@ struct ConnectionRequestsLog : ConnectionRequests {
     void create_window(uint32_t, uint32_t, uint32_t) override { ++calls; }
     void get_seat(uint32_t id) override { ++calls; seat_id = id; }
     void create_source(uint32_t) override { ++calls; }
-    void open_connection(UniqueFd, uint32_t) override { ++calls; }
+    void open_connection(UniqueFd, uint32_t, uint32_t) override { ++calls; }
+    void get_desk(uint32_t) override { ++calls; }
 };
 
 struct SeatRequestsLog : SeatRequests {
@@ -198,6 +204,8 @@ struct SeatRequestsLog : SeatRequests {
     void set_cursor(uint32_t, uint32_t, float, float) override {}
     void set_selection(uint32_t, uint32_t, uint32_t) override {}
     void receive(uint32_t, uint32_t, std::string_view, UniqueFd) override {}
+    void set_cursor_shape(uint32_t, uint32_t) override {}
+    void watch_selection(uint32_t) override {}
 };
 
 template <typename Listener>
