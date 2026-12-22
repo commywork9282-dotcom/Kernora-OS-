@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "surface.h"
 
+#include "shadow.h"
+
 #include "bridge.h"
 #include "seat.h"
 
@@ -438,6 +440,7 @@ Surface::~Surface()
             }
         }
     }
+    m_shadow.reset();
     m_client.display().destroy(m_picture);
     m_client.display().destroy(m_node);
 }
@@ -522,6 +525,9 @@ void Surface::commit()
     if (m_stackPending) {
         m_stackCached = std::exchange(m_stackPending, std::nullopt);
     }
+    if (m_shadow) {
+        m_shadow->cache();
+    }
     m_cached.take(std::exchange(m_pending, {}));
     m_waiting = true;
     if (!m_role || !m_role->waits()) {
@@ -603,6 +609,9 @@ bool Surface::applyState(std::vector<Link<FrameAnswer>> &answers)
     }
     if (m_role) {
         m_role->applied();
+    }
+    if (m_shadow && !m_shadow->apply()) {
+        return false;
     }
     setVisible(m_content && m_kind != RoleKind::None);
     return true;
@@ -695,6 +704,14 @@ uint32_t Surface::node() const
 uint32_t Surface::picture() const
 {
     return m_picture;
+}
+
+SurfaceShadow &Surface::shadow()
+{
+    if (!m_shadow) {
+        m_shadow = std::make_unique<SurfaceShadow>(*this);
+    }
+    return *m_shadow;
 }
 
 State &Surface::pending()

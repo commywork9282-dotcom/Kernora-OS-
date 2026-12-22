@@ -75,9 +75,10 @@ struct Desktop::Window {
     }
 };
 
-Desktop::Desktop(std::function<void()> changed, std::function<Nanoseconds()> clock)
+Desktop::Desktop(std::function<void()> changed, std::function<Nanoseconds()> clock, std::string cursorTheme, uint32_t cursorSize)
     : m_changed(std::move(changed))
     , m_clock(std::move(clock))
+    , m_cursorTheme(std::move(cursorTheme), cursorSize)
 {
     m_windowSpace = engineLayer();
     m_cursorSpace = engineLayer();
@@ -363,6 +364,7 @@ void Desktop::layerGone(LayerId layer)
 {
     if (m_under && m_under->layer == layer) {
         m_under.reset();
+        dropCursor();
     }
     std::erase_if(m_fingers, [&](const auto &finger) {
         return finger.second.first.layer == layer;
@@ -1150,6 +1152,7 @@ bool Desktop::beginResize(WindowId id, uint32_t number, uint32_t edges)
     grab.edges = edges;
     grab.start = {window->at.x, window->at.y, size.width, size.height};
     m_grab = grab;
+    changed();
     window->anchor.reset();
     if (edges) {
         window->anchor = {edges, grab.start, 0};
@@ -1192,6 +1195,7 @@ void Desktop::drag(Point to)
 void Desktop::endGrab()
 {
     const Grab grab = *std::exchange(m_grab, std::nullopt);
+    changed();
     if (Window *window = find(grab.window); window && grab.edges) {
         window->states &= ~Resizing;
         settle(*window);
@@ -1453,6 +1457,19 @@ void Desktop::touchCancelled()
     }
 }
 
+void Desktop::setCursorShape(const WindowOwner &owner, uint32_t number, uint32_t shape)
+{
+    if (number != m_enterSerial || !m_under || ownerOf(m_under->window) != &owner) {
+        return;
+    }
+    if (m_clientCursor) {
+        dropCursor();
+    }
+    m_cursorShape = shape;
+    placeCursor();
+    changed();
+}
+
 bool Desktop::setCursor(const WindowOwner &owner, uint32_t number, std::optional<LayerId> layer, Point hot)
 {
     if (number != m_enterSerial || !m_under || ownerOf(m_under->window) != &owner) {
@@ -1464,7 +1481,7 @@ bool Desktop::setCursor(const WindowOwner &owner, uint32_t number, std::optional
     m_clientCursor = layer.value_or(LayerId{0});
     m_hot = hot;
     if (layer) {
-        m_scene.apply({SetParent{*layer, m_cursorSpace}}, frameTime());
+        m_scene.apply({SetParent{*layer, m_clientCursorSpace}}, frameTime());
     }
     placeCursor();
     changed();
@@ -1473,10 +1490,8 @@ bool Desktop::setCursor(const WindowOwner &owner, uint32_t number, std::optional
 
 void Desktop::dropCursor()
 {
-    if (!m_clientCursor) {
-        return;
-    }
-    if (m_scene.exists(*m_clientCursor)) {
+    m_cursorShape = 1;
+    if (m_clientCursor && m_scene.exists(*m_clientCursor)) {
         m_scene.apply({SetParent{*m_clientCursor, std::nullopt}}, frameTime());
     }
     m_clientCursor.reset();
@@ -1486,15 +1501,40 @@ void Desktop::dropCursor()
 void Desktop::makeCursor()
 {
     m_ownCursor = engineLayer();
-    m_scene.apply({SetParent{m_ownCursor, m_cursorSpace}, SetBuffer{m_ownCursor, arrowPicture(), arrowPictureScale}}, 0);
+    m_clientCursorSpace = engineLayer();
+    m_arrow = arrowPicture();
+    m_scene.apply({SetParent{m_ownCursor, m_cursorSpace}, SetParent{m_clientCursorSpace, m_cursorSpace}}, 0);
+    advanceCursor(0);
 }
 
 void Desktop::placeCursor()
 {
-    const Point hot = m_clientCursor ? m_hot : arrowHotSpot;
-    m_scene.apply({SetProperty{m_ownCursor, Property::Alpha, m_clientCursor ? 0.0f : 1.0f}, SetProperty{m_cursorSpace, Property::X, m_pointer.x - hot.x},
-                   SetProperty{m_cursorSpace, Property::Y, m_pointer.y - hot.y}},
-                  frameTime());
+    advanceCursor(frameTime());
+}
+
+bool Desktop::advanceCursor(Nanoseconds time)
+{
+    const bool clientImage = m_clientCursor && !m_grab;
+    Point hot = m_hot;
+    if (!clientImage) {
+        const auto *screen = screenAt(m_pointer);
+        const float scale = screen ? screen->scale : 1;
+        const uint32_t shape = m_grab ? resizeCursorShape(m_grab->edges) : m_cursorShape;
+        const CursorFrame *frame = m_cursorTheme.at(shape, scale, time);
+        const auto &image = frame ? frame->buffer : m_arrow;
+        const float bufferScale = frame ? scale : arrowPictureScale;
+        hot = frame ? Point{frame->hot.x / scale, frame->hot.y / scale} : arrowHotSpot;
+        if (m_cursorImage != image || m_cursorScale != bufferScale) {
+            m_scene.apply({SetBuffer{m_ownCursor, image, bufferScale}}, time);
+            m_cursorImage = image;
+            m_cursorScale = bufferScale;
+        }
+    }
+    m_scene.apply({SetProperty{m_ownCursor, Property::Alpha, clientImage ? 0.0f : 1.0f},
+                   SetProperty{m_clientCursorSpace, Property::Alpha, clientImage ? 1.0f : 0.0f},
+                   SetProperty{m_cursorSpace, Property::X, m_pointer.x - hot.x},
+                   SetProperty{m_cursorSpace, Property::Y, m_pointer.y - hot.y}}, time);
+    return !clientImage && m_cursorTheme.animated();
 }
 
 Point Desktop::pointer() const

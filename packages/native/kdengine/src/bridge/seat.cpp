@@ -139,6 +139,14 @@ void Seat::setCursor(wl_resource *pointer, uint32_t serial, wl_resource *target,
     kdp::seat::set_cursor(m_client.channel(), m_id, serial, surface ? surface->node() : 0, static_cast<float>(m_hotX), static_cast<float>(m_hotY));
 }
 
+void Seat::setCursorShape(uint32_t serial, uint32_t shape)
+{
+    if (m_under && m_under->surface && m_under->serial == serial) {
+        m_cursor = {};
+        kdp::seat::set_cursor_shape(m_client.channel(), m_id, serial, shape);
+    }
+}
+
 void Seat::shiftCursor(Surface &surface, int32_t x, int32_t y)
 {
     if (m_cursor.get() == &surface) {
@@ -156,6 +164,15 @@ uint32_t Seat::id() const
 bool Seat::focused() const
 {
     return m_focus.has_value();
+}
+
+void Seat::watchSelection()
+{
+    if (!std::exchange(m_watchingSelection, true)) {
+        m_clipboard.awaitSnapshot();
+        m_primary.awaitSnapshot();
+        kdp::seat::watch_selection(m_client.channel(), m_id, 1);
+    }
 }
 
 Selection &Seat::selection(Selection::Kind kind)

@@ -55,6 +55,7 @@ public:
     void framePresented(uint32_t output, Nanoseconds time, uint32_t refresh);
     void animationFinished(const Finished &finished);
     void seatChanged();
+    bool watchesSelection() const { return m_watchesSelection; }
     void showSelection(Clipboard::Kind kind);
 
     void configure(uint32_t window, uint32_t serial, Size size, uint32_t states, float scale) override;

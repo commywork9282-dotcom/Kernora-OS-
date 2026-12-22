@@ -4,6 +4,7 @@
 
 #include "connection.h"
 #include "dmabuf.h"
+#include "output_order.h"
 #include "screens.h"
 
 #include <memory>
@@ -13,6 +14,8 @@
 
 namespace bridge
 {
+class Foreign;
+
 class Bridge final : private kdp::ConnectionEvents
 {
 public:
@@ -53,6 +56,8 @@ private:
     wl_event_source *m_source = nullptr;
     Watcher m_watcher{};
     Screens m_screens;
+    OutputOrder m_outputOrder;
+    std::unique_ptr<Foreign> m_foreign;
     std::unique_ptr<Dmabuf> m_dmabuf;
     std::vector<Client *> m_clients;
     std::string m_name;

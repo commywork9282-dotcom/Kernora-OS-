@@ -1,0 +1,211 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "foreign.h"
+
+#include "shell.h"
+
+#include <algorithm>
+#include <array>
+#include <sys/random.h>
+#include <xdg-foreign-unstable-v2-server.h>
+
+namespace bridge
+{
+namespace
+{
+wl_resource *toplevelOf(const Surface &surface)
+{
+    if (surface.kind() == RoleKind::Toplevel && surface.role()) {
+        return static_cast<const ShellSurface *>(surface.role())->toplevelResource();
+    }
+    return nullptr;
+}
+
+std::string newHandle()
+{
+    std::array<unsigned char, 16> bytes;
+    if (getrandom(bytes.data(), bytes.size(), GRND_NONBLOCK) != static_cast<ssize_t>(bytes.size())) {
+        return {};
+    }
+    constexpr std::string_view hex = "0123456789abcdef";
+    std::string handle;
+    handle.reserve(bytes.size() * 2);
+    for (unsigned char byte : bytes) {
+        handle.push_back(hex[byte >> 4]);
+        handle.push_back(hex[byte & 0xf]);
+    }
+    return handle;
+}
+}
+
+class Foreign::Imported
+{
+public:
+    Imported(wl_resource *resource, Foreign &foreign, Exported *parent);
+    ~Imported();
+
+    void set_parent_of(wl_resource *resource)
+    {
+        if (!m_parent) {
+            return;
+        }
+        auto &child = *from<Surface>(resource);
+        if (!toplevelOf(child)) {
+            wl_resource_post_error(m_resource, ZXDG_IMPORTED_V2_ERROR_INVALID_SURFACE, "the child must be a toplevel");
+            return;
+        }
+        m_foreign.setParent(child, *this);
+    }
+
+    void revoke()
+    {
+        m_foreign.clearParent(*this);
+        m_parent = nullptr;
+        zxdg_imported_v2_send_destroyed(m_resource);
+    }
+
+private:
+    wl_resource *m_resource;
+    Foreign &m_foreign;
+    Exported *m_parent;
+};
+
+class Foreign::Exported
+{
+public:
+    Exported(wl_resource *resource, Foreign &foreign, Surface &surface, wl_resource *role, std::string handle)
+        : m_foreign(foreign)
+        , m_handle(std::move(handle))
+    {
+        observe(m_surface, surface.resource());
+        observe(m_role, role);
+        m_foreign.m_exports.emplace(m_handle, this);
+        zxdg_exported_v2_send_handle(resource, m_handle.c_str());
+    }
+    ~Exported()
+    {
+        revoke();
+    }
+
+    void add(Imported &imported)
+    {
+        m_imports.push_back(&imported);
+    }
+    void remove(Imported &imported)
+    {
+        std::erase(m_imports, &imported);
+    }
+
+private:
+    struct Watch {
+        wl_listener listener;
+        Exported *object;
+    };
+
+    void observe(Watch &watch, wl_resource *resource)
+    {
+        watch.object = this;
+        watch.listener.notify = [](wl_listener *listener, void *) {
+            reinterpret_cast<Watch *>(listener)->object->revoke();
+        };
+        wl_resource_add_destroy_listener(resource, &watch.listener);
+    }
+    void revoke()
+    {
+        if (m_handle.empty()) {
+            return;
+        }
+        wl_list_remove(&m_surface.listener.link);
+        wl_list_remove(&m_role.listener.link);
+        m_foreign.m_exports.erase(m_handle);
+        m_handle.clear();
+        for (Imported *imported : m_imports) {
+            imported->revoke();
+        }
+        m_imports.clear();
+    }
+
+    Foreign &m_foreign;
+    std::string m_handle;
+    Watch m_surface{};
+    Watch m_role{};
+    std::vector<Imported *> m_imports;
+};
+
+Foreign::Imported::Imported(wl_resource *resource, Foreign &foreign, Exported *parent)
+    : m_resource(resource)
+    , m_foreign(foreign)
+    , m_parent(parent)
+{
+    if (m_parent) {
+        m_parent->add(*this);
+    } else {
+        zxdg_imported_v2_send_destroyed(m_resource);
+    }
+}
+
+Foreign::Imported::~Imported()
+{
+    if (m_parent) {
+        m_parent->remove(*this);
+        m_foreign.clearParent(*this);
+    }
+}
+
+Foreign::Foreign(wl_display *display)
+{
+    static const struct zxdg_exporter_v2_interface exporter{
+        letGo,
+        [](wl_client *client, wl_resource *manager, uint32_t id, wl_resource *surface) {
+            from<Foreign>(manager)->exportSurface(client, manager, id, surface);
+        },
+    };
+    static const struct zxdg_importer_v2_interface importer{
+        letGo,
+        [](wl_client *client, wl_resource *manager, uint32_t id, const char *handle) {
+            from<Foreign>(manager)->importSurface(client, id, handle);
+        },
+    };
+    wl_global_create(display, &zxdg_exporter_v2_interface, 1, this, [](wl_client *client, void *data, uint32_t version, uint32_t id) {
+        makePlain(client, zxdg_exporter_v2_interface, &exporter, static_cast<int>(version), id, data);
+    });
+    wl_global_create(display, &zxdg_importer_v2_interface, 1, this, [](wl_client *client, void *data, uint32_t version, uint32_t id) {
+        makePlain(client, zxdg_importer_v2_interface, &importer, static_cast<int>(version), id, data);
+    });
+}
+
+void Foreign::exportSurface(wl_client *client, wl_resource *manager, uint32_t id, wl_resource *resource)
+{
+    auto &surface = *from<Surface>(resource);
+    wl_resource *role = toplevelOf(surface);
+    if (!role) {
+        wl_resource_post_error(manager, ZXDG_EXPORTER_V2_ERROR_INVALID_SURFACE, "the surface must be a toplevel");
+        return;
+    }
+    auto handle = newHandle();
+    if (handle.empty() || m_exports.contains(handle)) {
+        wl_client_post_implementation_error(client, "could not allocate a unique surface handle");
+        return;
+    }
+    static const struct zxdg_exported_v2_interface calls{letGo};
+    make<Exported>(client, zxdg_exported_v2_interface, &calls, 1, id, *this, surface, role, std::move(handle));
+}
+
+void Foreign::importSurface(wl_client *client, uint32_t id, const char *handle)
+{
+    const auto found = m_exports.find(handle);
+    static const struct zxdg_imported_v2_interface calls{letGo, on<&Imported::set_parent_of>};
+    make<Imported>(client, zxdg_imported_v2_interface, &calls, 1, id, *this, found == m_exports.end() ? nullptr : found->second);
+}
+
+void Foreign::setParent(Surface &child, const Imported &parent)
+{
+    std::erase_if(m_parents, [&child](const Relation &relation) { return !relation.child || relation.child.get() == &child; });
+    m_parents.push_back({child.link(), &parent});
+}
+
+void Foreign::clearParent(const Imported &parent)
+{
+    std::erase_if(m_parents, [&parent](const Relation &relation) { return !relation.child || relation.parent == &parent; });
+}
+}

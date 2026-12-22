@@ -24,10 +24,12 @@ public:
     void getTouch(wl_resource *seat, uint32_t id);
     void forget(wl_resource *resource);
     void setCursor(wl_resource *pointer, uint32_t serial, wl_resource *surface, int32_t x, int32_t y);
+    void setCursorShape(uint32_t serial, uint32_t shape);
     void shiftCursor(Surface &surface, int32_t x, int32_t y);
     void finishFrames();
     uint32_t id() const;
     bool focused() const;
+    void watchSelection();
     Selection &selection(Selection::Kind kind);
 
 private:
@@ -98,6 +100,7 @@ private:
     uint32_t m_cursorSerial = 0;
     int32_t m_hotX = 0;
     int32_t m_hotY = 0;
+    bool m_watchingSelection = false;
     Selection m_clipboard;
     Selection m_primary;
 };

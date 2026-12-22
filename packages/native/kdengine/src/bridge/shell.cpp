@@ -194,6 +194,8 @@ public:
         }
     }
 
+    wl_resource *resource() const { return m_resource; }
+
     void set_parent(wl_resource *parent)
     {
         Toplevel *above = from<Toplevel>(parent);
@@ -872,6 +874,11 @@ uint32_t ShellSurface::window() const
 Link<Surface> ShellSurface::surface() const
 {
     return m_surface;
+}
+
+wl_resource *ShellSurface::toplevelResource() const
+{
+    return m_toplevel ? m_toplevel->resource() : nullptr;
 }
 
 void ShellSurface::setToplevel(Toplevel *toplevel)

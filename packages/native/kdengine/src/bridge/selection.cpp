@@ -21,11 +21,13 @@ constexpr size_t mostBytes = 32768;
 class Source final : public Linked<Source>, private kdp::SourceEvents
 {
 public:
-    Source(wl_resource *resource, Selection::Kind kind)
+    Source(wl_resource *resource, Selection::Send deliver, Selection::Cancel cancel, bool managed = false)
         : Linked(this)
         , m_resource(resource)
         , m_client(Client::of(resource))
-        , m_kind(kind)
+        , m_send(deliver)
+        , m_cancel(cancel)
+        , m_managed(managed)
     {
     }
     ~Source() override
@@ -36,6 +38,10 @@ public:
     }
     void offer(const char *type)
     {
+        if (m_managed && m_used) {
+            wl_resource_post_error(m_resource, 1, "the source was used already");
+            return;
+        }
         const std::string_view name = type;
         const bool good = !name.empty() && name.size() <= longestType && name.find('\n') == std::string_view::npos && readable(name);
         if (good && m_types.size() < mostTypes && m_bytes + name.size() + 1 <= mostBytes && std::ranges::find(m_types, name) == m_types.end()) {
@@ -63,22 +69,14 @@ public:
     }
     void refuse()
     {
-        if (m_kind == Selection::Kind::Clipboard) {
-            wl_data_source_send_cancelled(m_resource);
-        } else {
-            zwp_primary_selection_source_v1_send_cancelled(m_resource);
-        }
+        m_cancel(m_resource);
     }
 
 private:
     void send(std::string_view type, kdp::UniqueFd to) override
     {
         const std::string name(type);
-        if (m_kind == Selection::Kind::Clipboard) {
-            wl_data_source_send_send(m_resource, name.c_str(), to.get());
-        } else {
-            zwp_primary_selection_source_v1_send_send(m_resource, name.c_str(), to.get());
-        }
+        m_send(m_resource, name.c_str(), to.get());
     }
     void cancelled() override
     {
@@ -88,7 +86,9 @@ private:
 
     wl_resource *m_resource;
     Client &m_client;
-    Selection::Kind m_kind;
+    Selection::Send m_send;
+    Selection::Cancel m_cancel;
+    bool m_managed;
     std::vector<std::string> m_types;
     size_t m_bytes = 0;
     uint32_t m_id = 0;
@@ -138,7 +138,9 @@ const struct zwp_primary_selection_source_v1_interface primarySourceCalls = {
 void setSelection(wl_client *, wl_resource *device, wl_resource *source, uint32_t serial)
 {
     if (Selection *selection = from<Selection>(device)) {
-        selection->offer(device, from<Source>(source), serial);
+        if (!selection->offer(source, serial) && selection->kind() == Selection::Kind::Clipboard) {
+            wl_resource_post_error(device, WL_DATA_DEVICE_ERROR_USED_SOURCE, "the source was used already");
+        }
     }
 }
 
@@ -164,9 +166,10 @@ void createSource(wl_client *client, wl_resource *manager, uint32_t id)
 {
     const int version = wl_resource_get_version(manager);
     if constexpr (Which == Selection::Kind::Clipboard) {
-        make<Source>(client, wl_data_source_interface, &sourceCalls, version, id, Which);
+        make<Source>(client, wl_data_source_interface, &sourceCalls, version, id, wl_data_source_send_send, wl_data_source_send_cancelled);
     } else {
-        make<Source>(client, zwp_primary_selection_source_v1_interface, &primarySourceCalls, version, id, Which);
+        make<Source>(client, zwp_primary_selection_source_v1_interface, &primarySourceCalls, version, id, zwp_primary_selection_source_v1_send_send,
+                     zwp_primary_selection_source_v1_send_cancelled);
     }
 }
 
@@ -196,6 +199,15 @@ const struct zwp_primary_selection_device_manager_v1_interface primaryManagerCal
     .get_device = createDevice<Selection::Kind::Primary>,
     .destroy = letGo,
 };
+}
+
+void Selection::makeSource(wl_client *client, const wl_interface &interface, uint32_t id, Send send, Cancel cancel)
+{
+    static const struct {
+        void (*offer)(wl_client *, wl_resource *, const char *);
+        void (*destroy)(wl_client *, wl_resource *);
+    } calls{on<&Source::offer>, letGo};
+    make<Source>(client, interface, &calls, 1, id, send, cancel, true);
 }
 
 void Selection::announce(wl_display *display)
@@ -230,19 +242,36 @@ void Selection::forgetDevice(wl_resource *device)
     std::erase(m_devices, device);
 }
 
-void Selection::offer(wl_resource *device, Source *source, uint32_t serial)
+void Selection::awaitSnapshot()
 {
+    m_known = false;
+}
+
+void Selection::watch(wl_resource *device, Changed changed)
+{
+    m_watchers.push_back({device, changed});
+    if (m_known) {
+        changed(device, *this, m_number, m_types);
+    }
+}
+
+void Selection::unwatch(wl_resource *device)
+{
+    std::erase_if(m_watchers, [device](const Watch &watch) { return watch.device == device; });
+}
+
+bool Selection::offer(wl_resource *resource, uint32_t serial)
+{
+    Source *source = from<Source>(resource);
     uint32_t id = 0;
     if (source) {
         id = source->start();
         if (!id) {
-            if (m_kind == Kind::Clipboard) {
-                wl_resource_post_error(device, WL_DATA_DEVICE_ERROR_USED_SOURCE, "the source was used already");
-            }
-            return;
+            return false;
         }
     }
     kdp::seat::set_selection(m_client.channel(), m_seat.id(), static_cast<uint32_t>(m_kind), serial, id);
+    return true;
 }
 
 void Selection::receive(uint32_t number, const char *type, kdp::UniqueFd to)
@@ -254,6 +283,8 @@ void Selection::receive(uint32_t number, const char *type, kdp::UniqueFd to)
 
 void Selection::set(uint32_t number, std::string_view types)
 {
+    const bool changed = !m_known || m_number != number;
+    m_known = true;
     m_number = number;
     m_types.clear();
     while (!types.empty()) {
@@ -265,6 +296,11 @@ void Selection::set(uint32_t number, std::string_view types)
     }
     if (m_seat.focused()) {
         show();
+    }
+    if (changed) {
+        for (const Watch &watch : m_watchers) {
+            watch.changed(watch.device, *this, m_number, m_types);
+        }
     }
 }
 

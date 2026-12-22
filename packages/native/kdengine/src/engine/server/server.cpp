@@ -37,7 +37,7 @@ Server::Server(Loop &loop, Desktop &desktop, const SeatInfo &seat)
     , m_desktop(desktop)
     , m_clipboard([this](Clipboard::Kind kind) {
         for (const auto &[number, client] : m_clients) {
-            if (m_desktop.focusedOwner() == client.get()) {
+            if (client->watchesSelection() || m_desktop.focusedOwner() == client.get()) {
                 client->showSelection(kind);
             }
         }

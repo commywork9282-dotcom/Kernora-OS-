@@ -35,6 +35,10 @@ an order below or above 0 as `place_below` and `place_above` say.
 * The node of a window is the root layer of the KDP window. Its size is the window
   geometry, the picture lies at minus the origin of that geometry. Shadows that a
   client draws itself hang over the edge and are not part of the window.
+* `org_kde_kwin_shadow_manager` attaches up to eight buffers to a surface. A shadow
+  commit stages them for the next surface commit. The bridge places the tiles behind
+  the picture with an empty input region, keeps the corner sizes and stretches the
+  edges between them. The same buffer can be attached to more than one surface.
 * The input region becomes `set_input` of the picture: the box around the region, cut to
   the surface. An empty region becomes an empty rectangle.
 * `wl_surface.frame` is answered when the transaction of its commit is `presented`, with
@@ -73,8 +77,12 @@ Protocol errors of `xdg_wm_base` are sent as its description says.
   group of events. Wheels send `axis_value120`.
 * The keymap descriptor of KDP is passed on.
 * `wl_pointer.set_cursor` gives the node of the surface to `set_cursor`.
+  `wp_cursor_shape_manager_v1` passes the shape and pointer-enter serial to
+  `set_cursor_shape`.
 * `wl_data_device`: the clipboard becomes a KDP `source` and `selection`.
-  `zwp_primary_selection_v1` is kind 2. Drag and drop inside KDP comes later.
+  `zwp_primary_selection_v1` is kind 2. Both data-control protocols use the same
+  clipboard and primary selection. The bridge enables KDP watching on a client's
+  connection when it binds a data-control manager. Drag and drop inside KDP comes later.
 
 ## Globals
 
@@ -82,11 +90,22 @@ First: `wl_compositor` 6, `wl_subcompositor` 1, `wl_shm` 1, `wl_output` 4, `wl_s
 `wl_data_device_manager` 3, `xdg_wm_base` 6, `zxdg_output_manager_v1` 3,
 `zxdg_decoration_manager_v1` 1 (always client side for now), `wp_viewporter` 1,
 `wp_fractional_scale_manager_v1` 1, `wp_presentation` 1, `zwp_linux_dmabuf_v1` 4,
-`zwp_primary_selection_device_manager_v1` 1.
+`zwp_primary_selection_device_manager_v1` 1, `wp_cursor_shape_manager_v1` 1,
+`org_kde_kwin_shadow_manager` 2, `kde_output_order_v1` 1, `xdg_wm_dialog_v1` 1,
+`zxdg_exporter_v2` 1 and `zxdg_importer_v2` 1.
 
-Later, because KDP needs more for them: text input, pointer constraints and relative
-motion, activation tokens, idle inhibition, cursor shapes, layer shell, screen capture,
-Xwayland.
+With the shell role, the bridge also offers `zwlr_layer_shell_v1` 5,
+`org_kde_plasma_shell` 8, `zwlr_data_control_manager_v1` 2 and
+`ext_data_control_manager_v1` 1.
+
+Output order uses the `wl_output.name` values with the bridge's main output first.
+The dialog extension stores the modal hint. The foreign extensions track handles and
+revoke their imports when the export or its toplevel is destroyed. Cross-client
+parenting in the engine needs a KDP request.
+
+Later, because KDP needs more for them, the bridge can add text input, pointer
+constraints and relative motion, activation tokens, idle inhibition, screen capture
+and Xwayland.
 
 ## Start
 

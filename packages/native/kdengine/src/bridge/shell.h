@@ -66,6 +66,7 @@ public:
     Client &client() const;
     uint32_t window() const override;
     Link<Surface> surface() const;
+    wl_resource *toplevelResource() const;
     void setToplevel(Toplevel *toplevel);
     void setPopup(Popup *popup);
     void shut();

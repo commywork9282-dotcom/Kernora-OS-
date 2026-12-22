@@ -1,0 +1,124 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+void outputOrder(World &world)
+{
+    Client client(&world);
+    auto *output = global<wl_output>(client, wl_output_interface);
+    std::string outputName;
+    const wl_output_listener outputListener{
+        .geometry = [](void *, wl_output *, int32_t, int32_t, int32_t, int32_t, int32_t, const char *, const char *, int32_t) {},
+        .mode = [](void *, wl_output *, uint32_t, int32_t, int32_t, int32_t) {},
+        .done = [](void *, wl_output *) {},
+        .scale = [](void *, wl_output *, int32_t) {},
+        .name = [](void *data, wl_output *, const char *name) { *static_cast<std::string *>(data) = name; },
+        .description = [](void *, wl_output *, const char *) {},
+    };
+    wl_output_add_listener(output, &outputListener, &outputName);
+
+    auto *order = global<kde_output_order_v1>(client, kde_output_order_v1_interface);
+    struct Reports {
+        std::vector<std::string> pending;
+        std::vector<std::vector<std::string>> lists;
+    } reports;
+    const kde_output_order_v1_listener orderListener{
+        [](void *data, kde_output_order_v1 *, const char *name) { static_cast<Reports *>(data)->pending.emplace_back(name); },
+        [](void *data, kde_output_order_v1 *) {
+            auto &found = *static_cast<Reports *>(data);
+            found.lists.push_back(std::exchange(found.pending, {}));
+        },
+    };
+    kde_output_order_v1_add_listener(order, &orderListener, &reports);
+    client.wait([&] { return !outputName.empty() && reports.lists.size() == 1; });
+    CHECK(reports.lists.back() == std::vector<std::string>{outputName});
+
+    const auto main = world.engine.desktop().screens().begin()->first;
+    const uint32_t added = main + 20;
+    const kdengine::Screen extra{added, {width, 0, width, height}, 1, 60000};
+    world.engine.server().showOutput(extra);
+    client.wait([&] { return reports.lists.size() == 2; });
+    const auto addedName = "KDP-" + std::to_string(added);
+    CHECK(reports.lists.back() == std::vector<std::string>{outputName, addedName});
+    world.engine.server().hideOutput(main, world.now);
+    client.wait([&] { return reports.lists.size() == 3; });
+    CHECK(reports.lists.back() == std::vector<std::string>{addedName});
+    world.engine.server().hideOutput(added, world.now);
+    client.wait([&] { return reports.lists.size() == 4; });
+    CHECK(reports.lists.back().empty());
+}
+
+void dialogs(World &world)
+{
+    Client client(&world);
+    Window window(client);
+    auto *manager = global<xdg_wm_dialog_v1>(client, xdg_wm_dialog_v1_interface);
+    auto *dialog = client.keep(xdg_wm_dialog_v1_get_xdg_dialog(manager, window.toplevel));
+    xdg_dialog_v1_set_modal(dialog);
+    xdg_dialog_v1_unset_modal(dialog);
+    client.forget(dialog);
+    xdg_dialog_v1_destroy(dialog);
+    dialog = client.keep(xdg_wm_dialog_v1_get_xdg_dialog(manager, window.toplevel));
+    xdg_dialog_v1_set_modal(dialog);
+    client.sync();
+
+    auto *duplicate = client.keep(xdg_wm_dialog_v1_get_xdg_dialog(manager, window.toplevel));
+    CHECK(duplicate);
+    world.until([&] { return client.dispatch() < 0; });
+    const wl_interface *interface = nullptr;
+    CHECK(wl_display_get_protocol_error(client.display, &interface, nullptr) == XDG_WM_DIALOG_V1_ERROR_ALREADY_USED);
+    CHECK(interface == &xdg_wm_dialog_v1_interface);
+}
+
+void foreignSurfaces(World &world)
+{
+    Client owner(&world);
+    Window parent(owner);
+    auto *exporter = global<zxdg_exporter_v2>(owner, zxdg_exporter_v2_interface);
+    auto *exported = owner.keep(zxdg_exporter_v2_export_toplevel(exporter, parent.surface));
+    auto *otherExport = owner.keep(zxdg_exporter_v2_export_toplevel(exporter, parent.surface));
+    std::string handle;
+    std::string otherHandle;
+    const zxdg_exported_v2_listener exportedEvents{
+        [](void *data, zxdg_exported_v2 *, const char *key) { *static_cast<std::string *>(data) = key; },
+    };
+    zxdg_exported_v2_add_listener(exported, &exportedEvents, &handle);
+    zxdg_exported_v2_add_listener(otherExport, &exportedEvents, &otherHandle);
+    owner.wait([&] { return !handle.empty() && !otherHandle.empty(); });
+    CHECK(handle != otherHandle);
+
+    Client visitor(&world);
+    Window child(visitor);
+    auto *importer = global<zxdg_importer_v2>(visitor, zxdg_importer_v2_interface);
+    auto *borrowed = visitor.keep(zxdg_importer_v2_import_toplevel(importer, handle.c_str()));
+    auto *alsoBorrowed = visitor.keep(zxdg_importer_v2_import_toplevel(importer, handle.c_str()));
+    auto *otherBorrowed = visitor.keep(zxdg_importer_v2_import_toplevel(importer, otherHandle.c_str()));
+    auto *invalid = visitor.keep(zxdg_importer_v2_import_toplevel(importer, "unknown"));
+    unsigned revoked = 0;
+    unsigned otherRevoked = 0;
+    unsigned invalidated = 0;
+    const zxdg_imported_v2_listener importedEvents{
+        [](void *data, zxdg_imported_v2 *) { ++*static_cast<unsigned *>(data); },
+    };
+    zxdg_imported_v2_add_listener(borrowed, &importedEvents, &revoked);
+    zxdg_imported_v2_add_listener(alsoBorrowed, &importedEvents, &revoked);
+    zxdg_imported_v2_add_listener(otherBorrowed, &importedEvents, &otherRevoked);
+    zxdg_imported_v2_add_listener(invalid, &importedEvents, &invalidated);
+    zxdg_imported_v2_set_parent_of(borrowed, child.surface);
+    visitor.wait([&] { return invalidated == 1; });
+    CHECK(revoked == 0 && otherRevoked == 0);
+
+    owner.forget(exported);
+    zxdg_exported_v2_destroy(exported);
+    owner.sync();
+    visitor.wait([&] { return revoked == 2; });
+    CHECK(otherRevoked == 0);
+    zxdg_imported_v2_set_parent_of(borrowed, child.surface);
+    auto *retired = visitor.keep(zxdg_importer_v2_import_toplevel(importer, handle.c_str()));
+    zxdg_imported_v2_add_listener(retired, &importedEvents, &invalidated);
+    visitor.wait([&] { return invalidated == 2; });
+
+    owner.forget(parent.toplevel);
+    xdg_toplevel_destroy(parent.toplevel);
+    owner.sync();
+    visitor.wait([&] { return otherRevoked == 1; });
+    CHECK(revoked == 2);
+}

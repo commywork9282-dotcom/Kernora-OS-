@@ -127,7 +127,8 @@ one at most.
   repeat and the time between repeats, in microseconds; an interval of 0 means none.
 * The keymap is a text in XKB format, format 1, read-only shared memory.
 * `set_cursor` needs the serial of the last `pointer_enter`. `set_cursor_shape` takes a
-  pointer of the theme instead, with the numbers of `wp_cursor_shape_device_v1.shape`.
+  pointer of the theme with the same serial and the shape numbers 1 through 34
+  from version 1 of `wp_cursor_shape_device_v1.shape`.
 
 ## Clipboard
 
@@ -143,8 +144,10 @@ one at most.
   with `send`; the source writes and closes it. An old number closes it at once.
 * `cancelled`: the source is not used any more and can be destroyed. When its client
   is gone, the selection is empty.
-* `watch_selection` needs the role shell (error 6). From then on `selection` comes at once and
-  on every change, also without the focus, and `set_selection` accepts the serial 0.
+* `watch_selection` needs the role shell (error 6). Use 1 to get both selections at
+  once and on every change, even without focus. While watching, `set_selection` accepts
+  serial 0 even without focus. The source continues to serve its selection when the
+  watcher loses focus. Use 0 to stop watching.
 
 ## Roles
 

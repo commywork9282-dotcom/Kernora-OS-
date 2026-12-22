@@ -43,7 +43,7 @@ Engine::Engine(Loop &loop, Backend &backend, Options options)
           },
           [this] {
               return nextFrame();
-          })
+          }, m_options.cursorTheme, m_options.cursorSize)
     , m_server(loop, m_desktop, m_seat)
 {
     if (!m_options.clock) {
@@ -211,8 +211,9 @@ void Engine::draw(uint32_t id)
     head.aimed = std::max(m_newest, aim(head));
     m_newest = head.aimed;
     m_desktop.publish();
+    const bool cursorMoving = m_desktop.advanceCursor(head.aimed);
     const Frame frame = m_desktop.scene().frame({head.screen.area, head.screen.scale}, head.aimed);
-    head.dirty = frame.moving;
+    head.dirty = frame.moving || cursorMoving;
     auto sampled = m_renderer->draw(frame, framebuffer, head.output->width(), head.output->height(), m_options.background);
     auto fence = !sampled.empty() || head.output->needsFrameFence() ? m_backend.gpu().frameFence() : kdp::UniqueFd{};
     head.inFlight = head.output->present(fence.get());

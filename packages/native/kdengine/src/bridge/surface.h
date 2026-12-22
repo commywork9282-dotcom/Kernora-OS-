@@ -13,6 +13,7 @@
 namespace bridge
 {
 class Surface;
+class SurfaceShadow;
 
 enum class RoleKind {
     None,
@@ -138,6 +139,7 @@ public:
     uint32_t node() const;
     uint32_t picture() const;
     State &pending();
+    SurfaceShadow &shadow();
 
     bool take(RoleKind kind);
     RoleKind kind() const;
@@ -186,6 +188,7 @@ private:
     bool m_used = false;
     bool m_visible = false;
     Copies m_copies;
+    std::unique_ptr<SurfaceShadow> m_shadow;
 
     int32_t m_imageWidth = 0;
     int32_t m_imageHeight = 0;
