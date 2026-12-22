@@ -8,3 +8,4 @@ target_include_directories(kdengine_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 add_library(kdengine_render STATIC render/gpu.cpp render/renderer.cpp)
 target_link_libraries(kdengine_render PUBLIC kdengine_core PkgConfig::EGL)
+add_subdirectory(drm)
