@@ -8,7 +8,7 @@ root="$work/root"
 mkdir -p "$work"
 if [[ ! -e "$root/.ready" ]]; then
   mkdir -p "$root"
-  tar -xJf "$cache" -C "$root" --no-same-owner --exclude='./dev/*' && touch "$root/.ready" || exit 1
+  tar -xJf "$cache" -C "$root" --no-same-owner --exclude='./dev/*' && mkdir -p "$root/src" "$root/build" && touch "$root/.ready" || exit 1
 fi
 
 run() {
@@ -19,7 +19,7 @@ run() {
     --clearenv --setenv PATH /usr/sbin:/usr/bin:/sbin:/bin --setenv HOME /tmp --setenv LANG C.UTF-8 \
     --setenv FILTER "$filter" --setenv XDG_RUNTIME_DIR /run --setenv LIBGL_ALWAYS_SOFTWARE 1 --chdir /build \
     bash -c 'set -e
-      [ -e build.ninja ] || cmake -G Ninja -DCMAKE_BUILD_TYPE=Debug -DKDP_SANITIZE=ON /src
+      cmake -G Ninja -DCMAKE_BUILD_TYPE=Debug -DKDP_SANITIZE=ON /src > cmake.log 2>&1 || { cat cmake.log; exit 1; }
       ninja -j4 -k 0
       ctest --output-on-failure -j4 --timeout 60 ${FILTER:+-R "$FILTER"}'
 }
