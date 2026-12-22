@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "bridge.h"
 
+#include "activation.h"
 #include "cursor_shape.h"
 #include "data_control.h"
 #include "dialog.h"
@@ -16,6 +17,7 @@
 #include "shadow.h"
 #include "shell.h"
 #include "surface.h"
+#include "toplevel_drag.h"
 #include "x11/server.h"
 
 #include <algorithm>
@@ -74,6 +76,8 @@ bool Bridge::start(const std::string &display)
     Image::announce(m_wayland);
     Seat::announce(m_wayland);
     announceCursorShape(m_wayland);
+    announceActivation(m_wayland);
+    announceToplevelDrag(m_wayland);
     Selection::announce(m_wayland);
     Shell::announce(m_wayland);
     announceIcons(m_wayland);

@@ -150,6 +150,8 @@ struct Desktop::Window {
     std::optional<Anchor> anchor;
     std::string title;
     std::string app;
+    bool asked = false;
+    uint32_t lastInput = 0;
     std::optional<bool> suits;
     std::optional<bool> lit;
     std::optional<Looks> looks;
@@ -167,6 +169,7 @@ struct Desktop::Window {
 Desktop::Desktop(std::function<void()> changed, std::function<Nanoseconds()> clock, std::string cursorTheme, uint32_t cursorSize)
     : m_changed(std::move(changed))
     , m_clock(std::move(clock))
+    , m_drag(*this)
     , m_cursorTheme(std::move(cursorTheme), cursorSize)
 {
     m_windowSpace = engineLayer();
@@ -555,6 +558,7 @@ void Desktop::closeWindow(WindowId id)
 
 void Desktop::ownerGone(WindowOwner &owner)
 {
+    m_drag.disconnect(owner);
     withdrawFrames(owner);
     const auto owned = [&](const Hit &hit) {
         return ownerOf(hit) == &owner;
@@ -598,6 +602,7 @@ void Desktop::greet(WindowOwner &owner)
 
 void Desktop::layerGone(LayerId layer)
 {
+    m_drag.layerGone(layer);
     if (m_under && m_under->layer == layer) {
         m_under.reset();
         dropCursor();
@@ -1102,7 +1107,7 @@ void Desktop::show(Window &window)
         arrangeDocks();
     }
     arrangeStack();
-    if (takesKeys(window, Keys::Always) && (window.level >= NormalLevel || !m_focused)) {
+    if ((std::exchange(window.asked, false) && takesKeys(window, Keys::OnClick)) || (takesKeys(window, Keys::Always) && (window.level >= NormalLevel || !m_focused))) {
         focus(window.id);
     }
 }
@@ -1117,6 +1122,7 @@ void Desktop::hide(Window &window)
     window.order = -1;
     m_scene.apply({SetParent{window.frame, std::nullopt}}, frameTime());
     std::erase(m_stack, window.id);
+    m_drag.windowGone(window.id);
     if (window.dock) {
         arrangeDocks();
     }
@@ -1188,7 +1194,7 @@ void Desktop::focus(WindowId id)
             settle(*old);
         }
         if (Window *base = find(after)) {
-            base->states |= Focused;
+            base->states = (base->states | Focused) & ~DemandsAttention;
             settle(*base);
         }
         arrangeStack();
@@ -1641,13 +1647,13 @@ Point Desktop::reachable(const Window &window, Point corner) const
     return {kengine::within(corner.x, space.x - bar.width + needed, space.right() - needed), kengine::within(corner.y, space.y, space.bottom() - bar.height)};
 }
 
-void Desktop::chooseSnap(Point pointer)
+std::pair<uint32_t, Nanoseconds> Desktop::snapFor(WindowId id, Point pointer) const
 {
-    const Window &window = *find(m_grab->window);
+    const Window *window = find(id);
     const Screen *screen = screenAt(pointer);
     uint32_t states = 0;
     bool within = false;
-    if (screen && infoOf(window).states & Resizable) {
+    if (screen && window && window->shown && infoOf(*window).states & Resizable) {
         const Rect space = room(screen->name);
         uint32_t edges = 0;
         if (m_snapping.tiles && pointer.x <= space.x + tileZone) {
@@ -1671,6 +1677,12 @@ void Desktop::chooseSnap(Point pointer)
             within = screenAt({pointer.x, space.y - 1});
         }
     }
+    return {states, within ? innerEdgeDelay : 0};
+}
+
+void Desktop::chooseSnap(Point pointer)
+{
+    const auto [states, delay] = snapFor(m_grab->window, pointer);
     if (states == m_grab->snap) {
         return;
     }
@@ -1679,7 +1691,7 @@ void Desktop::chooseSnap(Point pointer)
     if (!states) {
         showOutline(0, {});
     } else {
-        m_grab->snapping = frameTime() + (within ? innerEdgeDelay : 0);
+        m_grab->snapping = frameTime() + delay;
         snapOverdue();
     }
 }
@@ -1741,6 +1753,36 @@ void Desktop::activate(WindowId id)
     if (window->shown && takesKeys(*window, Keys::OnClick) && !within(m_focused, id)) {
         focus(id);
     }
+}
+
+void Desktop::activate(WindowId id, bool authorized)
+{
+    Window *window = find(id);
+    if (!window || window->kind != WindowKind::Normal || window->hints & x11Hints) {
+        return;
+    }
+    if (!window->listed) {
+        window->asked = authorized;
+    }
+    if (authorized) {
+        window->states &= ~DemandsAttention;
+        activate(id);
+    } else if (!within(m_focused, id)) {
+        window->states |= DemandsAttention;
+        if (window->listed) {
+            settle(*window);
+        }
+    }
+    changed();
+}
+
+void Desktop::requestX11Activation(WindowId id, uint32_t timestamp)
+{
+    const Window *window = find(baseOf(m_focused));
+    const uint32_t now = activationTimestamp();
+    const bool recent = timestamp && int32_t(now - timestamp) >= 0
+        && (!window || !window->lastInput || int32_t(timestamp - window->lastInput) > 0);
+    activate(id, within(m_focused, id) || recent);
 }
 
 void Desktop::askToClose(WindowId id)
@@ -1845,6 +1887,7 @@ void Desktop::publish()
     showOverdue();
     snapOverdue();
     dress();
+    m_drag.refresh(frameTime());
     for (const auto &[id, window] : m_windows) {
         if (window->owner && window->shown) {
             const Point at{window->at.x + window->borders.left, window->at.y + window->borders.top};
@@ -1957,7 +2000,7 @@ bool Desktop::beginMove(const WindowOwner &framer, WindowId id, uint32_t number)
 
 bool Desktop::grab(Window &window, uint32_t edges, Point from, std::optional<int32_t> finger)
 {
-    if (!window.shown || window.kind != WindowKind::Normal || window.states & FullScreen || (edges && window.states & Maximised) || m_grab) {
+    if (!window.shown || window.kind != WindowKind::Normal || window.states & FullScreen || (edges && window.states & Maximised) || m_grab || m_drag.active()) {
         return false;
     }
     if (edges && window.states & anyTile) {
@@ -2073,20 +2116,47 @@ void Desktop::endGrab()
     refreshPointer(frameTime());
 }
 
-std::optional<Desktop::Hit> Desktop::hit(Point point) const
+void Desktop::moveDragWindow(WindowId id, Point content)
+{
+    if (Window *window = find(id); window && window->kind == WindowKind::Normal) {
+        constexpr uint32_t enlarged = FullScreen | Maximised | anyTile;
+        if (window->states & enlarged) {
+            change(*window, window->states & ~enlarged);
+        }
+        const Point at{content.x - window->borders.left, content.y - window->borders.top};
+        if (!window->spot || window->at.x != at.x || window->at.y != at.y) {
+            if (window->shown) {
+                raise(*window);
+            }
+            setPlace(id, at);
+        }
+    }
+}
+
+void Desktop::finishDragWindow(WindowId id, Point pointer, uint32_t state)
+{
+    if (Window *window = find(id); window && window->shown) {
+        change(*window, window->states | state, screenAt(pointer));
+    }
+}
+
+std::optional<Desktop::Hit> Desktop::hit(Point point, WindowId ignored) const
 {
     LayerId layer = m_scene.hit(m_windowSpace, point, frameTime());
     if (layer) {
         const auto path = m_scene.path(layer);
-        const bool tooltip = std::ranges::any_of(path, [this](LayerId step) {
-            const auto root = m_roots.find(step);
-            return root != m_roots.end() && (find(root->second)->hints & X11Tooltip);
+        const bool pass = std::ranges::any_of(path, [this, ignored](LayerId step) {
+            if (const auto root = m_roots.find(step); root != m_roots.end()) {
+                return (find(root->second)->hints & X11Tooltip) || belongs(root->second, ignored);
+            }
+            const auto bar = m_bars.find(step);
+            return bar != m_bars.end() && belongs(bar->second, ignored);
         });
-        if (tooltip) {
+        if (pass) {
             layer = 0;
             for (auto id = m_order.rbegin(); id != m_order.rend() && !layer; ++id) {
                 const Window &window = *find(*id);
-                if (!(window.hints & X11Tooltip)) {
+                if (!(window.hints & X11Tooltip) && !belongs(window.id, ignored)) {
                     layer = m_scene.hit(window.frame, point, frameTime());
                 }
             }
@@ -2150,7 +2220,7 @@ Point Desktop::inside(LayerId layer, Point point) const
 
 void Desktop::refreshPointer(Nanoseconds time)
 {
-    if (m_grab || !m_buttons.empty()) {
+    if (m_grab || m_drag.active() || !m_buttons.empty()) {
         return;
     }
     std::optional<Hit> now = hit(m_pointer);
@@ -2200,7 +2270,9 @@ void Desktop::movePointer(Nanoseconds time, Point to)
     }
     m_pointer = best;
     placeCursor();
-    if (m_grab && !m_grab->finger) {
+    if (m_drag.active()) {
+        m_drag.pointer(time, m_pointer);
+    } else if (m_grab && !m_grab->finger) {
         drag(m_pointer);
     } else if (!m_buttons.empty()) {
         if (m_under) {
@@ -2242,6 +2314,10 @@ void Desktop::touchWindow(WindowId id)
 
 void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
 {
+    if (m_drag.active()) {
+        m_drag.button(time, button, pressed);
+        return;
+    }
     if (!pressed) {
         if (!m_buttons.erase(button)) {
             return;
@@ -2303,6 +2379,9 @@ void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
         }
     }
     if (WindowOwner *owner = m_under ? ownerOf(*m_under) : nullptr) {
+        if (Window *window = find(baseOf(m_under->window)); window && window->id == baseOf(m_focused)) {
+            window->lastInput = activationTimestamp();
+        }
         owner->pointerButton(number, time, button, true);
     }
 }
@@ -2316,6 +2395,13 @@ void Desktop::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_
 
 void Desktop::key(Nanoseconds time, uint32_t code, bool pressed)
 {
+    if (m_drag.active() && pressed && code == escapeKey) {
+        const bool x11 = m_drag.x11();
+        m_drag.cancel();
+        if (!x11) {
+            return;
+        }
+    }
     if (pressed ? !m_keys.insert(code).second : !m_keys.erase(code)) {
         return;
     }
@@ -2325,6 +2411,9 @@ void Desktop::key(Nanoseconds time, uint32_t code, bool pressed)
         return;
     }
     if (WindowOwner *owner = ownerOf(m_focused)) {
+        if (pressed) {
+            find(baseOf(m_focused))->lastInput = activationTimestamp();
+        }
         owner->key(serial(), time, code, pressed);
     }
 }
@@ -2335,6 +2424,7 @@ void Desktop::setModifiers(const Modifiers &modifiers)
         return;
     }
     m_modifiers = modifiers;
+    m_drag.modifiers();
     if (WindowOwner *owner = ownerOf(m_focused)) {
         owner->modifiers(serial(), modifiers);
     }
@@ -2348,6 +2438,9 @@ void Desktop::touchDown(Nanoseconds time, int32_t finger, float across, float al
     const Rect area = m_screens.begin()->second.area;
     const Point point{area.x + across * area.width, area.y + along * area.height};
     m_fingerPlaces.insert_or_assign(finger, point);
+    if (m_drag.active()) {
+        return;
+    }
     const std::optional<Hit> under = hit(point);
     dismissX11Popups(under ? under->window : 0);
     if (const WindowId popup = topPopup(); popup && !(under && within(under->window, popup))) {
@@ -2368,6 +2461,9 @@ void Desktop::touchDown(Nanoseconds time, int32_t finger, float across, float al
     const uint32_t number = serial();
     m_fingers.insert_or_assign(finger, std::pair{*under, number});
     if (WindowOwner *owner = ownerOf(*under)) {
+        if (Window *window = find(baseOf(under->window)); window && window->id == baseOf(m_focused)) {
+            window->lastInput = activationTimestamp();
+        }
         owner->touchDown(number, time, under->layer, finger, under->at);
     }
 }
@@ -2380,6 +2476,10 @@ void Desktop::touchMoved(Nanoseconds time, int32_t finger, float across, float a
     }
     const Rect area = m_screens.begin()->second.area;
     place->second = {area.x + across * area.width, area.y + along * area.height};
+    if (m_drag.active()) {
+        m_drag.touch(time, finger, place->second);
+        return;
+    }
     if (m_grab && m_grab->finger == finger) {
         drag(place->second);
         return;
@@ -2395,6 +2495,10 @@ void Desktop::touchMoved(Nanoseconds time, int32_t finger, float across, float a
 void Desktop::touchUp(Nanoseconds time, int32_t finger)
 {
     m_fingerPlaces.erase(finger);
+    if (m_drag.active()) {
+        m_drag.lift(time, finger);
+        return;
+    }
     if (m_grab && m_grab->finger == finger) {
         endGrab();
         return;
@@ -2417,6 +2521,7 @@ void Desktop::touchCancelled()
     }
     m_fingers.clear();
     m_fingerPlaces.clear();
+    m_drag.touchCancelled();
     if (m_grab && m_grab->finger) {
         endGrab();
     }
@@ -2429,7 +2534,7 @@ void Desktop::touchCancelled()
 
 void Desktop::setCursorShape(const WindowOwner &owner, uint32_t number, uint32_t shape)
 {
-    if (number != m_enterSerial || !m_under || ownerOf(*m_under) != &owner) {
+    if (number != m_enterSerial || (!m_drag.ownsCursor(owner) && (!m_under || ownerOf(*m_under) != &owner))) {
         return;
     }
     if (m_clientCursor) {
@@ -2442,7 +2547,7 @@ void Desktop::setCursorShape(const WindowOwner &owner, uint32_t number, uint32_t
 
 bool Desktop::setCursor(const WindowOwner &owner, uint32_t number, std::optional<LayerId> layer, Point hot)
 {
-    if (number != m_enterSerial || !m_under || ownerOf(*m_under) != &owner) {
+    if (number != m_enterSerial || (!m_drag.ownsCursor(owner) && (!m_under || ownerOf(*m_under) != &owner))) {
         return false;
     }
     if (m_clientCursor != layer) {

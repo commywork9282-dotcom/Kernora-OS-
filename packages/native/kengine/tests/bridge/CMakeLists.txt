@@ -3,6 +3,7 @@
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
 pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client>=1.23)
+pkg_check_modules(BRIDGE_TEST_XCB REQUIRED IMPORTED_TARGET xcb)
 pkg_get_variable(WAYLAND_SCANNER wayland-scanner wayland_scanner)
 pkg_get_variable(WAYLAND_PROTOCOLS wayland-protocols pkgdatadir)
 
@@ -16,7 +17,9 @@ foreach(protocol_path
     staging/cursor-shape/cursor-shape-v1
     staging/ext-data-control/ext-data-control-v1
     staging/fractional-scale/fractional-scale-v1
+    staging/xdg-activation/xdg-activation-v1
     staging/xdg-dialog/xdg-dialog-v1
+    staging/xdg-toplevel-drag/xdg-toplevel-drag-v1
     staging/xdg-toplevel-icon/xdg-toplevel-icon-v1
     unstable/xdg-foreign/xdg-foreign-unstable-v2
     unstable/primary-selection/primary-selection-unstable-v1
@@ -41,7 +44,7 @@ endforeach()
 
 add_executable(test-bridge test.cpp ${client_headers})
 target_include_directories(test-bridge PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(test-bridge PRIVATE kdp_bridge kengine_engine PkgConfig::WAYLAND_CLIENT Threads::Threads)
+target_link_libraries(test-bridge PRIVATE kdp_bridge kengine_engine PkgConfig::WAYLAND_CLIENT PkgConfig::BRIDGE_TEST_XCB Threads::Threads)
 add_dependencies(test-bridge kengine kdp-bridge)
 add_test(NAME bridge-executable COMMAND test-bridge executable $<TARGET_FILE:kengine> $<TARGET_FILE:kdp-bridge>)
 add_test(NAME bridge-surfaces COMMAND test-bridge surfaces)
@@ -60,3 +63,19 @@ add_test(NAME bridge-shadow COMMAND test-bridge shadow)
 set_tests_properties(bridge-shadow PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_test(NAME bridge-extensions COMMAND test-bridge extensions)
 set_tests_properties(bridge-extensions PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+
+foreach(case cross same null escape source-gone target-gone touch icon modifiers toplevel toplevel-duplicate toplevel-attached toplevel-ongoing ask ask-invalid no-match finish finished-offer target-unmapped actions preferred source-mask source-repeat source-selection reused icon-role clipboard-finish clipboard-actions)
+  add_test(NAME bridge-drag-${case} COMMAND test-bridge drag ${case})
+  set_tests_properties(bridge-drag-${case} PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+endforeach()
+add_test(NAME bridge-activation COMMAND test-bridge activation)
+set_tests_properties(bridge-activation PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+add_test(NAME bridge-xdnd-to-x COMMAND test-bridge xdnd to-x)
+add_test(NAME bridge-xdnd-from-x COMMAND test-bridge xdnd from-x)
+add_test(NAME bridge-xdnd-inline COMMAND test-bridge xdnd from-x-inline)
+add_test(NAME bridge-xdnd-no-status COMMAND test-bridge xdnd no-status)
+add_test(NAME bridge-xdnd-no-finished COMMAND test-bridge xdnd no-finished)
+add_test(NAME bridge-xdnd-internal COMMAND test-bridge xdnd x-to-x)
+add_test(NAME bridge-x11-startup-activation COMMAND test-bridge xdnd x-activation)
+set_tests_properties(bridge-xdnd-to-x bridge-xdnd-from-x bridge-xdnd-inline bridge-xdnd-no-status bridge-xdnd-no-finished bridge-xdnd-internal bridge-x11-startup-activation
+                     PROPERTIES TIMEOUT 18 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")

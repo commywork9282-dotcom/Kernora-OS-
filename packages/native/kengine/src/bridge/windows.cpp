@@ -29,6 +29,7 @@ enum State : uint32_t {
     Minimised = 16,
     Resizable = 32,
     Unseen = 128,
+    DemandsAttention = 8192,
 };
 
 int32_t whole(float value)
@@ -137,6 +138,7 @@ uint32_t Windows::Entry::flags() const
         all |= set ? flag : 0;
     };
     add(states & Focused, ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_ACTIVE);
+    add(states & DemandsAttention, ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_DEMANDS_ATTENTION);
     add(states & Minimised, ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_MINIMIZED);
     add(states & Maximised, ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_MAXIMIZED);
     add(states & FullScreen, ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_FULLSCREEN);

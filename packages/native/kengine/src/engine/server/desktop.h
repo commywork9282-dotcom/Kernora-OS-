@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "activation.h"
+#include "drag.h"
+
 #include "../scene.h"
 #include "../shot.h"
 #include "dock.h"
@@ -36,6 +39,7 @@ enum WindowState : uint32_t {
     TiledRight = 1024,
     TiledBottom = 2048,
     Moving = 4096,
+    DemandsAttention = 8192,
 };
 inline constexpr uint32_t anyTile = TiledLeft | TiledTop | TiledRight | TiledBottom;
 inline constexpr uint32_t tileShift = 8;
@@ -240,6 +244,10 @@ public:
     bool beginMove(WindowId window, uint32_t serial);
     bool beginResize(WindowId window, uint32_t serial, uint32_t edges);
     void activate(WindowId window);
+    void activate(WindowId window, bool authorized);
+    void requestX11Activation(WindowId window, uint32_t timestamp);
+    ActivationTokens &activationTokens() { return m_activationTokens; }
+    Drag &dataDrag() { return m_drag; }
     void askToClose(WindowId window);
     void showDesktop(bool on);
     void watch(DeskWatcher &watcher);
@@ -267,6 +275,7 @@ public:
     Rect room(uint32_t screen) const;
 
 private:
+    friend class Drag;
     struct Window;
     struct Hit {
         LayerId layer = 0;
@@ -347,7 +356,10 @@ private:
     void focusNext();
     void closePopups(WindowId above);
     WindowId topPopup() const;
-    std::optional<Hit> hit(Point point) const;
+    std::optional<Hit> hit(Point point, WindowId ignored = 0) const;
+    void moveDragWindow(WindowId window, Point content);
+    void finishDragWindow(WindowId window, Point pointer, uint32_t state);
+    std::pair<uint32_t, Nanoseconds> snapFor(WindowId window, Point pointer) const;
     Point inside(LayerId layer, Point point) const;
     void refreshPointer(Nanoseconds time);
     void movePointer(Nanoseconds time, Point to);
@@ -386,6 +398,8 @@ private:
     uint32_t m_lastSerial = 0;
     uint32_t m_lastLayer = 0;
     WindowId m_focused = 0;
+    ActivationTokens m_activationTokens;
+    Drag m_drag;
     LayerId m_windowSpace = 0;
     LayerId m_cursorSpace = 0;
     LayerId m_ownCursor = 0;

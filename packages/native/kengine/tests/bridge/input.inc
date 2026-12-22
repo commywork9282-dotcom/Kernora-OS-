@@ -82,9 +82,10 @@ struct Input {
     {
         touch = client.keep(wl_seat_get_touch(client.seat));
         static const wl_touch_listener listener{
-            .down = [](void *user, wl_touch *, uint32_t, uint32_t, wl_surface *surface, int32_t id, wl_fixed_t sx, wl_fixed_t sy) {
+            .down = [](void *user, wl_touch *, uint32_t serial, uint32_t, wl_surface *surface, int32_t id, wl_fixed_t sx, wl_fixed_t sy) {
                 auto &self = *static_cast<Input *>(user);
                 self.touched = surface;
+                self.touchSerial = serial;
                 self.touchId = id;
                 self.touchX = sx;
                 self.touchY = sy;
@@ -121,6 +122,7 @@ struct Input {
     uint32_t enterSerial = 0;
     uint32_t keySerial = 0;
     uint32_t buttonSerial = 0;
+    uint32_t touchSerial = 0;
     uint32_t modifiers = 0;
     uint32_t wheelSource = UINT32_MAX;
     wl_fixed_t x = 0;

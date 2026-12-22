@@ -19,7 +19,9 @@ set(protocols
   staging/cursor-shape/cursor-shape-v1
   staging/ext-data-control/ext-data-control-v1
   staging/fractional-scale/fractional-scale-v1
+  staging/xdg-activation/xdg-activation-v1
   staging/xdg-dialog/xdg-dialog-v1
+  staging/xdg-toplevel-drag/xdg-toplevel-drag-v1
   staging/xdg-toplevel-icon/xdg-toplevel-icon-v1
   staging/xwayland-shell/xwayland-shell-v1
   unstable/xdg-foreign/xdg-foreign-unstable-v2
@@ -53,12 +55,14 @@ foreach(protocol ${protocols})
 endforeach()
 
 add_library(kdp_bridge STATIC
+  activation.cpp
   bridge.cpp
   connection.cpp
   cursor_shape.cpp
   data_control.cpp
   dialog.cpp
   dmabuf.cpp
+  drag.cpp
   foreign.cpp
   frames.cpp
   icon.cpp
@@ -76,8 +80,10 @@ add_library(kdp_bridge STATIC
   spaces.cpp
   surface.cpp
   text.cpp
+  toplevel_drag.cpp
   windows.cpp
   x11/display.cpp
+  x11/drag.cpp
   x11/manager.cpp
   x11/selection.cpp
   x11/server.cpp

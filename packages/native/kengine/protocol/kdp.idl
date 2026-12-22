@@ -16,6 +16,9 @@ interface connection {
   request open_connection(socket: fd, roles: u32, process: u32);
   request get_desk(id: new desk);
   request get_capture(id: new capture);
+  request create_activation(id: new activation, serial: u32, origin: object? layer, app: string);
+  request activate_layer(layer: object layer, token: string);
+  request get_drag(id: new drag);
 
   event welcome(version: u32, roles: u32, capabilities: u32);
   event done(serial: u32);
@@ -25,6 +28,11 @@ interface connection {
   event output(name: u32, x: f32, y: f32, width: f32, height: f32, scale: f32, refresh: u32);
   event output_gone(name: u32);
   event dmabuf(device: u64, table: fd, count: u32);
+}
+
+interface activation {
+  request destroy();
+  event token(value: string);
 }
 
 interface layer {
@@ -79,6 +87,7 @@ interface window {
   request set_icon(name: string);
   request set_icon_picture(memory: fd, width: u32, height: u32);
   request activate();
+  request request_x11_activation(timestamp: u32);
 
   event configure(serial: u32, width: f32, height: f32, states: u32, scale: f32);
   event close();
@@ -120,6 +129,33 @@ interface source {
   request add_type(type: string);
   event send(type: string, to: fd);
   event cancelled();
+}
+
+interface drag {
+  request destroy();
+  request start(source: u32, serial: u32, origin: object layer, icon: object? layer, x: f32, y: f32, actions: u32, types: string, x11: u32);
+  request cancel(source: u32);
+  request update_x11_source(source: u32, actions: u32, types: string);
+  request offset(source: u32, x: f32, y: f32);
+  request attach(source: u32, window: object? window, x: f32, y: f32);
+  request accept(offer: u32, type: string);
+  request set_actions(offer: u32, actions: u32, preferred: u32, legacy: u32);
+  request receive(offer: u32, type: string, to: fd);
+  request finish(offer: u32);
+  request discard(offer: u32);
+
+  event enter(offer: u32, serial: u32, layer: u32, x: f32, y: f32, sourced: u32, actions: u32, types: string);
+  event motion(time: u64, x: f32, y: f32);
+  event leave();
+  event drop(offer: u32);
+  event offer_action(offer: u32, action: u32);
+  event source_target(source: u32, type: string);
+  event source_action(source: u32, action: u32);
+  event source_position(source: u32, x: f32, y: f32, foreign: u32);
+  event send(source: u32, type: string, to: fd);
+  event drop_performed(source: u32);
+  event finished(source: u32);
+  event cancelled(source: u32);
 }
 
 interface desk {

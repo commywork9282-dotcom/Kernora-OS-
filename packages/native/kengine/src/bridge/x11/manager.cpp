@@ -4,7 +4,9 @@
 
 #include "../bridge.h"
 #include "../seat.h"
+#include "drag.h"
 #include "selection.h"
+#include "../surface.h"
 #include "server.h"
 #include "surface.h"
 #include "window.h"
@@ -60,6 +62,7 @@ Manager::~Manager()
     if (m_source) {
         wl_event_source_remove(m_source);
     }
+    m_drag.reset();
     m_selections.reset();
     m_windows.clear();
     xcb_disconnect(m_xcb);
@@ -113,7 +116,7 @@ bool Manager::start()
         atom(Atom::_NET_WM_STATE_MAXIMIZED_VERT), atom(Atom::_NET_WM_STATE_MAXIMIZED_HORZ), atom(Atom::_NET_WM_STATE_FULLSCREEN),
         atom(Atom::_NET_WM_STATE_HIDDEN), atom(Atom::_NET_WM_STATE_FOCUSED), atom(Atom::_NET_WM_STATE_SKIP_TASKBAR), atom(Atom::_NET_ACTIVE_WINDOW),
         atom(Atom::_NET_CLOSE_WINDOW), atom(Atom::_NET_WM_MOVERESIZE), atom(Atom::_NET_WM_WINDOW_TYPE), atom(Atom::_NET_WM_ICON),
-        atom(Atom::_NET_CLIENT_LIST), atom(Atom::_NET_CLIENT_LIST_STACKING),
+        atom(Atom::_NET_CLIENT_LIST), atom(Atom::_NET_CLIENT_LIST_STACKING), atom(Atom::_NET_WM_STATE_DEMANDS_ATTENTION),
     };
     xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_SUPPORTED), XCB_ATOM_ATOM, 32, supported.size(), supported.data());
     xcb_client_message_event_t notice{};
@@ -142,6 +145,7 @@ bool Manager::start()
             return;
         }
         m_selections = std::make_unique<Selections>(*this);
+        m_drag = std::make_unique<Xdnd>(*this, *m_selections);
     });
 
     m_desk = m_client.display().allocate_id(kdp::ObjectType::desk);
@@ -219,6 +223,9 @@ void Manager::event(const xcb_generic_event_t &raw)
     if ((raw.response_type & 0x80) && type != XCB_CLIENT_MESSAGE && type != XCB_SELECTION_NOTIFY) {
         return;
     }
+    if (type == XCB_CLIENT_MESSAGE && m_drag && m_drag->message(as<xcb_client_message_event_t>(raw))) {
+        return;
+    }
     if (m_selections && m_selections->event(type, raw, m_selectionEvent)) {
         return;
     }
@@ -293,6 +300,9 @@ void Manager::adopt(xcb_window_t xid)
 
 void Manager::mapped(xcb_window_t xid, bool unmanaged)
 {
+    if (m_drag && m_drag->ownsWindow(xid)) {
+        return;
+    }
     if (xid == m_support || !xid || m_windows.size() >= mostWindows || find(xid)) {
         return;
     }
@@ -311,6 +321,12 @@ void Manager::mapped(xcb_window_t xid, bool unmanaged)
 
 void Manager::gone(xcb_window_t xid, bool destroyed)
 {
+    if (m_drag) {
+        if (m_drag->ownsWindow(xid)) {
+            return;
+        }
+        m_drag->gone(xid);
+    }
     if (destroyed && m_selections) {
         m_selections->gone(xid);
     }
@@ -421,7 +437,7 @@ void Manager::message(const xcb_client_message_event_t &request)
         return;
     }
     if (request.type == atom(Atom::_NET_ACTIVE_WINDOW)) {
-        window->activate();
+        window->activate(data[1]);
     } else if (request.type == atom(Atom::_NET_CLOSE_WINDOW)) {
         window->close();
     } else if (request.type == atom(Atom::_NET_WM_STATE)) {
@@ -430,6 +446,61 @@ void Manager::message(const xcb_client_message_event_t &request)
         window->minimize();
     } else if (request.type == atom(Atom::_NET_WM_MOVERESIZE)) {
         window->moveResize(data[2], m_button);
+    }
+}
+
+void Manager::dragEnter(uint32_t offer, Surface &surface, float x, float y, uint32_t actions, std::string_view types)
+{
+    if (m_drag) {
+        for (const auto &[id, window] : m_windows) {
+            if (window->surface() && &window->surface()->surface() == &surface) {
+                m_drag->enter(offer, *window, x, y, actions, types);
+                return;
+            }
+        }
+    }
+    m_client.seat().drag().finishX11(offer, false);
+}
+
+void Manager::dragMotion(float x, float y)
+{
+    if (m_drag) {
+        m_drag->motion(x, y);
+    }
+}
+
+void Manager::dragLeave()
+{
+    if (m_drag) {
+        m_drag->leave();
+    }
+}
+
+void Manager::dragDrop(uint32_t offer)
+{
+    if (m_drag) {
+        m_drag->drop(offer);
+    }
+}
+
+void Manager::dragAction(uint32_t offer, uint32_t action)
+{
+    if (m_drag) {
+        m_drag->chosen(offer, action);
+    }
+}
+
+void Manager::dragOwner(xcb_window_t xid, xcb_timestamp_t time)
+{
+    if (m_drag) {
+        m_drag->owner(xid, time);
+    }
+}
+
+void Manager::dragTypes(xcb_window_t owner, std::span<const xcb_atom_t> types)
+{
+    if (m_drag) {
+        m_drag->types(owner, types);
     }
 }
 

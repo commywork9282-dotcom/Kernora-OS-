@@ -325,8 +325,17 @@ void windows(World &world, X &x)
 
     const auto peer = window(x, "Another editor");
     world.until([&] { return world.watch.title("Another editor") != 0; });
-    x.message(main, x.atom("_NET_ACTIVE_WINDOW"), 1);
-    world.until([&] { return desktop.focused() == id && world.watch.stack.back() == id; });
+    const auto peerId = world.watch.title("Another editor");
+    world.screen.input().keyChanged(world.time, KEY_A, true);
+    world.screen.input().keyChanged(world.time, KEY_A, false);
+    const uint32_t used = kengine::activationTimestamp();
+    x.message(main, x.atom("_NET_ACTIVE_WINDOW"), 1, used - 100);
+    world.until([&] { return world.watch.windows.at(id).states & kengine::DemandsAttention; });
+    CHECK(desktop.focused() == peerId);
+    world.until([&] { return kengine::activationTimestamp() != used; });
+    const uint32_t timestamp = kengine::activationTimestamp();
+    x.message(main, x.atom("_NET_ACTIVE_WINDOW"), 1, timestamp);
+    world.until([&] { return desktop.focused() == id && world.watch.stack.back() == id && !(world.watch.windows.at(id).states & kengine::DemandsAttention); });
     world.until([&] {
         const auto stacking = x.property(x.root, x.atom("_NET_CLIENT_LIST_STACKING"));
         if (!stacking || stacking->format != 32 || stacking->value_len != 2) {

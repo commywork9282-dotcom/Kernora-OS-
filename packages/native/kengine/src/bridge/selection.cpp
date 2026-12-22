@@ -5,6 +5,7 @@
 #include "seat.h"
 #include "surface.h"
 #include "text.h"
+#include "toplevel_drag.h"
 
 #include <algorithm>
 #include <primary-selection-unstable-v1-server.h>
@@ -18,7 +19,7 @@ constexpr size_t longestType = 255;
 constexpr size_t mostBytes = 32768;
 }
 
-class Source final : public Linked<Source>, private kdp::SourceEvents
+class Source final : public Linked<Source>, private kdp::SourceEvents, public DragSource
 {
 public:
     Source(wl_resource *resource, Selection::Send deliver, Selection::Cancel cancel, bool managed = false)
@@ -32,13 +33,19 @@ public:
     }
     ~Source() override
     {
+        if (m_toplevelDrag) {
+            m_toplevelDrag->sourceGone();
+        }
+        if (m_dragged) {
+            m_client.seat().drag().forget(*this);
+        }
         if (m_id) {
             m_client.display().destroy(m_id);
         }
     }
     void offer(const char *type)
     {
-        if (m_managed && m_used) {
+        if ((m_managed || m_dragged) && m_used) {
             wl_resource_post_error(m_resource, 1, "the source was used already");
             return;
         }
@@ -49,13 +56,81 @@ public:
             m_types.emplace_back(name);
         }
     }
-    void set_actions(uint32_t)
+    void set_actions(uint32_t actions)
     {
-        m_forDrag = true;
+        if (actions & ~7u) {
+            wl_resource_post_error(m_resource, WL_DATA_SOURCE_ERROR_INVALID_ACTION_MASK, "invalid drag action mask");
+        } else if (m_used || m_forDrag) {
+            wl_resource_post_error(m_resource, WL_DATA_SOURCE_ERROR_INVALID_SOURCE, "drag actions already fixed");
+        } else {
+            m_forDrag = true;
+            m_actions = actions;
+        }
+    }
+    bool dragOnly() const
+    {
+        return m_forDrag || m_toplevelDrag;
+    }
+    bool used() const
+    {
+        return m_used;
+    }
+    void drag(Surface &origin, Surface *icon, uint32_t serial)
+    {
+        m_used = m_dragged = true;
+        const uint32_t actions = wl_resource_get_version(m_resource) < WL_DATA_SOURCE_ACTION_SINCE_VERSION ? 1 : m_actions;
+        if (!m_client.seat().drag().start(this, serial, origin, icon, actions, m_types)) {
+            ended(false);
+        } else if (m_toplevelDrag) {
+            m_toplevelDrag->started();
+        }
+    }
+    DragSource *forToplevel()
+    {
+        return !m_used && !m_toplevelDrag ? this : nullptr;
+    }
+    void setToplevelDrag(ToplevelDrag &drag)
+    {
+        m_toplevelDrag = drag.link();
+    }
+    void target(std::string_view type) override
+    {
+        const std::string name(type);
+        wl_data_source_send_target(m_resource, name.empty() ? nullptr : name.c_str());
+    }
+    void action(uint32_t action) override
+    {
+        if (wl_resource_get_version(m_resource) >= WL_DATA_SOURCE_ACTION_SINCE_VERSION) {
+            wl_data_source_send_action(m_resource, action);
+        }
+    }
+    void transfer(std::string_view type, kdp::UniqueFd to) override
+    {
+        send(type, std::move(to));
+    }
+    void performed() override
+    {
+        if (m_toplevelDrag) {
+            m_toplevelDrag->ended();
+        }
+        if (wl_resource_get_version(m_resource) >= WL_DATA_SOURCE_DND_DROP_PERFORMED_SINCE_VERSION) {
+            wl_data_source_send_dnd_drop_performed(m_resource);
+        }
+    }
+    void ended(bool success) override
+    {
+        if (m_toplevelDrag) {
+            m_toplevelDrag->ended();
+        }
+        if (!success) {
+            refuse();
+        } else if (wl_resource_get_version(m_resource) >= WL_DATA_SOURCE_DND_FINISHED_SINCE_VERSION) {
+            wl_data_source_send_dnd_finished(m_resource);
+        }
     }
     uint32_t start()
     {
-        if (m_used || m_forDrag) {
+        if (m_used || m_forDrag || m_toplevelDrag) {
             return 0;
         }
         m_used = true;
@@ -94,6 +169,9 @@ private:
     uint32_t m_id = 0;
     bool m_used = false;
     bool m_forDrag = false;
+    bool m_dragged = false;
+    Link<ToplevelDrag> m_toplevelDrag;
+    uint32_t m_actions = 0;
 };
 
 namespace
@@ -117,8 +195,12 @@ const struct wl_data_offer_interface offerCalls = {
     .accept = ignore<uint32_t, const char *>,
     .receive = on<&Offer::receive>,
     .destroy = letGo,
-    .finish = ignore<>,
-    .set_actions = ignore<uint32_t, uint32_t>,
+    .finish = [](wl_client *, wl_resource *offer) {
+        wl_resource_post_error(offer, WL_DATA_OFFER_ERROR_INVALID_FINISH, "a clipboard offer cannot be finished");
+    },
+    .set_actions = [](wl_client *, wl_resource *offer, uint32_t, uint32_t) {
+        wl_resource_post_error(offer, WL_DATA_OFFER_ERROR_INVALID_OFFER, "a clipboard offer has no drag actions");
+    },
 };
 const struct zwp_primary_selection_offer_v1_interface primaryOfferCalls = {
     .receive = on<&Offer::receive>,
@@ -138,6 +220,11 @@ const struct zwp_primary_selection_source_v1_interface primarySourceCalls = {
 void setSelection(wl_client *, wl_resource *device, wl_resource *source, uint32_t serial)
 {
     if (Selection *selection = from<Selection>(device)) {
+        Source *data = from<Source>(source);
+        if (selection->kind() == Selection::Kind::Clipboard && data && !data->used() && data->dragOnly()) {
+            wl_resource_post_error(source, WL_DATA_SOURCE_ERROR_INVALID_SOURCE, "a drag source is not a clipboard source");
+            return;
+        }
         if (!selection->offer(source, serial) && selection->kind() == Selection::Kind::Clipboard) {
             wl_resource_post_error(device, WL_DATA_DEVICE_ERROR_USED_SOURCE, "the source was used already");
         }
@@ -146,11 +233,18 @@ void setSelection(wl_client *, wl_resource *device, wl_resource *source, uint32_
 
 const struct wl_data_device_interface deviceCalls = {
     .start_drag =
-        [](wl_client *, wl_resource *device, wl_resource *source, wl_resource *, wl_resource *icon, uint32_t) {
-            if (Surface *surface = from<Surface>(icon); surface && (surface->role() || !surface->take(RoleKind::DragIcon))) {
+        [](wl_client *, wl_resource *device, wl_resource *source, wl_resource *origin, wl_resource *icon, uint32_t serial) {
+            auto *data = from<Source>(source);
+            auto *picture = from<Surface>(icon);
+            auto &surface = *from<Surface>(origin);
+            if (data && data->used()) {
+                wl_resource_post_error(device, WL_DATA_DEVICE_ERROR_USED_SOURCE, "the source was used already");
+            } else if (picture && (picture->role() || !picture->take(RoleKind::DragIcon))) {
                 wl_resource_post_error(device, WL_DATA_DEVICE_ERROR_ROLE, "the surface has another role");
-            } else if (source) {
-                from<Source>(source)->refuse();
+            } else if (data) {
+                data->drag(surface, picture, serial);
+            } else {
+                surface.client().seat().drag().start(nullptr, serial, surface, picture, 0, {});
             }
         },
     .set_selection = setSelection,
@@ -201,6 +295,16 @@ const struct zwp_primary_selection_device_manager_v1_interface primaryManagerCal
 };
 }
 
+DragSource *dragSourceForToplevel(wl_resource *source)
+{
+    return from<Source>(source)->forToplevel();
+}
+
+void assignToplevelDrag(wl_resource *source, ToplevelDrag &drag)
+{
+    from<Source>(source)->setToplevelDrag(drag);
+}
+
 void Selection::makeSource(wl_client *client, const wl_interface &interface, uint32_t id, Send send, Cancel cancel)
 {
     static const struct {
@@ -232,6 +336,9 @@ Selection::~Selection() = default;
 void Selection::addDevice(wl_resource *device)
 {
     m_devices.push_back(device);
+    if (m_kind == Kind::Clipboard) {
+        m_seat.drag().addDevice(device);
+    }
     if (m_seat.focused()) {
         showTo(device);
     }
@@ -240,6 +347,9 @@ void Selection::addDevice(wl_resource *device)
 void Selection::forgetDevice(wl_resource *device)
 {
     std::erase(m_devices, device);
+    if (m_kind == Kind::Clipboard) {
+        m_seat.drag().removeDevice(device);
+    }
 }
 
 void Selection::awaitSnapshot()

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "shell.h"
 
+#include "seat.h"
+
 #include <fcntl.h>
 
 #include "bridge.h"
@@ -804,6 +806,7 @@ void ShellSurface::open()
             m_surface->manner->tell(m_window);
         }
         m_toplevel->opened();
+        m_client.seat().drag().windowChanged(*m_surface.get());
         sendIcon();
     } else {
         m_popup->place();
@@ -817,6 +820,9 @@ void ShellSurface::shut()
             kdp::window::set_state(m_client.channel(), m_window, Minimised, 1);
         }
         m_client.display().destroy(std::exchange(m_window, 0));
+        if (m_surface) {
+            m_client.seat().drag().windowUnmapped(*m_surface.get());
+        }
     }
     m_sent.clear();
     m_states = 0;

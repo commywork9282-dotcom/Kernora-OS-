@@ -121,6 +121,23 @@ These need the role shell (error 6).
   the menus or a change of focus dismisses them. The press still reaches its target.
 * The bridge may request `window.activate` to restore, raise and focus its window.
 
+## Activation
+
+* `create_activation` issues a random, single-use token through its new object's
+  `token` event. A focused client's recent key, button or touch serial
+  authorizes activation, and the shell role always does. The optional layer identifies the focused window's root.
+  The app ID is launcher metadata. Tokens expire ten seconds after issuance.
+* `activate_layer` consumes the token and applies it to the window on that root
+  layer, including a window created later. A valid token restores, raises and
+  focuses the window or grants focus on its first show. An invalid, expired or
+  used token requests attention. A window that is shown for the first time
+  takes the focus as usual, whatever its token.
+* The bridge may pass an X11 activation request with a server timestamp in
+  monotonic milliseconds. The focused window may activate itself. Other requests
+  require a timestamp newer than the focused window's last input and no later
+  than the current time. Otherwise the target gets the desk state bit 8192
+  (demands attention). Focus clears it.
+
 ## The desk
 
 The list of windows. `get_desk` needs the shell or bridge role (error 6). A connection has one at most.
@@ -183,6 +200,32 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
   once and on every change, even without focus. While watching, `set_selection` accepts
   serial 0 even without focus. The source continues to serve its selection when the
   watcher loses focus. Use 0 to stop watching.
+
+## Drag and drop
+
+* `get_drag` makes the drag endpoint for this connection. `start` needs the
+  serial of a button or finger that is still down on the origin layer or one
+  of its children. The source number is nonzero and identifies the transfer
+  on this endpoint. The offered types and pipe transfers use the clipboard
+  format and limits. Source zero carries no data and can only enter layers
+  of the same connection.
+* Actions are bits 1 copy, 2 move and 4 ask. The target chooses its supported
+  mask and preferred action, which is zero or one bit in its mask. Shift and
+  Ctrl can choose move and copy respectively when both sides support them.
+  The chosen action is sent to both sides when it changes.
+* One target gets an `enter` with an offer number, followed by `motion`,
+  `drop` on a successful release and `leave` when the grab ends or changes
+  target. The offer owns the accept, receive and finish requests. Finishing
+  requires a drop, accepted type and final copy or move action. Dropped
+  offers survive leave until finished, destroyed or a participant is gone.
+* A standalone icon layer is drawn at the grab position plus its offset,
+  under the cursor. `offset` changes that offset. `attach` moves an optional
+  source toplevel by its content offset and excludes it from targeting.
+  Escape cancels. Losing the source or origin also ends the grab.
+* Only the bridge role can start a drag with the X11 flag. Its Xwayland
+  connection keeps receiving the grabbed pointer stream for internal XDND.
+  The engine offers the drag only on other connections and tells the bridge
+  when the grab crosses into one of their windows.
 
 ## Roles
 
