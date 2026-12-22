@@ -15,6 +15,10 @@ public:
     void native(uint32_t kind, uint32_t number, std::string_view types);
     void gone(xcb_window_t xid);
     void flush();
+    void dragTargets();
+    void dragRead(xcb_atom_t target, kdp::UniqueFd to, xcb_timestamp_t time);
+    void dragClaim(uint32_t offer, const std::map<xcb_atom_t, std::string> &types);
+    void dragClear(uint32_t offer);
 
 private:
     struct Offer final : kdp::SourceEvents {
@@ -72,20 +76,24 @@ private:
     static int tick(void *data);
     void schedule();
     void owner(xcb_atom_t atom, xcb_window_t owner, xcb_timestamp_t time);
-    void read(Offer &offer, xcb_atom_t target, kdp::UniqueFd to, bool targets);
+    void read(Offer &offer, xcb_atom_t target, kdp::UniqueFd to, bool targets, xcb_timestamp_t time);
     void fetch(xcb_window_t window, bool initial);
     void fetched(xcb_window_t window, bool initial, const xcb_get_property_reply_t *reply);
     void targets(Offer &offer, std::span<const uint32_t> available);
     void cancel(Offer &offer);
     void drop(xcb_window_t window);
     void request(const xcb_selection_request_event_t &request);
+    void requestDrag(const xcb_selection_request_event_t &request, xcb_atom_t property);
+    void startWrite(const xcb_selection_request_event_t &request, xcb_atom_t property, xcb_atom_t target,
+                    const Offer &offer, std::string_view mime, bool latin);
     void notify(const xcb_selection_request_event_t &request, xcb_atom_t property);
     void property(const xcb_property_notify_event_t &event);
     bool deliver(Write &write);
     bool extract(Write &write);
 
     Manager &m_manager;
-    std::array<Offer, 2> m_offers;
+    std::array<Offer, 3> m_offers;
+    std::map<xcb_atom_t, std::string> m_dragTypes;
     std::map<xcb_window_t, Read> m_reads;
     std::map<std::pair<xcb_window_t, xcb_atom_t>, Write> m_writes;
     wl_event_source *m_timer;

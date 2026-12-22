@@ -950,6 +950,22 @@ CASE("a mistake ends only the client that made it")
         {"a spring without stiffness", 5, [](Peer &p) { kdp::transaction::animate_spring(p.channel, p.transaction(), p.layer(), 1, 1, 0, 1, 0, 0, 0); }},
         {"a curve of a day", 5, [](Peer &p) { kdp::transaction::animate_curve(p.channel, p.transaction(), p.layer(), 1, 1, 0xffffffff, 0, 0, 1, 1, 0); }},
         {"a colour brighter than white", 5, [](Peer &p) { kdp::transaction::set_color(p.channel, p.transaction(), p.layer(), 2, 0, 0, 1); }},
+        {"half a pane", 5, [](Peer &p) {
+             const std::array<float, 3> part{1, 2, 3};
+             kdp::transaction::set_panes(p.channel, p.transaction(), p.layer(), std::as_bytes(std::span(part)));
+         }},
+        {"a pane out of the world", 5, [&](Peer &p) {
+             const std::array<float, 4> pane{0, 0, bad, 10};
+             kdp::transaction::set_panes(p.channel, p.transaction(), p.layer(), std::as_bytes(std::span(pane)));
+         }},
+        {"a pane of nothing", 5, [](Peer &p) {
+             const std::array<float, 4> pane{0, 0, std::numeric_limits<float>::quiet_NaN(), 10};
+             kdp::transaction::set_panes(p.channel, p.transaction(), p.layer(), std::as_bytes(std::span(pane)));
+         }},
+        {"too many panes", 5, [](Peer &p) {
+             const std::vector<float> panes(4 * 1025, 1);
+             kdp::transaction::set_panes(p.channel, p.transaction(), p.layer(), std::as_bytes(std::span(panes)));
+         }},
         {"edges on both sides", 5, [](Peer &p) { kdp::window::begin_resize(p.channel, p.window(p.layer()), 1, 5); }},
         {"an endless popup", 5, [](Peer &p) {
              const uint32_t parent = p.window(p.layer());
@@ -1164,7 +1180,7 @@ CASE("random requests never bring the engine down")
             return below(400) == 0 ? below(12) : from[below(static_cast<uint32_t>(from.size()))];
         };
         for (int step = 0; step < 60; ++step) {
-            switch (below(26)) {
+            switch (below(27)) {
             case 0:
                 kdp::transaction::set_parent(peer.channel, change, below(40) ? one(inner) : one(layers), one(layers));
                 break;
@@ -1249,6 +1265,13 @@ CASE("random requests never bring the engine down")
             case 24:
                 kdp::transaction::set_corners(peer.channel, change, one(layers), below(30), below(30), below(30), below(30));
                 break;
+            case 25: {
+                std::vector<float> panes(4 * below(5));
+                std::ranges::generate(panes, [&] { return std::abs(number()) / 10; });
+                kdp::transaction::set_panes(peer.channel, change, one(layers), std::as_bytes(std::span(panes)));
+                kdp::transaction::set_property(peer.channel, change, one(layers), 5, static_cast<float>(below(40)));
+                break;
+            }
             default:
                 peer.talk();
                 world.step();

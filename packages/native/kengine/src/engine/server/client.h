@@ -88,6 +88,8 @@ private:
         Source,
         Desk,
         Capture,
+        Activation,
+        Drag,
     };
     struct Object;
     struct LayerObject;
@@ -98,6 +100,8 @@ private:
     struct SourceObject;
     struct DeskObject;
     struct CaptureObject;
+    struct ActivationObject;
+    struct DragObject;
     class Attached;
     struct Shown {
         uint32_t transaction;
@@ -117,6 +121,9 @@ private:
     void open_connection(kdp::UniqueFd socket, uint32_t roles, uint32_t process) override;
     void get_desk(uint32_t id) override;
     void get_capture(uint32_t id) override;
+    void create_activation(uint32_t id, uint32_t serial, uint32_t origin, std::string_view app) override;
+    void activate_layer(uint32_t layer, std::string_view token) override;
+    void get_drag(uint32_t id) override;
     void selectionWanted(uint32_t source, std::string_view type, kdp::UniqueFd to) override;
     void selectionCancelled(uint32_t source) override;
 
@@ -143,6 +150,7 @@ private:
     int unfinished(const std::vector<Change> &changes) const;
     void remember(uint32_t serial);
     bool remembers(uint32_t serial) const;
+    void rememberActivation(uint32_t serial);
     LayerId global(uint32_t layer) const;
     uint32_t local(LayerId layer) const;
 
@@ -173,6 +181,13 @@ private:
     bool m_watchesSelection = false;
     std::array<uint32_t, 64> m_inputs{};
     size_t m_nextInput = 0;
+    struct ActivationInput {
+        uint32_t serial = 0;
+        WindowId window = 0;
+        Nanoseconds time = 0;
+    };
+    std::array<ActivationInput, 64> m_activationInputs{};
+    size_t m_nextActivationInput = 0;
     std::deque<Submission> m_submissions;
     size_t m_pendingChanges = 0;
     int m_awaited = -1;

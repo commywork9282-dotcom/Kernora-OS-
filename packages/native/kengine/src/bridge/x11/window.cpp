@@ -20,6 +20,7 @@ constexpr uint32_t focused = 1;
 constexpr uint32_t maximised = 2;
 constexpr uint32_t fullscreen = 4;
 constexpr uint32_t minimised = 16;
+constexpr uint32_t demandsAttention = 8192;
 constexpr uint32_t bareHint = 16;
 constexpr uint32_t menuHint = 32;
 constexpr uint32_t tooltipHint = 64;
@@ -100,7 +101,7 @@ void Window::read()
             property(atom);
         }
         for (const auto atom : {Atom::_NET_WM_NAME, Atom::_KDE_NET_WM_DESKTOP_FILE, Atom::_GTK_APPLICATION_ID, Atom::WM_PROTOCOLS, Atom::_MOTIF_WM_HINTS,
-                                Atom::_NET_WM_STATE, Atom::_NET_WM_ICON}) {
+                                Atom::_NET_WM_STATE, Atom::_NET_WM_ICON, Atom::_NET_STARTUP_ID}) {
             property(m_manager.atom(atom));
         }
     }
@@ -124,7 +125,7 @@ void Window::property(xcb_atom_t name)
     if (!icon && name != XCB_ATOM_WM_NAME && name != XCB_ATOM_WM_CLASS && name != XCB_ATOM_WM_TRANSIENT_FOR
         && name != XCB_ATOM_WM_NORMAL_HINTS && name != XCB_ATOM_WM_HINTS && name != atom(Atom::_NET_WM_NAME)
         && name != atom(Atom::_KDE_NET_WM_DESKTOP_FILE) && name != atom(Atom::_GTK_APPLICATION_ID) && name != atom(Atom::WM_PROTOCOLS)
-        && name != atom(Atom::_MOTIF_WM_HINTS) && name != atom(Atom::_NET_WM_WINDOW_TYPE) && name != atom(Atom::_NET_WM_STATE)) {
+        && name != atom(Atom::_NET_STARTUP_ID) && name != atom(Atom::_MOTIF_WM_HINTS) && name != atom(Atom::_NET_WM_WINDOW_TYPE) && name != atom(Atom::_NET_WM_STATE)) {
         return;
     }
     if (icon && m_iconPending) {
@@ -163,7 +164,10 @@ void Window::got(xcb_atom_t name, const xcb_get_property_reply_t *data)
         text = text.substr(0, text.find('\0'));
         return reply.type == XCB_ATOM_STRING ? latin1(text) : cleaned(text);
     };
-    if (name == XCB_ATOM_WM_NAME || name == atom(Atom::_NET_WM_NAME)) {
+    if (name == atom(Atom::_NET_STARTUP_ID)) {
+        m_startup = string();
+        activateStartup();
+    } else if (name == XCB_ATOM_WM_NAME || name == atom(Atom::_NET_WM_NAME)) {
         (name == XCB_ATOM_WM_NAME ? m_legacyTitle : m_title) = string();
         setTitle();
     } else if (name == XCB_ATOM_WM_CLASS) {
@@ -287,6 +291,7 @@ void Window::open()
     setHints();
     setFraming();
     sendIcon();
+    activateStartup();
     if (m_unmanaged || popupHint()) {
         kdp::window::set_place(client.channel(), m_window, m_x / m_manager.scale(), m_y / m_manager.scale());
     }
@@ -508,6 +513,7 @@ void Window::publishState()
     add(fullscreen, Atom::_NET_WM_STATE_FULLSCREEN);
     add(minimised, Atom::_NET_WM_STATE_HIDDEN);
     add(focused, Atom::_NET_WM_STATE_FOCUSED);
+    add(demandsAttention, Atom::_NET_WM_STATE_DEMANDS_ATTENTION);
     if (m_skip) {
         values.push_back(m_manager.atom(Atom::_NET_WM_STATE_SKIP_TASKBAR));
     }
@@ -540,10 +546,17 @@ void Window::focus()
     }
 }
 
-void Window::activate()
+void Window::activate(uint32_t timestamp)
 {
     if (m_window) {
-        kdp::window::activate(m_manager.client().channel(), m_window);
+        kdp::window::request_x11_activation(m_manager.client().channel(), m_window, timestamp);
+    }
+}
+
+void Window::activateStartup()
+{
+    if (m_window && m_surface && !m_startup.empty()) {
+        kdp::connection::activate_layer(m_manager.client().channel(), Client::home, m_surface->surface().node(), std::exchange(m_startup, {}));
     }
 }
 

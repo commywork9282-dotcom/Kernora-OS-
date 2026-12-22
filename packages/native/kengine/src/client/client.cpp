@@ -82,6 +82,8 @@ Display::EventListener empty_listener(ObjectType type)
     case ObjectType::source: return static_cast<SourceEvents *>(nullptr);
     case ObjectType::desk: return static_cast<DeskEvents *>(nullptr);
     case ObjectType::capture: return static_cast<CaptureEvents *>(nullptr);
+    case ObjectType::activation: return static_cast<ActivationEvents *>(nullptr);
+    case ObjectType::drag: return static_cast<DragEvents *>(nullptr);
     }
     return static_cast<ConnectionEvents *>(nullptr);
 }
@@ -245,6 +247,8 @@ bool Display::destroy(uint32_t id)
     case ObjectType::source: source::destroy(channel_, id); break;
     case ObjectType::desk: desk::destroy(channel_, id); break;
     case ObjectType::capture: capture::destroy(channel_, id); break;
+    case ObjectType::activation: activation::destroy(channel_, id); break;
+    case ObjectType::drag: drag::destroy(channel_, id); break;
     }
     object->second.retired = true;
     object->second.listener = empty_listener(object->second.type);

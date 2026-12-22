@@ -3,6 +3,7 @@
 #pragma once
 
 #include "connection.h"
+#include "drag.h"
 #include "selection.h"
 
 #include <map>
@@ -29,6 +30,7 @@ public:
     void finishFrames();
     uint32_t id() const;
     bool focused() const;
+    Drag &drag() { return m_drag; }
     void watchSelection();
     Selection &selection(Selection::Kind kind);
 
@@ -103,5 +105,7 @@ private:
     bool m_watchingSelection = false;
     Selection m_clipboard;
     Selection m_primary;
+    Drag m_drag;
+    uint32_t m_lastEnter = 0;
 };
 }

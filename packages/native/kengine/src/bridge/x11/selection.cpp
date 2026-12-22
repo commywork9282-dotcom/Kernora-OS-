@@ -43,7 +43,7 @@ Selections::Offer::Offer(Selections &service, uint32_t which, xcb_atom_t selecti
 void Selections::Offer::send(std::string_view type, kdp::UniqueFd to)
 {
     if (source && (type == utf8 || type == plain) && to && nonblockingStream(to.get())) {
-        selections.read(*this, target, std::move(to), false);
+        selections.read(*this, target, std::move(to), false, time);
     }
 }
 
@@ -54,7 +54,7 @@ void Selections::Offer::cancelled()
 
 Selections::Selections(Manager &manager)
     : m_manager(manager)
-    , m_offers{Offer(*this, 1, manager.atom(Atom::CLIPBOARD)), Offer(*this, 2, XCB_ATOM_PRIMARY)}
+    , m_offers{Offer(*this, 1, manager.atom(Atom::CLIPBOARD)), Offer(*this, 2, XCB_ATOM_PRIMARY), Offer(*this, 3, manager.atom(Atom::XdndSelection))}
     , m_timer(wl_event_loop_add_timer(manager.client().bridge().loop(), tick, this))
 {
     auto *xcb = m_manager.connection();
@@ -94,20 +94,27 @@ void Selections::owner(xcb_atom_t atom, xcb_window_t xid, xcb_timestamp_t time)
         offer.owner = xid;
         offer.time = time;
         ++offer.generation;
+        if (offer.kind == 3) {
+            if (xid != m_manager.support()) {
+                offer.owns = false;
+                m_manager.dragOwner(xid, time);
+            }
+            continue;
+        }
         if (xid == m_manager.support()) {
             continue;
         }
         offer.owns = false;
         cancel(offer);
         if (xid != XCB_WINDOW_NONE) {
-            read(offer, m_manager.atom(Atom::TARGETS), {}, true);
+            read(offer, m_manager.atom(Atom::TARGETS), {}, true, time);
         }
     }
 }
 
 void Selections::native(uint32_t kind, uint32_t number, std::string_view types)
 {
-    if (!kind || kind > m_offers.size()) {
+    if (kind < 1 || kind > 2) {
         return;
     }
     Offer &offer = m_offers[kind - 1];
@@ -145,7 +152,45 @@ void Selections::native(uint32_t kind, uint32_t number, std::string_view types)
     }
 }
 
-void Selections::read(Offer &offer, xcb_atom_t target, kdp::UniqueFd to, bool asking)
+void Selections::dragTargets()
+{
+    Offer &offer = m_offers.back();
+    read(offer, m_manager.atom(Atom::TARGETS), {}, true, offer.time);
+}
+
+void Selections::dragRead(xcb_atom_t target, kdp::UniqueFd to, xcb_timestamp_t time)
+{
+    Offer &offer = m_offers.back();
+    if (to && nonblockingStream(to.get())) {
+        read(offer, target, std::move(to), false, time ? time : offer.time);
+    }
+}
+
+void Selections::dragClaim(uint32_t number, const std::map<xcb_atom_t, std::string> &types)
+{
+    Offer &offer = m_offers.back();
+    offer.owns = true;
+    offer.number = number;
+    offer.owner = m_manager.support();
+    offer.time = m_manager.timestamp();
+    m_dragTypes = types;
+    xcb_set_selection_owner(m_manager.connection(), offer.owner, offer.atom, offer.time);
+}
+
+void Selections::dragClear(uint32_t number)
+{
+    Offer &offer = m_offers.back();
+    if (offer.number == number) {
+        if (offer.owns) {
+            xcb_set_selection_owner(m_manager.connection(), XCB_WINDOW_NONE, offer.atom, offer.time);
+        }
+        offer.number = 0;
+        offer.owns = false;
+        m_dragTypes.clear();
+    }
+}
+
+void Selections::read(Offer &offer, xcb_atom_t target, kdp::UniqueFd to, bool asking, xcb_timestamp_t time)
 {
     if (!m_timer || !offer.owner || offer.owner == m_manager.support() || m_reads.size() >= mostTransfers) {
         return;
@@ -157,7 +202,7 @@ void Selections::read(Offer &offer, xcb_atom_t target, kdp::UniqueFd to, bool as
                       XCB_COPY_FROM_PARENT, XCB_CW_EVENT_MASK, &events);
     m_reads.emplace(proxy, Read{offer.kind, offer.owner, offer.generation, target, std::move(to), std::chrono::steady_clock::now() + patience,
                                {}, 0, asking});
-    xcb_convert_selection(xcb, proxy, offer.atom, target, m_manager.atom(Atom::KDP_CLIPBOARD), offer.time);
+    xcb_convert_selection(xcb, proxy, offer.atom, target, m_manager.atom(Atom::KDP_CLIPBOARD), time);
     schedule();
 }
 
@@ -207,7 +252,11 @@ void Selections::fetched(xcb_window_t window, bool initial, const xcb_get_proper
             if (offer.generation == read.generation && offer.owner == read.owner) {
                 std::vector<uint32_t> available(read.bytes.size() / 4);
                 std::copy(read.bytes.begin(), read.bytes.end(), reinterpret_cast<char *>(available.data()));
-                targets(offer, available);
+                if (offer.kind == 3) {
+                    m_manager.dragTypes(offer.owner, available);
+                } else {
+                    targets(offer, available);
+                }
             }
             drop(window);
         } else {
@@ -216,15 +265,17 @@ void Selections::fetched(xcb_window_t window, bool initial, const xcb_get_proper
         }
         return;
     }
-    const bool latin = reply->type == XCB_ATOM_STRING;
-    if (reply->format != 8 || (!latin && reply->type != m_manager.atom(Atom::UTF8_STRING))) {
+    const bool drag = read.kind == 3;
+    const bool latin = !drag && reply->type == XCB_ATOM_STRING;
+    if ((!drag && (reply->format != 8 || (!latin && reply->type != m_manager.atom(Atom::UTF8_STRING))))
+        || (drag && reply->format != 8 && reply->format != 16 && reply->format != 32)) {
         drop(window);
         return;
     }
     read.last = !read.incr || reply->value_len == 0;
     read.waiting = false;
     const auto *data = static_cast<const char *>(xcb_get_property_value(reply));
-    read.bytes.assign(data, data + reply->value_len);
+    read.bytes.assign(data, data + xcb_get_property_value_length(reply));
     if (latin) {
         std::vector<char> converted;
         converted.reserve(read.bytes.size() * 2);
@@ -292,6 +343,10 @@ void Selections::request(const xcb_selection_request_event_t &request)
 {
     auto at = std::ranges::find(m_offers, request.selection, &Offer::atom);
     const auto property = request.property ? request.property : request.target;
+    if (request.selection == m_offers.back().atom) {
+        requestDrag(request, property);
+        return;
+    }
     const auto unicode = m_manager.atom(Atom::UTF8_STRING);
     const auto text = m_manager.atom(Atom::TEXT);
     const auto targetsAtom = m_manager.atom(Atom::TARGETS);
@@ -308,29 +363,59 @@ void Selections::request(const xcb_selection_request_event_t &request)
         xcb_change_property(xcb, XCB_PROP_MODE_REPLACE, request.requestor, property, XCB_ATOM_INTEGER, 32, 1, &at->time);
         notify(request, property);
     } else if (request.target == text || request.target == XCB_ATOM_STRING || (request.target == unicode && !at->latin)) {
-        const auto key = std::pair(request.requestor, property);
-        int pipe[2];
-        if (!m_timer || m_writes.size() >= mostTransfers || m_writes.contains(key) || pipe2(pipe, O_CLOEXEC) < 0) {
-            notify(request, XCB_ATOM_NONE);
-            return;
-        }
-        kdp::UniqueFd source(pipe[0]);
-        kdp::UniqueFd to(pipe[1]);
-        if (!nonblockingStream(source.get())) {
-            notify(request, XCB_ATOM_NONE);
-            return;
-        }
-        auto &client = m_manager.client();
-        kdp::seat::receive(client.channel(), client.seat().id(), at->kind, at->number, at->mime, std::move(to));
-        const uint32_t events = XCB_EVENT_MASK_PROPERTY_CHANGE | XCB_EVENT_MASK_STRUCTURE_NOTIFY;
-        xcb_change_window_attributes(xcb, request.requestor, XCB_CW_EVENT_MASK, &events);
         const xcb_atom_t target = request.target == XCB_ATOM_STRING || at->latin ? static_cast<xcb_atom_t>(XCB_ATOM_STRING) : unicode;
-        m_writes.emplace(key, Write{request, property, target, std::move(source), std::chrono::steady_clock::now() + patience,
-                                   {}, false, false, false, target == XCB_ATOM_STRING && !at->latin});
-        schedule();
+        startWrite(request, property, target, *at, at->mime, target == XCB_ATOM_STRING && !at->latin);
     } else {
         notify(request, XCB_ATOM_NONE);
     }
+}
+
+void Selections::requestDrag(const xcb_selection_request_event_t &request, xcb_atom_t property)
+{
+    const Offer &offer = m_offers.back();
+    if (request.owner != m_manager.support() || !offer.owns || !offer.number || !property
+        || request.requestor == m_manager.root() || request.requestor == m_manager.support() || m_reads.contains(request.requestor)) {
+        notify(request, XCB_ATOM_NONE);
+    } else if (const auto found = m_dragTypes.find(request.target); found != m_dragTypes.end()) {
+        startWrite(request, property, request.target, offer, found->second, false);
+    } else if (request.target == m_manager.atom(Atom::TARGETS)) {
+        std::vector<xcb_atom_t> names{request.target};
+        for (const auto &[atom, mime] : m_dragTypes) {
+            names.push_back(atom);
+        }
+        xcb_change_property(m_manager.connection(), XCB_PROP_MODE_REPLACE, request.requestor, property, XCB_ATOM_ATOM, 32, names.size(), names.data());
+        notify(request, property);
+    } else {
+        notify(request, XCB_ATOM_NONE);
+    }
+}
+
+void Selections::startWrite(const xcb_selection_request_event_t &request, xcb_atom_t property, xcb_atom_t target,
+                            const Offer &offer, std::string_view mime, bool latin)
+{
+    const auto key = std::pair(request.requestor, property);
+    int pipe[2];
+    if (!m_timer || m_writes.size() >= mostTransfers || m_writes.contains(key) || pipe2(pipe, O_CLOEXEC) < 0) {
+        notify(request, XCB_ATOM_NONE);
+        return;
+    }
+    kdp::UniqueFd from(pipe[0]);
+    kdp::UniqueFd to(pipe[1]);
+    if (!nonblockingStream(from.get())) {
+        notify(request, XCB_ATOM_NONE);
+        return;
+    }
+    auto &client = m_manager.client();
+    if (offer.kind == 3) {
+        client.seat().drag().receiveX11(offer.number, mime, std::move(to));
+    } else {
+        kdp::seat::receive(client.channel(), client.seat().id(), offer.kind, offer.number, mime, std::move(to));
+    }
+    const uint32_t events = XCB_EVENT_MASK_PROPERTY_CHANGE | XCB_EVENT_MASK_STRUCTURE_NOTIFY;
+    xcb_change_window_attributes(m_manager.connection(), request.requestor, XCB_CW_EVENT_MASK, &events);
+    m_writes.emplace(key, Write{request, property, target, std::move(from), std::chrono::steady_clock::now() + patience,
+                               {}, false, false, false, latin});
+    schedule();
 }
 
 bool Selections::extract(Write &stream)

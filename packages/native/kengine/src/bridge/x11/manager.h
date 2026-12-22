@@ -17,6 +17,7 @@ class Server;
 class XSurface;
 class Selections;
 class Window;
+class Xdnd;
 
 class Manager final : private kdp::DeskEvents
 {
@@ -29,6 +30,15 @@ public:
     void disassociate(XSurface &surface);
     void button(uint32_t serial, bool pressed);
     void keyboard(uint32_t window);
+    void dragEnter(uint32_t offer, Surface &surface, float x, float y, uint32_t actions, std::string_view types);
+    void dragMotion(float x, float y);
+    void dragLeave();
+    void dragDrop(uint32_t offer);
+    void dragAction(uint32_t offer, uint32_t action);
+    void dragOwner(xcb_window_t xid, xcb_timestamp_t time);
+    void dragTypes(xcb_window_t owner, std::span<const xcb_atom_t> atoms);
+    uint32_t buttonSerial() const { return m_button; }
+    xcb_window_t focusedX() const { return m_focused; }
     void selection(uint32_t kind, uint32_t number, std::string_view types);
 
     using Reply = std::function<void(const void *)>;
@@ -95,5 +105,6 @@ private:
     std::vector<uint32_t> m_stack;
     std::map<unsigned, Reply> m_replies;
     std::unique_ptr<Selections> m_selections;
+    std::unique_ptr<Xdnd> m_drag;
 };
 }

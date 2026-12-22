@@ -74,6 +74,7 @@ Seat::Seat(Client &client)
     , m_id(client.display().allocate_id(kdp::ObjectType::seat))
     , m_clipboard(client, *this, Selection::Kind::Clipboard)
     , m_primary(client, *this, Selection::Kind::Primary)
+    , m_drag(client)
 {
     kdp::connection::get_seat(client.channel(), Client::home, m_id);
     client.display().listen(m_id, static_cast<kdp::SeatEvents *>(this));
@@ -142,7 +143,7 @@ void Seat::setCursor(wl_resource *pointer, uint32_t serial, wl_resource *target,
 
 void Seat::setCursorShape(uint32_t serial, uint32_t shape)
 {
-    if (m_under && m_under->surface && m_under->serial == serial) {
+    if (m_lastEnter == serial && (m_drag.sourcing() || (m_under && m_under->surface))) {
         m_cursor = {};
         kdp::seat::set_cursor_shape(m_client.channel(), m_id, serial, shape);
     }
@@ -303,6 +304,7 @@ void Seat::repeat(uint32_t delay, uint32_t interval)
 void Seat::pointer_enter(uint32_t serial, uint32_t layer, float x, float y)
 {
     finishFrames();
+    m_lastEnter = serial;
     m_under = Under{byPicture(layer), serial, x, y};
     for (wl_resource *pointer : m_pointers) {
         enter(pointer);

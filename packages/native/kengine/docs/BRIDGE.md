@@ -89,7 +89,11 @@ Protocol errors of `xdg_wm_base` are sent as its description says.
 * `wl_data_device`: the clipboard becomes a KDP `source` and `selection`.
   `zwp_primary_selection_v1` is kind 2. Both data-control protocols use the same
   clipboard and primary selection. The bridge enables KDP watching on a client's
-  connection when it binds a data-control manager. Drag and drop inside KDP comes later.
+  connection when it binds a data-control manager. The same data device starts
+  engine-owned pointer or touch drags. Drag offers carry the action negotiation,
+  the accepted type and transfers through descriptors. An icon follows the grab
+  with the committed surface offset. `xdg_toplevel_drag_manager_v1` attaches a
+  toplevel and excludes it from drop targeting.
 
 ## Globals
 
@@ -99,7 +103,8 @@ First: `wl_compositor` 6, `wl_subcompositor` 1, `wl_shm` 1, `wl_output` 4, `wl_s
 `wp_fractional_scale_manager_v1` 1, `wp_presentation` 1, `zwp_linux_dmabuf_v1` 4,
 `zwp_primary_selection_device_manager_v1` 1, `wp_cursor_shape_manager_v1` 1,
 `org_kde_kwin_shadow_manager` 2, `kde_output_order_v1` 1, `xdg_wm_dialog_v1` 1,
-`zxdg_exporter_v2` 1, `zxdg_importer_v2` 1 and `xdg_toplevel_icon_manager_v1` 1.
+`xdg_activation_v1` 1, `zxdg_exporter_v2` 1, `zxdg_importer_v2` 1, `xdg_toplevel_icon_manager_v1` 1
+and `xdg_toplevel_drag_manager_v1` 1.
 
 With the shell role, the bridge also offers `zwlr_layer_shell_v1` 5,
 `org_kde_plasma_shell` 8, `zwlr_data_control_manager_v1` 2 and
@@ -111,8 +116,16 @@ revoke their imports when the export or its toplevel is destroyed. Cross-client
 parenting in the engine needs a KDP request.
 
 Later, because KDP needs more for them, the bridge can add text input, pointer
-constraints and relative motion, activation tokens, idle inhibition, screen capture
-and drag and drop.
+constraints and relative motion, idle inhibition and screen capture.
+
+## Activation
+
+The bridge forwards the input serial, optional origin surface and app ID to
+the engine and returns its token to the requester. Applications pass
+`XDG_ACTIVATION_TOKEN` themselves. X11 startup IDs carried in `_NET_STARTUP_ID`
+use the same tokens. X11 `_NET_ACTIVE_WINDOW` forwards the request timestamp
+for the engine's focus check. The Plasma window list reports and clears
+`DEMANDS_ATTENTION` with the engine's state.
 
 ## X11
 
@@ -145,6 +158,10 @@ and drag and drop.
   translates UTF8_STRING, STRING and TEXT that resolves to either format to KDP text MIME types. Both
   directions support INCR. Pipe I/O and property replies are asynchronous, with
   bounded chunks, concurrent transfers and idle deadlines.
+* XDND negotiates actions with X11 targets and uses the selection transport
+  for MIME data, including INCR. The bridge uses an X11 proxy when a drag
+  from Xwayland crosses into a Wayland window. Xwayland continues to receive
+  the grabbed pointer events for drags within X11.
 
 ## Start
 

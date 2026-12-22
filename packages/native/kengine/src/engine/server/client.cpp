@@ -116,6 +116,7 @@ struct Client::LayerObject final : Object, kdp::LayerRequests {
 
     uint32_t window = 0;
     bool hasParent = false;
+    std::optional<bool> activation;
 };
 
 struct Client::BufferObject final : Object, kdp::BufferRequests {
@@ -274,7 +275,7 @@ struct Client::TransactionObject final : Object, kdp::TransactionRequests {
             client.fail(layer, UnknownObject, "no such layer");
             return;
         }
-        if (child->window) {
+        if (child->window || client.m_desktop.dataDrag().isIcon(client.global(layer))) {
             client.fail(layer, BadValue, "the layer of a window has no parent");
             return;
         }
@@ -693,9 +694,224 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
         }
     }
 
+    void request_x11_activation(uint32_t timestamp) override
+    {
+        if (client.allowed(bridgeRole, id)) {
+            client.m_desktop.requestX11Activation(window, timestamp);
+        }
+    }
+
     uint32_t layer;
     WindowKind kind;
     WindowId window = 0;
+};
+
+struct Client::ActivationObject final : Object, kdp::ActivationRequests {
+    static constexpr Kind own = Kind::Activation;
+
+    ActivationObject(Client &made, uint32_t number)
+        : Object(made, number, own)
+    {
+    }
+    bool take(kdp::Reader &message) override
+    {
+        return kdp::dispatch(static_cast<kdp::ActivationRequests &>(*this), message);
+    }
+    void destroy() override
+    {
+        client.remove(id);
+    }
+};
+
+struct Client::DragObject final : Object, kdp::DragRequests, DragEndpoint {
+    static constexpr Kind own = Kind::Drag;
+
+    DragObject(Client &made, uint32_t number)
+        : Object(made, number, own)
+    {
+        engine().connect(client, *this);
+    }
+    ~DragObject() override
+    {
+        engine().disconnect(client);
+    }
+    bool take(kdp::Reader &message) override
+    {
+        return kdp::dispatch(static_cast<kdp::DragRequests &>(*this), message);
+    }
+    void destroy() override
+    {
+        client.remove(id);
+    }
+    Drag &engine() const
+    {
+        return client.m_desktop.dataDrag();
+    }
+    void start(uint32_t source, uint32_t serial, uint32_t origin, uint32_t icon, float x, float y, uint32_t actions, std::string_view types, uint32_t x11) override
+    {
+        if (x11 > 1) {
+            client.fail(id, BadValue, "bad X11 drag flag");
+            return;
+        }
+        if (x11 && !client.allowed(bridgeRole, id)) {
+            return;
+        }
+        if (!client.find<LayerObject>(origin)) {
+            return;
+        }
+        if (icon) {
+            auto *picture = client.find<LayerObject>(icon);
+            if (!picture) {
+                return;
+            }
+            if (picture->window || picture->hasParent || origin == icon) {
+                client.fail(id, BadValue, "bad drag icon layer");
+                return;
+            }
+        }
+        if (actions & ~7u || (!source && (actions || !types.empty())) || types.size() > 32768) {
+            client.fail(id, BadValue, "bad drag source");
+            return;
+        }
+        if (!validTypes(types)) {
+            return;
+        }
+        if (!engine().start(client, source, serial, client.global(origin), icon ? client.global(icon) : 0, {x, y}, actions, types, x11 == 1)) {
+            cancelled(source);
+        }
+    }
+    bool validTypes(std::string_view types)
+    {
+        size_t count = 0;
+        if (types.size() <= 32768) {
+            while (!types.empty()) {
+                const size_t length = std::min(types.find('\n'), types.size());
+                if (!length || length > 255 || ++count > 256) {
+                    break;
+                }
+                types.remove_prefix(std::min(length + 1, types.size()));
+            }
+            if (types.empty()) {
+                return true;
+            }
+        }
+        client.fail(id, BadValue, "bad drag types");
+        return false;
+    }
+    void update_x11_source(uint32_t source, uint32_t actions, std::string_view types) override
+    {
+        if (!client.allowed(bridgeRole, id)) {
+            return;
+        }
+        if (actions & ~7u) {
+            client.fail(id, BadValue, "bad drag actions");
+        } else if (validTypes(types)) {
+            engine().updateX11(client, source, actions, types);
+        }
+    }
+    void cancel(uint32_t source) override
+    {
+        engine().cancelSource(client, source);
+    }
+    void offset(uint32_t source, float x, float y) override
+    {
+        engine().offset(client, source, {x, y});
+    }
+    void attach(uint32_t source, uint32_t window, float x, float y) override
+    {
+        const auto *target = window ? client.find<WindowObject>(window) : nullptr;
+        if (!window || target) {
+            constexpr float limit = 1 << 20;
+            engine().attach(client, source, target ? target->window : 0, {std::clamp(x, -limit, limit), std::clamp(y, -limit, limit)});
+        }
+    }
+    void accept(uint32_t offer, std::string_view type) override
+    {
+        engine().accept(client, offer, type);
+    }
+    void set_actions(uint32_t offer, uint32_t actions, uint32_t preferred, uint32_t legacy) override
+    {
+        if (actions & ~7u || preferred & ~actions || (preferred && (preferred & (preferred - 1))) || legacy > 1) {
+            client.fail(id, BadValue, "bad drag actions");
+            return;
+        }
+        engine().actions(client, offer, actions, preferred, legacy);
+    }
+    void receive(uint32_t offer, std::string_view type, kdp::UniqueFd to) override
+    {
+        engine().receive(client, offer, type, std::move(to));
+    }
+    void finish(uint32_t offer) override
+    {
+        if (!engine().finish(client, offer)) {
+            client.fail(id, WrongOrder, "drag offer cannot be finished");
+        }
+    }
+    void discard(uint32_t offer) override
+    {
+        engine().discard(client, offer);
+    }
+
+    void enter(uint32_t offer, uint32_t serial, LayerId layer, Point at, bool sourced, uint32_t actions, std::string_view types) override
+    {
+        kdp::drag_event::enter(client.m_channel, id, offer, serial, client.local(layer), at.x, at.y, sourced, actions, types);
+        client.send();
+    }
+    void motion(Nanoseconds time, Point at) override
+    {
+        kdp::drag_event::motion(client.m_channel, id, static_cast<uint64_t>(time), at.x, at.y);
+        client.send();
+    }
+    void leave() override
+    {
+        kdp::drag_event::leave(client.m_channel, id);
+        client.send();
+    }
+    void drop(uint32_t offer) override
+    {
+        kdp::drag_event::drop(client.m_channel, id, offer);
+        client.send();
+    }
+    void offerAction(uint32_t offer, uint32_t action) override
+    {
+        kdp::drag_event::offer_action(client.m_channel, id, offer, action);
+        client.send();
+    }
+    void target(uint32_t source, std::string_view type) override
+    {
+        kdp::drag_event::source_target(client.m_channel, id, source, type);
+        client.send();
+    }
+    void sourceAction(uint32_t source, uint32_t action) override
+    {
+        kdp::drag_event::source_action(client.m_channel, id, source, action);
+        client.send();
+    }
+    void sourcePosition(uint32_t source, Point at, bool foreign) override
+    {
+        kdp::drag_event::source_position(client.m_channel, id, source, at.x, at.y, foreign);
+        client.send();
+    }
+    void transfer(uint32_t source, std::string_view type, kdp::UniqueFd to) override
+    {
+        kdp::drag_event::send(client.m_channel, id, source, type, std::move(to));
+        client.send();
+    }
+    void performed(uint32_t source) override
+    {
+        kdp::drag_event::drop_performed(client.m_channel, id, source);
+        client.send();
+    }
+    void finished(uint32_t source) override
+    {
+        kdp::drag_event::finished(client.m_channel, id, source);
+        client.send();
+    }
+    void cancelled(uint32_t source) override
+    {
+        kdp::drag_event::cancelled(client.m_channel, id, source);
+        client.send();
+    }
 };
 
 struct Client::SeatObject final : Object, kdp::SeatRequests {
@@ -1420,7 +1636,7 @@ void Client::create_window(uint32_t id, uint32_t layer, uint32_t kind)
         fail(layer, UnknownObject, "no such layer");
         return;
     }
-    if (root->window || root->hasParent) {
+    if (root->window || root->hasParent || m_desktop.dataDrag().isIcon(global(layer))) {
         fail(layer, BadValue, "the layer is in use");
         return;
     }
@@ -1439,11 +1655,23 @@ void Client::create_window(uint32_t id, uint32_t layer, uint32_t kind)
     if (WindowObject *window = make<WindowObject>(id, layer, wanted)) {
         root->window = id;
         window->window = m_desktop.open(*this, id, global(layer), wanted);
+        if (const auto activation = std::exchange(root->activation, std::nullopt)) {
+            m_desktop.activate(window->window, *activation);
+        }
         if (m_roles & (shellRole | bridgeRole)) {
             kdp::window_event::number(m_channel, id, window->window);
             send();
         }
     }
+}
+
+void Client::get_drag(uint32_t id)
+{
+    if (count(Kind::Drag)) {
+        fail(id, WrongOrder, "there is one drag endpoint");
+        return;
+    }
+    make<DragObject>(id);
 }
 
 void Client::get_seat(uint32_t id)
@@ -1471,6 +1699,45 @@ void Client::create_source(uint32_t id)
         return;
     }
     make<SourceObject>(id);
+}
+
+void Client::create_activation(uint32_t id, uint32_t serial, uint32_t origin, std::string_view)
+{
+    const LayerObject *layer = origin ? find<LayerObject>(origin) : nullptr;
+    if (origin && !layer) {
+        return;
+    }
+    if (count(Kind::Activation) >= 64) {
+        fail(id, TooMuch, "too many activation objects");
+        return;
+    }
+    if (!make<ActivationObject>(id)) {
+        return;
+    }
+    const auto now = m_desktop.frameTime();
+    const auto focused = m_desktop.focused();
+    const WindowObject *window = layer && layer->window ? find<WindowObject>(layer->window) : nullptr;
+    const bool recent = serial && m_desktop.focusedOwner() == this && (!origin || (window && window->window == focused))
+        && std::ranges::any_of(m_activationInputs, [&](const ActivationInput &input) {
+            return input.serial == serial && input.window == focused && input.time <= now && now - input.time < activationLifetime;
+        });
+    const bool authorized = m_roles & shellRole || recent;
+    kdp::activation_event::token(m_channel, id, m_desktop.activationTokens().issue(now, authorized));
+    send();
+}
+
+void Client::activate_layer(uint32_t id, std::string_view token)
+{
+    if (LayerObject *layer = find<LayerObject>(id)) {
+        const bool authorized = m_desktop.activationTokens().consume(m_desktop.frameTime(), token);
+        if (layer->window) {
+            if (const WindowObject *window = find<WindowObject>(layer->window)) {
+                m_desktop.activate(window->window, authorized);
+            }
+        } else {
+            layer->activation = authorized;
+        }
+    }
 }
 
 void Client::open_connection(kdp::UniqueFd socket, uint32_t roles, uint32_t process)
@@ -1547,6 +1814,13 @@ void Client::showSelection(Clipboard::Kind kind)
         const Clipboard::Offer &offer = m_clipboard.offer(kind);
         kdp::seat_event::selection(m_channel, m_seat, kind, offer.number, offer.types);
         send();
+    }
+}
+
+void Client::rememberActivation(uint32_t serial)
+{
+    if (m_seat && m_desktop.focusedOwner() == this) {
+        m_activationInputs[m_nextActivationInput++ % m_activationInputs.size()] = {serial, m_desktop.focused(), m_desktop.frameTime()};
     }
 }
 
@@ -1759,6 +2033,7 @@ void Client::pointerMotion(Nanoseconds time, Point at)
 
 void Client::pointerButton(uint32_t serial, Nanoseconds time, uint32_t button, bool pressed)
 {
+    rememberActivation(serial);
     remember(serial);
     if (m_seat) {
         kdp::seat_event::pointer_button(m_channel, m_seat, serial, static_cast<uint64_t>(time), button, pressed);
@@ -1796,6 +2071,7 @@ void Client::keyboardLeave(uint32_t serial, uint32_t window)
 
 void Client::key(uint32_t serial, Nanoseconds time, uint32_t code, bool pressed)
 {
+    rememberActivation(serial);
     remember(serial);
     if (m_seat) {
         kdp::seat_event::key(m_channel, m_seat, serial, static_cast<uint64_t>(time), code, pressed);
@@ -1813,6 +2089,7 @@ void Client::modifiers(uint32_t serial, const Modifiers &modifiers)
 
 void Client::touchDown(uint32_t serial, Nanoseconds time, LayerId layer, int32_t finger, Point at)
 {
+    rememberActivation(serial);
     remember(serial);
     if (m_seat) {
         kdp::seat_event::touch_down(m_channel, m_seat, serial, static_cast<uint64_t>(time), local(layer), finger, at.x, at.y);
@@ -1830,6 +2107,7 @@ void Client::touchMotion(Nanoseconds time, int32_t finger, Point at)
 
 void Client::touchUp(uint32_t serial, Nanoseconds time, int32_t finger)
 {
+    rememberActivation(serial);
     if (m_seat) {
         kdp::seat_event::touch_up(m_channel, m_seat, serial, static_cast<uint64_t>(time), finger);
         send();

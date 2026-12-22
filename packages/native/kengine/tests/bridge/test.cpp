@@ -5,6 +5,7 @@
 #include "headless.h"
 #include "loop.h"
 #include "text.h"
+#include "x11/server.h"
 
 #include <blur-client.h>
 #include <cursor-shape-v1-client.h>
@@ -17,9 +18,11 @@
 #include <shadow-client.h>
 #include <viewporter-client.h>
 #include <xdg-decoration-unstable-v1-client.h>
+#include <xdg-activation-v1-client.h>
 #include <xdg-dialog-v1-client.h>
 #include <xdg-foreign-unstable-v2-client.h>
 #include <xdg-shell-client.h>
+#include <xdg-toplevel-drag-v1-client.h>
 #include <xdg-toplevel-icon-v1-client.h>
 
 #include <algorithm>
@@ -50,6 +53,7 @@
 #include <vector>
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
+#include <xcb/xcb.h>
 
 namespace
 {
@@ -123,6 +127,8 @@ struct World {
             CHECK(display);
             bridge::Bridge bridge(std::move(display));
             CHECK(bridge.start("wayland-test"));
+            xDisplay = bridge.xwayland().display().name();
+            xAuthority = bridge.xwayland().display().authority();
             auto *stop = wl_event_loop_add_fd(bridge.loop(), quit.get(), WL_EVENT_READABLE,
                 [](int, uint32_t, void *data) {
                     static_cast<bridge::Bridge *>(data)->stop(0);
@@ -200,6 +206,8 @@ struct World {
     kengine::Engine engine;
     kdp::UniqueFd quit{eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)};
     std::atomic<bool> ready{false};
+    std::string xDisplay;
+    std::string xAuthority;
     std::thread worker;
     size_t connections = 1;
 };
@@ -223,6 +231,8 @@ struct Client {
                 self.bind(reg, name, interface, version, wl_seat_interface, self.seat);
                 self.bind(reg, name, interface, version, wl_data_device_manager_interface, self.dataManager);
                 self.bind(reg, name, interface, version, xdg_wm_base_interface, self.shell);
+                self.bind(reg, name, interface, version, xdg_activation_v1_interface, self.activation);
+                self.bind(reg, name, interface, version, xdg_toplevel_drag_manager_v1_interface, self.toplevelDrag);
                 self.bind(reg, name, interface, version, wp_viewporter_interface, self.viewporter);
                 self.bind(reg, name, interface, version, wp_fractional_scale_manager_v1_interface, self.fractional);
                 self.bind(reg, name, interface, version, zwp_primary_selection_device_manager_v1_interface, self.primary);
@@ -320,6 +330,8 @@ struct Client {
     wl_seat *seat = nullptr;
     wl_data_device_manager *dataManager = nullptr;
     xdg_wm_base *shell = nullptr;
+    xdg_activation_v1 *activation = nullptr;
+    xdg_toplevel_drag_manager_v1 *toplevelDrag = nullptr;
     wp_viewporter *viewporter = nullptr;
     wp_fractional_scale_manager_v1 *fractional = nullptr;
     zwp_primary_selection_device_manager_v1 *primary = nullptr;
@@ -539,6 +551,9 @@ void executable(const char *self, const char *engine, const char *bridge)
 #include "surfaces.inc"
 #include "input.inc"
 #include "selection.inc"
+#include "drag.inc"
+#include "activation.inc"
+#include "xdnd.inc"
 #include "data_control.inc"
 #include "cursor_shape.inc"
 #include "shadow.inc"
@@ -568,6 +583,14 @@ int main(int argc, char **argv)
         world.clean();
         dataControl(world);
         world.clean();
+    } else if (mode == "drag") {
+        CHECK(argc == 3);
+        dragTest(argv[2]);
+    } else if (mode == "xdnd") {
+        CHECK(argc == 3);
+        xdndTest(argv[2]);
+    } else if (mode == "activation") {
+        activationTest();
     } else if (mode == "cursor-shape") {
         themedCursor();
     } else if (mode == "shadow") {

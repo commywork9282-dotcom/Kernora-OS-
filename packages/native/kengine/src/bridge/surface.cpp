@@ -589,8 +589,12 @@ bool Surface::applyState(std::vector<Link<FrameAnswer>> &answers)
     if (newInput || (before != m_size && m_input)) {
         sendInput();
     }
-    if (m_kind == RoleKind::Cursor && (now.shiftX || now.shiftY)) {
-        m_client.seat().shiftCursor(*this, now.shiftX, now.shiftY);
+    if (now.shiftX || now.shiftY) {
+        if (m_kind == RoleKind::Cursor) {
+            m_client.seat().shiftCursor(*this, now.shiftX, now.shiftY);
+        } else if (m_kind == RoleKind::DragIcon) {
+            m_client.seat().drag().shiftIcon(*this, now.shiftX, now.shiftY);
+        }
     }
 
     if (m_stackCached) {

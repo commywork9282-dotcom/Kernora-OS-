@@ -174,6 +174,7 @@ struct WindowListener : WindowRequests {
     void set_icon(std::string_view) override { ++calls; }
     void set_icon_picture(UniqueFd, uint32_t, uint32_t) override { ++calls; }
     void activate() override { ++calls; }
+    void request_x11_activation(uint32_t) override { ++calls; }
 };
 
 struct ConnectionRequestsLog : ConnectionRequests {
@@ -200,6 +201,9 @@ struct ConnectionRequestsLog : ConnectionRequests {
     void open_connection(UniqueFd, uint32_t, uint32_t) override { ++calls; }
     void get_desk(uint32_t) override { ++calls; }
     void get_capture(uint32_t) override { ++calls; }
+    void create_activation(uint32_t, uint32_t, uint32_t, std::string_view) override { ++calls; }
+    void activate_layer(uint32_t, std::string_view) override { ++calls; }
+    void get_drag(uint32_t) override { ++calls; }
 };
 
 struct SeatRequestsLog : SeatRequests {
