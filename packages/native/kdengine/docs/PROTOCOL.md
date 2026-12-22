@@ -30,6 +30,12 @@ in nanoseconds of the monotonic clock.
   rectangle in the coordinates of the layer, which may be empty or larger than the
   layer. A clip of a layer above still cuts it.
 
+* `set_hold` ties a layer to edges of its parent (1 left, 2 top, 4 right, 8 bottom). With 4 alone
+  x counts from the right edge of the parent to the right edge of the layer. With 1 and 4 the
+  layer reaches from x to the right edge, and its width is the room left free there. The same
+  goes for 2 and 8 with y and height. So a layer follows when the engine changes the size of its
+  parent, without a new commit. The layer of a window cannot be tied (error 5).
+
 ## Buffers
 
 * Formats are DRM fourcc codes. ARGB8888 (premultiplied) and XRGB8888 always work.
@@ -74,6 +80,9 @@ in nanoseconds of the monotonic clock.
 * `bounds` comes before a `configure` when it has changed: the room for a window that
   chooses its own size. It is the screen without the docked windows.
 
+* `set_framed` asks for a title bar that the system draws. The sizes in `configure`, `bounds` and
+  `set_limits` are always those of the content; the frame comes on top of it.
+
 ### For the shell
 
 These need the role shell (error 6).
@@ -109,11 +118,22 @@ one at most.
   and again whenever they change. `process` is the process of its client. `opened` comes again
   with the same number when the level or the hints change. Bit 8 of its hints says that the window is
   docked. Numbers are not used twice.
-* `states` has one more bit for the shell: 32 can be resized.
+* `states` has more bits for the shell: 32 can be resized, 64 asks for a frame, 128 was not shown yet.
+  A connection that offers frames hears of windows with bit 64 already before they are shown.
 * `stack` has the numbers of all shown windows, u32 each, the lowest first.
 * `activate` shows a window, brings it to the front and gives it the focus. `set_state` and
   `close` do what the client itself or its title bar would do. Requests with a number of a
   window that is gone are ignored.
+* `offer_frames` makes this connection the one that draws the frames; there is only one (error 8).
+  `left`, `top`, `right`, `bottom` is the room a frame takes around the content of a window that is
+  not in full screen; the size in `place` contains it. `grip` is the width of an invisible strip outside of the frame
+  where the pointer pulls the edges, `corner` how far a corner reaches along an edge.
+* `set_frame` gives a window its title bar: a layer without a parent. The engine puts it at the top of
+  the frame and gives it the width of the frame and the height `top`; the parts in it hold on to
+  its edges. All input on the bar comes to this layer. A new window waits up to 250 ms for its bar. When the
+  connection is gone the room stays free for the next one.
+* `begin_move` moves a window by its bar, with the serial of a button or finger that is still down on
+  it. A maximised window gets its old size back and stays under the pointer.
 * `show_desktop` brings the desktop to the front until a window is activated or opened.
 
 ## Input

@@ -1,4 +1,5 @@
 #!/bin/sh
 # SPDX-FileCopyrightText: 2026 Kernora Developers
 # SPDX-License-Identifier: GPL-3.0-or-later
-exec /usr/libexec/kernora/kdp-bridge -- /usr/libexec/kernora/kdp-demo
+export XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION=6
+exec /usr/libexec/kernora/kdp-bridge --desk /usr/libexec/kernora/kdp-desk -- /usr/libexec/kernora/kdp-demo

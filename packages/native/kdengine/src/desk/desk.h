@@ -1,0 +1,132 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "client.h"
+#include "window.h"
+
+#include <QHash>
+#include <QList>
+#include <QSocketNotifier>
+
+#include <map>
+#include <memory>
+
+namespace desk
+{
+struct Screen {
+    QRectF area;
+    qreal scale = 1;
+};
+
+class PointerTarget
+{
+public:
+    virtual ~PointerTarget() = default;
+    virtual void enter(QPointF at) = 0;
+    virtual void leave() = 0;
+    virtual void move(QPointF at) = 0;
+    virtual void press(uint32_t serial, Qt::MouseButton button, Qt::MouseButtons buttons) = 0;
+    virtual void release(Qt::MouseButton button, Qt::MouseButtons buttons) = 0;
+};
+
+class Desk final : public QObject, private kdp::ConnectionEvents, private kdp::DeskEvents, private kdp::SeatEvents
+{
+    Q_OBJECT
+
+public:
+    static constexpr uint32_t home = 1;
+
+    explicit Desk(std::unique_ptr<kdp::Display> display);
+    ~Desk() override;
+
+    bool start();
+    kdp::Display &display();
+    kdp::Channel &channel();
+    uint32_t id() const;
+    void flushLater();
+
+    KWin::Window *window(uint32_t number) const;
+    QList<KWin::Window *> stack() const;
+    const std::map<uint32_t, Screen> &screens() const;
+    const Screen &screenOf(const QRectF &place) const;
+
+    void activate(const KWin::Window &window);
+    void close(const KWin::Window &window);
+    void setState(const KWin::Window &window, uint32_t state, bool on);
+
+    void addTarget(uint32_t layer, PointerTarget &target);
+    void dropTarget(uint32_t layer);
+
+Q_SIGNALS:
+    void windowKnown(KWin::Window *window);
+    void windowAdded(KWin::Window *window);
+    void windowRemoved(KWin::Window *window);
+    void stackChanged();
+    void screensChanged();
+    void lost();
+
+private:
+    void read();
+    void flush();
+    void lose();
+
+    void welcome(uint32_t version, uint32_t roles, uint32_t capabilities) override;
+    void done(uint32_t serial) override;
+    void error(uint32_t object, uint32_t code, std::string_view message) override;
+    void deleted(uint32_t id) override;
+    void output(uint32_t name, float x, float y, float width, float height, float scale, uint32_t refresh) override;
+    void output_gone(uint32_t name) override;
+    void dmabuf(uint64_t device, kdp::UniqueFd table, uint32_t count) override;
+
+    void opened(uint32_t window, uint32_t process, uint32_t level, uint32_t hints) override;
+    void title(uint32_t window, std::string_view title) override;
+    void app(uint32_t window, std::string_view app) override;
+    void parent(uint32_t window, uint32_t parent) override;
+    void states(uint32_t window, uint32_t states) override;
+    void place(uint32_t window, float x, float y, float width, float height) override;
+    void closed(uint32_t window) override;
+    void stack(std::span<const std::byte> windows) override;
+    void desktop_shown(uint32_t on) override;
+
+    void capabilities(uint32_t mask) override;
+    void keymap(uint32_t format, kdp::UniqueFd memory, uint32_t size) override;
+    void repeat(uint32_t delay, uint32_t interval) override;
+    void pointer_enter(uint32_t serial, uint32_t layer, float x, float y) override;
+    void pointer_leave(uint32_t serial, uint32_t layer) override;
+    void pointer_motion(uint64_t time, float x, float y) override;
+    void pointer_button(uint32_t serial, uint64_t time, uint32_t button, uint32_t pressed) override;
+    void pointer_axis(uint64_t time, uint32_t axis, float value, int32_t steps, uint32_t source) override;
+    void keyboard_enter(uint32_t serial, uint32_t window, std::span<const std::byte> keys) override;
+    void keyboard_leave(uint32_t serial, uint32_t window) override;
+    void key(uint32_t serial, uint64_t time, uint32_t key, uint32_t pressed) override;
+    void modifiers(uint32_t serial, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group) override;
+    void touch_down(uint32_t serial, uint64_t time, uint32_t layer, int32_t id, float x, float y) override;
+    void touch_motion(uint64_t time, int32_t id, float x, float y) override;
+    void touch_up(uint32_t serial, uint64_t time, int32_t id) override;
+    void touch_cancel() override;
+    void selection(uint32_t kind, uint32_t number, std::string_view types) override;
+
+    struct Entry {
+        std::unique_ptr<KWin::Window> window;
+        bool known = false;
+        bool added = false;
+    };
+    void check(Entry &entry);
+
+    std::unique_ptr<kdp::Display> m_display;
+    std::unique_ptr<QSocketNotifier> m_readable;
+    std::unique_ptr<QSocketNotifier> m_writable;
+    uint32_t m_desk = 0;
+    uint32_t m_seat = 0;
+    bool m_flushPlanned = false;
+    bool m_lost = false;
+    std::map<uint32_t, Entry> m_windows;
+    QList<uint32_t> m_stack;
+    std::map<uint32_t, Screen> m_screens;
+    QHash<uint32_t, PointerTarget *> m_targets;
+    uint32_t m_under = 0;
+    Qt::MouseButtons m_buttons;
+    std::optional<std::pair<int32_t, uint32_t>> m_finger;
+};
+}

@@ -1,17 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "bridge.h"
+#include "helper.h"
 
-#include <cerrno>
 #include <csignal>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <string>
 #include <string_view>
-#include <sys/prctl.h>
 #include <sys/wait.h>
-#include <unistd.h>
 
 namespace
 {
@@ -20,7 +15,19 @@ constexpr int cannotStart = 69;
 
 struct Running {
     bridge::Bridge &bridge;
+    std::unique_ptr<bridge::Helper> desk;
+    char **program = nullptr;
     pid_t child = -1;
+
+    void begin()
+    {
+        if (program) {
+            child = bridge::launch(program, bridge.name());
+            if (child < 0) {
+                bridge.stop(cannotStart);
+            }
+        }
+    }
 };
 
 int stopped(int, void *data)
@@ -35,6 +42,9 @@ int childChanged(int, void *data)
     int status = 0;
     pid_t ended = 0;
     while ((ended = waitpid(-1, &status, WNOHANG)) > 0) {
+        if (running->desk && running->desk->ended(ended)) {
+            continue;
+        }
         if (ended == running->child) {
             running->child = -1;
             running->bridge.stop(WIFEXITED(status) ? WEXITSTATUS(status) : 1);
@@ -42,29 +52,12 @@ int childChanged(int, void *data)
     }
     return 0;
 }
-
-pid_t launch(char **program, const std::string &display)
-{
-    const pid_t child = fork();
-    if (child != 0) {
-        return child;
-    }
-    sigset_t none;
-    sigemptyset(&none);
-    sigprocmask(SIG_SETMASK, &none, nullptr);
-    std::signal(SIGPIPE, SIG_DFL);
-    prctl(PR_SET_PDEATHSIG, SIGTERM);
-    setenv("WAYLAND_DISPLAY", display.c_str(), 1);
-    unsetenv("KDP_SOCKET");
-    execvp(program[0], program);
-    std::fprintf(stderr, "kdp-bridge: cannot start %s: %s\n", program[0], std::strerror(errno));
-    _exit(127);
-}
 }
 
 int main(int count, char **words)
 {
     std::string display;
+    std::string desk;
     char **program = nullptr;
     for (int i = 1; i < count; ++i) {
         const std::string_view word = words[i];
@@ -76,7 +69,11 @@ int main(int count, char **words)
             display = words[++i];
             continue;
         }
-        std::fputs("usage: kdp-bridge [--display NAME] [-- PROGRAM [ARGUMENT...]]\n", stderr);
+        if (word == "--desk" && i + 1 < count) {
+            desk = words[++i];
+            continue;
+        }
+        std::fputs("usage: kdp-bridge [--display NAME] [--desk PROGRAM] [-- PROGRAM [ARGUMENT...]]\n", stderr);
         return badUse;
     }
     std::signal(SIGPIPE, SIG_IGN);
@@ -87,7 +84,7 @@ int main(int count, char **words)
         return cannotStart;
     }
     bridge::Bridge bridge(std::move(engine));
-    Running running{bridge};
+    Running running{bridge, nullptr, program};
     wl_event_source *signals[] = {
         wl_event_loop_add_signal(bridge.loop(), SIGTERM, stopped, &running),
         wl_event_loop_add_signal(bridge.loop(), SIGINT, stopped, &running),
@@ -97,13 +94,17 @@ int main(int count, char **words)
     if (bridge.start(display)) {
         std::printf("%s\n", bridge.name().c_str());
         std::fflush(stdout);
-        if (program) {
-            running.child = launch(program, bridge.name());
+        if (desk.empty()) {
+            running.begin();
+        } else {
+            running.desk = std::make_unique<bridge::Helper>(bridge, desk, [&running] {
+                running.begin();
+            });
+            running.desk->start();
         }
-        if (!program || running.child > 0) {
-            code = bridge.run();
-        }
+        code = bridge.run();
     }
+    running.desk.reset();
     for (wl_event_source *signal : signals) {
         wl_event_source_remove(signal);
     }

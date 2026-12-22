@@ -78,6 +78,6 @@ add_library(kdp_bridge STATIC
 target_include_directories(kdp_bridge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(kdp_bridge PUBLIC kdp_client PkgConfig::WAYLAND_SERVER PRIVATE PkgConfig::DRM)
 
-add_executable(kdp-bridge main.cpp)
+add_executable(kdp-bridge main.cpp helper.cpp)
 target_link_libraries(kdp-bridge PRIVATE kdp_bridge)
 install(TARGETS kdp-bridge DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/kernora)
