@@ -5,7 +5,7 @@ pkg_check_modules(EGL REQUIRED IMPORTED_TARGET egl glesv2)
 pkg_check_modules(XKB REQUIRED IMPORTED_TARGET xkbcommon)
 pkg_check_modules(DRM REQUIRED IMPORTED_TARGET libdrm)
 
-add_library(kdengine_core STATIC loop.cpp motion.cpp scene.cpp)
+add_library(kdengine_core STATIC loop.cpp motion.cpp scene.cpp settings.cpp)
 target_include_directories(kdengine_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 target_link_libraries(kdengine_core PUBLIC kdp_wire)
