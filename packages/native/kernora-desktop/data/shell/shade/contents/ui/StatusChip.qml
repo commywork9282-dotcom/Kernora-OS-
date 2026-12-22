@@ -532,6 +532,8 @@ Item {
 
         property real pressY: 0
         property bool draggingShade: false
+        property real skipped: 0
+        readonly property int slop: 8
 
         anchors.fill: parent
         hoverEnabled: true
@@ -547,12 +549,13 @@ Item {
                 return;
             }
             const upwards = pressY - event.y;
-            if (!draggingShade && Math.abs(upwards) > Qt.styleHints.startDragDistance) {
+            if (!draggingShade && Math.abs(upwards) >= slop) {
                 draggingShade = true;
+                skipped = upwards > 0 ? slop : -slop;
                 root.controller.beginDrag();
             }
             if (draggingShade) {
-                root.controller.dragTo(upwards);
+                root.controller.dragTo(upwards - skipped);
             }
         }
         onReleased: {

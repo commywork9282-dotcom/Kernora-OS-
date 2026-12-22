@@ -175,6 +175,7 @@ Item {
 
     component PullHandler: DragHandler {
         property string mode: ""
+        property real skipped: 0
         enabled: !dialog.visible && !root.editing
         target: null
         xAxis.enabled: false
@@ -185,6 +186,7 @@ Item {
         onActiveChanged: {
             if (active) {
                 const down = centroid.position.y > centroid.pressPosition.y;
+                skipped = down ? dragThreshold : -dragThreshold;
                 mode = down === root.controller.expanding ? (down ? "pull" : "shade") : "spread";
                 if (mode === "pull") {
                     root.controller.beginPull();
@@ -208,12 +210,13 @@ Item {
             if (!active) {
                 return;
             }
+            const moved = translation.y - skipped;
             if (mode === "pull") {
-                root.controller.pullTo(translation.y);
+                root.controller.pullTo(Math.max(0, moved));
             } else if (mode === "spread") {
-                root.controller.spreadTo(translation.y);
+                root.controller.spreadTo(moved);
             } else if (mode === "shade") {
-                root.controller.dragTo(-translation.y);
+                root.controller.dragTo(-moved);
             }
         }
     }
@@ -744,7 +747,6 @@ Item {
             Item {
                 id: listPanel
                 readonly property real fullHeight: root.height - root.listTop
-                readonly property bool scrollable: notificationSlot.guest !== null && notificationSlot.guest.scrollable === true
                 readonly property real shoulder: 32 * root.span(root.progress, 0, 0.1)
                 width: parent.width
                 height: fullHeight
@@ -788,10 +790,6 @@ Item {
                     }
                 }
 
-                PullHandler {
-                    enabled: !listPanel.scrollable && !dialog.visible
-                }
-
                 Item {
                     width: parent.width
                     height: Math.max(0, Math.min(parent.height, root.height - parent.y) - 5)
@@ -825,49 +823,90 @@ Item {
                     anchors.fill: parent
 
                     PointHandler {
-                        property bool fromStart: false
-                        property bool fromEnd: false
+                        id: grip
                         property string mode: ""
+                        property bool decided: false
                         property real origin: 0
-                        enabled: listPanel.scrollable && !dialog.visible && (active || !root.controller.expanding)
+                        readonly property int slop: 8
+                        enabled: !dialog.visible && (active || !root.controller.expanding)
                         onActiveChanged: {
                             if (active) {
-                                fromStart = notificationSlot.guest.atStart === true;
-                                fromEnd = notificationSlot.guest.atEnd === true;
-                                origin = point.scenePosition.y;
+                                decided = false;
                                 return;
                             }
-                            fromStart = false;
-                            fromEnd = false;
+                            const speed = root.controller.fingerSpeed();
+                            const guest = notificationSlot.guest;
                             if (mode === "shade") {
-                                root.controller.endDrag(root.controller.fingerSpeed());
+                                root.controller.endDrag(speed);
                             } else if (mode === "spread") {
-                                root.controller.endSpread(root.controller.fingerSpeed());
+                                root.controller.endSpread(speed);
+                            } else if (mode === "stretch") {
+                                if (!guest || guest.endStretch(speed ?? 0)) {
+                                    root.controller.endPull(speed);
+                                }
                             }
                             mode = "";
+                            if (guest) {
+                                guest.held = false;
+                            }
                         }
                         onPointChanged: {
-                            const dx = point.scenePosition.x - point.scenePressPosition.x;
-                            const dy = point.scenePosition.y - origin;
                             if (!active) {
                                 return;
                             }
-                            if (mode === "shade") {
-                                root.controller.dragTo(-dy);
-                            } else if (mode === "spread") {
-                                root.controller.spreadTo(dy);
-                            } else if ((fromStart || fromEnd) && Math.max(Math.abs(dx), Math.abs(dy)) >= 10) {
-                                if (Math.abs(dx) <= Math.abs(dy) && (dy > 0 ? fromStart : fromEnd)) {
-                                    mode = dy > 0 ? "spread" : "shade";
-                                    origin = point.scenePosition.y;
-                                    if (mode === "spread") {
-                                        root.controller.beginSpread();
-                                    } else {
-                                        root.controller.beginDrag();
-                                    }
+                            const guest = notificationSlot.guest;
+                            const dx = point.scenePosition.x - point.scenePressPosition.x;
+                            const dy = point.scenePosition.y - point.scenePressPosition.y;
+                            if (!decided && Math.max(Math.abs(dx), Math.abs(dy)) >= slop) {
+                                decided = true;
+                                if (Math.abs(dx) <= Math.abs(dy)) {
+                                    begin(guest, dy > 0);
                                 }
-                                fromStart = false;
-                                fromEnd = false;
+                            }
+                            const moved = point.scenePosition.y - origin;
+                            if (mode === "shade") {
+                                root.controller.dragTo(-moved);
+                            } else if (mode === "spread") {
+                                root.controller.spreadTo(moved);
+                            } else if (mode === "stretch" && guest) {
+                                root.controller.pullTo(guest.stretchTo(moved));
+                            }
+                        }
+
+                        function begin(guest: Item, down: bool): void {
+                            const spot = guest ? guest.mapFromItem(null, point.scenePressPosition.x, point.scenePressPosition.y) : Qt.point(0, 0);
+                            if (down && guest && guest.beginStretch(spot.x, spot.y)) {
+                                mode = "stretch";
+                                root.controller.beginPull();
+                            } else if (down && (!guest || guest.atStart)) {
+                                mode = "spread";
+                                root.controller.beginSpread();
+                            } else if (!down && (!guest || guest.atEnd)) {
+                                mode = "shade";
+                                root.controller.beginDrag();
+                            } else {
+                                return;
+                            }
+                            origin = point.scenePressPosition.y + (down ? slop : -slop);
+                            if (guest) {
+                                guest.held = true;
+                            }
+                        }
+                    }
+
+                    DragHandler {
+                        target: null
+                        enabled: grip.enabled
+                        dragThreshold: grip.mode === "" ? 30000 : 1
+                        grabPermissions: PointerHandler.CanTakeOverFromAnything
+                    }
+
+                    Connections {
+                        target: notificationSlot.guest
+                        ignoreUnknownSignals: true
+                        function onStretchSettled(): void {
+                            if (grip.mode === "" && root.controller.pulling) {
+                                root.controller.endPull(0);
                             }
                         }
                     }

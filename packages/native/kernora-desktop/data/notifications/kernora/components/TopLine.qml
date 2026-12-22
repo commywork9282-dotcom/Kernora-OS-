@@ -33,6 +33,7 @@ RowLayout {
     property real partsOpacity: 1
     property real extrasOpacity: partsOpacity
     property real bulletOpacity: partsOpacity
+    property bool bulletStays: false
     property real partsShiftX: 0
     property real partsShiftY: 0
     readonly property real leadY: titleLabel.y
@@ -175,8 +176,8 @@ RowLayout {
                 color: topLine.modelInterface.headerColor
                 text: "\u2022"
                 transform: Translate {
-                    x: bullet.parent.last ? -topLine.partsShiftX : 0
-                    y: bullet.parent.last ? -topLine.partsShiftY : 0
+                    x: bullet.parent.last && topLine.bulletStays ? -topLine.partsShiftX : 0
+                    y: bullet.parent.last && topLine.bulletStays ? -topLine.partsShiftY : 0
                 }
             }
 

@@ -106,8 +106,8 @@ BaseDelegate {
                                        || androidPicture || (androidChat && messages.implicitHeight > 20)
     readonly property bool effectiveExpanded: expanded && expandable && !single
     readonly property bool secondLine: hasText || hasFooter || barRunning
-    readonly property bool showActions: hasActions && !single && (headsUp || effectiveExpanded || emphasized)
-    readonly property real fullOpacity: single ? 0 : 1
+    readonly property bool showActions: actionsFor(rest)
+    readonly property real fullOpacity: pulling ? (pullFrom === "single" ? pullIn : 1) : single ? 0 : 1
 
     readonly property real baseHeight: barRunning ? 37 : 40
     readonly property real titleBottom: hasTitle && !conversation ? summary.y + summary.height : 16
@@ -115,33 +115,119 @@ BaseDelegate {
                                               : hasText ? bodyBox.y + bodyBox.height : titleBottom
     readonly property real expandedBarBottom: jobRunning || (androidProgress && !hasText) ? expandedTextBottom + 23 : expandedTextBottom
     readonly property real expandedContentBottom: androidPicture ? bigPicture.y + bigPicture.height : expandedBarBottom
-    readonly property real contentBottom: effectiveExpanded ? expandedContentBottom : (hasText ? 44 : 20)
-    readonly property real footerY: contentBottom + 12
+    readonly property string rest: single ? "single" : effectiveExpanded ? "open" : "line"
+    readonly property real footerY: pulled(footerFor(pullFrom), footerFor(pullTo), footerFor(rest))
     readonly property bool actionsMove: M3.classic || pills || headsUp
-    readonly property real actionsY: pills ? (effectiveExpanded ? expandedContentBottom + 12 : 50)
-                                                : effectiveExpanded || !actionsMove ? expandedContentBottom : baseHeight - 4
+    readonly property real actionsY: pulled(actionsAt(pullFrom), actionsAt(pullTo), actionsAt(rest))
+
+    function actionsFor(which: string): bool {
+        return hasActions && which !== "single" && (headsUp || which === "open" || emphasized);
+    }
+
+    function footerFor(which: string): real {
+        return (which === "open" ? expandedContentBottom : hasText ? 44 : 20) + 12;
+    }
+
+    function actionsAt(which: string): real {
+        const open = which === "open";
+        return pills ? (open ? expandedContentBottom + 12 : 50) : open || !actionsMove ? expandedContentBottom : baseHeight - 4;
+    }
+
+    function heightFor(which: string): real {
+        if (which === "single") {
+            return 20;
+        }
+        if (actionsFor(which)) {
+            return actionsAt(which) + actions.implicitHeight - (pills ? 3 : 10);
+        }
+        if (hasFooter) {
+            return footerFor(which) + footerLoader.height;
+        }
+        return which === "open" ? expandedContentBottom : baseHeight;
+    }
 
     body: bodyLabel
     icon: rightIcon
     footer: footerLoader.item
 
-    readonly property bool morphing: Math.abs(implicitHeight - targetHeight) > 0.5
+    readonly property bool morphing: pulling || Math.abs(implicitHeight - targetHeight) > 0.5
     readonly property real targetHeight: {
         if (guts.open) {
             return guts.implicitHeight - 32;
         }
-        if (single) {
-            return 20;
-        }
-        if (showActions) {
-            return actionsY + actions.implicitHeight - (pills ? 3 : 10);
-        }
-        if (hasFooter) {
-            return footerY + footerLoader.height;
-        }
-        return effectiveExpanded ? expandedContentBottom : baseHeight;
+        return heightFor(rest);
     }
-    implicitHeight: targetHeight
+    implicitHeight: pulling ? heightFor(pullFrom) + (heightFor(pullTo) - heightFor(pullFrom)) * pull : targetHeight
+
+    property bool pulling: false
+    property real pull: 0
+    property string pullFrom: "line"
+    property string pullTo: "open"
+    readonly property real pullRange: heightFor("open") - heightFor("line")
+    readonly property bool pullable: expandable && !expanded && !single && !cramped && !guts.shown && pullRange > 0.5
+    readonly property real pullShare: Math.max(0, Math.min(1, pull))
+    readonly property real pullGlide: curve([0.4, 0, 0.2, 1], pullShare)
+    readonly property real pullOut: 1 - (M3.classic ? curve([0, 0, 0.8, 1], pullShare * 2) : curve([0.2, 0, 1, 1], pullShare * 360 / 210))
+    readonly property real pullIn: M3.classic ? curve([0.4, 0, 1, 1], pullShare * 2 - 1) : curve([0.4, 0, 1, 1], pullShare * 360 / 210)
+
+    function curve(c: var, x: real): real {
+        if (x <= 0 || x >= 1) {
+            return x <= 0 ? 0 : 1;
+        }
+        let low = 0;
+        let high = 1;
+        for (let step = 0; step < 16; ++step) {
+            const t = (low + high) / 2;
+            if (3 * (1 - t) * (1 - t) * t * c[0] + 3 * (1 - t) * t * t * c[2] + t * t * t < x) {
+                low = t;
+            } else {
+                high = t;
+            }
+        }
+        const t = (low + high) / 2;
+        return 3 * (1 - t) * (1 - t) * t * c[1] + 3 * (1 - t) * t * t * c[3] + t * t * t;
+    }
+
+    function pulled(from: real, to: real, still: real): real {
+        return pulling ? from + (to - from) * pullGlide : still;
+    }
+
+    function pulledShown(which: string, still: real): real {
+        return !pulling ? still : which === pullTo ? pullIn : which === pullFrom ? pullOut : 0;
+    }
+
+    function pulledFade(before: bool, after: bool, still: bool): real {
+        return !pulling ? (still ? 1 : 0) : before && after ? 1 : after ? pullIn : before ? pullOut : 0;
+    }
+
+    function matchFaces(from: string, to: string): void {
+        const title = titleOf(from);
+        sameTitle = title !== "" && title === titleOf(to);
+        sameText = from !== "single" && to !== "single" && !barRunning && !androidChat
+            && bodyLabel.implicitHeight < 25 && !collapsedText.truncated;
+    }
+
+    function beginPull(from: string): void {
+        glideTimer.stop();
+        gliding = false;
+        pullFrom = from;
+        pullTo = from === "single" && !(expanded && expandable && !cramped) ? "line" : "open";
+        if (!M3.classic) {
+            matchFaces(pullFrom, pullTo);
+        }
+        if (from === "single") {
+            openFace = pullTo === "open";
+        }
+        pull = 0;
+        pulling = true;
+    }
+
+    function endPull(open: bool): void {
+        if (open && pullFrom === "line") {
+            expanded = true;
+        }
+        pulling = false;
+    }
 
     readonly property string pose: single ? "single" : effectiveExpanded && !cramped ? "open" : "line"
     property string face: "line"
@@ -166,12 +252,11 @@ BaseDelegate {
             return;
         }
         if (!M3.classic) {
-            const title = titleOf(face);
-            sameTitle = title !== "" && title === titleOf(pose);
-            sameText = face !== "single" && pose !== "single" && !barRunning && !androidChat
-                && bodyLabel.implicitHeight < 25 && !collapsedText.truncated;
-            gliding = morphReady;
-            glideTimer.restart();
+            matchFaces(face, pose);
+            if (!pulling) {
+                gliding = morphReady;
+                glideTimer.restart();
+            }
         }
         if (pose !== "single") {
             openFace = pose === "open";
@@ -184,6 +269,11 @@ BaseDelegate {
         face = pose;
     }
 
+    FontMetrics {
+        id: bodyMetrics
+        font: M3.bodyMedium
+    }
+
     property bool gliding: false
     Timer {
         id: glideTimer
@@ -192,20 +282,50 @@ BaseDelegate {
     }
 
     readonly property real fullTop: 16
-    readonly property real lineTitleAt: fullTop + collapsedTop.y + collapsedTop.leadY
-    readonly property real openTitleAt: fullTop + (titleInHeader ? headerTop.y + headerTop.leadY : summary.y)
+    readonly property real lag: M3.classic && !pulling ? 0 : fullTop - contentTop
+    readonly property real lineTop: !secondLine ? 10 : barRunning ? 3 : 0
+    readonly property real lineTitleAt: fullTop + lineTop + collapsedTop.leadY
+    readonly property real openTitleAt: fullTop + (titleInHeader ? headerTop.leadY : summary.y)
     readonly property real lineTextAt: fullTop + collapsedText.y
     readonly property real openTextAt: fullTop + bodyBox.y
+    readonly property real bodySink: M3.classic ? 0 : Math.max(0, (M3.bodyMediumLineHeight - bodyMetrics.height) / 2)
     readonly property real barLineAt: fullTop + collapsedProgress.y
     readonly property real barOpenAt: fullTop + openProgress.y + (openProgress.height - collapsedProgress.height) / 2
 
-    property real titleAt: face === "single" ? 0 : face === "open" ? openTitleAt : lineTitleAt
-    property real titleLeft: face === "single" ? singleTitle.x : 0
-    property real lineTextNow: lineFace ? lineTextAt : face === "open" ? openTextAt : lineTextAt + (20 - lineTextAt) * 0.33
-    property real openTextNow: face === "open" ? openTextAt : lineFace ? lineTextAt : openTextAt + (20 - openTextAt) * 0.33
-    property real barAt: openFace ? barOpenAt : barLineAt
-    property real timeLeft: openFace ? headerTop.partsX : collapsedTop.partsX
-    property real timeAt: openFace ? headerTop.y + headerTop.partsY : collapsedTop.y + collapsedTop.partsY
+    function titleFor(which: string): real {
+        return which === "single" ? 0 : which === "open" ? openTitleAt : lineTitleAt;
+    }
+
+    function lineTextFor(which: string): real {
+        return which === "line" ? lineTextAt : which === "open" ? openTextAt + bodySink : lineTextAt + (20 - lineTextAt) * 0.33;
+    }
+
+    function openTextFor(which: string): real {
+        return which === "open" ? openTextAt : which === "line" ? lineTextAt - bodySink : openTextAt + (20 - openTextAt) * 0.33;
+    }
+
+    readonly property bool faceBefore: pulling && pullFrom === "line" ? false : openFace
+    readonly property bool faceAfter: pulling ? pullTo === "open" : openFace
+    property real titleAt: pulled(titleFor(pullFrom), titleFor(pullTo), titleFor(face))
+    property real titleLeft: pulled(pullFrom === "single" ? singleTitle.x : 0, 0, face === "single" ? singleTitle.x : 0)
+    property real lineTextNow: pulled(lineTextFor(pullFrom), lineTextFor(pullTo), lineTextFor(face))
+    property real openTextNow: pulled(openTextFor(pullFrom), openTextFor(pullTo), openTextFor(face))
+    property real barAt: pulled(barFor(faceBefore), barFor(faceAfter), barFor(openFace))
+    property real timeLeft: pulled(timeLeftFor(faceBefore), timeLeftFor(faceAfter), timeLeftFor(openFace))
+    property real timeAt: pulled(timeFor(faceBefore), timeFor(faceAfter), timeFor(openFace))
+
+    function barFor(open: bool): real {
+        return open ? barOpenAt : barLineAt;
+    }
+
+    function timeLeftFor(open: bool): real {
+        return open ? headerTop.partsX : collapsedTop.partsX;
+    }
+
+    function timeFor(open: bool): real {
+        return open ? headerTop.y + headerTop.partsY : collapsedTop.y + collapsedTop.partsY;
+    }
+
     Glide on titleAt {}
     Glide on titleLeft {}
     Glide on lineTextNow {}
@@ -214,15 +334,19 @@ BaseDelegate {
     Glide on timeLeft {}
     Glide on timeAt {}
 
-    property real singleShown: face === "single" ? 1 : 0
-    property real lineShown: lineFace ? 1 : 0
-    property real openShown: face === "open" ? 1 : 0
-    property real tallShown: face === "single" ? 0 : 1
+    property real singleShown: pulledShown("single", face === "single" ? 1 : 0)
+    property real lineShown: pulledShown("line", lineFace ? 1 : 0)
+    property real openShown: pulledShown("open", face === "open" ? 1 : 0)
+    property real downShown: pulledFade(!faceBefore, !faceAfter, !openFace)
+    property real upShown: pulledFade(faceBefore, faceAfter, openFace)
+    property real tallShown: pulledFade(pullFrom !== "single", true, face !== "single")
     property real textRole: barRunning ? 0 : 1
     property real barRole: barRunning ? 1 : 0
     MorphFade on singleShown {}
     MorphFade on lineShown {}
     MorphFade on openShown {}
+    MorphFade on downShown {}
+    MorphFade on upShown {}
     MorphFade on tallShown {}
     MorphFade on textRole {}
     MorphFade on barRole {}
@@ -248,7 +372,7 @@ BaseDelegate {
 
     component MorphFade: Behavior {
         id: fade
-        enabled: card.morphReady
+        enabled: card.morphReady && !card.pulling
         SequentialAnimation {
             PauseAnimation {
                 duration: M3.classic && fade.targetValue > 0.5 ? Math.round(180 * M3.motionScale) : 0
@@ -262,7 +386,7 @@ BaseDelegate {
     }
 
     component MorphMove: Behavior {
-        enabled: card.morphReady
+        enabled: card.morphReady && !card.pulling
         NumberAnimation {
             duration: Math.round(360 * M3.motionScale)
             easing.type: Easing.BezierSpline
@@ -271,7 +395,7 @@ BaseDelegate {
     }
 
     Behavior on implicitHeight {
-        enabled: card.morphReady
+        enabled: card.morphReady && !card.pulling
         Components.CardSpring {}
     }
 
@@ -315,7 +439,7 @@ BaseDelegate {
     Components.TopLine {
         id: collapsedTop
         x: 56
-        y: !card.secondLine ? 10 : card.barRunning ? 3 : 0
+        y: card.lineTop + card.lag
         width: card.width - 56 - (card.hasImage ? 100 : card.expandable ? 44 : 0)
         opacity: M3.classic ? card.lineShown : 1
         visible: opacity > 0 && (leadOpacity > 0 || partsOpacity > 0 || bulletOpacity > 0)
@@ -324,7 +448,8 @@ BaseDelegate {
         leadShiftY: M3.classic ? 0 : card.titleAt - card.contentTop - y - leadY
         partsOpacity: M3.classic ? 1 : card.openFace ? 0 : card.tallShown
         extrasOpacity: M3.classic ? 1 : card.lineShown
-        bulletOpacity: !M3.classic && headerTop.leadText === "" ? card.lineShown : partsOpacity
+        bulletOpacity: bulletStays ? card.lineShown : partsOpacity
+        bulletStays: !M3.classic && headerTop.leadText === ""
         partsShiftX: M3.classic ? 0 : card.timeLeft - partsX
         partsShiftY: M3.classic ? 0 : card.timeAt - y - partsY
         modelInterface: card.modelInterface
@@ -361,7 +486,7 @@ BaseDelegate {
         opacity: (M3.classic ? card.lineShown : card.openFace ? 0 : card.tallShown) * card.barRole
         visible: opacity > 0
         transform: Translate {
-            y: M3.classic ? 0 : card.barAt - card.fullTop - collapsedProgress.y
+            y: M3.classic ? 0 : card.barAt - card.contentTop - collapsedProgress.y
         }
         value: card.barValue
         indeterminate: card.barIndeterminate
@@ -371,7 +496,7 @@ BaseDelegate {
     Components.TopLine {
         id: headerTop
         x: 56
-        y: 0
+        y: card.lag
         width: card.width - 56 - (card.hasImage ? 100 : 44)
         opacity: M3.classic ? card.openShown : 1
         visible: opacity > 0 && (leadOpacity > 0 || partsOpacity > 0)
@@ -433,9 +558,9 @@ BaseDelegate {
     Components.AndroidMessages {
         id: messages
         x: 0
-        y: (summary.visible ? summary.y + summary.implicitHeight : 22) + (leadHidden ? 2 : 16)
+        y: (summary.text !== "" ? summary.y + summary.implicitHeight : 22) + (leadHidden ? 2 : 16)
         width: card.width
-        opacity: card.androidChat && card.effectiveExpanded ? 1 : 0
+        opacity: card.androidChat ? card.pulledFade(false, card.pullTo === "open", card.effectiveExpanded) : 0
         visible: card.androidChat && opacity > 0
         MorphFade on opacity {}
         modelInterface: card.modelInterface
@@ -450,7 +575,7 @@ BaseDelegate {
         readonly property real aspect: pictureImage.status === Image.Ready && pictureImage.implicitWidth > 0
                                        ? pictureImage.implicitHeight / pictureImage.implicitWidth : 9 / 16
         radius: 16
-        opacity: card.androidPicture && card.effectiveExpanded ? 1 : 0
+        opacity: card.androidPicture ? card.pulledFade(false, card.pullTo === "open", card.effectiveExpanded) : 0
         visible: card.androidPicture && opacity > 0
         MorphFade on opacity {}
 
@@ -474,7 +599,7 @@ BaseDelegate {
         opacity: (M3.classic ? card.openShown : card.openFace ? card.tallShown : 0) * card.barRole
         visible: opacity > 0
         transform: Translate {
-            y: M3.classic ? 0 : card.barAt - card.barOpenAt
+            y: M3.classic ? 0 : card.barAt - card.barOpenAt + card.lag
         }
         value: card.barValue
         indeterminate: card.barIndeterminate
@@ -484,7 +609,7 @@ BaseDelegate {
     Components.Icon {
         id: rightIcon
         x: card.width - 84
-        y: -4
+        y: -4 + card.lag
         modelInterface: card.modelInterface
         suppressed: card.conversation || (card.showIcon && badge.showsPicture)
                     || (card.androidPicture && card.effectiveExpanded && !!card.android.largeIconBigSet && !card.android.largeIconBig)
@@ -494,13 +619,17 @@ BaseDelegate {
 
     Components.ExpandButton {
         anchors.right: parent.right
-        y: (!card.effectiveExpanded || card.cramped) && (!card.secondLine || card.timer) ? 11 : 0
+        readonly property real lineY: !card.secondLine || card.timer ? 11 : 0
+        y: card.pulled(lineY, card.pullTo === "open" ? 0 : lineY, !card.effectiveExpanded || card.cramped ? lineY : 0)
+        transform: Translate { y: card.lag }
         MorphMove on y {}
         visible: card.expandable && opacity > 0
         opacity: card.fullOpacity
         MorphFade on opacity {}
         colorized: card.modelInterface.colorized
         expanded: card.effectiveExpanded && !card.cramped
+        downShown: card.downShown
+        upShown: card.upShown
         onClicked: card.toggleExpanded()
     }
 
@@ -508,6 +637,7 @@ BaseDelegate {
         id: footerLoader
         x: 56
         y: card.footerY
+        transform: Translate { y: card.lag }
         MorphMove on y {}
         width: card.width - 56
         opacity: card.fullOpacity
@@ -585,8 +715,9 @@ BaseDelegate {
         id: actions
         x: -16
         y: card.actionsY
+        transform: Translate { y: card.lag }
         Behavior on y {
-            enabled: card.morphReady && card.actionsMove
+            enabled: card.morphReady && card.actionsMove && !card.pulling
             NumberAnimation {
                 duration: Math.round(360 * M3.motionScale)
                 easing.type: Easing.BezierSpline
@@ -598,7 +729,7 @@ BaseDelegate {
         replyInset: 16
         emphasized: card.pills
         jobButtons: card.jobButtons
-        opacity: card.showActions ? 1 : 0
+        opacity: card.pulledFade(card.actionsFor(card.pullFrom), card.actionsFor(card.pullTo), card.showActions)
         visible: opacity > 0
         MorphFade on opacity {}
         modelInterface: card.modelInterface

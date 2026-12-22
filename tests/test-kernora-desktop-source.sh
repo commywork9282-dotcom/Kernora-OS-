@@ -1956,7 +1956,7 @@ grep -Fq 'readonly property real stiffness: 380' "$notif_root/PhysicsMove.qml" \
   && grep -Fq 'id: disappearAnim' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'z: pinned ? 0.5 : leaving ? 0.25 : (model.isGroup ? (gutsShown ? 2 : 1.5) : groupChild && cardMorphing ? 1.2 : 1)' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'c.growClip = rising && !c.leaving ? Math.max(0, Math.min(c.height, excess)) : 0;' "$notif_root/FullRepresentation.qml" \
-  && grep -Fq 'x: bullet.parent.last ? -topLine.partsShiftX : 0' "$notif_root/components/TopLine.qml" \
+  && grep -Fq 'x: bullet.parent.last && topLine.bulletStays ? -topLine.partsShiftX : 0' "$notif_root/components/TopLine.qml" \
   && grep -Fq 'height: leaving || hiddenHeader ? -list.spacing : (implicitHeight * fold * grow + gap + list.spacing) * Math.max(0, unfold) - list.spacing' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'yMove.shift(Math.max(0, oldY) - y);' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'Files: data/notifications/kernora/PhysicsMove.qml' "$package_root/debian/copyright" \
@@ -2772,6 +2772,15 @@ grep -Fq 'readonly property real flingResponse: 2 * Math.PI / Math.sqrt(99)' "$p
   && grep -Fq 'const down = centroid.position.y > centroid.pressPosition.y;' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
   && grep -Fq 'sourceItem: under' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
   || fail "the shade does not follow the finger like Android 17: fling spring, thresholds, stretch or finger speed"
+grep -Fq 'opens = speed > 125 || speed >= -125 && (grown > 56 || grown > range / 2);' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'response: 2 * Math.PI / Math.sqrt(1500)' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'function beginStretch(x: real, y: real): bool {' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'function mouldOf(row: Item): var {' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'function beginPull(from: string): void {' "$notif_root/delegates/DelegateCard.qml" \
+  && grep -Fq 'readonly property real pullIn: M3.classic ? curve([0.4, 0, 1, 1], pullShare * 2 - 1) : curve([0.4, 0, 1, 1], pullShare * 360 / 210)' "$notif_root/delegates/DelegateCard.qml" \
+  && grep -Fq 'opacity: root.upShown' "$notif_root/components/ExpandButton.qml" \
+  && grep -Fq 'root.controller.pullTo(guest.stretchTo(moved));' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
+  || fail "a finger does not stretch notification cards and groups open like Android 17"
 grep -Fq 'readonly property color ripple: M3.dark ? Qt.rgba(1, 1, 1, 1) : Qt.rgba(0, 0, 0, 1)' "$package_root/data/shell/m3/MShade.qml" \
   && grep -Fq 'easing.type: root.stateLinear ? Easing.Linear : Easing.Bezier' "$package_root/data/shell/m3/MStateLayer.qml" \
   && grep -Fq 'color: button.compose ? button.content : MShade.ripple' "$package_root/data/shell/shade/contents/ui/DialogButton.qml" \

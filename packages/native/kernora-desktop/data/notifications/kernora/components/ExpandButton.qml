@@ -29,7 +29,10 @@ Item {
     readonly property string expandPath: "M5.41,8.59L4.0,10.0l8.0,8.0 8.0,-8.0 -1.41,-1.41L12.0,15.17z"
     readonly property string collapsePath: "M18.59,15.41L20.0,14.0l-8.0,-8.0 -8.0,8.0 1.41,1.41L12.0,8.83z"
 
-    implicitWidth: Math.max(26, pill.leftPadding + numberLabel.width + 16 + (showNumber ? 3 : 5))
+    property real downShown: expanded ? 0 : 1
+    property real upShown: expanded ? 1 : 0
+
+    implicitWidth: down.implicitWidth
     implicitHeight: 18
 
     activeFocusOnTab: true
@@ -39,12 +42,18 @@ Item {
     Keys.onSpacePressed: root.clicked()
     Keys.onReturnPressed: root.clicked()
 
-    Rectangle {
-        id: pill
-        readonly property real leftPadding: 5
-        anchors.fill: parent
+    component Face: Rectangle {
+        id: face
+
+        property string path
+        readonly property real sidePadding: 5
+
+        width: root.width
+        height: root.height
+        implicitWidth: Math.max(26, sidePadding + numberLabel.width + 16 + (root.showNumber ? 3 : 5))
         radius: height / 2
         color: root.pillColor
+        visible: opacity > 0
 
         MStateLayer {
             radius: parent.radius
@@ -53,39 +62,49 @@ Item {
             pressed: mouse.pressed
             focused: root.activeFocus
         }
-    }
 
-    MText {
-        id: numberLabel
-        x: pill.leftPadding
-        width: root.showNumber ? implicitWidth : 0
-        height: parent.height
-        visible: root.showNumber
-        role: "labelSmallEmphasized"
-        color: root.glyphColor
-        text: root.showNumber ? root.numberText : ""
-    }
+        MText {
+            id: numberLabel
+            x: face.sidePadding
+            width: root.showNumber ? implicitWidth : 0
+            height: parent.height
+            visible: root.showNumber
+            role: "labelSmallEmphasized"
+            color: root.glyphColor
+            text: root.showNumber ? root.numberText : ""
+        }
 
-    Canvas {
-        id: glyph
-        width: 16
-        height: 16
-        x: root.showNumber ? numberLabel.x + numberLabel.width : (root.width - width) / 2
-        anchors.verticalCenter: parent.verticalCenter
-        onPaint: {
-            const ctx = getContext("2d");
-            ctx.reset();
-            ctx.save();
-            ctx.scale(width / 24, height / 24);
-            ctx.fillStyle = root.glyphColor;
-            ctx.path = root.expanded ? root.collapsePath : root.expandPath;
-            ctx.fill();
-            ctx.restore();
+        Canvas {
+            id: glyph
+            readonly property color ink: root.glyphColor
+            width: 16
+            height: 16
+            x: root.showNumber ? numberLabel.x + numberLabel.width : (root.width - width) / 2
+            anchors.verticalCenter: parent.verticalCenter
+            onInkChanged: requestPaint()
+            onPaint: {
+                const ctx = getContext("2d");
+                ctx.reset();
+                ctx.save();
+                ctx.scale(width / 24, height / 24);
+                ctx.fillStyle = ink;
+                ctx.path = face.path;
+                ctx.fill();
+                ctx.restore();
+            }
         }
     }
 
-    onExpandedChanged: glyph.requestPaint()
-    onGlyphColorChanged: glyph.requestPaint()
+    Face {
+        id: down
+        path: root.expandPath
+        opacity: root.downShown
+    }
+
+    Face {
+        path: root.collapsePath
+        opacity: root.upShown
+    }
 
     MouseArea {
         id: mouse

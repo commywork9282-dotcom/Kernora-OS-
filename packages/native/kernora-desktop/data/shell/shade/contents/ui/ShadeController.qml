@@ -44,6 +44,7 @@ Item {
     property bool spreadCommitted: false
     property real pullOrigin: 0
     property var pullSamples: []
+    property bool pulling: false
     property var finger: null
 
     MSpring {
@@ -150,18 +151,20 @@ Item {
     }
 
     function beginPull(): void {
+        pulling = true;
         slack.stop();
         pullOrigin = 230.4 * Math.atanh(Math.max(-0.999, Math.min(0.999, slack.value / 48)));
         pullSamples = [];
     }
 
     function pullTo(downwards: real): void {
-        const raw = Math.max(0, pullOrigin + downwards);
+        const raw = pullOrigin + downwards;
         remember(pullSamples, raw);
         slack.jumpTo(stretched(raw));
     }
 
     function endPull(downwards: var): void {
+        pulling = false;
         overrun(paceOf(pullSamples, downwards));
     }
 
