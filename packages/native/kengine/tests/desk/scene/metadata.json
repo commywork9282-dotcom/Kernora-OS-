@@ -1,0 +1,7 @@
+{
+    "KPlugin": {
+        "EnabledByDefault": true,
+        "Id": "testscene"
+    },
+    "X-Plasma-API": "declarativescript"
+}

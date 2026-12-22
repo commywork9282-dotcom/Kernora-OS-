@@ -18,6 +18,13 @@ constexpr std::chrono::seconds patience(5);
 constexpr uint32_t shellRole = 1;
 constexpr uint32_t largestIcon = 512;
 
+QList<uint32_t> numbers(std::span<const std::byte> bytes)
+{
+    QList<uint32_t> all(static_cast<qsizetype>(bytes.size() / sizeof(uint32_t)));
+    std::ranges::copy(bytes.first(static_cast<size_t>(all.size()) * sizeof(uint32_t)), std::as_writable_bytes(std::span(all.data(), static_cast<size_t>(all.size()))).begin());
+    return all;
+}
+
 Qt::MouseButton buttonOf(uint32_t code)
 {
     switch (code) {
@@ -141,6 +148,30 @@ QList<KWin::Window *> Desk::stack() const
         }
     }
     return result;
+}
+
+QList<KWin::Window *> Desk::windows() const
+{
+    QList<KWin::Window *> result;
+    for (const auto &[number, entry] : m_windows) {
+        if (entry.window && entry.added) {
+            result.append(entry.window.get());
+        }
+    }
+    return result;
+}
+
+void Desk::holdKeys(uint32_t mode)
+{
+    kdp::desk::hold_keys(channel(), m_desk, mode);
+    flushLater();
+}
+
+void Desk::catchUp()
+{
+    if (!m_lost && m_display->flush()) {
+        read();
+    }
 }
 
 const std::map<uint32_t, Screen> &Desk::screens() const
@@ -341,9 +372,13 @@ void Desk::closed(uint32_t number)
 
 void Desk::stack(std::span<const std::byte> windows)
 {
-    QList<uint32_t> all(static_cast<qsizetype>(windows.size() / sizeof(uint32_t)));
-    std::ranges::copy(windows.first(static_cast<size_t>(all.size()) * sizeof(uint32_t)), std::as_writable_bytes(std::span(all.data(), static_cast<size_t>(all.size()))).begin());
-    m_stack = all;
+    const QList<uint32_t> before = std::exchange(m_stack, numbers(windows));
+    for (qsizetype at = 0; at < m_stack.size(); ++at) {
+        KWin::Window *moved = before.value(at) == m_stack[at] ? nullptr : window(m_stack[at]);
+        if (moved) {
+            Q_EMIT moved->stackingOrderChanged();
+        }
+    }
     Q_EMIT stackChanged();
 }
 
@@ -407,12 +442,14 @@ void Desk::capabilities(uint32_t)
 {
 }
 
-void Desk::keymap(uint32_t, kdp::UniqueFd, uint32_t)
+void Desk::keymap(uint32_t, kdp::UniqueFd memory, uint32_t size)
 {
+    Q_EMIT keymapGiven(memory.get(), size);
 }
 
-void Desk::repeat(uint32_t, uint32_t)
+void Desk::repeat(uint32_t delay, uint32_t interval)
 {
+    Q_EMIT repeatGiven(delay, interval);
 }
 
 void Desk::pointer_enter(uint32_t, uint32_t layer, float x, float y)
@@ -459,20 +496,24 @@ void Desk::pointer_axis(uint64_t, uint32_t, float, int32_t, uint32_t)
 {
 }
 
-void Desk::keyboard_enter(uint32_t, uint32_t, std::span<const std::byte>)
+void Desk::keyboard_enter(uint32_t, uint32_t, std::span<const std::byte> keys)
 {
+    Q_EMIT keysHeld(true, numbers(keys));
 }
 
 void Desk::keyboard_leave(uint32_t, uint32_t)
 {
+    Q_EMIT keysHeld(false, {});
 }
 
-void Desk::key(uint32_t, uint64_t, uint32_t, uint32_t)
+void Desk::key(uint32_t, uint64_t, uint32_t key, uint32_t pressed)
 {
+    Q_EMIT keyGiven(key, pressed != 0);
 }
 
-void Desk::modifiers(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)
+void Desk::modifiers(uint32_t, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group)
 {
+    Q_EMIT modifiersGiven(depressed, latched, locked, group);
 }
 
 void Desk::touch_down(uint32_t serial, uint64_t, uint32_t layer, int32_t id, float x, float y)

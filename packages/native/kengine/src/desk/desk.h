@@ -48,6 +48,9 @@ public:
 
     KWin::Window *window(uint32_t number) const;
     QList<KWin::Window *> stack() const;
+    QList<KWin::Window *> windows() const;
+    void holdKeys(uint32_t mode);
+    void catchUp();
     const std::map<uint32_t, Screen> &screens() const;
     const Screen &screenOf(const QRectF &place) const;
     QString screenName(uint32_t output) const;
@@ -74,6 +77,11 @@ Q_SIGNALS:
     void lost();
     void shortcutEvent(uint32_t token, uint32_t phase);
     void desktopShownChanged(bool on);
+    void keymapGiven(int memory, uint32_t size);
+    void repeatGiven(uint32_t delay, uint32_t interval);
+    void keyGiven(uint32_t code, bool pressed);
+    void modifiersGiven(uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group);
+    void keysHeld(bool on, const QList<uint32_t> &pressed);
 
 private:
     void read();

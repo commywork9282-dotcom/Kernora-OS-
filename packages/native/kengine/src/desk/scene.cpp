@@ -1,0 +1,467 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "scene.h"
+
+#include <KConfigGroup>
+#include <KGlobalAccel>
+#include <KSharedConfig>
+
+#include <QAction>
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlIncubator>
+#include <QSet>
+#include <QStandardPaths>
+
+#include <algorithm>
+#include <chrono>
+
+namespace KWin
+{
+namespace
+{
+using namespace std::chrono_literals;
+
+constexpr auto longestWait = 300ms;
+QHash<const QQuickWindow *, SceneView *> theViews;
+SceneEffect *theRunning = nullptr;
+}
+
+class SceneView::Maker final : public QQmlIncubator
+{
+public:
+    explicit Maker(SceneView &view)
+        : QQmlIncubator(Synchronous)
+        , m_view(view)
+    {
+    }
+
+protected:
+    void setInitialState(QObject *object) override
+    {
+        if (auto *item = qobject_cast<QQuickItem *>(object)) {
+            m_view.take(item);
+        }
+    }
+    void statusChanged(Status status) override
+    {
+        if (status == Error) {
+            qWarning() << "kdp-desk: a scene is broken:" << errors();
+        }
+    }
+
+private:
+    SceneView &m_view;
+};
+
+SceneView::SceneView(SceneEffect &effect, Output &screen)
+    : m_effect(effect)
+    , m_screen(&screen)
+    , m_window(std::make_unique<QQuickWindow>())
+{
+    theViews.insert(m_window.get(), this);
+    QQmlEngine::setObjectOwnership(this, QQmlEngine::CppOwnership);
+    m_window->setColor(Qt::transparent);
+    m_window->setFlags(Qt::FramelessWindowHint);
+    m_window->setProperty("kdpScope", QStringLiteral("kwin-scene"));
+    m_window->setTitle(QStringLiteral("KDP scene"));
+    m_window->setGeometry(screen.geometry().toRect());
+    connect(&screen, &Output::geometryChanged, this, [this] {
+        if (m_screen) {
+            m_window->setGeometry(m_screen->geometry().toRect());
+        }
+    });
+    m_patience.setSingleShot(true);
+    connect(&m_patience, &QTimer::timeout, this, &SceneView::filled);
+    connect(m_window.get(), &QQuickWindow::frameSwapped, this, &SceneView::open, Qt::QueuedConnection);
+    m_patience.start(longestWait);
+    m_window->show();
+}
+
+SceneView::~SceneView()
+{
+    m_maker.reset();
+    m_root.reset();
+    m_context.reset();
+    m_films.clear();
+    theViews.remove(m_window.get());
+}
+
+SceneView *SceneView::qmlAttachedProperties(QObject *object)
+{
+    const auto *item = qobject_cast<QQuickItem *>(object);
+    SceneView *view = item ? theViews.value(item->window()) : nullptr;
+    if (!view) {
+        qWarning() << "kdp-desk: there is no scene around" << object;
+    }
+    return view;
+}
+
+Output *SceneView::screen() const
+{
+    return m_screen;
+}
+
+QQuickItem *SceneView::rootItem() const
+{
+    return m_root.get();
+}
+
+QQuickWindow &SceneView::window()
+{
+    return *m_window;
+}
+
+void SceneView::open()
+{
+    if (std::exchange(m_opened, true) || m_root) {
+        return;
+    }
+    const auto check = [this] {
+        if (std::ranges::all_of(m_films, &desk::Film::ready)) {
+            Q_EMIT filled();
+        }
+    };
+    for (const Window *window : allWindows()) {
+        if (window->isClient() && !window->isDeleted()) {
+            m_films.push_back(desk::Film::of(m_window.get(), window->number()));
+            connect(m_films.back().get(), &desk::Film::changed, this, check);
+        }
+    }
+    check();
+}
+
+void SceneView::fill()
+{
+    QQmlComponent *delegate = m_effect.delegate();
+    if (m_maker || !delegate || !m_screen) {
+        return;
+    }
+    m_patience.stop();
+    QQmlContext *around = delegate->creationContext();
+    if (!around) {
+        around = qmlContext(&m_effect);
+    }
+    m_context = std::make_unique<QQmlContext>(around ? around : delegate->engine()->rootContext());
+    m_maker = std::make_unique<Maker>(*this);
+    m_maker->setInitialProperties({{QStringLiteral("width"), m_screen->geometry().width()}, {QStringLiteral("height"), m_screen->geometry().height()}});
+    delegate->create(*m_maker, m_context.get());
+    m_window->contentItem()->setFocus(false);
+}
+
+void SceneView::take(QQuickItem *item)
+{
+    m_root.reset(item);
+    QQmlEngine::setObjectOwnership(item, QQmlEngine::CppOwnership);
+    item->setParentItem(m_window->contentItem());
+    fit();
+    connect(m_window->contentItem(), &QQuickItem::widthChanged, item, [this] {
+        fit();
+    });
+    connect(m_window->contentItem(), &QQuickItem::heightChanged, item, [this] {
+        fit();
+    });
+    Q_EMIT rootItemChanged();
+}
+
+void SceneView::fit()
+{
+    if (m_root) {
+        m_root->setSize(m_window->contentItem()->size());
+    }
+}
+
+SceneEffect::SceneEffect(QObject *parent)
+    : QObject(parent)
+{
+    m_ending.setSingleShot(true);
+    connect(&m_ending, &QTimer::timeout, this, &SceneEffect::stop);
+    if (Stage *stage = Stage::get()) {
+        connect(stage, &Stage::outputAdded, this, [this](Output *screen) {
+            if (m_running) {
+                addScreen(screen);
+            }
+        });
+        connect(stage, &Stage::outputRemoved, this, &SceneEffect::removeScreen);
+    }
+}
+
+SceneEffect::~SceneEffect()
+{
+    stop();
+}
+
+QQmlListProperty<QObject> SceneEffect::data()
+{
+    const auto childrenOf = [](QQmlListProperty<QObject> *list) -> QList<QObject *> & {
+        return static_cast<SceneEffect *>(list->object)->m_children;
+    };
+    static const auto children = childrenOf;
+    return QQmlListProperty<QObject>(
+        this, nullptr,
+        [](QQmlListProperty<QObject> *list, QObject *child) {
+            if (child && !children(list).contains(child)) {
+                child->setParent(list->object);
+                children(list).append(child);
+            }
+        },
+        [](QQmlListProperty<QObject> *list) {
+            return children(list).size();
+        },
+        [](QQmlListProperty<QObject> *list, qsizetype at) {
+            return children(list).value(at);
+        },
+        [](QQmlListProperty<QObject> *list) {
+            for (QObject *child : std::exchange(children(list), {})) {
+                child->setParent(nullptr);
+            }
+        });
+}
+
+QQmlComponent *SceneEffect::delegate() const
+{
+    return m_delegate;
+}
+
+void SceneEffect::setDelegate(QQmlComponent *delegate)
+{
+    if (m_delegate == delegate) {
+        return;
+    }
+    m_delegate = delegate;
+    if (m_running) {
+        QMetaObject::invokeMethod(
+            this,
+            [this] {
+                if (m_running) {
+                    m_views.clear();
+                    for (Output *screen : Stage::get()->outputs()) {
+                        addScreen(screen);
+                    }
+                }
+            },
+            Qt::QueuedConnection);
+    }
+    Q_EMIT delegateChanged();
+}
+
+SceneView *SceneEffect::viewForScreen(Output *screen) const
+{
+    const auto at = std::ranges::find(m_views, screen, &SceneView::screen);
+    return at == m_views.end() ? nullptr : at->get();
+}
+
+SceneView *SceneEffect::activeView() const
+{
+    const auto at = std::ranges::find_if(m_views, [](const auto &view) {
+        return view->window().activeFocusItem();
+    });
+    const Stage *stage = Stage::get();
+    return at != m_views.end() ? at->get() : stage ? viewForScreen(stage->activeOutput()) : nullptr;
+}
+
+void SceneEffect::activateView(SceneView *view)
+{
+    if (!view || (view == activeView() && view->window().activeFocusItem())) {
+        return;
+    }
+    for (const auto &other : m_views) {
+        const bool active = other->window().activeFocusItem();
+        if (other.get() == view && !active) {
+            desk::tellFocus(other->window(), QEvent::FocusIn, Qt::ActiveWindowFocusReason);
+        } else if (other.get() != view && active) {
+            desk::tellFocus(other->window(), QEvent::FocusOut, Qt::ActiveWindowFocusReason);
+        }
+    }
+    Q_EMIT activeViewChanged(view);
+}
+
+bool SceneEffect::isVisible() const
+{
+    return m_visible;
+}
+
+void SceneEffect::setVisible(bool visible)
+{
+    if (m_visible == visible) {
+        return;
+    }
+    m_visible = visible;
+    if (visible) {
+        m_ending.stop();
+        start();
+    } else {
+        m_ending.start(0);
+    }
+    Q_EMIT visibleChanged();
+}
+
+void SceneEffect::start()
+{
+    desk::Keys *keys = desk::Keys::get();
+    if (m_running || theRunning || !Stage::get() || !m_delegate || !m_delegate->isReady() || !keys || !keys->hold(*this, desk::Keys::Hold::AfterShortcuts)) {
+        return;
+    }
+    theRunning = this;
+    m_running = true;
+    for (Output *screen : Stage::get()->outputs()) {
+        addScreen(screen);
+    }
+}
+
+void SceneEffect::stop()
+{
+    if (!m_running) {
+        return;
+    }
+    m_running = false;
+    theRunning = nullptr;
+    m_views.clear();
+    if (desk::Keys *keys = desk::Keys::get()) {
+        keys->drop(*this);
+    }
+}
+
+void SceneEffect::addScreen(Output *screen)
+{
+    auto view = std::make_unique<SceneView>(*this, *screen);
+    connect(view.get(), &SceneView::filled, this, [this, view = view.get()] {
+        if (view->rootItem()) {
+            return;
+        }
+        view->fill();
+        activateView(activeView());
+    });
+    m_views.push_back(std::move(view));
+}
+
+void SceneEffect::removeScreen(Output *screen)
+{
+    std::erase_if(m_views, [screen](const auto &view) {
+        return view->screen() == screen;
+    });
+}
+
+void SceneEffect::key(QKeyEvent &event)
+{
+    if (SceneView *view = activeView()) {
+        QCoreApplication::sendEvent(&view->window(), &event);
+    }
+}
+
+void SceneEffect::modifiers(Qt::KeyboardModifiers)
+{
+}
+
+void SceneEffect::keysLost()
+{
+}
+
+void ShortcutHandler::classBegin()
+{
+}
+
+void ShortcutHandler::componentComplete()
+{
+    if (m_name.isEmpty() || m_text.isEmpty()) {
+        qWarning() << "kdp-desk: a shortcut needs a name and a text";
+        return;
+    }
+    m_action = new QAction(m_text, this);
+    m_action->setObjectName(m_name);
+    m_action->setProperty("componentName", QStringLiteral("kwin"));
+    m_action->setProperty("componentDisplayName", QStringLiteral("KWin"));
+    connect(m_action, &QAction::triggered, this, &ShortcutHandler::activated);
+    KGlobalAccel::setGlobalShortcut(m_action, QKeySequence::fromString(m_sequence.toString()));
+}
+
+QString ShortcutHandler::name() const
+{
+    return m_name;
+}
+
+void ShortcutHandler::setName(const QString &name)
+{
+    if (!m_action && m_name != name) {
+        m_name = name;
+        Q_EMIT nameChanged();
+    }
+}
+
+QString ShortcutHandler::text() const
+{
+    return m_text;
+}
+
+void ShortcutHandler::setText(const QString &text)
+{
+    if (m_text != text) {
+        m_text = text;
+        if (m_action) {
+            m_action->setText(text);
+        }
+        Q_EMIT textChanged();
+    }
+}
+
+QVariant ShortcutHandler::sequence() const
+{
+    return m_sequence;
+}
+
+void ShortcutHandler::setSequence(const QVariant &sequence)
+{
+    if (!m_action && m_sequence != sequence) {
+        m_sequence = sequence;
+        Q_EMIT sequenceChanged();
+    }
+}
+}
+
+namespace desk
+{
+Effects::Effects(QQmlEngine &engine)
+    : m_engine(engine)
+{
+    QSet<QString> met;
+    for (const QString &root : QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, QStringLiteral("kwin/effects"), QStandardPaths::LocateDirectory)) {
+        for (const QString &name : QDir(root).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+            if (!met.contains(name)) {
+                met.insert(name);
+                load(root + QLatin1Char('/') + name);
+            }
+        }
+    }
+}
+
+Effects::~Effects() = default;
+
+void Effects::load(const QString &folder)
+{
+    QFile file(folder + QStringLiteral("/metadata.json"));
+    if (!file.open(QIODevice::ReadOnly)) {
+        return;
+    }
+    const QJsonObject all = QJsonDocument::fromJson(file.readAll()).object();
+    const QJsonObject about = all.value(QStringLiteral("KPlugin")).toObject();
+    const QString id = about.value(QStringLiteral("Id")).toString();
+    if (id.isEmpty() || all.value(QStringLiteral("X-Plasma-API")).toString() != QLatin1String("declarativescript")) {
+        return;
+    }
+    const KConfigGroup plugins(KSharedConfig::openConfig(QStringLiteral("kwinrc")), QStringLiteral("Plugins"));
+    if (!plugins.readEntry(id + QStringLiteral("Enabled"), about.value(QStringLiteral("EnabledByDefault")).toBool())) {
+        return;
+    }
+    QQmlComponent component(&m_engine, QUrl::fromLocalFile(folder + QStringLiteral("/contents/ui/main.qml")));
+    std::unique_ptr<QObject> effect(component.create());
+    if (!effect) {
+        qWarning() << "kdp-desk: the effect" << id << "is broken:" << component.errors();
+        return;
+    }
+    m_effects.push_back(std::move(effect));
+}
+}

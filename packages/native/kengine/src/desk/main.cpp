@@ -6,13 +6,17 @@
 #include "charging.h"
 #include "decorations.h"
 #include "desk.h"
+#include "keys.h"
 #include "launch.h"
 #include "nightlight.h"
 #include "outline.h"
 #include "places.h"
+#include "scene.h"
 #include "screenshot.h"
+#include "switcher.h"
 #include "workspace.h"
 
+#include <KLocalizedQmlContext>
 #include <kglobalacceld.h>
 
 #include <QDBusConnection>
@@ -73,11 +77,17 @@ int main(int count, char **words)
         return cannotStart;
     }
     desk::NightLight nightLight(desk);
-    desk::Actions actions(desk, nightLight);
+    desk::Camera camera(desk);
+    desk::Keys keys(desk);
+    KWin::Stage stage(desk, camera);
+    KWin::registerModule(stage);
+    QQmlEngine engine;
+    KLocalization::setupLocalizedContext(&engine);
+    KWin::TabBox tabBox(stage, engine);
+    desk::Actions actions(stage, nightLight, tabBox);
     platform->publish();
     desk.display().flush();
     desk::Places places;
-    KWin::registerModule(desk);
     desk::Decorations decorations(desk);
     if (!decorations.start()) {
         std::fputs("kdp-desk: windows stay without title bars\n", stderr);
@@ -85,7 +95,7 @@ int main(int count, char **words)
     desk::Launch launch(desk);
     desk::Outline outline(desk);
     desk::Charging charging(desk);
-    desk::Camera camera(desk);
+    desk::Effects effects(engine);
     desk::Screenshot screenshot(desk, camera);
     QDBusConnection bus = QDBusConnection::sessionBus();
     bus.registerObject(QStringLiteral("/KWin"), &actions, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals);

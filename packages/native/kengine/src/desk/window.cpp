@@ -3,10 +3,12 @@
 #include "window.h"
 
 #include "desk.h"
+#include "stage.h"
 
 #include <KConfigGroup>
 #include <KDesktopFile>
 
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QStandardPaths>
 
@@ -14,6 +16,12 @@ namespace
 {
 constexpr uint32_t desktopLevel = 0;
 constexpr uint32_t normalLevel = 2;
+constexpr uint32_t typeShift = 16;
+constexpr uint32_t modalHint = 1u << 24;
+constexpr uint32_t unmanagedHint = 2u << 24;
+constexpr int dialogType = 5;
+constexpr int notificationType = 11;
+constexpr int criticalNotificationType = 15;
 
 QString iconName(const QString &app)
 {
@@ -129,6 +137,83 @@ bool Window::isDeleted() const
     return m_deleted;
 }
 
+bool Window::isHidden() const
+{
+    return false;
+}
+
+bool Window::keepAbove() const
+{
+    return m_states & desk::KeptAbove;
+}
+
+void Window::setKeepAbove(bool on)
+{
+    ask(desk::KeptAbove, on);
+}
+
+bool Window::keepBelow() const
+{
+    return m_states & desk::KeptBelow;
+}
+
+void Window::setKeepBelow(bool on)
+{
+    ask(desk::KeptBelow, on);
+}
+
+Output *Window::output() const
+{
+    const Stage *stage = Stage::get();
+    return stage ? stage->outputAt(m_place.center()) : nullptr;
+}
+
+int Window::stackingOrder() const
+{
+    const Stage *stage = Stage::get();
+    return stage ? stage->stackingOrder(*this) : -1;
+}
+
+int Window::windowType() const
+{
+    return static_cast<int>(m_hints >> typeShift & 0xff);
+}
+
+bool Window::isDialog() const
+{
+    return windowType() == dialogType;
+}
+
+bool Window::isModal() const
+{
+    return m_hints & modalHint;
+}
+
+bool Window::isUnmanaged() const
+{
+    return m_hints & unmanagedHint;
+}
+
+bool Window::isManaged() const
+{
+    return !isUnmanaged();
+}
+
+bool Window::isClient() const
+{
+    return !isUnmanaged() && pid() != QCoreApplication::applicationPid();
+}
+
+bool Window::isNotification() const
+{
+    return windowType() == notificationType;
+}
+
+bool Window::isCriticalNotification() const
+{
+    return windowType() == criticalNotificationType;
+}
+
 bool Window::isCloseable() const
 {
     return !isSpecialWindow();
@@ -156,7 +241,7 @@ bool Window::isMovable() const
 
 bool Window::isNormalWindow() const
 {
-    return !isSpecialWindow();
+    return windowType() == 0 && !isSpecialWindow();
 }
 
 bool Window::isDock() const
@@ -350,6 +435,12 @@ void Window::setStates(uint32_t states)
     }
     if (changed & desk::Moving) {
         Q_EMIT moveChanged();
+    }
+    if (changed & desk::KeptAbove) {
+        Q_EMIT keepAboveChanged();
+    }
+    if (changed & desk::KeptBelow) {
+        Q_EMIT keepBelowChanged();
     }
     if (bool(tileEdges()) != bool(m_tile)) {
         const std::unique_ptr<Tile> before = std::exchange(m_tile, tileEdges() ? std::make_unique<Tile>(this) : nullptr);

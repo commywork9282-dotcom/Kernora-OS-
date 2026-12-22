@@ -112,6 +112,12 @@ public:
             Q_EMIT client->maximizedVerticallyChanged(isMaximized());
             Q_EMIT client->maximizedChanged(isMaximized());
         });
+        connect(&m_window, &KWin::Window::keepAboveChanged, client, [client, this] {
+            Q_EMIT client->keepAboveChanged(isKeepAbove());
+        });
+        connect(&m_window, &KWin::Window::keepBelowChanged, client, [client, this] {
+            Q_EMIT client->keepBelowChanged(isKeepBelow());
+        });
         connect(&m_window, &KWin::Window::resizableChanged, client, [client, this] {
             Q_EMIT client->maximizeableChanged(isMaximizeable());
             Q_EMIT client->resizeableChanged(isResizeable());
@@ -171,11 +177,11 @@ public:
     }
     bool isKeepAbove() const override
     {
-        return false;
+        return m_window.keepAbove();
     }
     bool isKeepBelow() const override
     {
-        return false;
+        return m_window.keepBelow();
     }
     bool isCloseable() const override
     {
@@ -310,9 +316,15 @@ public:
     }
     void requestToggleKeepAbove() override
     {
+        later([](KWin::Window &window) {
+            window.setKeepAbove(!window.keepAbove());
+        });
     }
     void requestToggleKeepBelow() override
     {
+        later([](KWin::Window &window) {
+            window.setKeepBelow(!window.keepBelow());
+        });
     }
     void requestShowWindowMenu(const QRect &) override
     {
@@ -325,9 +337,15 @@ public:
     }
 
 private:
-    void later(void (KWin::Window::*what)())
+    template<typename What>
+    void later(What what)
     {
-        QMetaObject::invokeMethod(&m_window, what, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(
+            &m_window,
+            [window = &m_window, what] {
+                std::invoke(what, *window);
+            },
+            Qt::QueuedConnection);
     }
     qreal currentScale() const
     {

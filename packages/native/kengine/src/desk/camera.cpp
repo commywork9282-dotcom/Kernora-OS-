@@ -28,6 +28,11 @@ Camera::~Camera()
     m_desk.display().destroy(m_id);
 }
 
+uint32_t Camera::id() const
+{
+    return m_id;
+}
+
 template<typename Ask>
 void Camera::take(const QSizeF &size, qreal scale, Taken taken, Ask ask)
 {

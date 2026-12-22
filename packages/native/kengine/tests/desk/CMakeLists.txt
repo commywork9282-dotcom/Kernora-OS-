@@ -45,3 +45,11 @@ add_test(NAME desk-outline COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-o
 set_tests_properties(desk-outline PROPERTIES TIMEOUT 25 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=halt_on_error=1" PROCESSORS 2)
 set_tests_properties(desk-night PROPERTIES TIMEOUT 25 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=halt_on_error=1" PROCESSORS 2)
 set_tests_properties(desk-shortcuts PROPERTIES TIMEOUT 25 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=halt_on_error=1" PROCESSORS 2)
+add_executable(test-desk-scene scene.cpp)
+target_include_directories(test-desk-scene PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../support)
+target_link_libraries(test-desk-scene PRIVATE kengine_engine Qt6::Core Qt6::DBus Qt6::Gui)
+foreach(case scene switcher)
+  add_test(NAME desk-${case} COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-scene>
+           $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins ${CMAKE_CURRENT_SOURCE_DIR} $<TARGET_FILE:test-window> ${case})
+  set_tests_properties(desk-${case} PROPERTIES TIMEOUT 40 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=halt_on_error=1" PROCESSORS 2)
+endforeach()

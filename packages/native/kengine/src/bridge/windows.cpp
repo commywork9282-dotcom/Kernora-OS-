@@ -32,6 +32,8 @@ enum State : uint32_t {
     Resizable = 32,
     Unseen = 128,
     DemandsAttention = 8192,
+    KeptAbove = 16384,
+    KeptBelow = 32768,
 };
 
 int32_t whole(float value)
@@ -62,10 +64,12 @@ public:
     }
     void set_state(uint32_t flags, uint32_t state)
     {
-        constexpr std::array<std::pair<uint32_t, uint32_t>, 3> same = {{
+        constexpr std::array<std::pair<uint32_t, uint32_t>, 5> same = {{
             {ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_MINIMIZED, Minimised},
             {ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_MAXIMIZED, Maximised},
             {ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_FULLSCREEN, FullScreen},
+            {ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_KEEP_ABOVE, KeptAbove},
+            {ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_KEEP_BELOW, KeptBelow},
         }};
         kdp::Channel &engine = m_windows.m_engine.channel();
         for (const auto &[flag, own] : same) {
@@ -165,8 +169,8 @@ uint32_t Windows::Entry::flags() const
     add(states & Resizable,
         ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_RESIZABLE | ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_MAXIMIZABLE
             | ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_FULLSCREENABLE);
-    add(level > normalLevel, ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_KEEP_ABOVE);
-    add(level < normalLevel, ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_KEEP_BELOW);
+    add(level > normalLevel || states & KeptAbove, ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_KEEP_ABOVE);
+    add(level < normalLevel || states & KeptBelow, ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_KEEP_BELOW);
     add(hints & notInTaskBar || level != normalLevel, ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_SKIPTASKBAR);
     add(hints & notInSwitcher || level != normalLevel, ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_SKIPSWITCHER);
     return all;

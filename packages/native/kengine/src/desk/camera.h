@@ -25,6 +25,7 @@ public:
 
     explicit Camera(Desk &desk);
     ~Camera() override;
+    uint32_t id() const;
 
     void area(const QRectF &place, qreal scale, bool cursor, Taken taken);
     void window(uint32_t number, const QSizeF &size, qreal scale, Taken taken);

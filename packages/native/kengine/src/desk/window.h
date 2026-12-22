@@ -23,6 +23,8 @@ enum State : uint32_t {
     Framed = 64,
     Unseen = 128,
     Moving = 4096,
+    KeptAbove = 16384,
+    KeptBelow = 32768,
 };
 inline constexpr uint32_t tileShift = 8;
 inline constexpr uint32_t allEdges = 15;
@@ -36,6 +38,7 @@ enum Hint : uint32_t {
 
 namespace KWin
 {
+class Output;
 class Window;
 
 class Tile final : public QObject
@@ -68,6 +71,15 @@ class Window : public QObject
     Q_PROPERTY(bool minimized READ isMinimized WRITE setMinimized NOTIFY minimizedChanged)
     Q_PROPERTY(bool fullScreen READ isFullScreen WRITE setFullScreen NOTIFY fullScreenChanged)
     Q_PROPERTY(bool deleted READ isDeleted NOTIFY deletedChanged)
+    Q_PROPERTY(bool hidden READ isHidden CONSTANT)
+    Q_PROPERTY(bool keepAbove READ keepAbove WRITE setKeepAbove NOTIFY keepAboveChanged)
+    Q_PROPERTY(bool keepBelow READ keepBelow WRITE setKeepBelow NOTIFY keepBelowChanged)
+    Q_PROPERTY(KWin::Output *output READ output NOTIFY frameGeometryChanged)
+    Q_PROPERTY(int stackingOrder READ stackingOrder NOTIFY stackingOrderChanged)
+    Q_PROPERTY(bool modal READ isModal NOTIFY hintsChanged)
+    Q_PROPERTY(bool managed READ isManaged CONSTANT)
+    Q_PROPERTY(bool dialog READ isDialog CONSTANT)
+    Q_PROPERTY(int windowType READ windowType CONSTANT)
     Q_PROPERTY(bool closeable READ isCloseable CONSTANT)
     Q_PROPERTY(bool minimizable READ isMinimizable CONSTANT)
     Q_PROPERTY(bool maximizable READ isMaximizable NOTIFY resizableChanged)
@@ -107,6 +119,21 @@ public:
     void setFullScreen(bool on);
     bool isMaximized() const;
     bool isDeleted() const;
+    bool isHidden() const;
+    bool keepAbove() const;
+    void setKeepAbove(bool on);
+    bool keepBelow() const;
+    void setKeepBelow(bool on);
+    KWin::Output *output() const;
+    int stackingOrder() const;
+    bool isDialog() const;
+    bool isModal() const;
+    bool isUnmanaged() const;
+    bool isManaged() const;
+    bool isClient() const;
+    bool isNotification() const;
+    bool isCriticalNotification() const;
+    int windowType() const;
     bool isCloseable() const;
     bool isMinimizable() const;
     bool isMaximizable() const;
@@ -152,6 +179,9 @@ Q_SIGNALS:
     void iconChanged();
     void activeChanged();
     void minimizedChanged();
+    void keepAboveChanged();
+    void keepBelowChanged();
+    void stackingOrderChanged();
     void maximizedChanged();
     void fullScreenChanged();
     void resizableChanged();

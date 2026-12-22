@@ -2,14 +2,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "actions.h"
 
+#include <KConfigGroup>
 #include <KGlobalAccel>
 #include <KLocalizedString>
+#include <KSharedConfig>
 
 #include <QAction>
 #include <QKeySequence>
 
+#include <algorithm>
 #include <limits>
 #include <map>
+#include <string_view>
 
 namespace desk
 {
@@ -39,8 +43,6 @@ constexpr Action actions[] = {
     {"Invert", "Meta+Ctrl+I", "Toggle Invert Effect"},
     {"Invert Screen Colors", "", "Invert Screen Colors"},
     {"InvertWindow", "Meta+Ctrl+U", "Toggle Invert Effect on Window"},
-    {"Kernora Recents", "Meta+W", "Recents"},
-    {"Kernora Recents Split", "", "Split screen with another app"},
     {"Kill Window", "Meta+Ctrl+Esc", "Kill Window"},
     {"Move Tablet to Next Output", "", "Move the tablet to the next output"},
     {"MoveMouseToCenter", "Meta+F6", "Move Mouse to Center"},
@@ -133,20 +135,43 @@ constexpr Action actions[] = {
     {"view_zoom_out", "Meta+-", "Zoom Out"},
 };
 
+struct Owner {
+    std::string_view prefix;
+    const char *effect;
+    bool enabled;
+};
+
+constexpr Owner owners[] = {
+    {"Cycle Overview", "overview", true}, {"Grid View", "overview", true}, {"Overview", "overview", true},
+    {"Expose", "windowview", true},       {"Invert", "invert", false},     {"Edit Tiles", "tileseditor", true},
+    {"MoveMouse", "zoom", true},          {"MoveZoom", "zoom", true},      {"view_", "zoom", true},
+};
+
+bool offered(const Action &action)
+{
+    const auto owner = std::ranges::find_if(owners, [&](const Owner &each) {
+        return std::string_view(action.name).starts_with(each.prefix);
+    });
+    return owner == std::end(owners)
+        || KConfigGroup(KSharedConfig::openConfig(QStringLiteral("kwinrc")), QStringLiteral("Plugins")).readEntry(QString::fromLatin1(owner->effect) + QStringLiteral("Enabled"), owner->enabled);
+}
+
 QString textOf(const Action &action)
 {
     return action.translated ? ki18nd("kwin", action.text).toString() : QString::fromLatin1(action.text);
 }
 }
 
-Actions::Actions(Desk &desk, NightLight &nightLight)
-    : m_desk(desk)
-    , m_workspace(desk)
+Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBox)
+    : m_desk(stage.desk())
+    , m_tabBox(tabBox)
+    , m_workspace(stage)
 {
+    Desk &desk = m_desk;
     connect(&desk, &Desk::desktopShownChanged, this, &Actions::showDesktopChanged);
     const auto active = [this](auto run) {
         return [this, run] {
-            if (auto *window = m_workspace.activeWindow(); window && window->isNormalWindow()) {
+            if (auto *window = m_workspace.activeWindow(); window && !window->isSpecialWindow()) {
                 run(*window);
             }
         };
@@ -186,9 +211,24 @@ Actions::Actions(Desk &desk, NightLight &nightLight)
         {"Kill Window", [this] { killWindow(); }},
         {"Toggle Night Color", [&nightLight] { nightLight.toggle(); }},
     };
+    const std::map<QByteArray, KWin::TabBox::Mode> walks{
+        {"Walk Through Windows", KWin::TabBox::Windows},
+        {"Walk Through Windows Alternative", KWin::TabBox::WindowsAlternative},
+        {"Walk Through Windows of Current Application", KWin::TabBox::Application},
+        {"Walk Through Windows of Current Application Alternative", KWin::TabBox::ApplicationAlternative},
+    };
     for (const Action &entry : actions) {
+        if (!offered(entry)) {
+            continue;
+        }
         const auto run = runs.find(entry.name);
-        add(QString::fromLatin1(entry.name), QString::fromLatin1(entry.keys), textOf(entry), run == runs.end() ? std::function<void()>() : run->second);
+        QAction *action = add(QString::fromLatin1(entry.name), QString::fromLatin1(entry.keys), textOf(entry), run == runs.end() ? std::function<void()>() : run->second);
+        QByteArray name(entry.name);
+        const bool back = name.endsWith(" (Reverse)");
+        name.chop(back ? 10 : 0);
+        if (const auto walk = walks.find(name); walk != walks.end()) {
+            tabBox.bind(walk->second, !back, action);
+        }
     }
     for (int number = 1; number <= 20; ++number) {
         const QString to = QStringLiteral("Switch to Desktop %1").arg(number);
@@ -203,7 +243,7 @@ Actions::Actions(Desk &desk, NightLight &nightLight)
     }
 }
 
-void Actions::add(const QString &name, const QString &defaults, const QString &text, const std::function<void()> &run)
+QAction *Actions::add(const QString &name, const QString &defaults, const QString &text, const std::function<void()> &run)
 {
     auto *action = new QAction(text, this);
     action->setObjectName(name);
@@ -214,6 +254,13 @@ void Actions::add(const QString &name, const QString &defaults, const QString &t
     }
     const auto keys = defaults.isEmpty() ? QList<QKeySequence>() : QKeySequence::listFromString(defaults);
     KGlobalAccel::setGlobalShortcut(action, keys);
+    return action;
+}
+
+void Actions::reconfigure()
+{
+    KSharedConfig::openConfig(QStringLiteral("kwinrc"))->reparseConfiguration();
+    m_tabBox.reconfigure();
 }
 
 void Actions::showDesktop(bool show)
@@ -251,7 +298,7 @@ void Actions::switchWindow(int x, int y)
     const auto windows = m_desk.stack();
     for (auto it = windows.crbegin(); it != windows.crend(); ++it) {
         auto *window = *it;
-        if (window == active || !window->seen() || !window->isNormalWindow() || window->isMinimized()) {
+        if (window == active || !window->seen() || window->isSpecialWindow() || window->isMinimized()) {
             continue;
         }
         const auto offset = window->frameGeometry().center() - center;

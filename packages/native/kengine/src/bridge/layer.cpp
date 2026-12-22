@@ -36,7 +36,7 @@ struct Scope {
     uint32_t level;
     WindowKind kind;
 };
-constexpr std::array<Scope, 10> scopes = {{
+constexpr std::array<Scope, 12> scopes = {{
     {"desktop", 0, DesktopKind},
     {"dock", 3, DockKind},
     {"dialog", normalLevel, DialogKind},
@@ -47,6 +47,8 @@ constexpr std::array<Scope, 10> scopes = {{
     {"crititical-notification", 7, CriticalNotificationKind},
     {"on-screen-display", 8, OnScreenDisplayKind},
     {"kwin-outline", normalLevel, DragIconKind},
+    {"kwin-scene", 9, ToolbarKind},
+    {"kwin-fence", 8, ToolbarKind},
 }};
 
 const Scope *scopeOf(std::string name)
