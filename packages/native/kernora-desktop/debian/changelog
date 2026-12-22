@@ -1,3 +1,22 @@
+kernora-desktop (1.4.96) UNRELEASED; urgency=medium
+
+  * The shade opens, closes and follows the finger or the mouse like on a
+    Pixel with Android 17: the same springs, the same fling speeds, and the
+    panel stretches a little past its end.
+  * The notification list scrolls like on Android 17: it climbs over the
+    tiles, and the cards that do not fit wait as small icons at the bottom.
+    The mouse wheel scrolls the list instead of opening all the tiles.
+  * Cards and groups stretch open under the finger, and a pop-up lands in
+    the shade before its card opens.
+  * The tile editor opens and closes with the motion of Android 17.
+  * Blur comes from the Pixel blur effect of kwin-effect-kernora-launch, and
+    only the panel is blurred, not the whole desktop.
+  * The header, the tile labels and the wired network icon sit and look like
+    on a Pixel.
+  * The shade follows the screen when its size or scale changes.
+
+ -- Kernora Developers <developers@kernora.invalid>  Mon, 21 Dec 2026 18:00:00 -0800
+
 kernora-desktop (1.4.95) UNRELEASED; urgency=medium
 
   * The Bluetooth tile and window work like Android 17: a coloured icon for

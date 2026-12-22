@@ -1,3 +1,12 @@
+kernora-apps (1.1.105) UNRELEASED; urgency=medium
+
+  * What's new: the shade moves and blurs like on a Pixel.
+  * Reduce blur in Settings, Accessibility, controls the new Pixel blur.
+  * Finger speed for the shade gestures and blur strength for its windows,
+    used by kernora-desktop 1.4.96.
+
+ -- Kernora Developers <developers@kernora.invalid>  Mon, 21 Dec 2026 18:00:00 -0800
+
 kernora-apps (1.1.104) UNRELEASED; urgency=medium
 
   * Prevent a crash while loading notification app icons.

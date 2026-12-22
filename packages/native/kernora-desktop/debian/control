@@ -40,7 +40,7 @@ Recommends:
  plymouth,
  plymouth-label
 Breaks:
- kernora-apps (<< 1.1.102)
+ kernora-apps (<< 1.1.105)
 Description: Kernora OS desktop appearance and shell
  This package carries the Kernora OS desktop: a complete Material 3 design
  for Plasma, generated from one seed colour.

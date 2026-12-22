@@ -17,7 +17,7 @@ done
 version=$(dpkg-parsechangelog -l"$package_root/debian/changelog" -S Version)
 distribution=$(dpkg-parsechangelog \
   -l"$package_root/debian/changelog" -S Distribution)
-[[ "$version" == "1.4.95" ]] || fail "unexpected source version"
+[[ "$version" == "1.4.96" ]] || fail "unexpected source version"
 [[ "$distribution" == "UNRELEASED" ]] \
   || fail "development package must remain UNRELEASED"
 [[ "$(<"$package_root/debian/source/format")" == "3.0 (native)" ]] \
@@ -1929,7 +1929,9 @@ grep -Fq 'Components.FooterButton {' "$notif_root/FullRepresentation.qml" \
   || fail "the notification shade footer and empty state are not like Android 17"
 grep -Fq 'LayerShell.Window.layer: LayerShell.Window.LayerOverlay' "$notif_root/HeadsUpWindow.qml" \
   && grep -Fq 'WindowInputMask {}' "$notif_root/HeadsUpWindow.qml" \
-  && grep -Fq 'onTriggered: hun.handoffSettled = true' "$notif_root/HeadsUpWindow.qml" \
+  && grep -Fq 'if (hun.handoffLanded) {' "$notif_root/HeadsUpWindow.qml" \
+  && grep -Fq 'hun.settleLate = true;' "$notif_root/HeadsUpWindow.qml" \
+  && grep -Fq 'if (settleLate) {' "$notif_root/HeadsUpWindow.qml" \
   && grep -Fq 'Globals.headsUp.shadeLocator = fullRep.locate;' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'readonly property bool headsUpLayout: handoff && !Globals.headsUp.handoffSettled' "$notif_root/FullRepresentation.qml" \
   && grep -Fq 'if (fullRep.opening) {' "$notif_root/FullRepresentation.qml" \

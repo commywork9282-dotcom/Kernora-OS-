@@ -1,5 +1,44 @@
 [
   {
+    "id": "2026-12-21-1",
+    "date": "2026-12-21",
+    "items": [
+      {
+        "icon": "kernora-tiles-edit",
+        "title": {
+          "en": "The shade moves like on a Pixel",
+          "ru": "Шторка двигается как на Pixel"
+        },
+        "text": {
+          "en": "It opens, closes and springs back like on Android 17, and follows your finger or the mouse while you drag it.",
+          "ru": "Она открывается, закрывается и пружинит как в Android 17 и идёт за пальцем или мышью, пока вы её тянете."
+        }
+      },
+      {
+        "icon": "preferences-desktop-notification",
+        "title": {
+          "en": "More room for notifications",
+          "ru": "Больше места уведомлениям"
+        },
+        "text": {
+          "en": "Scroll the list and it slides up over the tiles. Notifications that do not fit wait as small icons at the bottom. The mouse wheel now scrolls the list too; to see all the tiles, drag the shade down.",
+          "ru": "Прокрутите список, и он наедет на плитки. Уведомления, которым не хватило места, ждут внизу маленькими значками. Колесо мыши теперь тоже листает список, а чтобы увидеть все плитки, потяните шторку вниз."
+        }
+      },
+      {
+        "icon": "preferences-desktop-effects",
+        "title": {
+          "en": "Blur like on a Pixel",
+          "ru": "Размытие как на Pixel"
+        },
+        "text": {
+          "en": "Translucent panels blur what is behind them the way Android 17 does. You can turn it off in Settings, Accessibility, Reduce blur.",
+          "ru": "Полупрозрачные панели размывают то, что под ними, так же, как Android 17. Выключить можно в Настройках: Специальные возможности, «Уменьшить размытие»."
+        }
+      }
+    ]
+  },
+  {
     "id": "2026-12-18-1",
     "date": "2026-12-18",
     "items": [
