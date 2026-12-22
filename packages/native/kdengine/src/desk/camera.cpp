@@ -31,7 +31,7 @@ Camera::~Camera()
 template<typename Ask>
 void Camera::take(const QSizeF &size, qreal scale, Taken taken, Ask ask)
 {
-    const QSize pixels(static_cast<int>(std::ceil(size.width() * scale)), static_cast<int>(std::ceil(size.height() * scale)));
+    const QSize pixels(qRound(size.width() * scale), qRound(size.height() * scale));
     std::optional<kdp::ShmBuffer> memory;
     if (!pixels.isEmpty() && pixels.width() <= largestSide && pixels.height() <= largestSide) {
         memory = kdp::ShmBuffer::create(static_cast<size_t>(pixels.width()) * static_cast<size_t>(pixels.height()) * 4);
