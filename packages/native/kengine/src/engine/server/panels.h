@@ -12,6 +12,14 @@
 
 namespace kengine
 {
+class PanelPower
+{
+public:
+    virtual ~PanelPower() = default;
+    virtual bool supportsPower() const = 0;
+    virtual bool setPower(bool on) = 0;
+};
+
 struct PanelState {
     bool enabled = false;
     uint32_t mode = 0;
@@ -30,6 +38,8 @@ struct Panel {
     std::vector<Mode> modes;
     PanelState state;
     bool soft = true;
+    bool powerSupported = false;
+    uint32_t power = 0;
 
     bool operator==(const Panel &) const = default;
 };
@@ -45,6 +55,7 @@ class PanelKeeper
 public:
     virtual ~PanelKeeper() = default;
     virtual void applyPanels(std::vector<PanelWish> wishes, std::function<void(bool)> done) = 0;
+    virtual void powerPanel(uint32_t name, uint32_t mode) = 0;
     virtual void dimPanel(uint32_t name, float factor) = 0;
     virtual void setBacklight(uint32_t name, Backlight backlight, std::optional<float> level) = 0;
     virtual void setWarmth(int kelvin, Nanoseconds duration) = 0;

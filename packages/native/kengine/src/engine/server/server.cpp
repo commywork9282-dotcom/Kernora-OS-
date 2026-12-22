@@ -42,6 +42,7 @@ Server::Server(Loop &loop, Desktop &desktop, const SeatInfo &seat)
             }
         }
     })
+    , m_idle(loop, desktop)
     , m_seat(seat)
 {
 }
@@ -135,7 +136,7 @@ bool Server::adopt(kdp::UniqueFd socket, uint32_t roles, uint32_t process)
     }
     const uint32_t number = ++m_lastClient;
     const DmaBufFeedback *dmabuf = m_dmabuf && m_dmabuf->table ? &*m_dmabuf : nullptr;
-    auto client = std::make_unique<Client>(number, std::move(socket), roles, process, m_loop, m_desktop, m_clipboard, m_panels, m_seat, dmabuf,
+    auto client = std::make_unique<Client>(number, std::move(socket), roles, process, m_loop, m_desktop, m_clipboard, m_panels, m_idle, m_seat, dmabuf,
                                            [this](kdp::UniqueFd given, uint32_t given_roles, uint32_t user) {
                                                return adopt(std::move(given), given_roles, user);
                                            });
@@ -145,6 +146,9 @@ bool Server::adopt(kdp::UniqueFd socket, uint32_t roles, uint32_t process)
         return false;
     }
     m_clients.emplace(number, std::move(client));
+    if (roles & Client::greeterRole) {
+        m_desktop.setGreeter(number);
+    }
     return true;
 }
 

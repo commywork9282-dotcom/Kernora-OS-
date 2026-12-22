@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "headless.h"
+#include "server/panels.h"
 
 #include "loop.h"
 
@@ -10,7 +11,7 @@
 
 namespace kengine
 {
-class Headless::Panel final : public Output
+class Headless::Panel final : public Output, public PanelPower
 {
 public:
     Panel(Headless &headless, uint32_t id, const Shape &shape)
@@ -53,9 +54,17 @@ public:
     {
         return m_shape.refresh;
     }
+    bool supportsPower() const override { return true; }
+    bool visible() const { return m_powered && !m_blanked; }
+    bool setPower(bool on) override
+    {
+        m_powered = on;
+        m_blanked = true;
+        return true;
+    }
     uint32_t beginFrame() override
     {
-        return m_waiting ? 0 : m_back.framebuffer();
+        return !m_powered || m_waiting ? 0 : m_back.framebuffer();
     }
     bool present(int) override
     {
@@ -74,6 +83,7 @@ public:
     void shown(Nanoseconds time)
     {
         m_waiting = false;
+        m_blanked = false;
         m_last = time;
         std::swap(m_front, m_back);
         m_headless.m_events->framePresented(*this, time);
@@ -95,6 +105,8 @@ private:
     Texture m_front;
     Texture m_back;
     bool m_waiting = false;
+    bool m_powered = true;
+    bool m_blanked = false;
     Nanoseconds m_last = 0;
     uint64_t m_timer = 0;
 };
@@ -210,6 +222,9 @@ void Headless::unplug()
 std::array<uint8_t, 4> Headless::pixel(int x, int y)
 {
     std::array<uint8_t, 4> value{};
+    if (m_panel && !m_panel->visible()) {
+        return {0, 0, 0, 255};
+    }
     if (m_panel) {
         glBindFramebuffer(GL_FRAMEBUFFER, m_panel->picture().framebuffer());
         glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, value.data());
@@ -225,8 +240,14 @@ bool Headless::save(const std::string &path)
     const int width = m_panel->width();
     const int height = m_panel->height();
     std::vector<uint8_t> pixels(size_t(width) * height * 4);
-    glBindFramebuffer(GL_FRAMEBUFFER, m_panel->picture().framebuffer());
-    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    if (m_panel->visible()) {
+        glBindFramebuffer(GL_FRAMEBUFFER, m_panel->picture().framebuffer());
+        glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    } else {
+        for (size_t i = 3; i < pixels.size(); i += 4) {
+            pixels[i] = 255;
+        }
+    }
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
     file << "P7\nWIDTH " << width << "\nHEIGHT " << height << "\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n";
     file.write(reinterpret_cast<const char *>(pixels.data()), static_cast<std::streamsize>(pixels.size()));

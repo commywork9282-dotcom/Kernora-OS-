@@ -19,12 +19,14 @@ set(protocols
   staging/cursor-shape/cursor-shape-v1
   staging/ext-data-control/ext-data-control-v1
   staging/fractional-scale/fractional-scale-v1
+  staging/ext-idle-notify/ext-idle-notify-v1
   staging/xdg-activation/xdg-activation-v1
   staging/xdg-dialog/xdg-dialog-v1
   staging/xdg-toplevel-drag/xdg-toplevel-drag-v1
   staging/xdg-toplevel-icon/xdg-toplevel-icon-v1
   staging/xwayland-shell/xwayland-shell-v1
   unstable/keyboard-shortcuts-inhibit/keyboard-shortcuts-inhibit-unstable-v1
+  unstable/idle-inhibit/idle-inhibit-unstable-v1
   unstable/xdg-foreign/xdg-foreign-unstable-v2
   unstable/primary-selection/primary-selection-unstable-v1
   unstable/xdg-decoration/xdg-decoration-unstable-v1
@@ -35,6 +37,8 @@ list(APPEND protocols
   ${OWN_PROTOCOLS}/wlr-data-control-unstable-v1
   ${OWN_PROTOCOLS}/wlr-layer-shell-unstable-v1
   ${PLASMA_PROTOCOLS}/blur
+  ${PLASMA_PROTOCOLS}/dpms
+  ${PLASMA_PROTOCOLS}/kde-lockscreen-overlay-v1
   ${PLASMA_PROTOCOLS}/kde-external-brightness-v1
   ${PLASMA_PROTOCOLS}/kde-output-device-v2
   ${PLASMA_PROTOCOLS}/kde-output-management-v2
@@ -68,13 +72,16 @@ add_library(kdp_bridge STATIC
   data_control.cpp
   dialog.cpp
   dmabuf.cpp
+  dpms.cpp
   drag.cpp
   foreign.cpp
   frames.cpp
   icon.cpp
   inhibit.cpp
+  idle.cpp
   image.cpp
   layer.cpp
+  lock_overlay.cpp
   manner.cpp
   output_brightness.cpp
   output_device.cpp
@@ -86,6 +93,7 @@ add_library(kdp_bridge STATIC
   retired.cpp
   screens.cpp
   seat.cpp
+  session_lock.cpp
   selection.cpp
   shadow.cpp
   shell.cpp
@@ -103,9 +111,14 @@ add_library(kdp_bridge STATIC
   x11/window.cpp
   ${generated}
 )
+target_compile_definitions(kdp_bridge PRIVATE KDP_LOCK_PATH="${CMAKE_INSTALL_FULL_LIBEXECDIR}/kernora/kdp-lock")
 target_include_directories(kdp_bridge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(kdp_bridge PUBLIC kdp_client PkgConfig::WAYLAND_SERVER PRIVATE kengine_core PkgConfig::DRM PkgConfig::XCB)
 
 add_executable(kdp-bridge main.cpp helper.cpp)
 target_link_libraries(kdp-bridge PRIVATE kdp_bridge)
 install(TARGETS kdp-bridge DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/kernora)
+
+add_executable(kdp-supervise supervisor.cpp)
+target_link_libraries(kdp-supervise PRIVATE kdp_client)
+install(TARGETS kdp-supervise DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/kernora)

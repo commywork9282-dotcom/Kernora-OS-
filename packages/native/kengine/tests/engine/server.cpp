@@ -111,7 +111,7 @@ struct TestImporter final : DmaBufImporter {
     const std::array<DmaFormat, 3> pairs{{{xrgb, 0, linear}, {xrgb, 0, tiled}, {argb, 0, linear}}};
 };
 
-struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEvents, kdp::WindowEvents, kdp::SeatEvents, kdp::SourceEvents, kdp::ScreensEvents, kdp::DeskEvents {
+struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEvents, kdp::WindowEvents, kdp::SeatEvents, kdp::SourceEvents, kdp::ScreensEvents, kdp::DeskEvents, kdp::LockEvents, kdp::IdleEvents, kdp::CaptureEvents {
     enum class Kind {
         Buffer,
         Transaction,
@@ -120,6 +120,9 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
         Source,
         Screens,
         Desk,
+        Lock,
+        Idle,
+        Capture,
     };
 
     Peer(World &where, kdp::UniqueFd socket)
@@ -172,6 +175,15 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
                     break;
                 case Kind::Source:
                     good = kdp::dispatch(static_cast<kdp::SourceEvents &>(*this), *message);
+                    break;
+                case Kind::Lock:
+                    good = kdp::dispatch(static_cast<kdp::LockEvents &>(*this), *message);
+                    break;
+                case Kind::Idle:
+                    good = kdp::dispatch(static_cast<kdp::IdleEvents &>(*this), *message);
+                    break;
+                case Kind::Capture:
+                    good = kdp::dispatch(static_cast<kdp::CaptureEvents &>(*this), *message);
                     break;
                 case Kind::Screens:
                     good = kdp::dispatch(static_cast<kdp::ScreensEvents &>(*this), *message);
@@ -386,6 +398,39 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     void light(uint32_t name, float level) override
     {
         note({.what = "light", .a = name, .x = level});
+    }
+    void power(uint32_t screen, uint32_t mode, uint32_t supported) override
+    {
+        note({.what = "power", .a = screen, .b = mode, .time = supported});
+    }
+    void state(uint32_t value) override { note({.what = "lock", .a = value}); }
+    void idled() override { note({.what = "idle"}); }
+    void resumed() override { note({.what = "resume"}); }
+    void changed(uint32_t) override {}
+    void done(uint32_t number, uint64_t) override { note({.what = "captured", .a = number}); }
+    void failed(uint32_t number) override { note({.what = "capture failed", .a = number}); }
+
+    uint32_t lock()
+    {
+        const uint32_t id = ++ids;
+        kinds.emplace(id, Kind::Lock);
+        kdp::connection::get_lock(channel, home, id);
+        talk();
+        return id;
+    }
+    uint32_t idle()
+    {
+        const uint32_t id = ++ids;
+        kinds.emplace(id, Kind::Idle);
+        kdp::connection::get_idle(channel, home, id);
+        return id;
+    }
+    uint32_t capture()
+    {
+        const uint32_t id = ++ids;
+        kinds.emplace(id, Kind::Capture);
+        kdp::connection::get_capture(channel, home, id);
+        return id;
     }
     void applied(uint32_t serial, uint32_t good) override
     {
@@ -1240,6 +1285,258 @@ struct Trusted {
     }
     Peer peer;
 };
+
+CASE("locking covers the last presented desktop and revokes input and capture")
+{
+    World world;
+    Shown desktop(world);
+    const auto desktopSeat = desktop.peer.seat();
+    desktop.peer.talk();
+    auto &input = world.screen.input();
+    input.pointerPlaced(world.now, 0.4f, 0.4f);
+    input.pointerButton(world.now, BTN_LEFT, true);
+    input.pointerButton(world.now, BTN_LEFT, false);
+    desktop.peer.talk();
+    const auto desktopSource = desktop.peer.source({"text/plain"});
+    kdp::seat::set_selection(desktop.peer.channel, desktopSeat, 1, desktop.peer.last("press").a, desktopSource);
+    desktop.peer.talk();
+    const auto selection = desktop.peer.last("selection").b;
+    CHECK(selection != 0);
+    Trusted shell(world, 1);
+    const auto desk = shell.peer.desk();
+    const uint32_t shortcuts[][4]{{1, 'A', 0, 10}, {1u | (1u << 31), 'B', 0, 20}};
+    kdp::desk::set_shortcuts(shell.peer.channel, desk, std::as_bytes(std::span(shortcuts)));
+    shell.peer.talk();
+    Trusted locker(world, 8);
+    const auto lock = locker.peer.lock();
+    Trusted capture(world, 4);
+    const auto camera = capture.peer.capture();
+    CHECK(is(world, 150, 120, {255, 0, 0}));
+    CHECK(world.screen.waiting());
+    kdp::lock::begin(locker.peer.channel, lock);
+    locker.peer.talk();
+    CHECK(locker.peer.last("lock").a == 1);
+    CHECK(world.step());
+    locker.peer.talk();
+    CHECK(locker.peer.last("lock").a == 1);
+    CHECK(is(world, 150, 120, {255, 0, 0}));
+    CHECK(world.step());
+    locker.peer.talk();
+    CHECK(locker.peer.last("lock").a == 2);
+    CHECK(is(world, 150, 120, {0, 0, 0}));
+
+    kdp::capture::area(capture.peer.channel, camera, 7, Peer::memory(16, 16, 0xabcdef, F_SEAL_SHRINK),
+                       16, 16, 64, 140, 110, 1, 0);
+    capture.peer.talk();
+    CHECK(capture.peer.last("capture failed").a == 7);
+    CHECK(capture.peer.count("captured") == 0);
+    input.keyChanged(world.now, KEY_A, true);
+    input.keyChanged(world.now, KEY_A, false);
+    desktop.peer.talk();
+    CHECK(desktop.peer.count("key down") + desktop.peer.count("key up") == 0);
+
+    int pair[2];
+    CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, pair) == 0);
+    Peer greeter(world, kdp::UniqueFd(pair[0]));
+    kdp::lock::attach(locker.peer.channel, lock, kdp::UniqueFd(pair[1]));
+    locker.peer.talk();
+    kdp::connection::hello(greeter.channel, home, kdp::kdp_version, "fake greeter");
+    const auto greeterSeat = greeter.seat();
+    const auto layer = greeter.layer();
+    const auto window = greeter.window(layer);
+    const auto paint = greeter.transaction();
+    greeter.talk();
+    greeter.answer(window);
+    kdp::window::set_place(greeter.channel, window, 100, 100);
+    greeter.colored(paint, layer, 200, 100, {0, 0, 1, 1});
+    kdp::transaction::commit(greeter.channel, paint, 1);
+    greeter.talk();
+    world.rest();
+    CHECK(is(world, 150, 120, {0, 0, 255}));
+    int pipeEnds[2];
+    CHECK(pipe2(pipeEnds, O_CLOEXEC | O_NONBLOCK) == 0);
+    const kdp::UniqueFd reader(pipeEnds[0]);
+    kdp::seat::receive(greeter.channel, greeterSeat, 1, selection, "text/plain", kdp::UniqueFd(pipeEnds[1]));
+    greeter.talk();
+    desktop.peer.talk();
+    char clipboard[16];
+    CHECK(read(reader.get(), clipboard, sizeof(clipboard)) == 0);
+    CHECK(desktop.peer.count("send text/plain") == 0);
+    Shown interloper(world);
+    interloper.peer.seat();
+    interloper.peer.talk();
+    const auto keys = (greeter.count("key down") + greeter.count("key up"));
+    input.keyChanged(world.now, KEY_A, true);
+    input.keyChanged(world.now, KEY_A, false);
+    greeter.talk();
+    desktop.peer.talk();
+    interloper.peer.talk();
+    CHECK((greeter.count("key down") + greeter.count("key up")) == keys + 2);
+    shell.peer.talk();
+    CHECK(shell.peer.count("shortcut") == 0);
+    input.keyChanged(world.now, KEY_B, true);
+    input.keyChanged(world.now, KEY_B, false);
+    shell.peer.talk();
+    greeter.talk();
+    CHECK(shell.peer.count("shortcut") == 2);
+    CHECK(shell.peer.last("shortcut").a == 20);
+    CHECK(shell.peer.last("shortcut").b == (1u << 31));
+    CHECK((greeter.count("key down") + greeter.count("key up")) == keys + 2);
+    CHECK(desktop.peer.count("key down") + desktop.peer.count("key up") == 0);
+    CHECK(interloper.peer.count("key down") + interloper.peer.count("key up") == 0);
+    CHECK(is(world, 150, 120, {0, 0, 255}));
+
+    greeter.channel.close();
+    world.rest();
+    CHECK(is(world, 150, 120, {0, 0, 0}));
+    locker.peer.channel.close();
+    world.rest();
+    Trusted replacement(world, 8);
+    const auto recovered = replacement.peer.lock();
+    CHECK(replacement.peer.last("lock").a == 2);
+    CHECK(is(world, 150, 120, {0, 0, 0}));
+    input.keyChanged(world.now, KEY_A, true);
+    input.keyChanged(world.now, KEY_A, false);
+    desktop.peer.talk();
+    CHECK(desktop.peer.count("key down") + desktop.peer.count("key up") == 0);
+    kdp::lock::end(replacement.peer.channel, recovered);
+    replacement.peer.talk();
+    CHECK(replacement.peer.last("error").a == 8);
+    CHECK(world.engine.desktop().locked());
+}
+
+CASE("the lock role is exclusive and can only unlock in order")
+{
+    World world;
+    Peer app(world);
+    app.lock();
+    CHECK(app.last("error").a == 6);
+    Trusted first(world, 8);
+    const auto lock = first.peer.lock();
+    Trusted second(world, 8);
+    second.peer.lock();
+    CHECK(second.peer.last("error").a == 6);
+    kdp::lock::begin(first.peer.channel, lock);
+    first.peer.talk();
+    int pair[2];
+    CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, pair) == 0);
+    kdp::UniqueFd greeter(pair[0]);
+    kdp::lock::attach(first.peer.channel, lock, kdp::UniqueFd(pair[1]));
+    first.peer.talk();
+    CHECK(first.peer.last("lock").a == 1);
+    world.rest();
+    CHECK(world.engine.desktop().locked());
+    kdp::lock::end(first.peer.channel, lock);
+    first.peer.talk();
+    CHECK(first.peer.last("lock").a == 0);
+    CHECK(!world.engine.desktop().locked());
+}
+
+CASE("idle watches report one transition and only visible inhibitors apply")
+{
+    World world;
+    Peer watch(world);
+    const auto id = watch.idle();
+    kdp::idle::watch(watch.channel, id, 25, 0);
+    watch.talk();
+    auto wait = [&] {
+        const auto until = monotonicNow() + 80000000;
+        while (monotonicNow() < until) {
+            world.loop.turn(until - monotonicNow());
+        }
+        watch.talk();
+    };
+    wait();
+    CHECK(watch.count("idle") == 1);
+    wait();
+    CHECK(watch.count("idle") == 1);
+    auto &input = world.screen.input();
+    input.pointerMoved(world.now, 1, 1);
+    input.pointerMoved(world.now, 1, 1);
+    watch.talk();
+    CHECK(watch.count("resume") == 1);
+    Shown shown(world);
+    const auto visible = shown.peer.idle();
+    kdp::idle::inhibit(shown.peer.channel, visible, shown.root);
+    shown.peer.talk();
+    const auto raw = watch.idle();
+    kdp::idle::watch(watch.channel, raw, 25, 1);
+    watch.talk();
+    wait();
+    CHECK(watch.count("idle") == 2);
+    CHECK(watch.last("idle").object == raw);
+    const auto hidden = shown.peer.layer();
+    const auto hiddenInhibitor = shown.peer.idle();
+    kdp::idle::inhibit(shown.peer.channel, hiddenInhibitor, hidden);
+    kdp::idle::destroy(shown.peer.channel, visible);
+    shown.peer.talk();
+    wait();
+    CHECK(watch.count("idle") == 3);
+    CHECK(watch.last("idle").object == id);
+}
+
+CASE("DPMS preserves the output and window and consumes the wake key")
+{
+    World world;
+    Shown shown(world);
+    shown.peer.seat();
+    shown.peer.talk();
+    Trusted power(world, 1);
+    const auto screens = power.peer.screens();
+    power.peer.talk();
+    const auto panel = power.peer.last("power").a;
+    CHECK(power.peer.last("power").time == 1);
+    const auto placed = shown.peer.last("placed");
+    const auto moves = shown.peer.count("placed");
+    kdp::screens::set_power(power.peer.channel, screens, panel, 3);
+    power.peer.talk();
+    CHECK(power.peer.last("power").b == 3);
+    CHECK(is(world, 150, 120, {0, 0, 0}));
+    kdp::transaction::commit(shown.peer.channel, shown.change, 20);
+    shown.peer.talk();
+    CHECK(!world.step());
+    auto &input = world.screen.input();
+    input.keyChanged(world.now, KEY_A, true);
+    input.keyChanged(world.now, KEY_A, false);
+    power.peer.talk();
+    CHECK(power.peer.last("power").b == 0);
+    CHECK(world.step());
+    shown.peer.talk();
+    CHECK(shown.peer.count("key down") + shown.peer.count("key up") == 0);
+    CHECK(shown.peer.count("output gone") == 0);
+    CHECK(shown.peer.count("placed") == moves);
+    CHECK(shown.peer.last("placed").x == placed.x && shown.peer.last("placed").y == placed.y);
+    CHECK(is(world, 150, 120, {255, 0, 0}));
+    input.keyChanged(world.now, KEY_B, true);
+    input.keyChanged(world.now, KEY_B, false);
+    shown.peer.talk();
+    CHECK(shown.peer.count("key down") + shown.peer.count("key up") == 2);
+}
+
+CASE("waking a screen locked while powered off never restores the desktop frame")
+{
+    World world;
+    Shown shown(world);
+    Trusted controller(world, 9);
+    const auto screens = controller.peer.screens();
+    const auto lock = controller.peer.lock();
+    const auto panel = controller.peer.last("power").a;
+    kdp::screens::set_power(controller.peer.channel, screens, panel, 3);
+    controller.peer.talk();
+    CHECK(controller.peer.last("power").b == 3);
+    kdp::lock::begin(controller.peer.channel, lock);
+    controller.peer.talk();
+    CHECK(controller.peer.last("lock").a == 2);
+    CHECK(!world.step());
+    auto &input = world.screen.input();
+    input.pointerMoved(world.now, 10, 10);
+    controller.peer.talk();
+    CHECK(controller.peer.last("power").b == 0);
+    CHECK(is(world, 150, 120, {0, 0, 0}));
+    CHECK(world.step());
+    CHECK(is(world, 150, 120, {0, 0, 0}));
+    CHECK(world.engine.desktop().locked());
+}
 
 const Headless::Shape severalModes{400, 300, 60000, {"DP-3", "Maker", "Model", "MAK 1 2 3 4 5", "aa", "", 600, 340, false, {1, 2, 3}},
                                    {{400, 300, 60000, true}, {200, 150, 60000, false}, {400, 300, 30000, false}}};

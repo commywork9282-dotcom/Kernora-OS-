@@ -4,6 +4,7 @@
 
 #include "../loop.h"
 #include "shared_image.h"
+#include "idle.h"
 #include "dmabuf_image.h"
 
 #include <drm_fourcc.h>
@@ -36,6 +37,8 @@ constexpr size_t mostTypeBytes = 32768;
 constexpr uint32_t shellRole = 1;
 constexpr uint32_t bridgeRole = 2;
 constexpr uint32_t captureRole = 4;
+constexpr uint32_t lockRole = 8;
+constexpr uint32_t lockOverlayRole = 32;
 constexpr uint32_t withCursor = 1;
 constexpr size_t mostShots = 64;
 constexpr size_t mostPanels = 64;
@@ -65,6 +68,18 @@ enum ErrorCode : uint32_t {
 Nanoseconds fromMicroseconds(uint32_t value)
 {
     return Nanoseconds{value} * 1000;
+}
+
+bool privateSocket(int fd)
+{
+    int family = 0;
+    int type = 0;
+    socklen_t size = sizeof(family);
+    sockaddr_storage peer{};
+    socklen_t peerSize = sizeof(peer);
+    return getsockopt(fd, SOL_SOCKET, SO_DOMAIN, &family, &size) == 0 && family == AF_UNIX
+        && getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &size) == 0 && type == SOCK_STREAM
+        && getpeername(fd, reinterpret_cast<sockaddr *>(&peer), &peerSize) == 0;
 }
 
 bool between(float value, float least, float most)
@@ -752,6 +767,10 @@ struct Client::DragObject final : Object, kdp::DragRequests, DragEndpoint {
     }
     void start(uint32_t source, uint32_t serial, uint32_t origin, uint32_t icon, float x, float y, uint32_t actions, std::string_view types, uint32_t x11) override
     {
+        if (client.m_desktop.locked()) {
+            cancelled(source);
+            return;
+        }
         if (x11 > 1) {
             client.fail(id, BadValue, "bad X11 drag flag");
             return;
@@ -842,7 +861,9 @@ struct Client::DragObject final : Object, kdp::DragRequests, DragEndpoint {
     }
     void receive(uint32_t offer, std::string_view type, kdp::UniqueFd to) override
     {
-        engine().receive(client, offer, type, std::move(to));
+        if (!client.m_desktop.locked()) {
+            engine().receive(client, offer, type, std::move(to));
+        }
     }
     void finish(uint32_t offer) override
     {
@@ -958,7 +979,9 @@ struct Client::SeatObject final : Object, kdp::SeatRequests {
             client.fail(id, BadValue, "bad kind of selection");
             return;
         }
-        client.m_clipboard.receive(static_cast<Clipboard::Kind>(kind), number, type, std::move(to));
+        if (!client.m_desktop.locked()) {
+            client.m_clipboard.receive(static_cast<Clipboard::Kind>(kind), number, type, std::move(to));
+        }
     }
     void set_cursor_shape(uint32_t serial, uint32_t shape) override
     {
@@ -1183,6 +1206,119 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     }
 };
 
+struct Client::LockObject final : Object, kdp::LockRequests {
+    static constexpr Kind own = Kind::Lock;
+
+    LockObject(Client &made, uint32_t number)
+        : Object(made, number, own)
+    {
+    }
+
+    ~LockObject() override { disconnect(); }
+
+    bool observe()
+    {
+        watching = client.m_desktop.watchLock([this](uint32_t state) {
+            kdp::lock_event::state(client.m_channel, id, state);
+            client.send();
+        });
+        return watching;
+    }
+
+    void disconnect()
+    {
+        if (std::exchange(watching, false)) {
+            client.m_desktop.stopWatchingLock();
+        }
+    }
+
+    bool take(kdp::Reader &message) override { return kdp::dispatch(*this, message); }
+    void destroy() override { client.remove(id); }
+
+    void begin() override
+    {
+        if (client.m_desktop.locked()) {
+            client.fail(id, WrongOrder, "the session is already locked");
+            return;
+        }
+        greeter = false;
+        client.m_desktop.beginLock();
+    }
+
+    void attach(kdp::UniqueFd socket) override
+    {
+        if (!client.m_desktop.locked()) {
+            client.fail(id, WrongOrder, "lock the session before attaching a greeter");
+            return;
+        }
+        if (!privateSocket(socket.get())) {
+            client.fail(id, BadValue, "invalid greeter connection");
+            return;
+        }
+        greeter = client.m_adopt(std::move(socket), greeterRole | shellRole, 0);
+        if (!greeter) {
+            client.fail(id, TooMuch, "cannot adopt the greeter connection");
+        }
+    }
+
+    void end() override
+    {
+        if (client.m_desktop.lockState() != 2 || !greeter) {
+            client.fail(id, WrongOrder, "unlock requires a covered session and a greeter");
+            return;
+        }
+        greeter = false;
+        client.m_desktop.endLock();
+    }
+
+    bool watching = false;
+    bool greeter = false;
+};
+
+struct Client::IdleObject final : Object, kdp::IdleRequests {
+    static constexpr Kind own = Kind::Idle;
+
+    IdleObject(Client &made, uint32_t number)
+        : Object(made, number, own)
+    {
+    }
+
+    ~IdleObject() override
+    {
+        client.m_idle.remove(entry);
+    }
+
+    bool take(kdp::Reader &message) override { return kdp::dispatch(*this, message); }
+    void destroy() override { client.remove(id); }
+
+    void watch(uint32_t timeout, uint32_t inputOnly) override
+    {
+        if (entry || inputOnly > 1) {
+            client.fail(id, entry ? WrongOrder : BadValue, "invalid idle watch");
+            return;
+        }
+        entry = client.m_idle.watch(timeout, inputOnly != 0, [this](bool idle) {
+            if (idle) {
+                kdp::idle_event::idled(client.m_channel, id);
+            } else {
+                kdp::idle_event::resumed(client.m_channel, id);
+            }
+            client.send();
+        });
+    }
+
+    void inhibit(uint32_t layer) override
+    {
+        if (entry || !client.find<LayerObject>(layer)) {
+            client.fail(id, entry ? WrongOrder : UnknownObject, "invalid idle inhibitor");
+            return;
+        }
+        entry = client.m_idle.inhibit(client.global(layer));
+    }
+
+    uint64_t entry = 0;
+};
+
 struct Client::ScreensObject final : Object, PanelWatcher, kdp::ScreensRequests {
     static constexpr Kind own = Kind::Screens;
 
@@ -1278,6 +1414,17 @@ struct Client::ScreensObject final : Object, PanelWatcher, kdp::ScreensRequests 
         }
     }
 
+    void set_power(uint32_t screen, uint32_t mode) override
+    {
+        if (mode > 3) {
+            client.fail(id, BadValue, "bad screen power mode");
+            return;
+        }
+        if (PanelKeeper *keeper = client.m_panels.keeper()) {
+            keeper->powerPanel(screen, mode);
+        }
+    }
+
     void panelsChanged(const std::vector<Panel> &panels) override
     {
         for (const Panel &old : shown) {
@@ -1304,6 +1451,9 @@ struct Client::ScreensObject final : Object, PanelWatcher, kdp::ScreensRequests 
                 const PanelState &state = panel.state;
                 kdp::screens_event::state(client.m_channel, id, panel.name, state.enabled, state.mode, state.x, state.y, state.scale, state.priority, state.brightness,
                                           panel.soft);
+            }
+            if (fresh || old->power != panel.power || old->powerSupported != panel.powerSupported) {
+                kdp::screens_event::power(client.m_channel, id, panel.name, panel.power, panel.powerSupported);
             }
         }
         kdp::screens_event::done(client.m_channel, id);
@@ -1477,8 +1627,8 @@ void Client::SeatObject::set_selection(uint32_t kind, uint32_t serial, uint32_t 
         client.fail(id, BadValue, "bad kind of selection or a used source");
         return;
     }
-    const bool allowed = (serial == 0 && client.m_watchesSelection)
-        || (client.m_desktop.focusedOwner() == &client && client.remembers(serial));
+    const bool allowed = !client.m_desktop.locked() && ((serial == 0 && client.m_watchesSelection)
+        || (client.m_desktop.focusedOwner() == &client && client.remembers(serial)));
     if (from) {
         from->used = true;
     }
@@ -1516,6 +1666,9 @@ Wanted *Client::find(uint32_t id)
 
 void Client::remove(uint32_t id)
 {
+    if (find<LayerObject>(id)) {
+        m_idle.layerGone(global(id));
+    }
     const auto at = m_objects.find(id);
     if (at == m_objects.end()) {
         return;
@@ -1559,7 +1712,7 @@ size_t Client::count(Kind kind) const
     return at == m_counts.end() ? 0 : at->second;
 }
 
-Client::Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, uint32_t process, Loop &loop, Desktop &desktop, Clipboard &clipboard, Panels &panels,
+Client::Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, uint32_t process, Loop &loop, Desktop &desktop, Clipboard &clipboard, Panels &panels, Idle &idle,
                const SeatInfo &seat, const DmaBufFeedback *dmabuf, std::function<bool(kdp::UniqueFd, uint32_t, uint32_t)> adopt)
     : m_number(number)
     , m_channel(std::move(socket))
@@ -1569,6 +1722,7 @@ Client::Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, uint32_t p
     , m_desktop(desktop)
     , m_clipboard(clipboard)
     , m_panels(panels)
+    , m_idle(idle)
     , m_adopt(std::move(adopt))
     , m_seatInfo(seat)
     , m_dmabuf(dmabuf)
@@ -1578,6 +1732,7 @@ Client::Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, uint32_t p
 Client::~Client()
 {
     *m_self = nullptr;
+    m_desktop.greeterGone(m_number);
     if (m_awaited >= 0) {
         m_loop.forget(m_awaited);
     }
@@ -1597,6 +1752,7 @@ Client::~Client()
         m_objects.erase(id);
     }
     m_objects.clear();
+    m_desktop.forgetGreeter(m_number);
     m_desktop.changed();
 }
 
@@ -1619,6 +1775,12 @@ void Client::die()
         return;
     }
     m_dead = true;
+    m_desktop.greeterGone(m_number);
+    for (const auto &[id, object] : m_objects) {
+        if (object->sort == Kind::Lock) {
+            static_cast<LockObject &>(*object).disconnect();
+        }
+    }
     if (m_watched >= 0) {
         m_loop.forget(std::exchange(m_watched, -1));
     }
@@ -1850,6 +2012,37 @@ void Client::create_window(uint32_t id, uint32_t layer, uint32_t kind)
     }
 }
 
+void Client::allow_lock_overlay(uint32_t layer)
+{
+    if (!allowed(lockOverlayRole, layer)) {
+        return;
+    }
+    if (const auto *root = find<LayerObject>(layer); !root || root->hasParent) {
+        fail(layer, BadValue, "invalid lock overlay layer");
+    } else if (!m_desktop.allowLockOverlay(global(layer))) {
+        fail(layer, WrongOrder, "a mapped surface cannot become a lock overlay");
+    }
+}
+
+void Client::get_lock(uint32_t id)
+{
+    if (!allowed(lockRole, id)) {
+        return;
+    }
+    if (auto *lock = make<LockObject>(id); lock && !lock->observe()) {
+        fail(id, NotAllowed, "a locker is already connected");
+    }
+}
+
+void Client::get_idle(uint32_t id)
+{
+    if (count(Kind::Idle) >= 256) {
+        fail(id, TooMuch, "too many idle objects");
+        return;
+    }
+    make<IdleObject>(id);
+}
+
 void Client::get_drag(uint32_t id)
 {
     if (count(Kind::Drag)) {
@@ -1927,16 +2120,12 @@ void Client::activate_layer(uint32_t id, std::string_view token)
 
 void Client::open_connection(kdp::UniqueFd socket, uint32_t roles, uint32_t process)
 {
-    if (!m_roles || roles & ~m_roles) {
+    const uint32_t delegable = m_roles | (m_roles & bridgeRole ? lockOverlayRole : 0);
+    if (!m_roles || (m_roles & greeterRole) || roles & ~delegable) {
         fail(connectionId, NotAllowed, "this connection cannot give these roles");
         return;
     }
-    int family = 0;
-    int type = 0;
-    socklen_t size = sizeof(family);
-    const bool good = getsockopt(socket.get(), SOL_SOCKET, SO_DOMAIN, &family, &size) == 0 && family == AF_UNIX
-        && getsockopt(socket.get(), SOL_SOCKET, SO_TYPE, &type, &size) == 0 && type == SOCK_STREAM;
-    if (!good) {
+    if (!privateSocket(socket.get())) {
         fail(connectionId, BadValue, "this is not a socket for a connection");
         return;
     }
@@ -1974,8 +2163,8 @@ void Client::get_screens(uint32_t id)
     if (!allowed(shellRole, id)) {
         return;
     }
-    if (count(Kind::Screens) > 0) {
-        fail(id, TooMuch, "one list of screens is enough");
+    if (count(Kind::Screens) >= (m_roles & bridgeRole ? 2 : 1)) {
+        fail(id, TooMuch, "too many screen lists");
         return;
     }
     if (ScreensObject *screens = make<ScreensObject>(id)) {
@@ -2010,7 +2199,7 @@ void Client::selectionCancelled(uint32_t source)
 void Client::showSelection(Clipboard::Kind kind)
 {
     if (m_seat) {
-        const Clipboard::Offer &offer = m_clipboard.offer(kind);
+        const Clipboard::Offer offer = m_desktop.locked() ? Clipboard::Offer{} : m_clipboard.offer(kind);
         kdp::seat_event::selection(m_channel, m_seat, kind, offer.number, offer.types);
         send();
     }

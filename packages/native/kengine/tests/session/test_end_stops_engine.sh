@@ -20,7 +20,7 @@ while [ ! -s "$events.pid" ] && [ "$i" -lt 50 ]; do
   i=$((i + 1))
 done
 engine=$(cat "$events.pid")
-[ "$(cat "$events")" = '-- kdp-bridge --desk kdp-desk -- kdp-announce' ] || fail "the engine got the wrong arguments: $(cat "$events")"
+[ "$(cat "$events")" = '-- kdp-supervise kdp-bridge --desk kdp-desk -- kdp-announce' ] || fail "the engine got the wrong arguments: $(cat "$events")"
 [ -f "$unit" ] && [ "$(cat "$mark")" = 5 ] || fail "the place of KWin is not taken"
 kill "$session"
 wait "$session" || fail "the session did not end cleanly"

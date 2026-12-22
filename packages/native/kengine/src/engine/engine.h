@@ -12,6 +12,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 
 namespace kengine
@@ -19,7 +20,7 @@ namespace kengine
 class Loop;
 class Renderer;
 
-class Engine final : private BackendEvents, private PanelKeeper
+class Engine final : public BackendEvents, private PanelKeeper, public SeatActivity
 {
 public:
     struct Options {
@@ -51,11 +52,15 @@ private:
         Output *output = nullptr;
         Screen screen;
         uint32_t panel = 0;
+        uint32_t power = 0;
+        std::optional<uint32_t> pendingPower;
         std::optional<float> told;
         bool dirty = false;
         bool planned = false;
         bool inFlight = false;
         Nanoseconds shown = 0;
+        uint64_t pendingLock = 0;
+        uint64_t shownLock = 0;
         Nanoseconds aimed = 0;
         uint64_t retry = 0;
         std::vector<std::shared_ptr<Buffer>> pendingDma;
@@ -77,8 +82,13 @@ private:
     void touchMoved(Nanoseconds time, int32_t finger, float across, float along) override;
     void touchUp(Nanoseconds time, int32_t finger) override;
     void touchCancelled() override;
+    void tabletActivity() override;
+    void lidOpened() override;
 
     void applyPanels(std::vector<PanelWish> wishes, std::function<void(bool)> done) override;
+    void powerPanel(uint32_t name, uint32_t mode) override;
+    void inputActivity();
+    bool wakeScreens();
     void dimPanel(uint32_t name, float factor) override;
     void setBacklight(uint32_t name, Backlight backlight, std::optional<float> level) override;
     void setWarmth(int kelvin, Nanoseconds duration) override;
@@ -93,6 +103,7 @@ private:
     Nanoseconds aim(const Head &head) const;
     Nanoseconds nextFrame() const;
     void changed();
+    void checkLockCoverage();
     void plan(uint32_t id);
     void draw(uint32_t id);
     void retry(Head &head, uint32_t id);
@@ -121,6 +132,11 @@ private:
     uint64_t m_developTimer = 0;
     Nanoseconds m_newest = 0;
     bool m_active = true;
+    std::string m_lockMarker;
+    bool m_recordedLock = false;
+    std::set<uint32_t> m_wakeKeys;
+    std::set<uint32_t> m_wakeButtons;
+    std::set<int32_t> m_wakeTouches;
     std::shared_ptr<Engine *> m_self = std::make_shared<Engine *>(this);
     Desktop m_desktop;
     Server m_server;

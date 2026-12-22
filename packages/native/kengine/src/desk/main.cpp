@@ -63,8 +63,8 @@ int main(int count, char **words)
     if (!platform) {
         return cannotStart;
     }
-    platform->attach(desk);
     KGlobalAccelD accelerator;
+    platform->attach(desk, accelerator);
     if (!accelerator.init()) {
         return cannotStart;
     }

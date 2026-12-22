@@ -205,6 +205,9 @@ struct ConnectionRequestsLog : ConnectionRequests {
     void create_activation(uint32_t, uint32_t, uint32_t, std::string_view) override { ++calls; }
     void activate_layer(uint32_t, std::string_view) override { ++calls; }
     void get_drag(uint32_t) override { ++calls; }
+    void get_idle(uint32_t) override { ++calls; }
+    void get_lock(uint32_t) override { ++calls; }
+    void allow_lock_overlay(uint32_t) override { ++calls; }
 };
 
 struct SeatRequestsLog : SeatRequests {

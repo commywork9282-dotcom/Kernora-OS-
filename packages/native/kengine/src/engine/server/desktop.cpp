@@ -224,8 +224,161 @@ Scene &Desktop::scene()
     return m_scene;
 }
 
+bool Desktop::lockLayer(LayerId layer) const
+{
+    return m_greeter && ((layer >> 32) == m_greeter
+        || (!m_lockOverlays.empty() && std::ranges::any_of(m_scene.path(layer), [this](LayerId step) {
+            return m_lockOverlays.contains(step);
+        })));
+}
+
+bool Desktop::allowLockOverlay(LayerId layer)
+{
+    if (const auto at = m_roots.find(layer); at != m_roots.end() && find(at->second)->shown) {
+        return false;
+    }
+    m_lockOverlays.insert(layer);
+    return true;
+}
+
+bool Desktop::drawableLayer(LayerId layer) const
+{
+    if (locked()) {
+        return lockLayer(layer) || (layer == m_ownCursor && m_under && lockLayer(m_under->layer));
+    }
+    return !m_greeters.contains(static_cast<uint32_t>(layer >> 32));
+}
+
+bool Desktop::acceptsInput(const Window &window) const
+{
+    return drawableLayer(window.root);
+}
+
+bool Desktop::watchLock(std::function<void(uint32_t)> state)
+{
+    if (m_lockWatch) {
+        return false;
+    }
+    m_lockWatch = std::move(state);
+    m_lockWatch(m_lockState);
+    return true;
+}
+
+void Desktop::stopWatchingLock()
+{
+    m_lockWatch = {};
+    setGreeter(0);
+}
+
+void Desktop::resetLockInput()
+{
+    m_shortcuts.lockTransition(locked());
+    m_drag.cancel();
+    if (m_grab) {
+        cancelGrab();
+    }
+    if (m_under) {
+        if (WindowOwner *owner = ownerOf(*m_under)) {
+            owner->pointerLeave(serial(), m_under->layer);
+        }
+        m_under.reset();
+    }
+    m_grip.reset();
+    dropCursor();
+    touchCancelled();
+    m_buttons.clear();
+    m_keys.clear();
+    focus(0);
+}
+
+void Desktop::beginLock()
+{
+    m_unlockedFocus = m_focused;
+    m_lockState = 1;
+    ++m_lockEpoch;
+    if (m_lockWatch) {
+        m_lockWatch(m_lockState);
+    }
+    resetLockInput();
+    arrangeStack();
+    changed();
+}
+
+void Desktop::lockCovered()
+{
+    if (m_lockState == 1) {
+        m_lockState = 2;
+        if (m_lockWatch) {
+            m_lockWatch(m_lockState);
+        }
+    }
+}
+
+void Desktop::endLock()
+{
+    setGreeter(0);
+    m_lockState = 0;
+    m_shortcuts.lockTransition(false);
+    arrangeStack();
+    if (const Window *old = find(m_unlockedFocus); old && old->shown) {
+        focus(m_unlockedFocus);
+    } else {
+        focusNext();
+    }
+    refreshPointer(frameTime());
+    m_lockWatch(m_lockState);
+    changed();
+}
+
+void Desktop::setGreeter(uint32_t client)
+{
+    if (m_greeter == client) {
+        return;
+    }
+    if (client) {
+        m_greeters.insert(client);
+    }
+    m_greeter = client;
+    resetLockInput();
+    changed();
+}
+
+void Desktop::greeterGone(uint32_t client)
+{
+    if (m_greeter == client) {
+        setGreeter(0);
+    }
+}
+
+void Desktop::forgetGreeter(uint32_t client)
+{
+    m_greeters.erase(client);
+}
+
+void Desktop::watchVisibility(std::function<void()> changed)
+{
+    m_visibilityChanged = std::move(changed);
+}
+
+bool Desktop::idleVisible(LayerId layer) const
+{
+    const auto path = m_scene.path(layer);
+    const auto root = std::ranges::find_if(path, [this](LayerId step) { return m_roots.contains(step); });
+    if (root == path.end()) {
+        return false;
+    }
+    const Window *window = find(m_roots.at(*root));
+    const auto bounds = m_scene.bounds(layer, frameTime());
+    return window && acceptsInput(*window) && window->shown && bounds && std::ranges::any_of(m_screens, [&](const auto &screen) {
+        return !bounds->intersected(screen.second.area).empty();
+    });
+}
+
 void Desktop::changed()
 {
+    if (m_visibilityChanged) {
+        m_visibilityChanged();
+    }
     m_changed();
 }
 
@@ -651,6 +804,7 @@ void Desktop::greet(WindowOwner &owner)
 
 void Desktop::layerGone(LayerId layer)
 {
+    m_lockOverlays.erase(layer);
     inhibitShortcuts(layer, false);
     m_drag.layerGone(layer);
     if (m_under && m_under->layer == layer) {
@@ -900,6 +1054,9 @@ bool Desktop::coversDocks(const Window &window) const
 
 uint32_t Desktop::levelOf(const Window &window) const
 {
+    if (locked() && m_lockOverlays.contains(window.root)) {
+        return std::numeric_limits<uint32_t>::max();
+    }
     uint32_t level = window.popup() || (window.hints & x11Hints) ? uint32_t{PopupLevel} : window.level;
     if (level == NormalLevel && coversDocks(window)) {
         level = ActiveLevel;
@@ -1277,6 +1434,9 @@ void Desktop::raise(Window &window)
 
 void Desktop::focus(WindowId id)
 {
+    if (const Window *window = find(id); window && !acceptsInput(*window)) {
+        return;
+    }
     if (id == m_focused) {
         return;
     }
@@ -1318,7 +1478,7 @@ void Desktop::focusNext()
 {
     const auto usable = [&](WindowId id) {
         const Window *window = find(id);
-        return window && window->shown && !window->popup() && takesKeys(*window, Keys::OnClick);
+        return window && acceptsInput(*window) && window->shown && !window->popup() && takesKeys(*window, Keys::OnClick);
     };
     for (const bool desktop : {false, true}) {
         for (const std::vector<WindowId> *list : {&m_used, &m_order}) {
@@ -1539,7 +1699,7 @@ void Desktop::setCamera(std::function<void(Shot)> camera)
 
 bool Desktop::takeArea(std::shared_ptr<SharedCanvas> canvas, const View &view, bool cursor, std::function<void(bool, Nanoseconds)> done)
 {
-    if (!m_camera) {
+    if (locked() || !m_camera) {
         return false;
     }
     std::vector<LayerId> layers{m_windowSpace};
@@ -1553,7 +1713,7 @@ bool Desktop::takeArea(std::shared_ptr<SharedCanvas> canvas, const View &view, b
 bool Desktop::takeWindow(std::shared_ptr<SharedCanvas> canvas, WindowId id, float scale, std::function<void(bool, Nanoseconds)> done)
 {
     const Window *window = find(id);
-    if (!m_camera || !window) {
+    if (locked() || !m_camera || !window) {
         return false;
     }
     const Size size = sizeOf(*window);
@@ -2173,6 +2333,9 @@ bool Desktop::beginMove(const WindowOwner &framer, WindowId id, uint32_t number)
 
 bool Desktop::grab(Window &window, uint32_t edges, Point from, std::optional<int32_t> finger)
 {
+    if (locked()) {
+        return false;
+    }
     if (!window.shown || window.kind != WindowKind::Normal || window.states & FullScreen || (edges && window.states & Maximised) || m_grab || m_drag.active()) {
         return false;
     }
@@ -2315,23 +2478,26 @@ void Desktop::finishDragWindow(WindowId id, Point pointer, uint32_t state)
 
 std::optional<Desktop::Hit> Desktop::hit(Point point, WindowId ignored) const
 {
-    LayerId layer = m_scene.hit(m_windowSpace, point, frameTime());
+    LayerId layer = locked() ? 0 : m_scene.hit(m_windowSpace, point, frameTime());
     if (layer) {
         const auto path = m_scene.path(layer);
         const bool pass = std::ranges::any_of(path, [this, ignored](LayerId step) {
             if (const auto root = m_roots.find(step); root != m_roots.end()) {
-                return (find(root->second)->hints & X11Tooltip) || belongs(root->second, ignored);
+                const Window &window = *find(root->second);
+                return !acceptsInput(window) || (window.hints & X11Tooltip) || belongs(root->second, ignored);
             }
             const auto bar = m_bars.find(step);
             return bar != m_bars.end() && belongs(bar->second, ignored);
         });
         if (pass) {
             layer = 0;
-            for (auto id = m_order.rbegin(); id != m_order.rend() && !layer; ++id) {
-                const Window &window = *find(*id);
-                if (!(window.hints & X11Tooltip) && !belongs(window.id, ignored)) {
-                    layer = m_scene.hit(window.frame, point, frameTime());
-                }
+        }
+    }
+    if (!layer) {
+        for (auto id = m_order.rbegin(); id != m_order.rend() && !layer; ++id) {
+            const Window &window = *find(*id);
+            if (acceptsInput(window) && !(window.hints & X11Tooltip) && !belongs(window.id, ignored)) {
+                layer = m_scene.hit(locked() ? window.root : window.frame, point, frameTime());
             }
         }
     }
@@ -2351,7 +2517,7 @@ std::optional<Desktop::Hit> Desktop::hit(Point point, WindowId ignored) const
 
 std::optional<Desktop::Grip> Desktop::gripAt(Point point, WindowId below) const
 {
-    if (!m_offer || m_offer->grip <= 0) {
+    if (locked() || !m_offer || m_offer->grip <= 0) {
         return std::nullopt;
     }
     for (auto id = m_order.rbegin(); id != m_order.rend() && *id != below; ++id) {
@@ -2580,7 +2746,7 @@ Shortcuts &Desktop::shortcuts()
 bool Desktop::shortcutsBlocked() const
 {
     const Window *window = find(m_focused);
-    return window && m_shortcutInhibitors.contains(window->root);
+    return locked() || (window && m_shortcutInhibitors.contains(window->root));
 }
 
 void Desktop::inhibitShortcuts(LayerId layer, bool on)

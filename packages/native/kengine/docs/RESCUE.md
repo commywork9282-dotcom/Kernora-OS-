@@ -74,3 +74,21 @@ besides `kernora-rescue`. `on` enables and starts `kernora-rescue.service` first
 refuses to turn the mode on if the service is not running; it also sets `attempts`
 to 0, and the login screen starts the experimental session next. `off` disables the service for the next start of the computer and lets it run
 until then.
+
+## Recovery when locked
+
+`kdp-start` runs the bridge under `kdp-supervise`. The supervisor keeps its
+inherited KDP connection and delegates roles to each replacement bridge.
+When the old bridge or greeter disconnects, KEngine retains its lock and
+covers the outputs until the replacement attaches a greeter. The replacement
+starts in immediate lock mode, which requires authentication.
+
+The session engine records an acquired lock in
+`$XDG_RUNTIME_DIR/kdp-protected` and removes the marker on clean unlock.
+A restarted KEngine reads the marker before bringing up outputs. If the
+engine cannot restart in the same session, the launcher ends the failed
+login while the marker is set. The next login starts KWin after display
+manager authentication. An in-place KWin handoff would need to consume the
+marker and establish KWin's lock before its first desktop frame or client
+input. Sending a D-Bus lock request after starting a visible KWin desktop
+would leave an exposure window.

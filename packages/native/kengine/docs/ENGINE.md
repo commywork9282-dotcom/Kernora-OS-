@@ -61,3 +61,33 @@ error 7.
 * Input times are on the monotonic clock. `across` and `along` go from 0 to 1 over
   the whole device. `steps120` is the wheel in units of 1/120 notch, 0 for fingers.
   Keys that are down when the session goes inactive are reported as released.
+
+## Lock, input idle, and output power
+
+The bridge starts `kdp-lock` as a Qt Wayland client. It hosts
+`ScreenLocker::KSldApp` for the ScreenSaver D-Bus services, logind, and
+`kscreenlockerrc`. Before starting the packaged greeter, it asks the bridge
+for a private Wayland connection. The bridge attaches the matching KDP
+connection through the role-8 lock object. A normal Wayland connection
+cannot become a greeter.
+
+KEngine owns the lock epoch and filters drawing and input before either
+leaves the engine. It cancels existing grabs and drag state, suppresses
+clipboard transfers and fails capture requests. Lock coverage is reported
+after every active scanout presents a frame for that epoch. A powered-off
+output is already covered and is re-enabled on a black buffer. KWin's
+lock-screen overlay protocol is restricted to executables declared in
+system desktop files. The desk marks the permitted KGlobalAccel actions by
+component and action ID. VTs and the rescue service handle their keys
+separately from the desktop.
+
+Idle timers run on the engine's monotonic clock. Physical input updates the
+idle clock. Window moves and focus changes can generate pointer events
+without advancing it. The bridge receives only idle and resume transitions.
+Mapped, visible inhibitor surfaces suspend normal watches. Raw-input watches
+continue to track input until the user returns.
+
+DPMS keeps the logical output and mode while toggling atomic DRM `ACTIVE`.
+Standby, suspend and off share the inactive hardware state. A pending page
+flip completes before power changes. Wake input is intercepted before
+desktop routing. Legacy DRM exposes DPMS as unsupported.

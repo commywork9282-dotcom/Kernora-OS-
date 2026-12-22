@@ -7,6 +7,7 @@
 #include "loop.h"
 #include "render/gpu.h"
 #include "session.h"
+#include "server/panels.h"
 
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
@@ -384,7 +385,7 @@ public:
     {
     }
 
-    class Screen final : public Output
+    class Screen final : public Output, public PanelPower
     {
     public:
         Screen(Card &owner, const Connection &connection, uint32_t crtcId, uint32_t planeId)
@@ -406,6 +407,9 @@ public:
         int width() const override { return mode.hdisplay; }
         int height() const override { return mode.vdisplay; }
         uint32_t refreshMillihertz() const override { return drm::refreshMillihertz(mode); }
+        bool supportsPower() const override { return card.atomic; }
+        bool setPower(bool on) override;
+        size_t prepareBlack();
         uint32_t beginFrame() override;
         bool needsFrameFence() const override
         {
@@ -431,6 +435,7 @@ public:
         int queued = -1;
         std::optional<Nanoseconds> completed;
         bool removed = false;
+        bool powered = true;
         uint64_t failure = 0;
     };
 
@@ -495,9 +500,55 @@ bool Scanout::Card::Screen::matches(const Connection &connection, uint32_t wante
         shown.hash == connection.monitor.hash && std::memcmp(&mode, &*connection.mode, sizeof(mode)) == 0;
 }
 
+bool Scanout::Card::Screen::setPower(bool on)
+{
+    if (powered == on) {
+        return true;
+    }
+    if (!card.atomic || !card.active || card.dirty || removed || queued >= 0) {
+        return false;
+    }
+    const auto controller = readObject(card.fd, crtc, DRM_MODE_OBJECT_CRTC);
+    const auto primary = readObject(card.fd, plane, DRM_MODE_OBJECT_PLANE);
+    if (!controller || !primary) {
+        return false;
+    }
+    Transaction request(card.fd);
+    request.set(*controller, "ACTIVE", on);
+    size_t blank = front;
+    if (on) {
+        if (!card.makeCurrent()) {
+            return false;
+        }
+        blank = prepareBlack();
+        glFinish();
+        request.set(*primary, "FB_ID", buffers[blank]->fb);
+    }
+    if (!request.commit(DRM_MODE_ATOMIC_ALLOW_MODESET)) {
+        return false;
+    }
+    if (on) {
+        front = static_cast<int>(blank);
+        drawing = -1;
+    }
+    powered = on;
+    return true;
+}
+
+size_t Scanout::Card::Screen::prepareBlack()
+{
+    const auto blank = (front + 1) % buffers.size();
+    glBindFramebuffer(GL_FRAMEBUFFER, buffers[blank]->fbo);
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    return blank;
+}
+
 uint32_t Scanout::Card::Screen::beginFrame()
 {
-    if (!card.active || card.dirty || removed || queued >= 0 || !card.makeCurrent()) {
+    if (!powered || !card.active || card.dirty || removed || queued >= 0 || !card.makeCurrent()) {
         return 0;
     }
     if (drawing < 0) {
@@ -714,7 +765,7 @@ bool Scanout::Card::commitAtomic(const Layout &layout, const std::vector<Screen 
         const auto target = byCrtc.find(crtc);
         const auto &object = layout.objects.at(crtc);
         request.set(object, "MODE_ID", target == byCrtc.end() ? 0 : target->second->modeBlob);
-        request.set(object, "ACTIVE", target != byCrtc.end());
+        request.set(object, "ACTIVE", target != byCrtc.end() && target->second->powered);
     }
     for (const auto &[id, object] : layout.objects) {
         if (!object.properties.contains("FB_ID")) {
@@ -878,6 +929,14 @@ bool Scanout::Card::rebuild(bool force)
 
     if (next.empty() && screens.empty()) {
         return connected.empty();
+    }
+    for (auto &screen : created) {
+        const auto old = std::ranges::find_if(screens, [&](const auto &entry) {
+            return entry->connector == screen->connector && entry->shown == screen->shown;
+        });
+        if (old != screens.end()) {
+            screen->powered = (*old)->powered;
+        }
     }
     if (force || !created.empty() || next.size() != screens.size()) {
         glFlush();
@@ -1073,8 +1132,17 @@ bool Scanout::Card::resume()
         }
         screen->removed = connector == state->connectors.end();
     }
-    if (!current.empty() && !(atomic ? commitAtomic(*state, current) : commitLegacy(*state, current))) {
-        return false;
+    if (!current.empty()) {
+        if (!makeCurrent()) {
+            return false;
+        }
+        for (auto *screen : current) {
+            screen->front = static_cast<int>(screen->prepareBlack());
+        }
+        glFinish();
+        if (!(atomic ? commitAtomic(*state, current) : commitLegacy(*state, current))) {
+            return false;
+        }
     }
     active = true;
     return true;

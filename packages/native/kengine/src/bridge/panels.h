@@ -40,6 +40,7 @@ private:
     void done() override;
     void light(uint32_t screen, float level) override;
     void applied(uint32_t serial, uint32_t good) override;
+    void power(uint32_t, uint32_t, uint32_t) override {}
 
     wl_display *m_display;
     kdp::Display &m_engine;

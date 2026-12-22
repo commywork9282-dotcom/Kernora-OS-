@@ -5,6 +5,7 @@
 #include "client.h"
 #include "dmabuf_image.h"
 #include "panels.h"
+#include "idle.h"
 
 #include <map>
 #include <memory>
@@ -29,6 +30,7 @@ public:
     size_t clients() const;
 
     Panels &panels();
+    Idle &idle() { return m_idle; }
     void showOutput(const Screen &screen);
     void hideOutput(uint32_t name, Nanoseconds time);
     void frameDrawn(uint32_t output);
@@ -45,6 +47,7 @@ private:
     Desktop &m_desktop;
     Clipboard m_clipboard;
     Panels m_panels;
+    Idle m_idle;
     const SeatInfo &m_seat;
     kdp::UniqueFd m_lock;
     kdp::UniqueFd m_socket;

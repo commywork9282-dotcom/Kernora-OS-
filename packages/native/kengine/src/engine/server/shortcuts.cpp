@@ -20,6 +20,7 @@ namespace
 constexpr uint32_t keyKind = 1, tapKind = 2, buttonKind = 3, axisKind = 4;
 constexpr uint32_t shift = 1, ctrl = 2, alt = 4, meta = 8, keypad = 16;
 constexpr uint32_t keyOffset = 8;
+constexpr uint32_t lockAllowed = 1u << 31;
 
 uint32_t modifier(uint32_t sym)
 {
@@ -141,10 +142,12 @@ bool Shortcuts::replace(DeskWatcher &desk, Loop &loop, int keymap, uint32_t size
         return false;
     }
     std::map<Chord, uint32_t> next;
+    std::set<uint32_t> lockTokens;
     while (!table.empty()) {
         std::array<uint32_t, 4> row;
         std::memcpy(row.data(), table.data(), sizeof(row));
-        const auto [kind, symbol, mods, token] = row;
+        const auto [flags, symbol, mods, token] = row;
+        const uint32_t kind = flags & ~lockAllowed;
         if (!symbol || !token || kind < keyKind || kind > axisKind || mods > (shift | ctrl | alt | meta | keypad)
             || (kind != keyKind && (mods & keypad))
             || (kind == tapKind && (mods || modifier(symbol) != symbol))
@@ -153,6 +156,9 @@ bool Shortcuts::replace(DeskWatcher &desk, Loop &loop, int keymap, uint32_t size
         }
         if (!next.try_emplace({kind, symbol, mods}, token).second) {
             return false;
+        }
+        if (kind == keyKind && (flags & lockAllowed)) {
+            lockTokens.insert(token);
         }
         table = table.subspan(sizeof(row));
     }
@@ -164,6 +170,7 @@ bool Shortcuts::replace(DeskWatcher &desk, Loop &loop, int keymap, uint32_t size
     m_delay = delay;
     m_interval = interval;
     m_table = std::move(next);
+    m_lockTokens = std::move(lockTokens);
     if (m_tap && match(m_tap->binding.chord).value_or(Held{}).token != m_tap->binding.token) {
         interrupt();
     }
@@ -210,10 +217,31 @@ void Shortcuts::inhibit()
     clearRepeat();
 }
 
+void Shortcuts::lockTransition(bool locked)
+{
+    if (const auto tap = std::exchange(m_tap, std::nullopt)) {
+        m_keys.try_emplace(tap->code, std::nullopt);
+    }
+    clearRepeat();
+    for (auto &[code, held] : m_keys) {
+        if (held) {
+            send(held->token, 0);
+            held.reset();
+        }
+    }
+    for (auto &[code, held] : m_buttons) {
+        if (held) {
+            send(held->token, 0);
+            held.reset();
+        }
+    }
+    m_locked = locked;
+}
+
 void Shortcuts::send(uint32_t token, uint32_t phase)
 {
     if (m_desk) {
-        m_desk->shortcut(token, phase);
+        m_desk->shortcut(token, phase | (m_locked ? lockAllowed : 0));
     }
 }
 
@@ -266,7 +294,7 @@ bool Shortcuts::key(Nanoseconds time, uint32_t code, bool pressed, const Modifie
     }
     interrupt();
     clearRepeat();
-    if (!m_desk || blocked || !m_layout->state || code > KEY_MAX) {
+    if (!m_desk || (blocked && !m_locked) || !m_layout->state || code > KEY_MAX) {
         return false;
     }
     const uint32_t mods = m_layout->mods(modifiers);
@@ -277,7 +305,7 @@ bool Shortcuts::key(Nanoseconds time, uint32_t code, bool pressed, const Modifie
     const uint32_t key = code + keyOffset;
     const auto sym = xkb_state_key_get_one_sym(m_layout->state.get(), key);
     if (const uint32_t tap = modifier(sym)) {
-        if (idle && !mods) {
+        if (!m_locked && idle && !mods) {
             if (const auto held = match({tapKind, tap, 0})) {
                 m_tap = Tap{time, code, *held};
                 return true;
@@ -300,7 +328,7 @@ bool Shortcuts::key(Nanoseconds time, uint32_t code, bool pressed, const Modifie
             held = match({keyKind, latin, mods});
         }
     }
-    if (!held) {
+    if (!held || (m_locked && !m_lockTokens.contains(held->token))) {
         return false;
     }
     m_keys.emplace(code, held);

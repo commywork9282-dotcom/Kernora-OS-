@@ -61,6 +61,7 @@ Depends:
  ${misc:Depends},
  ${shlibs:Depends},
  kwin-decoration-kernora,
+ layer-shell-qt,
  pkexec,
  plasma-workspace,
  pnp.ids,
