@@ -1486,6 +1486,7 @@ PlasmaExtras.Representation {
             footer: Column {
                 id: silentSection
 
+                readonly property real shift: sectionTranslate.y
                 property real oldY: -1
                 property int oldListCount: -1
 
@@ -1534,7 +1535,8 @@ PlasmaExtras.Representation {
                         y: (silentSection.y + silentHeader.y - list.originY) * (fullRep.stackFraction - 1)
                     }
                     opacity: fullRep.silentHeaderFading ? 0 : 1
-                    visible: !fullRep.inShade || 5 + silentSection.y + y + height - list.contentY + (silentSection.y + y - list.originY) * (fullRep.stackFraction - 1) <= fullRep.floorAt + 50
+                    visible: room > 0
+                    readonly property real room: fullRep.floorAt - 5 - silentSection.y - y - sectionTranslate.y + list.contentY - (silentSection.y + y - list.originY) * (fullRep.stackFraction - 1)
 
                     Behavior on opacity {
                         NumberAnimation {
@@ -1548,43 +1550,54 @@ PlasmaExtras.Representation {
                         onTapped: fullRep.openNotificationSettings()
                     }
 
-                    MText {
-                        anchors {
-                            left: parent.left
-                            leftMargin: 16
-                            right: silentClear.visible ? silentClear.left : parent.right
-                            rightMargin: silentClear.visible ? 0 : 16
-                            verticalCenter: parent.verticalCenter
-                        }
-                        role: "bodyMedium"
-                        color: M3.surfaceContent
-                        text: i18nd("kernora-notifications", "Silent")
-                    }
+                    Item {
+                        width: parent.width
+                        height: Math.max(0, Math.min(parent.height, silentHeader.room))
+                        clip: silentHeader.room < parent.height
 
-                    T.AbstractButton {
-                        id: silentClear
+                        Item {
+                            width: parent.width
+                            height: silentHeader.height
 
-                        anchors {
-                            right: parent.right
-                            rightMargin: 4
-                            verticalCenter: parent.verticalCenter
-                        }
-                        width: 48
-                        height: 48
-                        visible: silentHeader.clearable
-                        focusPolicy: Qt.TabFocus
-                        Accessible.name: i18nd("kernora-notifications", "Clear all silent notifications")
-                        background: null
-                        contentItem: Item {
-                            Components.AospGlyph {
-                                anchors.centerIn: parent
-                                size: 40
-                                viewport: 40
-                                color: M3.surfaceVariantContent
-                                path: fullRep.silentClearPath
+                            MText {
+                                anchors {
+                                    left: parent.left
+                                    leftMargin: 16
+                                    right: silentClear.visible ? silentClear.left : parent.right
+                                    rightMargin: silentClear.visible ? 0 : 16
+                                    verticalCenter: parent.verticalCenter
+                                }
+                                role: "bodyMedium"
+                                color: M3.surfaceContent
+                                text: i18nd("kernora-notifications", "Silent")
+                            }
+
+                            T.AbstractButton {
+                                id: silentClear
+
+                                anchors {
+                                    right: parent.right
+                                    rightMargin: 4
+                                    verticalCenter: parent.verticalCenter
+                                }
+                                width: 48
+                                height: 48
+                                visible: silentHeader.clearable
+                                focusPolicy: Qt.TabFocus
+                                Accessible.name: i18nd("kernora-notifications", "Clear all silent notifications")
+                                background: null
+                                contentItem: Item {
+                                    Components.AospGlyph {
+                                        anchors.centerIn: parent
+                                        size: 40
+                                        viewport: 40
+                                        color: M3.surfaceVariantContent
+                                        path: fullRep.silentClearPath
+                                    }
+                                }
+                                onClicked: fullRep.clearAll(true)
                             }
                         }
-                        onClicked: fullRep.clearAll(true)
                     }
                 }
 
@@ -1627,6 +1640,8 @@ PlasmaExtras.Representation {
                         required property var model
                         readonly property int position: DelegateModel.itemsIndex
                         readonly property bool clearable: Boolean(model.closable)
+                        readonly property real sectionY: parent ? parent.y : 0
+                        readonly property real sectionShift: parent && parent.shift !== undefined ? parent.shift : 0
                         property real clearProgress: 0
 
                         function clearAway(delay: int): void {
@@ -1672,7 +1687,7 @@ PlasmaExtras.Representation {
                                 id: silentLift
                             },
                             Translate {
-                                y: (silentSection.y + silentCard.y - list.originY) * (fullRep.stackFraction - 1)
+                                y: (silentCard.sectionY + silentCard.y - list.originY) * (fullRep.stackFraction - 1)
                             },
                             Translate {
                                 x: silentCard.clearProgress * (silentCard.width + 4) + silentCard.swipeX
@@ -1691,8 +1706,8 @@ PlasmaExtras.Representation {
                         rightPadding: 16
                         topPadding: 16
                         bottomPadding: 16
-                        readonly property real viewTop: 5 + silentSection.y + y + silentLift.y + sectionTranslate.y - list.contentY
-                                                        + (silentSection.y + y - list.originY) * (fullRep.stackFraction - 1)
+                        readonly property real viewTop: 5 + sectionY + y + silentLift.y + sectionShift - list.contentY
+                                                        + (sectionY + y - list.originY) * (fullRep.stackFraction - 1)
                         readonly property real cutRoom: fullRep.inShade ? fullRep.floorAt - viewTop : 1e9
                         readonly property bool cut: cutRoom < height * fullRep.stackFraction
                         readonly property bool nearFloor: fullRep.inShade && viewTop + height > fullRep.floorAt - 50
@@ -1737,64 +1752,81 @@ PlasmaExtras.Representation {
                             }
                         }
 
-                        contentItem: Delegates.DelegateHistory {
-                            id: silentDelegate
-                            gutsTopRadius: silentCard.position === 0 ? M3.cornerCard : M3.cornerCardInner
-                            gutsBottomRadius: silentCard.position === root.silentRows - 1 ? M3.cornerCard : M3.cornerCardInner
-                            opacity: silentCard.swipeFade * (1 - Math.min(1, silentCard.clearProgress * (silentCard.width + 4) / Math.max(1, silentCard.width) / 0.6))
-                            modelInterface: Components.ModelInterface {
-                                notificationType: silentCard.model.type
-                                notificationId: silentCard.model.notificationId
-                                inHistory: true
-                                revealButtons: silentHover.hovered
-                                applicationName: silentCard.model.applicationName
-                                applicationIconSource: silentCard.model.applicationIconName
-                                desktopEntry: silentCard.model.desktopEntry || ""
-                                notifyRcName: silentCard.model.notifyRcName || ""
-                                originName: silentCard.model.originName || ""
-                                time: silentCard.model.updated || silentCard.model.created
-                                configurable: silentCard.model.configurable
-                                closable: silentCard.model.closable
-                                summary: silentCard.model.summary
-                                body: silentCard.model.body || ""
-                                icon: silentCard.model.image || silentCard.model.iconName
-                                iconName: silentCard.model.iconName || ""
-                                category: silentCard.model.category || ""
-                                urls: silentCard.model.urls || []
-                                configureActionLabel: silentCard.model.configureActionLabel || ""
-                                actionNames: silentCard.model.actionNames || []
-                                actionLabels: silentCard.model.actionLabels || []
-                                jobState: silentCard.model.jobState || 0
-                                percentage: silentCard.model.percentage || 0
-                                jobError: silentCard.model.jobError || 0
-                                suspendable: !!silentCard.model.suspendable
-                                killable: !!silentCard.model.killable
-                                jobDetails: silentCard.model.jobDetails || null
+                        contentItem: Item {
+                            implicitWidth: silentDelegate.implicitWidth
+                            implicitHeight: silentDelegate.implicitHeight
 
-                                onBodyClicked: {
-                                    if (jobOpenUrl !== "") {
-                                        openUrl(jobOpenUrl);
-                                    } else if (silentCard.model.hasDefaultAction) {
-                                        silentModel.invokeDefaultAction(silentModel.index(silentCard.index, 0));
+                            Item {
+                                x: -silentCard.leftPadding
+                                y: -silentCard.topPadding
+                                width: silentCard.width
+                                height: Math.max(0, silentCard.height - silentCard.bottomInset)
+                                clip: silentCard.bottomInset > 0
+
+                                Delegates.DelegateHistory {
+                                    id: silentDelegate
+                                    x: silentCard.leftPadding
+                                    y: silentCard.topPadding
+                                    width: silentCard.availableWidth
+                                    height: silentCard.availableHeight
+                                    gutsTopRadius: silentCard.position === 0 ? M3.cornerCard : M3.cornerCardInner
+                                    gutsBottomRadius: silentCard.position === root.silentRows - 1 ? M3.cornerCard : M3.cornerCardInner
+                                    opacity: silentCard.swipeFade * (1 - Math.min(1, silentCard.clearProgress * (silentCard.width + 4) / Math.max(1, silentCard.width) / 0.6))
+                                    modelInterface: Components.ModelInterface {
+                                        notificationType: silentCard.model.type
+                                        notificationId: silentCard.model.notificationId
+                                        inHistory: true
+                                        revealButtons: silentHover.hovered
+                                        applicationName: silentCard.model.applicationName
+                                        applicationIconSource: silentCard.model.applicationIconName
+                                        desktopEntry: silentCard.model.desktopEntry || ""
+                                        notifyRcName: silentCard.model.notifyRcName || ""
+                                        originName: silentCard.model.originName || ""
+                                        time: silentCard.model.updated || silentCard.model.created
+                                        configurable: silentCard.model.configurable
+                                        closable: silentCard.model.closable
+                                        summary: silentCard.model.summary
+                                        body: silentCard.model.body || ""
+                                        icon: silentCard.model.image || silentCard.model.iconName
+                                        iconName: silentCard.model.iconName || ""
+                                        category: silentCard.model.category || ""
+                                        urls: silentCard.model.urls || []
+                                        configureActionLabel: silentCard.model.configureActionLabel || ""
+                                        actionNames: silentCard.model.actionNames || []
+                                        actionLabels: silentCard.model.actionLabels || []
+                                        jobState: silentCard.model.jobState || 0
+                                        percentage: silentCard.model.percentage || 0
+                                        jobError: silentCard.model.jobError || 0
+                                        suspendable: !!silentCard.model.suspendable
+                                        killable: !!silentCard.model.killable
+                                        jobDetails: silentCard.model.jobDetails || null
+
+                                        onBodyClicked: {
+                                            if (jobOpenUrl !== "") {
+                                                openUrl(jobOpenUrl);
+                                            } else if (silentCard.model.hasDefaultAction) {
+                                                silentModel.invokeDefaultAction(silentModel.index(silentCard.index, 0));
+                                            }
+                                        }
+                                        onCloseClicked: silentModel.close(silentModel.index(silentCard.index, 0))
+                                        onConfigureClicked: Globals.configureApp(silentCard.model.desktopEntry || "", silentCard.model.notifyRcName || "")
+                                        onActionInvoked: actionName => silentModel.invokeAction(silentModel.index(silentCard.index, 0), actionName)
+                                        onOpenUrl: url => {
+                                            Qt.openUrlExternally(url);
+                                            if (notificationType === NotificationManager.Notifications.JobType) {
+                                                silentModel.close(silentModel.index(silentCard.index, 0));
+                                            }
+                                        }
+                                        onFileActionInvoked: action => {
+                                            if (action.objectName === "movetotrash" || action.objectName === "deletefile") {
+                                                silentModel.close(silentModel.index(silentCard.index, 0));
+                                            }
+                                        }
+                                        onSuspendJobClicked: silentModel.suspendJob(silentModel.index(silentCard.index, 0))
+                                        onResumeJobClicked: silentModel.resumeJob(silentModel.index(silentCard.index, 0))
+                                        onKillJobClicked: silentModel.killJob(silentModel.index(silentCard.index, 0))
                                     }
                                 }
-                                onCloseClicked: silentModel.close(silentModel.index(silentCard.index, 0))
-                                onConfigureClicked: Globals.configureApp(silentCard.model.desktopEntry || "", silentCard.model.notifyRcName || "")
-                                onActionInvoked: actionName => silentModel.invokeAction(silentModel.index(silentCard.index, 0), actionName)
-                                onOpenUrl: url => {
-                                    Qt.openUrlExternally(url);
-                                    if (notificationType === NotificationManager.Notifications.JobType) {
-                                        silentModel.close(silentModel.index(silentCard.index, 0));
-                                    }
-                                }
-                                onFileActionInvoked: action => {
-                                    if (action.objectName === "movetotrash" || action.objectName === "deletefile") {
-                                        silentModel.close(silentModel.index(silentCard.index, 0));
-                                    }
-                                }
-                                onSuspendJobClicked: silentModel.suspendJob(silentModel.index(silentCard.index, 0))
-                                onResumeJobClicked: silentModel.resumeJob(silentModel.index(silentCard.index, 0))
-                                onKillJobClicked: silentModel.killJob(silentModel.index(silentCard.index, 0))
                             }
                         }
 

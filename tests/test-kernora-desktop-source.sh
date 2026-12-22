@@ -2756,7 +2756,7 @@ grep -Fq 'readonly property real dim: 0.32 * sheet.progress * (1 - sheet.mirror)
   && grep -Fq 'blur.strength = Qt.binding(() => sheet.progress * (1 - sheet.mirror));' "$package_root/data/shell/shade/contents/ui/PhoneWindow.qml" \
   && grep -Fq 'data/kconf_update/kernora-pixel-blur.upd usr/share/kconf_update' "$package_root/debian/kernora-desktop.install" \
   || fail "the shade panel is denser or blurs differently than the Android 17 shade panel"
-grep -Fq 'y: root.snap(root.progress * root.lerp(root.listTop, root.height, root.expansion) + root.sag * (1 - root.expansion))' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
+grep -Fq 'y: root.snap(root.progress * root.lerp(root.listTop - root.climb, root.height, root.expansion) + root.sag * (1 - root.expansion))' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
   && grep -Fq 'squish: root.lerp(0.37 + 0.63 * root.progress, 1, root.expansion)' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
   && grep -Fq 'guest.stackFraction = Qt.binding(() => 0.5 + 0.5 * root.lerp(root.progress, root.span(root.progress, 0.15, 0.45), root.expansion));' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
   && grep -Fq 'height: pager.tileHeight * pager.squish' "$package_root/data/shell/shade/contents/ui/TilePager.qml" \
@@ -2781,6 +2781,27 @@ grep -Fq 'opens = speed > 125 || speed >= -125 && (grown > 56 || grown > range /
   && grep -Fq 'opacity: root.upShown' "$notif_root/components/ExpandButton.qml" \
   && grep -Fq 'root.controller.pullTo(guest.stretchTo(moved));' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
   || fail "a finger does not stretch notification cards and groups open like Android 17"
+shade_scroll="$package_root/data/shell/shade/contents/ui/ShadeScroll.qml"
+grep -Fq 'readonly property real friction: 0.015 * 9.80665 * 39.37 * 160 * 0.84' "$shade_scroll" \
+  && grep -Fq 'readonly property real rate: Math.log(0.78) / Math.log(0.9)' "$shade_scroll" \
+  && grep -Fq 'if (tall && climb < room) {' "$shade_scroll" \
+  && grep -Fq 'root.controller.overrun(-step / Math.max(0.001, passed - before));' "$shade_scroll" \
+  && grep -Fq 'turn.length = Math.min(100, Math.abs(left)) / 1000;' "$shade_scroll" \
+  && grep -Fq 'scroller.turnBy(-delta / 120 * 64);' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
+  && grep -Fq 'function scrollBy(step: real): real {' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'interactive: !fullRep.inShade' "$notif_root/FullRepresentation.qml" \
+  || fail "a long notification list does not scroll like the Android 17 shade: panel climb, fling, overscroll or wheel"
+grep -Fq '(shelved ? 50 : 0)' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'const line = fullRep.cutoff - 50;' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'x: 16.5 + (index > 0 ? 22 * (index - 1 + shelf.amount) : 0)' "$notif_root/FullRepresentation.qml" \
+  && grep -Fq 'implicitWidth: 15' "$notif_root/components/ShelfIcon.qml" \
+  && grep -Fq 'readonly property real squeeze: loose ? 1 : Math.min(1, full / Math.max(1, topRadius + bottomRadius))' "$notif_root/components/CardPlate.qml" \
+  && grep -Fq 'opacity: !fullRep.inShade || fullRep.footerFits ? 1 : 0' "$notif_root/FullRepresentation.qml" \
+  || fail "hidden notifications do not gather in the Android 17 shelf at the bottom of the shade"
+grep -Fq 'duration: Math.max(1, Math.round(500 * M3.motionScale))' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
+  && grep -Fq 'boxSpring.jumpTo(Math.min(boxHeight, boxStart));' "$package_root/data/shell/shade/contents/ui/TileGrid.qml" \
+  && grep -Fq 'fresh.calm = true;' "$package_root/data/shell/shade/contents/ui/TileGrid.qml" \
+  || fail "the tile editor does not open and close like Android 17"
 grep -Fq 'readonly property color ripple: M3.dark ? Qt.rgba(1, 1, 1, 1) : Qt.rgba(0, 0, 0, 1)' "$package_root/data/shell/m3/MShade.qml" \
   && grep -Fq 'easing.type: root.stateLinear ? Easing.Linear : Easing.Bezier' "$package_root/data/shell/m3/MStateLayer.qml" \
   && grep -Fq 'color: button.compose ? button.content : MShade.ripple' "$package_root/data/shell/shade/contents/ui/DialogButton.qml" \
