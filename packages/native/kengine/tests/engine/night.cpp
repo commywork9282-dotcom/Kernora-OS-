@@ -158,7 +158,7 @@ CASE("bad coordinates zero both")
                                     {"1e999", "10", false},   {"abc", "10", false},    {"", "", false},
                                     {"50,45", "30,52", false}, {"50.45x", "30.52", false}, {"50.45", "", false}};
     for (const Value &value : values) {
-        const std::string content = std::string("LatitudeFixed=") + value.latitude + "\nLongitudeFixed=" + value.longitude + "\n";
+        const std::string content = std::string("Mode=Location\nLatitudeFixed=") + value.latitude + "\nLongitudeFixed=" + value.longitude + "\n";
         const NightHabits habits = NightHabits::read(nightFile("coords", content));
         if (value.kept) {
             const double wantLat = std::strtod(value.latitude, nullptr);
@@ -188,42 +188,30 @@ CASE("the day may run over midnight")
     CHECK(habits.transition == 30 * 60);
 }
 
-CASE("bad times or transition that leaves no time for a change use the usual")
+CASE("bad times or a change that does not fit use the usual ones")
 {
-    const std::string usualTimes = "MorningBeginFixed=0600\nEveningBeginFixed=1800\n";
     struct Value {
-        const char *morning;
-        const char *evening;
-        const char *transition;
-        bool kept;
+        std::string morning;
+        std::string evening;
+        std::string transition;
+        int from;
+        int to;
+        int minutes;
     };
-    const std::vector<Value> values{{"0600", "0600", "30", false}, {"1200", "0700", "60", false},
-                                    {"0700", "1200", "30", true},  {"0600", "1201", "30", true},
-                                    {"0600", "1200", "30", false}, {"1800", "0600", "30", false},
-                                    {"0600", "1800", "10", true},  {"0600", "1800", "9", true},
-                                    {"0600", "1800", "11", true},  {"2400", "1200", "30", false},
-                                    {"0060", "1200", "30", false}, {"6:00", "1200", "30", false},
-                                    {"060", "1200", "30", false},  {"06000", "1200", "30", false},
-                                    {"0630", "1200", "0", false},  {"0630", "1200", "-5", false},
-                                    {"0630", "1200", "x", false},  {"0630", "1200", "5.5", false},
-                                    {"", "1200", "30", false},     {"0630", "", "30", false},
-                                    {"0630", "1200", "", false},   {"0630", "1200", "99999999999", false}};
+    const std::vector<Value> values{
+        {"0700", "1200", "30", 7 * 60, 12 * 60, 30}, {"0600", "1201", "360", 6 * 60, 12 * 60 + 1, 360}, {"0600", "1200", "360", 360, 1080, 30},
+        {"1800", "0600", "30", 1080, 360, 30},       {"1200", "0700", "299", 720, 420, 299},           {"1200", "0700", "300", 360, 1080, 30},
+        {"0600", "0600", "30", 360, 1080, 30},       {"2400", "1200", "30", 360, 1080, 30},            {"0060", "1200", "30", 360, 1080, 30},
+        {"6:00", "1200", "30", 360, 1080, 30},       {"060", "1200", "30", 360, 1080, 30},             {"06000", "1200", "30", 360, 1080, 30},
+        {"", "1200", "30", 360, 1080, 30},           {"0630", "", "30", 360, 1080, 30},                {"0630", "1200", "0", 390, 720, 1},
+        {"0630", "1200", "-5", 390, 720, 1},         {"0630", "1200", "x", 390, 720, 30},              {"0630", "1200", "", 390, 720, 30},
+        {"0630", "1200", "99999999999", 390, 720, 30}, {"0630", "1200", "2147483647", 360, 1080, 30},
+    };
     for (const Value &value : values) {
-        const std::string content =
-            usualTimes + "MorningBeginFixed=" + value.morning + "\nEveningBeginFixed=" + value.evening + "\nTransitionTime=" + value.transition + "\n";
-        const NightHabits habits = NightHabits::read(nightFile("times", content));
-        if (value.kept) {
-            const std::string morningText = value.morning;
-            const std::string eveningText = value.evening;
-            const int morning = std::stoi(morningText.substr(0, 2)) * 3600 + std::stoi(morningText.substr(2)) * 60;
-            const int evening = std::stoi(eveningText.substr(0, 2)) * 3600 + std::stoi(eveningText.substr(2)) * 60;
-            CHECK(habits.morning == morning);
-            CHECK(habits.evening == evening);
-            CHECK(habits.transition == std::stoi(value.transition) * 60);
-        } else {
-            CHECK(habits.morning == 6 * 3600);
-            CHECK(habits.evening == 18 * 3600);
-            CHECK(habits.transition == 1800);
+        const NightHabits habits =
+            NightHabits::read(nightFile("times", "MorningBeginFixed=" + value.morning + "\nEveningBeginFixed=" + value.evening + "\nTransitionTime=" + value.transition + "\n"));
+        if (habits.morning != value.from * 60 || habits.evening != value.to * 60 || habits.transition != value.minutes * 60) {
+            check::fail(__FILE__, __LINE__, value.morning + " " + value.evening + " " + value.transition);
         }
     }
 }
@@ -490,8 +478,8 @@ CASE("five thousand random settings and moments keep the plan sane")
         const NightPlan plan = nightPlan(habits, now, utcOffset);
         CHECK(plan.before.begin <= plan.next.begin);
         CHECK(plan.target == habits.day || plan.target == habits.night);
-        CHECK(plan.now >= std::min(habits.day, habits.night));
-        CHECK(plan.now <= std::max(habits.day, habits.night));
+        CHECK(plan.now >= (habits.active ? std::min(habits.day, habits.night) : 6500));
+        CHECK(plan.now <= (habits.active ? std::max(habits.day, habits.night) : 6500));
         CHECK(plan.target == (plan.daylight ? habits.day : habits.night));
         CHECK(habits.latitude >= -90 && habits.latitude <= 90);
         CHECK(habits.longitude >= -180 && habits.longitude <= 180);

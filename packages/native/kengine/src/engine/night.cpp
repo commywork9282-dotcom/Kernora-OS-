@@ -236,7 +236,7 @@ NightHabits NightHabits::read(const Settings &kwinrc)
     const std::optional<int> morning = clockOf(kwinrc.text("NightColor", "MorningBeginFixed"));
     const std::optional<int> evening = clockOf(kwinrc.text("NightColor", "EveningBeginFixed"));
     const std::optional<int> minutes = whole(kwinrc.text("NightColor", "TransitionTime").value_or("30"));
-    const int transition = (minutes && *minutes >= 1 ? *minutes : 30) * 60;
+    const int transition = std::clamp(minutes.value_or(30), 1, 24 * 60) * 60;
     if (morning && evening) {
         const int dayLength = ((*evening - *morning) % 86400 + 86400) % 86400;
         const int shorter = std::min(dayLength, 86400 - dayLength);
