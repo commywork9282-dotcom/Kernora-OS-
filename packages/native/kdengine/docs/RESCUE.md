@@ -34,14 +34,16 @@ is on. It must work when the compositor, the GPU driver or the user session hang
   3. `sync` in a child for at most 5 seconds;
   4. `systemctl reboot`; when the computer is still on after 20 seconds,
      `reboot(RB_AUTOBOOT)`.
+  Every step runs in its own process with a time limit, the first one for 5
+  seconds. When `enabled` cannot be removed, the other steps still run.
 * If `enabled` is missing when the keys are pressed, nothing happens.
 * It locks its memory, and allocates nothing after start except for new devices.
 
 For tests: `--state DIR`, `--input-dir DIR`, `--collect PROGRAM`,
 `--reboot PROGRAM` (runs it instead of steps 3 and 4), `--no-realtime`. A test
 input directory holds FIFOs named `event*` that carry `struct input_event`;
-the ioctl checks are skipped for a FIFO. These options are refused when the
-service runs from systemd (`INVOCATION_ID` is set).
+the ioctl checks are skipped for a FIFO. These options are refused for
+root in a systemd service (`INVOCATION_ID` is set).
 
 ## kdp-collect-logs
 

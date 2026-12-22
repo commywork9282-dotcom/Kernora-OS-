@@ -1,0 +1,119 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Kernora Developers
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -u
+
+if [ -n "${KDP_TEST_ROOT:-}" ] && [ "$(id -u)" -ne 0 ]; then
+  prefix=$KDP_TEST_ROOT
+  systemctl_cmd=systemctl
+else
+  if [ "$(id -u)" -ne 0 ]; then
+    echo "kdp-mode must be run as root" >&2
+    exit 1
+  fi
+  prefix=
+  systemctl_cmd=/usr/bin/systemctl
+fi
+
+state=${prefix}/var/lib/kernora/kdp
+
+write_state() {
+  target=$1
+  dir=$(dirname "$target")
+  mkdir -p "$dir" || return 1
+  tmp=$(mktemp "$dir/.tmp.XXXXXX") || return 1
+  if ! printf '%s' "$content" > "$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  chmod 0644 "$tmp" || { rm -f "$tmp"; return 1; }
+  if ! sync "$tmp" 2>/dev/null; then
+    rm -f "$tmp"
+    return 1
+  fi
+  if ! mv -f "$tmp" "$target"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  sync "$dir" 2>/dev/null || :
+  return 0
+}
+
+read_attempts() {
+  attempt_value=0
+  if [ -f "$state/attempts" ]; then
+    raw=$(cat "$state/attempts" 2>/dev/null) || raw=bad
+    case "$raw" in
+      ''|*[!0-9]*) attempt_value=2; return ;;
+    esac
+    while [ "${#raw}" -gt 1 ] && [ "${raw#0}" != "$raw" ]; do
+      raw=${raw#0}
+    done
+    if [ "${#raw}" -gt 9 ]; then
+      attempt_value=2
+    else
+      attempt_value=$raw
+    fi
+  fi
+}
+
+valid_reason() {
+  case "$1" in
+    keys|crash|settings) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+command=${1:-}
+case "$command" in
+  on)
+    if ! "$systemctl_cmd" start kernora-rescue.service; then
+      echo "failed to start kernora-rescue.service" >&2
+      exit 1
+    fi
+    if ! "$systemctl_cmd" is-active --quiet kernora-rescue.service; then
+      echo "kernora-rescue.service is not active" >&2
+      exit 1
+    fi
+    content=
+    write_state "$state/enabled" || exit 1
+    ;;
+  off)
+    reason=${2:-settings}
+    if ! valid_reason "$reason"; then
+      echo "invalid reason: $reason" >&2
+      exit 2
+    fi
+    rm -f "$state/enabled"
+    content="$(date -u +%Y-%m-%dT%H:%M:%SZ) $reason
+"
+    write_state "$state/last-rescue" || exit 1
+    ;;
+  attempt)
+    read_attempts
+    content="$((attempt_value + 1))
+"
+    write_state "$state/attempts" || exit 1
+    ;;
+  healthy)
+    content="0
+"
+    write_state "$state/attempts" || exit 1
+    ;;
+  status)
+    if [ -e "$state/enabled" ]; then
+      echo "on"
+    else
+      echo "off"
+    fi
+    read_attempts
+    echo "attempts $attempt_value"
+    if [ -f "$state/last-rescue" ]; then
+      cat "$state/last-rescue"
+    fi
+    ;;
+  *)
+    echo "usage: kdp-mode on|off|attempt|healthy|status [REASON]" >&2
+    exit 2
+    ;;
+esac
