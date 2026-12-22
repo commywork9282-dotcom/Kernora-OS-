@@ -1,0 +1,83 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Kernora Developers
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -u
+
+if [ -n "${KDP_TEST_ROOT:-}" ] && [ "$(id -u)" -ne 0 ]; then
+  prefix=$KDP_TEST_ROOT
+  startplasma=startplasma-wayland
+  kdengine=kdengine
+  pkexec_cmd=pkexec
+  kdp_mode=kdp-mode
+else
+  prefix=
+  startplasma=/usr/bin/startplasma-wayland
+  kdengine=/usr/libexec/kernora/kdengine
+  pkexec_cmd=/usr/bin/pkexec
+  kdp_mode=/usr/libexec/kernora/kdp-mode
+fi
+
+state=${prefix}/var/lib/kernora/kdp
+healthy_seconds=${KDP_HEALTHY_SECONDS:-60}
+
+if [ ! -e "$state/enabled" ]; then
+  exec "$startplasma"
+fi
+
+attempts=0
+if [ -f "$state/attempts" ]; then
+  raw=$(cat "$state/attempts" 2>/dev/null) || raw=bad
+  case "$raw" in
+    ''|*[!0-9]*) attempts=2 ;;
+    *)
+      while [ "${#raw}" -gt 1 ] && [ "${raw#0}" != "$raw" ]; do
+        raw=${raw#0}
+      done
+      if [ "${#raw}" -gt 9 ]; then
+        attempts=2
+      else
+        attempts=$raw
+      fi
+      ;;
+  esac
+fi
+
+if [ "$attempts" -ge 2 ]; then
+  "$pkexec_cmd" "$kdp_mode" off crash || :
+  exec "$startplasma"
+fi
+
+"$pkexec_cmd" "$kdp_mode" attempt || :
+status_file=$(mktemp) || exit 1
+trap 'rm -f "$status_file"' EXIT
+( "$kdengine"; st=$?; printf '%s\n' "$st" > "$status_file"; exit "$st" ) &
+engine_job=$!
+
+elapsed=0
+while [ "$elapsed" -lt "$healthy_seconds" ]; do
+  if [ -s "$status_file" ]; then
+    wait "$engine_job"
+    st=$?
+    if [ "$st" -ne 0 ]; then
+      trap - EXIT
+      rm -f "$status_file"
+      exec "$startplasma"
+    fi
+    exit 0
+  fi
+  sleep 1
+  elapsed=$((elapsed + 1))
+done
+
+if [ ! -s "$status_file" ]; then
+  "$pkexec_cmd" "$kdp_mode" healthy || :
+fi
+
+wait "$engine_job"
+st=$?
+if [ "$st" -ne 0 ]; then
+  trap - EXIT
+  rm -f "$status_file"
+  exec "$startplasma"
+fi
+exit 0

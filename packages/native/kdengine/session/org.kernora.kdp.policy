@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Kernora Developers</vendor>
+  <action id="org.kernora.kdp.mode.on">
+    <description>Turn on the experimental Kernora display engine</description>
+    <description xml:lang="ru">Включить экспериментальный движок дисплея Kernora</description>
+    <message>Authentication is required to turn on the experimental Kernora display engine</message>
+    <message xml:lang="ru">Требуется проверка подлинности для включения экспериментального движка дисплея Kernora</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/kernora/kdp-mode</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">on</annotate>
+  </action>
+  <action id="org.kernora.kdp.mode.off">
+    <description>Turn off the experimental Kernora display engine</description>
+    <description xml:lang="ru">Выключить экспериментальный движок дисплея Kernora</description>
+    <message>Authentication is required to turn off the experimental Kernora display engine</message>
+    <message xml:lang="ru">Требуется проверка подлинности для выключения экспериментального движка дисплея Kernora</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/kernora/kdp-mode</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">off</annotate>
+  </action>
+  <action id="org.kernora.kdp.mode.attempt">
+    <description>Count a start of the experimental Kernora display engine</description>
+    <description xml:lang="ru">Учесть запуск экспериментального движка дисплея Kernora</description>
+    <message>Authentication is required to count a start of the experimental Kernora display engine</message>
+    <message xml:lang="ru">Требуется проверка подлинности для учёта запуска экспериментального движка дисплея Kernora</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/kernora/kdp-mode</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">attempt</annotate>
+  </action>
+  <action id="org.kernora.kdp.mode.healthy">
+    <description>Reset the start counter of the experimental Kernora display engine</description>
+    <description xml:lang="ru">Сбросить счётчик запусков экспериментального движка дисплея Kernora</description>
+    <message>Authentication is required to reset the start counter of the experimental Kernora display engine</message>
+    <message xml:lang="ru">Требуется проверка подлинности для сброса счётчика запусков экспериментального движка дисплея Kernora</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/kernora/kdp-mode</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">healthy</annotate>
+  </action>
+  <action id="org.kernora.kdp.mode.status">
+    <description>Read the state of the experimental Kernora display engine</description>
+    <description xml:lang="ru">Прочитать состояние экспериментального движка дисплея Kernora</description>
+    <message>Authentication is required to read the state of the experimental Kernora display engine</message>
+    <message xml:lang="ru">Требуется проверка подлинности для чтения состояния экспериментального движка дисплея Kernora</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/kernora/kdp-mode</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">status</annotate>
+  </action>
+</policyconfig>
