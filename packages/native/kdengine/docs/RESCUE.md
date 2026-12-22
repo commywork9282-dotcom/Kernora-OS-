@@ -6,7 +6,7 @@
 
 | file | meaning |
 | --- | --- |
-| `enabled` | the experimental mode is on; missing means KWin |
+| `enabled` | the experimental mode is on; missing means KWin. It is executable, because the entry of the login screen is shown only when its `TryExec` is |
 | `attempts` | a decimal number: starts of KDEngine that did not stay up 60 s |
 | `last-rescue` | one line: UTC time, a space, the reason (`keys`, `crash`, `settings`) |
 
@@ -72,5 +72,5 @@ between KDEngine and `startplasma-wayland`:
 through polkit (`org.kernora.kdp.mode.*`). The only program that writes the state
 besides `kernora-rescue`. `on` enables and starts `kernora-rescue.service` first and
 refuses to turn the mode on if the service is not running; it also sets `attempts`
-to 0. `off` disables the service for the next start of the computer and lets it run
+to 0, and the login screen starts the experimental session next. `off` disables the service for the next start of the computer and lets it run
 until then.

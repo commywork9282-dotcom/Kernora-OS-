@@ -29,6 +29,8 @@ Architecture: amd64
 Depends:
  ${misc:Depends},
  ${shlibs:Depends},
+ pkexec,
+ polkitd,
  systemd,
  xkb-data
 Description: Kernora display engine (experimental)

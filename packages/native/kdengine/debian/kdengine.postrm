@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+
+#DEBHELPER#
+
+if [ "$1" = purge ]; then
+  rm -rf /var/lib/kernora/kdp /var/log/kernora/kdp
+fi

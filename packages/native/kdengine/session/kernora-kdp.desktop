@@ -3,4 +3,5 @@
 [Desktop Entry]
 Type=Application
 Name=Kernora (experimental)
+TryExec=/var/lib/kernora/kdp/enabled
 Exec=/usr/bin/kdp-session

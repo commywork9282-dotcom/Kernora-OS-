@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = remove ] && [ -e /var/lib/kernora/kdp/enabled ]; then
+  /usr/libexec/kernora/kdp-mode off settings || :
+fi
+
+#DEBHELPER#
