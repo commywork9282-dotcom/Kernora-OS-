@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "engine.h"
 
+#include "json.h"
 #include "loop.h"
 #include "render/gpu.h"
 #include "render/renderer.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <sys/epoll.h>
@@ -17,6 +19,24 @@ namespace kengine
 namespace
 {
 constexpr Nanoseconds developInterval = 1000000;
+
+double plain(float value)
+{
+    char text[32];
+    const auto [end, error] = std::to_chars(text, text + sizeof(text), value);
+    double number = value;
+    std::from_chars(text, end, number);
+    return number;
+}
+
+std::vector<Monitor> monitorsOf(std::span<const Offer> offers)
+{
+    std::vector<Monitor> monitors;
+    for (const Offer &offer : offers) {
+        monitors.push_back(offer.monitor);
+    }
+    return monitors;
+}
 
 Nanoseconds intervalOf(uint32_t refresh)
 {
@@ -55,6 +75,8 @@ Engine::Engine(Loop &loop, Backend &backend, Options options)
     if (!m_options.clock) {
         m_options.clock = monotonicNow;
     }
+    m_server.panels().keep(this);
+    useDisplays(std::move(m_options.displays));
     m_desktop.setSnapping(m_options.snapping);
     m_desktop.setOrnament(m_options.ornament);
     m_desktop.setCamera([this](Shot shot) {
@@ -65,6 +87,7 @@ Engine::Engine(Loop &loop, Backend &backend, Options options)
 Engine::~Engine()
 {
     *m_self = nullptr;
+    m_server.panels().keep(nullptr);
     for (const auto &[id, read] : m_reads) {
         if (read->fence) {
             m_loop.forget(read->fence.get());
@@ -131,28 +154,24 @@ Server &Engine::server()
 
 std::vector<std::optional<size_t>> Engine::chooseModes(std::span<const Offer> offers)
 {
-    std::vector<Monitor> monitors;
-    for (const Offer &offer : offers) {
-        monitors.push_back(offer.monitor);
-    }
-    const auto spots = m_options.displays.spots(monitors, false);
+    const auto spots = m_displays.spots(monitorsOf(offers), false);
     std::vector<std::optional<size_t>> chosen;
     for (size_t i = 0; i < offers.size(); ++i) {
-        chosen.push_back(!spots || (*spots)[i].enabled ? m_options.displays.mode(offers[i].monitor, offers[i].modes) : std::nullopt);
+        chosen.push_back(!spots || (*spots)[i].enabled ? m_displays.mode(offers[i].monitor, offers[i].modes) : std::nullopt);
     }
-    m_offered = std::move(monitors);
+    m_offers.assign(offers.begin(), offers.end());
     return chosen;
 }
 
 float Engine::scaleFor(const Output &output) const
 {
     return m_options.scale ? *m_options.scale
-                           : m_options.displays.scale(output.monitor(), {output.width(), output.height(), output.refreshMillihertz(), true}, m_backend.hasLid());
+                           : m_displays.scale(output.monitor(), {output.width(), output.height(), output.refreshMillihertz(), true}, m_backend.hasLid());
 }
 
 void Engine::arrange()
 {
-    const auto spots = m_options.displays.spots(m_offered, false);
+    const auto spots = m_displays.spots(monitorsOf(m_offers), false);
     float right = 0;
     uint32_t rank = 0;
     for (auto &[id, head] : m_heads) {
@@ -160,8 +179,8 @@ void Engine::arrange()
         const float scale = scaleFor(*head.output);
         uint32_t place = rank++;
         Rect area{right, 0, std::round(static_cast<float>(head.output->width()) / scale), std::round(static_cast<float>(head.output->height()) / scale)};
-        for (size_t i = 0; spots && i < m_offered.size(); ++i) {
-            if (m_offered[i].connector == monitor.connector) {
+        for (size_t i = 0; spots && i < m_offers.size(); ++i) {
+            if (m_offers[i].monitor.connector == monitor.connector) {
                 area.x = static_cast<float>((*spots)[i].x);
                 area.y = static_cast<float>((*spots)[i].y);
                 place = static_cast<uint32_t>((*spots)[i].priority);
@@ -179,14 +198,33 @@ void Engine::arrange()
         m_desktop.addScreen(head.screen);
         m_server.showOutput(head.screen);
     }
+    showPanels();
 }
 
 void Engine::outputAdded(Output &output)
 {
     Head head;
     head.output = &output;
+    head.panel = panelOf(output.monitor().connector);
     m_heads.insert_or_assign(output.id(), head);
     arrange();
+}
+
+void Engine::outputReplaced(Output &output)
+{
+    const auto at = m_heads.find(output.id());
+    if (at == m_heads.end()) {
+        outputAdded(output);
+        return;
+    }
+    Head &head = at->second;
+    head.output = &output;
+    head.inFlight = false;
+    head.dirty = true;
+    head.shown = 0;
+    head.pendingDma.clear();
+    arrange();
+    plan(output.id());
 }
 
 void Engine::outputRemoved(Output &output)
@@ -202,6 +240,200 @@ void Engine::outputRemoved(Output &output)
     m_server.hideOutput(output.id(), m_options.clock());
     m_desktop.removeScreen(output.id());
     arrange();
+}
+
+void Engine::useDisplays(std::string text)
+{
+    m_displays = Displays::parse(text);
+    m_displayText = std::move(text);
+}
+
+uint32_t Engine::panelOf(const std::string &connector)
+{
+    return m_panelNames.try_emplace(connector, static_cast<uint32_t>(m_panelNames.size() + 1)).first->second;
+}
+
+std::vector<Panel> Engine::panels()
+{
+    std::vector<Panel> all;
+    const auto spots = m_displays.spots(monitorsOf(m_offers), false);
+    for (size_t i = 0; i < m_offers.size(); ++i) {
+        const Offer &offer = m_offers[i];
+        Panel panel;
+        panel.name = panelOf(offer.monitor.connector);
+        panel.monitor = offer.monitor;
+        panel.modes = offer.modes;
+        panel.state.brightness = m_displays.brightness(offer.monitor);
+        panel.soft = m_displays.softBrightness(offer.monitor);
+        int width = 0;
+        int height = 0;
+        uint32_t refresh = 0;
+        for (const auto &[id, head] : m_heads) {
+            if (head.panel == panel.name) {
+                panel.state.enabled = true;
+                panel.state.x = static_cast<int32_t>(head.screen.area.x);
+                panel.state.y = static_cast<int32_t>(head.screen.area.y);
+                panel.state.scale = head.screen.scale;
+                panel.state.priority = head.screen.rank;
+                width = head.output->width();
+                height = head.output->height();
+                refresh = head.output->refreshMillihertz();
+            }
+        }
+        if (panel.state.enabled) {
+            const auto at = std::ranges::find_if(offer.modes, [&](const Mode &mode) {
+                return mode.width == width && mode.height == height && mode.refresh == refresh;
+            });
+            panel.state.mode = static_cast<uint32_t>(at == offer.modes.end() ? 0 : at - offer.modes.begin());
+        } else {
+            const size_t mode = m_displays.mode(offer.monitor, offer.modes).value_or(0);
+            panel.state.mode = static_cast<uint32_t>(mode);
+            if (spots) {
+                panel.state.x = (*spots)[i].x;
+                panel.state.y = (*spots)[i].y;
+            }
+            if (mode < offer.modes.size()) {
+                panel.state.scale = m_displays.scale(offer.monitor, offer.modes[mode], m_backend.hasLid());
+            }
+        }
+        all.push_back(std::move(panel));
+    }
+    return all;
+}
+
+void Engine::showPanels()
+{
+    std::vector<Panel> all = panels();
+    for (const Panel &panel : all) {
+        m_lights[panel.name].set(panel.state.brightness, panel.soft);
+    }
+    m_server.panels().show(std::move(all));
+    changed();
+}
+
+void Engine::applyPanels(std::vector<PanelWish> wishes, std::function<void(bool)> done)
+{
+    std::vector<Panel> all = panels();
+    const std::vector<Panel> before = all;
+    bool good = !m_applying && !all.empty();
+    for (const PanelWish &wish : wishes) {
+        const auto at = std::ranges::find(all, wish.name, &Panel::name);
+        if (at == all.end() || wish.state.mode >= at->modes.size()) {
+            good = false;
+            break;
+        }
+        at->state = wish.state;
+        at->soft = wish.soft.value_or(at->soft);
+    }
+    if (!good || std::ranges::none_of(all, [](const Panel &panel) { return panel.state.enabled; })) {
+        done(false);
+        return;
+    }
+    std::vector<Panel *> order;
+    for (Panel &panel : all) {
+        order.push_back(&panel);
+    }
+    std::ranges::stable_sort(order, {}, [](const Panel *panel) { return std::pair(!panel->state.enabled, panel->state.priority); });
+    std::vector<Wish> wanted;
+    bool rebuild = false;
+    for (size_t i = 0; i < all.size(); ++i) {
+        const Panel &panel = all[i];
+        const PanelState &state = panel.state;
+        const auto rank = static_cast<int>(std::ranges::find(order, &panel) - order.begin());
+        const Mode &mode = panel.modes[state.mode];
+        Json size;
+        size["width"] = Json(static_cast<double>(mode.width));
+        size["height"] = Json(static_cast<double>(mode.height));
+        size["refreshRate"] = Json(static_cast<double>(mode.refresh));
+        wanted.push_back({panel.monitor,
+                          {state.x, state.y, rank, state.enabled},
+                          {{"mode", std::move(size)}, {"scale", Json(plain(state.scale))}, {"brightness", Json(plain(state.brightness))}, {"allowSdrSoftwareBrightness", Json(panel.soft)}}});
+        const PanelState &old = before[i].state;
+        rebuild = rebuild || old.enabled != state.enabled || (state.enabled && old.mode != state.mode);
+    }
+    std::string text = Displays::changed(m_displayText, wanted, false);
+    std::string old = std::exchange(m_displayText, {});
+    useDisplays(std::move(text));
+    if (!rebuild) {
+        if (m_options.keepDisplays) {
+            m_options.keepDisplays(m_displayText);
+        }
+        arrange();
+        done(true);
+        return;
+    }
+    m_applying = true;
+    m_backend.refresh([self = std::weak_ptr(m_self), old = std::move(old), all = std::move(all), done = std::move(done)](bool applied) {
+        const auto live = self.lock();
+        if (!live || !*live) {
+            return;
+        }
+        Engine &engine = **live;
+        engine.m_applying = false;
+        const std::vector<Panel> now = engine.panels();
+        const bool same = applied && std::ranges::equal(now, all, [](const Panel &one, const Panel &other) {
+            return one.name == other.name && one.state.enabled == other.state.enabled && (!one.state.enabled || one.state.mode == other.state.mode);
+        });
+        if (!same) {
+            engine.useDisplays(old);
+        } else if (engine.m_options.keepDisplays) {
+            engine.m_options.keepDisplays(engine.m_displayText);
+        }
+        engine.arrange();
+        done(same);
+    });
+}
+
+void Engine::dimPanel(uint32_t name, float factor)
+{
+    if (const auto at = m_lights.find(name); at != m_lights.end()) {
+        at->second.dim(factor);
+        changed();
+    }
+}
+
+void Engine::setBacklight(uint32_t name, Backlight backlight, std::optional<float> level)
+{
+    const Panel *panel = m_server.panels().find(name);
+    if (!panel) {
+        return;
+    }
+    m_lights[name].setBacklight(backlight);
+    for (auto &[id, head] : m_heads) {
+        if (head.panel == name) {
+            head.told.reset();
+        }
+    }
+    if (backlight != Backlight::None && level && panel->soft) {
+        PanelState state = panel->state;
+        state.brightness = *level;
+        applyPanels({{name, state, false}}, [](bool) { });
+    }
+    changed();
+}
+
+void Engine::setWarmth(int kelvin, Nanoseconds duration)
+{
+    m_warmth.set(static_cast<float>(kelvin), duration, nextFrame());
+    changed();
+}
+
+void Engine::light(Head &head, uint32_t framebuffer)
+{
+    Light &light = m_lights[head.panel];
+    const bool gliding = light.advance(head.screen.refresh);
+    Gains gains = warmGains(m_warmth.at(head.aimed));
+    for (float &gain : gains) {
+        gain *= light.gain();
+    }
+    if (gains != Gains{1, 1, 1}) {
+        m_renderer->tint(framebuffer, head.output->width(), head.output->height(), gains);
+    }
+    if (light.backlight() != Backlight::None && head.told != light.level()) {
+        head.told = light.level();
+        m_server.panels().light(head.panel, light.level());
+    }
+    head.dirty = head.dirty || gliding || m_warmth.moving(head.aimed);
 }
 
 Nanoseconds Engine::aim(const Head &head) const
@@ -266,6 +498,7 @@ void Engine::draw(uint32_t id)
     const Frame frame = m_desktop.scene().frame({head.screen.area, head.screen.scale}, head.aimed);
     head.dirty = frame.moving || cursorMoving;
     auto sampled = m_renderer->draw(frame, framebuffer, head.output->width(), head.output->height(), m_options.background);
+    light(head, framebuffer);
     auto fence = !sampled.empty() || head.output->needsFrameFence() ? m_backend.gpu().frameFence() : kdp::UniqueFd{};
     head.inFlight = head.output->present(fence.get());
     if (!sampled.empty() && !watchRead(id, fence, sampled)) {

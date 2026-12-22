@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <functional>
 #include <memory>
 
 namespace kengine
@@ -21,7 +22,7 @@ public:
     bool start();
     void stop(bool restore);
     Gpu &gpu();
-    void hotplug();
+    void hotplug(std::function<void(bool)> done = {});
     void pause();
     bool resume();
 

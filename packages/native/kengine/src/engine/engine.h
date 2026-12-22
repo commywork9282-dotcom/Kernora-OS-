@@ -19,7 +19,7 @@ namespace kengine
 class Loop;
 class Renderer;
 
-class Engine final : private BackendEvents
+class Engine final : private BackendEvents, private PanelKeeper
 {
 public:
     struct Options {
@@ -32,7 +32,8 @@ public:
         uint32_t cursorSize = 24;
         Snapping snapping{};
         Ornament ornament{};
-        Displays displays{};
+        std::string displays{};
+        std::function<void(const std::string &)> keepDisplays{};
     };
 
     Engine(Loop &loop, Backend &backend, Options options);
@@ -49,6 +50,8 @@ private:
     struct Head {
         Output *output = nullptr;
         Screen screen;
+        uint32_t panel = 0;
+        std::optional<float> told;
         bool dirty = false;
         bool planned = false;
         bool inFlight = false;
@@ -61,6 +64,7 @@ private:
 
     std::vector<std::optional<size_t>> chooseModes(std::span<const Offer> offers) override;
     void outputAdded(Output &output) override;
+    void outputReplaced(Output &output) override;
     void outputRemoved(Output &output) override;
     void framePresented(Output &output, Nanoseconds time) override;
     void activeChanged(bool active) override;
@@ -74,6 +78,16 @@ private:
     void touchUp(Nanoseconds time, int32_t finger) override;
     void touchCancelled() override;
 
+    void applyPanels(std::vector<PanelWish> wishes, std::function<void(bool)> done) override;
+    void dimPanel(uint32_t name, float factor) override;
+    void setBacklight(uint32_t name, Backlight backlight, std::optional<float> level) override;
+    void setWarmth(int kelvin, Nanoseconds duration) override;
+
+    void useDisplays(std::string text);
+    uint32_t panelOf(const std::string &connector);
+    std::vector<Panel> panels();
+    void showPanels();
+    void light(Head &head, uint32_t framebuffer);
     float scaleFor(const Output &output) const;
     void arrange();
     Nanoseconds aim(const Head &head) const;
@@ -95,7 +109,13 @@ private:
     std::unique_ptr<Keyboard> m_keyboard;
     std::unique_ptr<Renderer> m_renderer;
     std::map<uint32_t, Head> m_heads;
-    std::vector<Monitor> m_offered;
+    std::string m_displayText;
+    Displays m_displays;
+    std::vector<Offer> m_offers;
+    std::map<std::string, uint32_t> m_panelNames;
+    std::map<uint32_t, Light> m_lights;
+    Warmth m_warmth;
+    bool m_applying = false;
     std::map<uint32_t, std::unique_ptr<GpuRead>> m_reads;
     std::list<Exposure> m_exposures;
     uint64_t m_developTimer = 0;

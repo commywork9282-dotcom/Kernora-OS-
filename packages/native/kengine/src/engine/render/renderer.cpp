@@ -668,4 +668,23 @@ std::vector<std::shared_ptr<Buffer>> Renderer::draw(const Frame &frame, GLuint f
     planCollection();
     return sampled;
 }
+
+void Renderer::tint(GLuint framebuffer, int width, int height, const Gains &gains)
+{
+    Item all;
+    all.rect = {0, 0, static_cast<float>(width), static_cast<float>(height)};
+    ClipList clips;
+    clips.bounds = all.rect;
+    glBindVertexArray(m_vertices);
+    glActiveTexture(GL_TEXTURE0);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glViewport(0, 0, width, height);
+    glDisable(GL_SCISSOR_TEST);
+    glEnable(GL_BLEND);
+    glBlendColor(gains[0], gains[1], gains[2], 1);
+    glBlendFunc(GL_ZERO, GL_CONSTANT_COLOR);
+    fill(all, clips, {0, 0, 0, 1}, 0, nullptr);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glUseProgram(0);
+}
 }

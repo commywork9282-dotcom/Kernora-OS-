@@ -13,6 +13,72 @@ namespace kengine
 namespace
 {
 constexpr int deepest = 64;
+constexpr double wholeLimit = 9007199254740992.0;
+
+void writeText(std::string &out, std::string_view text)
+{
+    out += '"';
+    for (const char letter : text) {
+        switch (letter) {
+        case '"':
+            out += "\\\"";
+            break;
+        case '\\':
+            out += "\\\\";
+            break;
+        case '\b':
+            out += "\\b";
+            break;
+        case '\f':
+            out += "\\f";
+            break;
+        case '\n':
+            out += "\\n";
+            break;
+        case '\r':
+            out += "\\r";
+            break;
+        case '\t':
+            out += "\\t";
+            break;
+        default: {
+            const auto code = static_cast<unsigned char>(letter);
+            if (code < 0x20) {
+                constexpr char digits[] = "0123456789abcdef";
+                out += "\\u00";
+                out += digits[code >> 4];
+                out += digits[code & 0xF];
+            } else {
+                out += letter;
+            }
+            break;
+        }
+        }
+    }
+    out += '"';
+}
+
+void writeNumber(std::string &out, double value)
+{
+    if (!std::isfinite(value)) {
+        out += "null";
+        return;
+    }
+    if (value == 0) {
+        out += '0';
+        return;
+    }
+    if (value == std::trunc(value) && std::abs(value) < wholeLimit) {
+        const auto whole = static_cast<int64_t>(value);
+        char buffer[24];
+        const auto [end, error] = std::to_chars(buffer, buffer + sizeof(buffer), whole);
+        out.append(buffer, end);
+        return;
+    }
+    char buffer[64];
+    const auto [end, error] = std::to_chars(buffer, buffer + sizeof(buffer), value);
+    out.append(buffer, end);
+}
 
 class Reader
 {
@@ -218,11 +284,36 @@ const Json &Json::operator[](std::string_view name) const
     return nothing;
 }
 
+Json &Json::operator[](std::string_view name)
+{
+    if (!std::holds_alternative<Members>(m_value)) {
+        m_value = Members{};
+    }
+    Members &members = std::get<Members>(m_value);
+    const auto at = std::ranges::find(members, name, [](const auto &member) -> std::string_view {
+        return member.first;
+    });
+    return at == members.end() ? members.emplace_back(std::string(name), Json()).second : at->second;
+}
+
 const Json::List &Json::list() const
 {
     static const List nothing;
     const auto *found = std::get_if<List>(&m_value);
     return found ? *found : nothing;
+}
+
+Json::List &Json::items()
+{
+    if (!std::holds_alternative<List>(m_value)) {
+        m_value = List{};
+    }
+    return std::get<List>(m_value);
+}
+
+bool Json::isList() const
+{
+    return std::holds_alternative<List>(m_value);
 }
 
 std::optional<bool> Json::flag() const
@@ -247,5 +338,55 @@ std::string Json::text() const
 {
     const auto *found = std::get_if<std::string>(&m_value);
     return found ? *found : std::string();
+}
+
+std::string Json::dump() const
+{
+    std::string out;
+    write(out, 0);
+    out += '\n';
+    return out;
+}
+
+void Json::write(std::string &out, int level) const
+{
+    const auto line = [&out](int depth) {
+        out.append(static_cast<size_t>(depth) * 4, ' ');
+    };
+    if (const auto *members = std::get_if<Members>(&m_value)) {
+        std::vector<const std::pair<std::string, Json> *> ordered;
+        ordered.reserve(members->size());
+        for (const auto &member : *members) {
+            ordered.push_back(&member);
+        }
+        std::ranges::sort(ordered, {}, [](const auto *member) -> const std::string & { return member->first; });
+        out += "{\n";
+        for (size_t i = 0; i < ordered.size(); ++i) {
+            line(level + 1);
+            writeText(out, ordered[i]->first);
+            out += ": ";
+            ordered[i]->second.write(out, level + 1);
+            out += i + 1 < ordered.size() ? ",\n" : "\n";
+        }
+        line(level);
+        out += '}';
+    } else if (const auto *items = std::get_if<List>(&m_value)) {
+        out += "[\n";
+        for (size_t i = 0; i < items->size(); ++i) {
+            line(level + 1);
+            (*items)[i].write(out, level + 1);
+            out += i + 1 < items->size() ? ",\n" : "\n";
+        }
+        line(level);
+        out += ']';
+    } else if (const auto *flag = std::get_if<bool>(&m_value)) {
+        out += *flag ? "true" : "false";
+    } else if (const auto *number = std::get_if<double>(&m_value)) {
+        writeNumber(out, *number);
+    } else if (const auto *text = std::get_if<std::string>(&m_value)) {
+        writeText(out, *text);
+    } else {
+        out += "null";
+    }
 }
 }

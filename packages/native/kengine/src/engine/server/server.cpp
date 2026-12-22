@@ -135,7 +135,7 @@ bool Server::adopt(kdp::UniqueFd socket, uint32_t roles, uint32_t process)
     }
     const uint32_t number = ++m_lastClient;
     const DmaBufFeedback *dmabuf = m_dmabuf && m_dmabuf->table ? &*m_dmabuf : nullptr;
-    auto client = std::make_unique<Client>(number, std::move(socket), roles, process, m_loop, m_desktop, m_clipboard, m_seat, dmabuf,
+    auto client = std::make_unique<Client>(number, std::move(socket), roles, process, m_loop, m_desktop, m_clipboard, m_panels, m_seat, dmabuf,
                                            [this](kdp::UniqueFd given, uint32_t given_roles, uint32_t user) {
                                                return adopt(std::move(given), given_roles, user);
                                            });
@@ -173,6 +173,11 @@ void Server::planSweep()
 size_t Server::clients() const
 {
     return m_clients.size();
+}
+
+Panels &Server::panels()
+{
+    return m_panels;
 }
 
 void Server::showOutput(const Screen &screen)

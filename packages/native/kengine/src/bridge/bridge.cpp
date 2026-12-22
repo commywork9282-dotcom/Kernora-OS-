@@ -55,6 +55,7 @@ Bridge::~Bridge()
         wl_event_source_remove(m_source);
     }
     m_windows.reset();
+    m_panels.reset();
     m_dmabuf.reset();
     m_screens.clear();
     wl_list_remove(&m_watcher.listener.link);
@@ -95,6 +96,7 @@ bool Bridge::start(const std::string &display)
         announceFrames(m_wayland);
         LayerSurface::announce(m_wayland);
         Manner::announce(m_wayland);
+        m_panels = std::make_unique<Panels>(m_wayland, *m_engine);
         m_spaces = std::make_unique<Spaces>(m_wayland);
         m_windows = std::make_unique<Windows>(m_wayland, *m_engine, m_programs, *m_spaces);
     }

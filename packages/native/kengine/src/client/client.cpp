@@ -84,6 +84,7 @@ Display::EventListener empty_listener(ObjectType type)
     case ObjectType::capture: return static_cast<CaptureEvents *>(nullptr);
     case ObjectType::activation: return static_cast<ActivationEvents *>(nullptr);
     case ObjectType::drag: return static_cast<DragEvents *>(nullptr);
+    case ObjectType::screens: return static_cast<ScreensEvents *>(nullptr);
     }
     return static_cast<ConnectionEvents *>(nullptr);
 }

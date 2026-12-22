@@ -302,6 +302,7 @@ private:
     uint32_t serial();
     LayerId engineLayer();
     const Screen *screenAt(Point point) const;
+    const Screen *screenNear(Point point) const;
     const Screen *screenOf(const Window &window) const;
     Size contentOf(const Window &window) const;
     Size sizeOf(const Window &window) const;
@@ -328,6 +329,7 @@ private:
     Point cascaded(const Rect &wanted, const Rect &space) const;
     WindowInfo infoOf(const Window &window) const;
     void arrangeDocks();
+    void refit(Window &window, const std::map<uint32_t, Rect> &areas, const std::map<uint32_t, Rect> &rooms);
     void arrangeStack();
     void dismissX11Popups(WindowId under);
     Rect roomFor(const Window &parent) const;
@@ -378,6 +380,7 @@ private:
     std::vector<WindowId> m_order;
     std::vector<WindowId> m_used;
     std::map<uint32_t, Rect> m_rooms;
+    std::map<uint32_t, Rect> m_areas;
     std::map<uint32_t, Rect> m_publishedRooms;
     std::map<uint32_t, Point> m_splits;
     Snapping m_snapping;

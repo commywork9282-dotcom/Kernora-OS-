@@ -9,6 +9,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,8 @@ public:
         int height = 800;
         uint32_t refresh = 60000;
         Monitor monitor{};
+        std::vector<Mode> modes{};
+        bool refuses = false;
     };
     enum class Clock {
         Real,
@@ -33,6 +36,7 @@ public:
 
     bool start(Loop &loop, BackendEvents &events) override;
     Gpu &gpu() override;
+    void refresh(std::function<void(bool)> done) override;
     void stop() override;
 
     BackendEvents &input();
@@ -45,6 +49,8 @@ public:
 
 private:
     class Panel;
+
+    std::optional<Shape> chosen(const Shape &shape);
 
     Clock m_clock;
     Shape m_shape;

@@ -552,6 +552,44 @@ CASE("the cursor of a client is used only with the serial of its enter")
     CHECK(!items.empty() && items.back().buffer);
 }
 
+CASE("windows keep to their edge when the screen or the room around the panels changes")
+{
+    Room room;
+    Owner owner;
+    Owner shell;
+    const auto stand = [&](Rect place) {
+        const WindowId window = room.window(owner, room.layer(0, 0, place.width, place.height), ++room.layers);
+        const Rect from = *room.desktop.place(window);
+        room.point(from.x + from.width / 2, from.y + from.height / 2);
+        room.press();
+        CHECK(room.desktop.beginMove(window, owner.last("press").serial));
+        room.point(place.x + place.width / 2, place.y + place.height / 2);
+        room.release();
+        CHECK(room.at(window, place.x, place.y, place.width, place.height));
+        return window;
+    };
+    const WindowId free = stand({300, 200, 200, 100});
+    const WindowId low = stand({100, 500, 200, 300});
+    const WindowId corner = stand({800, 0, 200, 200});
+    const WindowId big = stand({0, 20, 1000, 780});
+    const LayerId bar = room.layer(0, 0, 1000, 56);
+    const WindowId panel = room.desktop.open(shell, 2, bar, WindowKind::Docked);
+    room.desktop.setDock(panel, {.edges = LeftEdge | RightEdge | BottomEdge, .size = {0, 56}, .reserve = 56});
+    room.obey(shell, panel);
+    CHECK(room.at(free, 300, 200, 200, 100));
+    CHECK(room.at(low, 100, 444, 200, 300));
+    CHECK(room.at(corner, 800, 0, 200, 200));
+    CHECK(owner.last("configure").size.height == 744);
+    CHECK(big);
+
+    room.point(500, 400);
+    room.desktop.addScreen({1, {100, 50, 800, 600}, 1, 60000});
+    CHECK(room.at(free, 400, 250, 200, 100));
+    CHECK(room.at(low, 200, 294, 200, 300));
+    CHECK(room.at(corner, 700, 50, 200, 200));
+    CHECK(room.desktop.pointer().x == 500 && room.desktop.pointer().y == 350);
+}
+
 CASE("windows of a lost screen move to the one that is left")
 {
     Room room;

@@ -38,6 +38,9 @@ constexpr uint32_t bridgeRole = 2;
 constexpr uint32_t captureRole = 4;
 constexpr uint32_t withCursor = 1;
 constexpr size_t mostShots = 64;
+constexpr size_t mostPanels = 64;
+constexpr uint32_t longestGlow = 3600000;
+constexpr uint32_t coolest = 25000;
 constexpr float farthest = 1 << 20;
 constexpr size_t mostChanges = 16384;
 constexpr size_t mostPanes = 1024;
@@ -1137,6 +1140,144 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     }
 };
 
+struct Client::ScreensObject final : Object, PanelWatcher, kdp::ScreensRequests {
+    static constexpr Kind own = Kind::Screens;
+
+    ScreensObject(Client &made, uint32_t number)
+        : Object(made, number, own)
+    {
+        client.m_panels.watch(*this);
+    }
+    ~ScreensObject() override
+    {
+        client.m_panels.unwatch(*this);
+        if (PanelKeeper *keeper = client.m_panels.keeper()) {
+            for (const uint32_t screen : lit) {
+                keeper->setBacklight(screen, Backlight::None, std::nullopt);
+            }
+        }
+    }
+    bool take(kdp::Reader &message) override
+    {
+        return kdp::dispatch(static_cast<kdp::ScreensRequests &>(*this), message);
+    }
+
+    void destroy() override
+    {
+        client.remove(id);
+    }
+    void set(uint32_t screen, uint32_t enabled, uint32_t mode, int32_t x, int32_t y, float scale, uint32_t priority, float brightness) override
+    {
+        constexpr auto widest = static_cast<int32_t>(farthest);
+        if (enabled > 1 || x < -widest || x > widest || y < -widest || y > widest || !between(scale, 0.5f, 5) || !between(brightness, 0, 1)) {
+            client.fail(id, BadValue, "bad screen settings");
+            return;
+        }
+        if (wishes.size() >= mostPanels) {
+            client.fail(id, TooMuch, "too many screens");
+            return;
+        }
+        wishes.push_back({screen, {enabled == 1, mode, x, y, scale, priority, brightness}});
+    }
+    void apply(uint32_t serial) override
+    {
+        auto answer = [owner = std::weak_ptr(client.m_self), number = id, serial](bool good) {
+            const auto self = owner.lock();
+            Client *live = self ? *self : nullptr;
+            if (live && live->find<ScreensObject>(number)) {
+                kdp::screens_event::applied(live->m_channel, number, serial, good ? 1 : 0);
+                live->send();
+            }
+        };
+        std::vector<PanelWish> all = std::exchange(wishes, {});
+        if (PanelKeeper *keeper = client.m_panels.keeper()) {
+            keeper->applyPanels(std::move(all), std::move(answer));
+        } else {
+            answer(false);
+        }
+    }
+    void dim(uint32_t screen, float factor) override
+    {
+        if (!between(factor, 0, 1)) {
+            client.fail(id, BadValue, "bad dimming");
+            return;
+        }
+        if (PanelKeeper *keeper = client.m_panels.keeper()) {
+            keeper->dimPanel(screen, factor);
+        }
+    }
+    void set_backlight(uint32_t screen, uint32_t on, float level) override
+    {
+        if (on > static_cast<uint32_t>(Backlight::Glides) || !between(level, -1, 1)) {
+            client.fail(id, BadValue, "bad backlight");
+            return;
+        }
+        if (!client.m_panels.find(screen)) {
+            return;
+        }
+        if (on) {
+            lit.insert(screen);
+        } else {
+            lit.erase(screen);
+        }
+        if (PanelKeeper *keeper = client.m_panels.keeper()) {
+            keeper->setBacklight(screen, static_cast<Backlight>(on), level < 0 ? std::nullopt : std::optional(level));
+        }
+    }
+    void set_warmth(uint32_t kelvin, uint32_t duration) override
+    {
+        if (kelvin < 1000 || kelvin > coolest || duration > longestGlow) {
+            client.fail(id, BadValue, "bad warmth");
+            return;
+        }
+        if (PanelKeeper *keeper = client.m_panels.keeper()) {
+            keeper->setWarmth(static_cast<int>(kelvin), Nanoseconds{duration} * 1000000);
+        }
+    }
+
+    void panelsChanged(const std::vector<Panel> &panels) override
+    {
+        for (const Panel &old : shown) {
+            if (std::ranges::find(panels, old.name, &Panel::name) == panels.end()) {
+                kdp::screens_event::gone(client.m_channel, id, old.name);
+            }
+        }
+        for (const Panel &panel : panels) {
+            const auto at = std::ranges::find(shown, panel.name, &Panel::name);
+            const Panel *old = at == shown.end() ? nullptr : &*at;
+            const Monitor &monitor = panel.monitor;
+            const bool fresh = !old || old->monitor != monitor || old->modes != panel.modes;
+            if (fresh) {
+                kdp::screens_event::screen(client.m_channel, id, panel.name, monitor.connector, monitor.maker, monitor.model, std::as_bytes(std::span(monitor.edid)),
+                                           static_cast<uint32_t>(std::max(monitor.millimetresWide, 0)), static_cast<uint32_t>(std::max(monitor.millimetresHigh, 0)),
+                                           monitor.internal);
+                for (size_t i = 0; i < panel.modes.size(); ++i) {
+                    const Mode &mode = panel.modes[i];
+                    kdp::screens_event::mode(client.m_channel, id, panel.name, static_cast<uint32_t>(i), static_cast<uint32_t>(mode.width),
+                                             static_cast<uint32_t>(mode.height), mode.refresh, mode.preferred);
+                }
+            }
+            if (fresh || old->state != panel.state || old->soft != panel.soft) {
+                const PanelState &state = panel.state;
+                kdp::screens_event::state(client.m_channel, id, panel.name, state.enabled, state.mode, state.x, state.y, state.scale, state.priority, state.brightness,
+                                          panel.soft);
+            }
+        }
+        kdp::screens_event::done(client.m_channel, id);
+        shown = panels;
+        client.send();
+    }
+    void panelLit(uint32_t name, float level) override
+    {
+        kdp::screens_event::light(client.m_channel, id, name, level);
+        client.send();
+    }
+
+    std::vector<Panel> shown;
+    std::vector<PanelWish> wishes;
+    std::set<uint32_t> lit;
+};
+
 struct Client::CaptureObject final : Object, ContentWatcher, kdp::CaptureRequests {
     static constexpr Kind own = Kind::Capture;
 
@@ -1375,7 +1516,7 @@ size_t Client::count(Kind kind) const
     return at == m_counts.end() ? 0 : at->second;
 }
 
-Client::Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, uint32_t process, Loop &loop, Desktop &desktop, Clipboard &clipboard,
+Client::Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, uint32_t process, Loop &loop, Desktop &desktop, Clipboard &clipboard, Panels &panels,
                const SeatInfo &seat, const DmaBufFeedback *dmabuf, std::function<bool(kdp::UniqueFd, uint32_t, uint32_t)> adopt)
     : m_number(number)
     , m_channel(std::move(socket))
@@ -1384,6 +1525,7 @@ Client::Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, uint32_t p
     , m_loop(loop)
     , m_desktop(desktop)
     , m_clipboard(clipboard)
+    , m_panels(panels)
     , m_adopt(std::move(adopt))
     , m_seatInfo(seat)
     , m_dmabuf(dmabuf)
@@ -1782,6 +1924,20 @@ void Client::get_capture(uint32_t id)
         return;
     }
     make<CaptureObject>(id);
+}
+
+void Client::get_screens(uint32_t id)
+{
+    if (!allowed(shellRole, id)) {
+        return;
+    }
+    if (count(Kind::Screens) > 0) {
+        fail(id, TooMuch, "one list of screens is enough");
+        return;
+    }
+    if (ScreensObject *screens = make<ScreensObject>(id)) {
+        screens->panelsChanged(m_panels.all());
+    }
 }
 
 bool Client::allowed(uint32_t role, uint32_t object)

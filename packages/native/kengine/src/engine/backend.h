@@ -7,6 +7,7 @@
 #include "motion.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <vector>
@@ -50,6 +51,7 @@ public:
     virtual ~BackendEvents() = default;
     virtual std::vector<std::optional<size_t>> chooseModes(std::span<const Offer> offers) = 0;
     virtual void outputAdded(Output &output) = 0;
+    virtual void outputReplaced(Output &output) = 0;
     virtual void outputRemoved(Output &output) = 0;
     virtual void framePresented(Output &output, Nanoseconds time) = 0;
     virtual void activeChanged(bool active) = 0;
@@ -75,6 +77,7 @@ public:
     {
         return false;
     }
+    virtual void refresh(std::function<void(bool)> done) = 0;
     virtual void stop() = 0;
 };
 }

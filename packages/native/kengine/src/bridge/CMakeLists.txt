@@ -34,6 +34,9 @@ list(APPEND protocols
   ${OWN_PROTOCOLS}/wlr-data-control-unstable-v1
   ${OWN_PROTOCOLS}/wlr-layer-shell-unstable-v1
   ${PLASMA_PROTOCOLS}/blur
+  ${PLASMA_PROTOCOLS}/kde-external-brightness-v1
+  ${PLASMA_PROTOCOLS}/kde-output-device-v2
+  ${PLASMA_PROTOCOLS}/kde-output-management-v2
   ${PLASMA_PROTOCOLS}/kde-output-order-v1
   ${PLASMA_PROTOCOLS}/org-kde-plasma-virtual-desktop
   ${PLASMA_PROTOCOLS}/plasma-shell
@@ -71,9 +74,14 @@ add_library(kdp_bridge STATIC
   image.cpp
   layer.cpp
   manner.cpp
+  output_brightness.cpp
+  output_device.cpp
+  output_management.cpp
   output_order.cpp
+  panels.cpp
   programs.cpp
   region.cpp
+  retired.cpp
   screens.cpp
   seat.cpp
   selection.cpp

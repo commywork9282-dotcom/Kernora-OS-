@@ -15,8 +15,6 @@ namespace bridge
 {
 namespace
 {
-constexpr int graceMilliseconds = 5000;
-
 const struct wl_output_interface outputCalls = {
     .release = letGo,
 };
@@ -75,8 +73,6 @@ Output::~Output()
 
 wl_global *Output::retire()
 {
-    wl_global_set_user_data(m_global, nullptr);
-    wl_global_remove(m_global);
     return std::exchange(m_global, nullptr);
 }
 
@@ -214,40 +210,6 @@ void Output::forget(wl_resource *resource)
     std::erase(m_logical, resource);
 }
 
-struct Screens::Retired {
-    explicit Retired(wl_global *removed)
-        : global(removed)
-    {
-        timer = wl_event_loop_add_timer(wl_display_get_event_loop(wl_global_get_display(global)), expired, this);
-        if (timer) {
-            wl_event_source_timer_update(timer, graceMilliseconds);
-        } else {
-            destroy();
-        }
-    }
-    ~Retired()
-    {
-        destroy();
-    }
-    void destroy()
-    {
-        if (timer) {
-            wl_event_source_remove(std::exchange(timer, nullptr));
-        }
-        if (global) {
-            wl_global_destroy(std::exchange(global, nullptr));
-        }
-    }
-    static int expired(void *data)
-    {
-        static_cast<Retired *>(data)->destroy();
-        return 0;
-    }
-
-    wl_global *global;
-    wl_event_source *timer;
-};
-
 Screens::Screens(wl_display *display)
     : m_display(display)
     , m_logical(wl_global_create(display, &zxdg_output_manager_v1_interface, 3, nullptr, [](wl_client *client, void *, uint32_t version, uint32_t id) {
@@ -289,8 +251,7 @@ void Screens::remove(uint32_t name)
     const bool wasMain = at == m_outputs.begin();
     const std::unique_ptr<Output> gone = std::move(*at);
     m_outputs.erase(at);
-    std::erase_if(m_retired, [](const auto &output) { return !output->global; });
-    m_retired.push_back(std::make_unique<Retired>(gone->retire()));
+    m_retired.add(gone->retire());
     if (!wasMain) {
         return;
     }

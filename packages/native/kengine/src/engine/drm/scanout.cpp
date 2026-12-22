@@ -337,6 +337,7 @@ Monitor monitorOf(int fd, const drmModeConnector &connector)
     const std::vector<uint8_t> bytes = blobOf(fd, connector, "EDID");
     if (!bytes.empty()) {
         monitor.hash = md5(bytes);
+        monitor.edid = bytes;
     }
     if (const std::optional<Edid> edid = Edid::read(bytes)) {
         std::ifstream vendors("/usr/share/hwdata/pnp.ids");
@@ -443,7 +444,8 @@ public:
     bool commitAtomic(const Layout &layout, const std::vector<Screen *> &screens);
     bool commitLegacy(const Layout &layout, const std::vector<Screen *> &screens);
     bool restore();
-    void hotplug();
+    void hotplug(std::function<void(bool)> done = {});
+    void answer(bool good);
     bool pending() const;
     void notifyPresented(Screen &screen);
     void pause();
@@ -469,6 +471,7 @@ public:
     Snapshot saved;
     std::map<uint32_t, LegacyState> legacy;
     std::vector<std::unique_ptr<Screen>> screens;
+    std::vector<std::function<void(bool)>> waiters;
 };
 
 bool Scanout::Card::Screen::allocate(std::vector<uint64_t> modifiers)
@@ -896,6 +899,19 @@ bool Scanout::Card::rebuild(bool force)
         }
     }
 
+    for (auto &screen : created) {
+        const auto old = std::ranges::find_if(screens, [&](const auto &entry) {
+            return entry->connector == screen->connector && entry->shown == screen->shown;
+        });
+        if (old != screens.end()) {
+            (*old)->removed = true;
+            notifyPresented(**old);
+            std::swap(*old, screen);
+            events.outputReplaced(**old);
+            screen.reset();
+        }
+    }
+    std::erase(created, nullptr);
     std::erase_if(screens, [&](const auto &screen) {
         if (std::find(next.begin(), next.end(), screen.get()) != next.end()) {
             return false;
@@ -992,12 +1008,25 @@ bool Scanout::Card::pending() const
     return std::any_of(screens.begin(), screens.end(), [](const auto &screen) { return screen->queued >= 0; });
 }
 
-void Scanout::Card::hotplug()
+void Scanout::Card::answer(bool good)
 {
+    for (const auto &done : std::exchange(waiters, {})) {
+        done(good);
+    }
+}
+
+void Scanout::Card::hotplug(std::function<void(bool)> done)
+{
+    if (done) {
+        waiters.push_back(std::move(done));
+    }
     dirty = true;
-    if (active && !pending()) {
+    if (!active) {
+        answer(false);
+    } else if (!pending()) {
         dirty = false;
-        if (!rebuild(false)) {
+        const bool good = rebuild(false);
+        if (!good) {
             std::fprintf(stderr, "KEngine DRM: could not apply the changed screen layout\n");
             if (!atomic) {
                 loop.stop(70);
@@ -1006,12 +1035,14 @@ void Scanout::Card::hotplug()
         for (auto &screen : screens) {
             notifyPresented(*screen);
         }
+        answer(good);
     }
 }
 
 void Scanout::Card::pause()
 {
     active = false;
+    answer(false);
     for (const auto &screen : screens) {
         screen->drawing = -1;
         loop.cancel(std::exchange(screen->failure, 0));
@@ -1113,7 +1144,7 @@ Scanout::~Scanout()
 bool Scanout::start() { return m_card->start(); }
 void Scanout::stop(bool restore) { m_card->stop(restore); }
 Gpu &Scanout::gpu() { return *m_card->gpu; }
-void Scanout::hotplug() { m_card->hotplug(); }
+void Scanout::hotplug(std::function<void(bool)> done) { m_card->hotplug(std::move(done)); }
 void Scanout::pause() { m_card->pause(); }
 bool Scanout::resume() { return m_card->resume(); }
 }

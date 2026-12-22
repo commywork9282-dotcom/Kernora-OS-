@@ -99,6 +99,42 @@ private:
     float m_nearest = std::numeric_limits<float>::max();
 };
 
+struct Span {
+    float low = 0;
+    float high = 0;
+};
+
+Span held(const Span &old, float shift, const Span &before, const Span &now, const Span &screen)
+{
+    Span span{old.low + shift, old.high + shift};
+    const bool inLow = old.low >= before.low;
+    const bool inHigh = old.high <= before.high;
+    const bool onLow = old.low == before.low && span.low != now.low;
+    const bool onHigh = old.high == before.high && span.high != now.high;
+    const bool both = onLow && onHigh;
+    const bool toLow = (inLow && span.low < now.low) || (onLow && !both);
+    const bool toHigh = (inHigh && span.high > now.high) || (onHigh && !both);
+    const float length = span.high - span.low;
+    if (toLow) {
+        span = {now.low, now.low + length};
+    }
+    if (toHigh) {
+        span = {now.high - length, now.high};
+    }
+    if (inLow && span.low < now.low) {
+        span.low = now.low;
+    }
+    const float kept = span.high - span.low;
+    if (span.low > screen.high) {
+        span.low = screen.high - (screen.high - screen.low) / 4;
+        span.high = span.low + kept;
+    } else if (span.high < screen.low) {
+        span.high = screen.low + (screen.high - screen.low) / 4;
+        span.low = span.high - kept;
+    }
+    return span;
+}
+
 struct Anchor {
     uint32_t edges = 0;
     Rect start;
@@ -267,8 +303,14 @@ Rect Desktop::room(uint32_t screen) const
 void Desktop::addScreen(const Screen &screen)
 {
     const bool first = m_screens.empty();
+    const auto old = m_screens.find(screen.name);
+    const std::optional<Rect> before = old == m_screens.end() ? std::nullopt : std::optional(old->second.area);
     m_screens.insert_or_assign(screen.name, screen);
     arrangeDocks();
+    if (before && before->contains(m_pointer) && *before != screen.area) {
+        movePointer(frameTime(), {screen.area.x + (m_pointer.x - before->x) * screen.area.width / before->width,
+                                  screen.area.y + (m_pointer.y - before->y) * screen.area.height / before->height});
+    }
     if (first) {
         m_pointer = {screen.area.x + screen.area.width / 2, screen.area.y + screen.area.height / 2};
         placeCursor();
@@ -279,7 +321,6 @@ void Desktop::addScreen(const Screen &screen)
 void Desktop::removeScreen(uint32_t name)
 {
     m_screens.erase(name);
-    m_rooms.erase(name);
     if (m_screens.empty()) {
         return;
     }
@@ -297,13 +338,6 @@ void Desktop::removeScreen(uint32_t name)
         }
     }
     arrangeDocks();
-    const Rect home = m_screens.begin()->second.area;
-    for (const auto &[id, window] : m_windows) {
-        if (window->shown && window->kind == WindowKind::Normal && !screenOf(*window)) {
-            move(*window, {home.x, home.y});
-            settle(*window);
-        }
-    }
     movePointer(frameTime(), m_pointer);
 }
 
@@ -320,6 +354,20 @@ const Screen *Desktop::screenAt(Point point) const
         }
     }
     return nullptr;
+}
+
+const Screen *Desktop::screenNear(Point point) const
+{
+    const Screen *best = nullptr;
+    float nearest = std::numeric_limits<float>::max();
+    for (const auto &[name, screen] : m_screens) {
+        const float away = std::hypot(point.x - std::clamp(point.x, screen.area.x, screen.area.right()), point.y - std::clamp(point.y, screen.area.y, screen.area.bottom()));
+        if (away < nearest) {
+            nearest = away;
+            best = &screen;
+        }
+    }
+    return best;
 }
 
 const Screen *Desktop::screenOf(const Window &window) const
@@ -776,14 +824,66 @@ void Desktop::arrangeDocks()
             }
         }
     }
-    if (rooms == m_rooms) {
+    std::map<uint32_t, Rect> areas;
+    for (const auto &[name, screen] : m_screens) {
+        areas.emplace(name, screen.area);
+    }
+    if (rooms == m_rooms && areas == m_areas) {
         return;
     }
-    m_rooms = std::move(rooms);
+    const std::map<uint32_t, Rect> oldRooms = std::exchange(m_rooms, std::move(rooms));
+    const std::map<uint32_t, Rect> oldAreas = std::exchange(m_areas, std::move(areas));
     for (const auto &[id, window] : m_windows) {
-        if (window->shown && window->states & (Maximised | anyTile) && !(window->states & FullScreen)) {
-            settle(*window);
+        if (window->shown && window->kind == WindowKind::Normal && !window->dock) {
+            refit(*window, oldAreas, oldRooms);
         }
+    }
+}
+
+void Desktop::refit(Window &window, const std::map<uint32_t, Rect> &areas, const std::map<uint32_t, Rect> &rooms)
+{
+    const Size size = sizeOf(window);
+    const Rect old{window.at.x, window.at.y, size.width, size.height};
+    const auto shared = [&old](const std::pair<const uint32_t, Rect> &entry) {
+        const Rect both = old.intersected(entry.second);
+        return both.width * both.height;
+    };
+    const auto home = std::ranges::max_element(areas, {}, shared);
+    if (home == areas.end() || m_screens.empty()) {
+        return;
+    }
+    const auto same = m_screens.find(home->first);
+    const Screen &screen = same != m_screens.end() ? same->second : *screenNear({old.x + old.width / 2, old.y + old.height / 2});
+    const Point shift{screen.area.x - home->second.x, screen.area.y - home->second.y};
+    const bool moved = shift.x != 0 || shift.y != 0;
+    if (window.states & (Maximised | anyTile | FullScreen)) {
+        window.normal.x += shift.x;
+        window.normal.y += shift.y;
+        if (moved) {
+            move(window, {old.x + shift.x, old.y + shift.y});
+        }
+        if (!(window.states & FullScreen) || home->second != screen.area) {
+            settle(window);
+        }
+        return;
+    }
+    if (window.level == DesktopLevel || (window.spot && window.hints & Bare) || (m_grab && m_grab->window == window.id)) {
+        if (moved) {
+            move(window, {old.x + shift.x, old.y + shift.y});
+        }
+        return;
+    }
+    const Rect before = rooms.contains(home->first) ? rooms.at(home->first) : home->second;
+    const Rect now = room(screen.name);
+    const Span across = held({old.x, old.right()}, shift.x, {before.x, before.right()}, {now.x, now.right()}, {screen.area.x, screen.area.right()});
+    const Span along = held({old.y, old.bottom()}, shift.y, {before.y, before.bottom()}, {now.y, now.bottom()}, {screen.area.y, screen.area.bottom()});
+    const Point to{across.low, along.low};
+    const Size fits{across.high - across.low, along.high - along.low};
+    if (fits.width != old.width || fits.height != old.height) {
+        configure(window, fits);
+        window.next = {window.sent, to};
+    } else if (to.x != old.x || to.y != old.y) {
+        move(window, to);
     }
 }
 

@@ -1,0 +1,164 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "lights.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace kengine
+{
+namespace
+{
+constexpr double gamma = 2.2;
+constexpr float darkestNits = 5;
+constexpr float brightestNits = 200;
+constexpr double changePerSecond = 3;
+constexpr double coldestExact = 5000;
+constexpr double least = 1000;
+
+double lobe(double wave, double height, double middle, double below, double above)
+{
+    const double away = (wave - middle) * (wave < middle ? below : above);
+    return height * std::exp(-0.5 * away * away);
+}
+
+std::array<double, 3> glow(double kelvin)
+{
+    constexpr double second = 1.4387769e-2;
+    double x = 0;
+    double y = 0;
+    double z = 0;
+    for (int wave = 380; wave <= 780; wave += 5) {
+        const double metres = wave * 1e-9;
+        const double power = 1 / (std::pow(wave / 560.0, 5) * std::expm1(second / (metres * kelvin)));
+        x += power * (lobe(wave, 0.362, 442.0, 0.0624, 0.0374) + lobe(wave, 1.056, 599.8, 0.0264, 0.0323) + lobe(wave, -0.065, 501.1, 0.0490, 0.0382));
+        y += power * (lobe(wave, 0.821, 568.8, 0.0213, 0.0247) + lobe(wave, 0.286, 530.9, 0.0613, 0.0322));
+        z += power * (lobe(wave, 1.217, 437.0, 0.0845, 0.0278) + lobe(wave, 0.681, 459.0, 0.0385, 0.0725));
+    }
+    std::array<double, 3> color{3.2406 * x - 1.5372 * y - 0.4986 * z, -0.9689 * x + 1.8758 * y + 0.0415 * z, 0.0557 * x - 0.2040 * y + 1.0570 * z};
+    const double most = std::ranges::max(color);
+    for (double &channel : color) {
+        channel = std::pow(std::max(channel, 0.0) / most, 1 / gamma);
+    }
+    return color;
+}
+
+std::array<double, 3> ember(double kelvin)
+{
+    constexpr double blueFrom = 1900;
+    constexpr double blueFull = 2000;
+    constexpr double blueTrue = 2900;
+    constexpr double greenTrue = 1800;
+    std::array<double, 3> color = glow(std::max(kelvin, blueFull));
+    const double lack = std::clamp((blueTrue - kelvin) / (blueTrue - blueFull), 0.0, 1.0);
+    const double blue = (color[2] - 0.0223 * lack * lack) * std::clamp((kelvin - blueFrom) / (blueFull - blueFrom), 0.0, 1.0);
+    if (kelvin < blueFull) {
+        color = glow(kelvin);
+    }
+    if (kelvin < greenTrue) {
+        const double over = (kelvin - least) / 1000;
+        color[1] += -0.0182 + over * (0.1645 + over * (-0.3132 + over * 0.1667));
+    }
+    color[2] = blue;
+    return color;
+}
+}
+
+Gains warmGains(float kelvin)
+{
+    if (kelvin >= neutralKelvin || !std::isfinite(kelvin)) {
+        return {1, 1, 1};
+    }
+    static const std::array<double, 3> neutral = glow(neutralKelvin);
+    const double warm = std::max<double>(kelvin, least);
+    const std::array<double, 3> color = ember(warm);
+    const double toNeutral = std::max(0.0, (warm - coldestExact) / (neutralKelvin - coldestExact));
+    Gains gains{};
+    for (size_t i = 0; i < gains.size(); ++i) {
+        gains[i] = static_cast<float>(std::clamp(color[i] + (1 - neutral[i]) * toNeutral, 0.0, 1.0));
+    }
+    return gains;
+}
+
+void Light::set(float brightness, bool soft)
+{
+    m_brightness = std::clamp(brightness, 0.0f, 1.0f);
+    m_soft = soft;
+}
+
+void Light::dim(float factor)
+{
+    m_dim = std::clamp(factor, 0.0f, 1.0f);
+}
+
+void Light::setBacklight(Backlight backlight)
+{
+    if (m_backlight != backlight) {
+        m_backlight = backlight;
+        m_level.reset();
+    }
+}
+
+float Light::wanted() const
+{
+    return m_brightness * m_dim;
+}
+
+bool Light::advance(uint32_t refresh)
+{
+    const float target = wanted();
+    if (!m_level || m_backlight == Backlight::Jumps) {
+        m_level = target;
+        return false;
+    }
+    const double most = changePerSecond * 1000 / std::max(refresh, 1000u);
+    const double now = std::pow(*m_level, 1 / gamma);
+    const double next = std::pow(target, 1 / gamma);
+    if (std::abs(next - now) <= most) {
+        m_level = target;
+        return false;
+    }
+    m_level = static_cast<float>(std::pow(now + std::copysign(most, next - now), gamma));
+    return true;
+}
+
+float Light::level() const
+{
+    return m_level.value_or(wanted());
+}
+
+float Light::gain() const
+{
+    if (m_backlight != Backlight::None || !m_soft) {
+        return 1;
+    }
+    return static_cast<float>(std::pow((darkestNits + (brightestNits - darkestNits) * level()) / brightestNits, 1 / gamma));
+}
+
+Backlight Light::backlight() const
+{
+    return m_backlight;
+}
+
+void Warmth::set(float kelvin, Nanoseconds duration, Nanoseconds now)
+{
+    m_from = at(now);
+    m_to = kelvin;
+    m_begin = now;
+    m_end = now + std::max<Nanoseconds>(duration, 0);
+}
+
+float Warmth::at(Nanoseconds time) const
+{
+    if (time >= m_end) {
+        return m_to;
+    }
+    const double done = static_cast<double>(std::max(time - m_begin, Nanoseconds{0})) / static_cast<double>(m_end - m_begin);
+    return m_from + (m_to - m_from) * static_cast<float>(done);
+}
+
+bool Warmth::moving(Nanoseconds time) const
+{
+    return time < m_end;
+}
+}

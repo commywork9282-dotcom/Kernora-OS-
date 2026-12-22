@@ -201,6 +201,7 @@ struct ConnectionRequestsLog : ConnectionRequests {
     void open_connection(UniqueFd, uint32_t, uint32_t) override { ++calls; }
     void get_desk(uint32_t) override { ++calls; }
     void get_capture(uint32_t) override { ++calls; }
+    void get_screens(uint32_t) override { ++calls; }
     void create_activation(uint32_t, uint32_t, uint32_t, std::string_view) override { ++calls; }
     void activate_layer(uint32_t, std::string_view) override { ++calls; }
     void get_drag(uint32_t) override { ++calls; }

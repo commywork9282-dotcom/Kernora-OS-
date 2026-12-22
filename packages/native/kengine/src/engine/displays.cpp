@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <utility>
 
 namespace kengine
 {
@@ -46,6 +47,18 @@ const Json &part(const Json &whole, std::string_view name)
     }
     return nothing;
 }
+
+Json::List &section(Json &whole, std::string_view name)
+{
+    for (Json &entry : whole.items()) {
+        if (std::as_const(entry)["name"].text() == name) {
+            return entry["data"].items();
+        }
+    }
+    Json &added = whole.items().emplace_back();
+    added["name"] = Json(std::string(name));
+    return added["data"].items();
+}
 }
 
 Displays Displays::parse(std::string_view text)
@@ -56,7 +69,7 @@ Displays Displays::parse(std::string_view text)
         return displays;
     }
     for (const Json &entry : part(*whole, "outputs").list()) {
-        Known known{entry["edidIdentifier"].text(), entry["edidHash"].text(), entry["mstPath"].text(), entry["connectorName"].text(), {}, {}};
+        Known known{entry["edidIdentifier"].text(), entry["edidHash"].text(), entry["mstPath"].text(), entry["connectorName"].text()};
         const Mode mode{entry["mode"]["width"].whole().value_or(0), entry["mode"]["height"].whole().value_or(0),
                         static_cast<uint32_t>(std::max(entry["mode"]["refreshRate"].whole().value_or(0), 0)), false};
         if (mode.width > 0 && mode.height > 0 && mode.refresh > 0) {
@@ -65,6 +78,8 @@ Displays Displays::parse(std::string_view text)
         if (const double scale = entry["scale"].number().value_or(0); scale >= 0.5 && scale <= 5) {
             known.scale = static_cast<float>(scale);
         }
+        known.brightness = static_cast<float>(std::clamp(entry["brightness"].number().value_or(1), 0.0, 1.0));
+        known.softBrightness = entry["allowSdrSoftwareBrightness"].flag().value_or(true);
         displays.m_known.push_back(std::move(known));
     }
     for (const Json &entry : part(*whole, "setups").list()) {
@@ -183,6 +198,85 @@ float Displays::scale(const Monitor &monitor, const Mode &mode, bool laptop) con
 {
     const auto known = find(monitor);
     return known && m_known[*known].scale ? *m_known[*known].scale : bestScale(monitor, mode, laptop);
+}
+
+float Displays::brightness(const Monitor &monitor) const
+{
+    const auto known = find(monitor);
+    return known ? m_known[*known].brightness : 1;
+}
+
+bool Displays::softBrightness(const Monitor &monitor) const
+{
+    const auto known = find(monitor);
+    return !known || m_known[*known].softBrightness;
+}
+
+std::string Displays::changed(std::string_view text, std::span<const Wish> wishes, bool closed)
+{
+    if (std::ranges::none_of(wishes, [](const Wish &wish) { return wish.spot.enabled; })) {
+        return std::string(text);
+    }
+    const Displays parsed = parse(text);
+    Json whole = Json::parse(text).value_or(Json());
+    section(whole, "outputs");
+    section(whole, "setups");
+    Json::List &outputs = section(whole, "outputs");
+    Json::List &setups = section(whole, "setups");
+    std::vector<size_t> places;
+    for (const Wish &wish : wishes) {
+        const std::optional<size_t> known = parsed.find(wish.monitor);
+        size_t place = known.value_or(outputs.size());
+        if (std::ranges::find(places, place) != places.end()) {
+            place = outputs.size();
+        }
+        if (place == outputs.size()) {
+            Json &added = outputs.emplace_back();
+            for (const auto &[name, value] : {std::pair("connectorName", &wish.monitor.connector), {"edidIdentifier", &wish.monitor.identifier},
+                                              {"edidHash", &wish.monitor.hash}, {"mstPath", &wish.monitor.path}}) {
+                if (!value->empty()) {
+                    added[name] = Json(*value);
+                }
+            }
+        }
+        for (const auto &[name, value] : wish.settings) {
+            outputs[place][name] = value;
+        }
+        places.push_back(place);
+    }
+    const auto same = [&](const Json &setup) {
+        std::vector<size_t> left = places;
+        for (const Json &output : setup["outputs"].list()) {
+            const auto at = std::ranges::find_if(left, [index = output["outputIndex"].whole()](size_t place) { return index && std::cmp_equal(*index, place); });
+            if (at == left.end()) {
+                return false;
+            }
+            left.erase(at);
+        }
+        return left.empty() && setup["lidClosed"].flag().value_or(false) == closed;
+    };
+    auto setup = std::ranges::find_if(setups, same);
+    if (setup == setups.end()) {
+        setups.emplace_back()["lidClosed"] = Json(closed);
+        setup = setups.end() - 1;
+    }
+    Json::List &members = (*setup)["outputs"].items();
+    for (size_t i = 0; i < wishes.size(); ++i) {
+        auto member = std::ranges::find_if(members, [place = places[i]](const Json &output) {
+            const std::optional<int> index = output["outputIndex"].whole();
+            return index && std::cmp_equal(*index, place);
+        });
+        if (member == members.end()) {
+            members.emplace_back()["outputIndex"] = Json(static_cast<double>(places[i]));
+            member = members.end() - 1;
+        }
+        const Spot &spot = wishes[i].spot;
+        (*member)["enabled"] = Json(spot.enabled);
+        (*member)["priority"] = Json(static_cast<double>(spot.priority));
+        (*member)["position"]["x"] = Json(static_cast<double>(spot.x));
+        (*member)["position"]["y"] = Json(static_cast<double>(spot.y));
+    }
+    return whole.dump();
 }
 
 std::optional<std::vector<Spot>> Displays::spots(std::span<const Monitor> monitors, bool closed) const

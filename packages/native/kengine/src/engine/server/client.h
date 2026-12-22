@@ -6,6 +6,7 @@
 #include "clipboard.h"
 #include "desktop.h"
 #include "kdp-protocol.h"
+#include "panels.h"
 
 #include <array>
 #include <deque>
@@ -39,7 +40,7 @@ struct SeatInfo {
 class Client final : private kdp::ConnectionRequests, public WindowOwner, private SelectionOwner
 {
 public:
-    Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, uint32_t process, Loop &loop, Desktop &desktop, Clipboard &clipboard, const SeatInfo &seat,
+    Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, uint32_t process, Loop &loop, Desktop &desktop, Clipboard &clipboard, Panels &panels, const SeatInfo &seat,
            const DmaBufFeedback *dmabuf, std::function<bool(kdp::UniqueFd, uint32_t, uint32_t)> adopt);
     ~Client() override;
     Client(const Client &) = delete;
@@ -90,6 +91,7 @@ private:
         Capture,
         Activation,
         Drag,
+        Screens,
     };
     struct Object;
     struct LayerObject;
@@ -102,6 +104,7 @@ private:
     struct CaptureObject;
     struct ActivationObject;
     struct DragObject;
+    struct ScreensObject;
     class Attached;
     struct Shown {
         uint32_t transaction;
@@ -121,6 +124,7 @@ private:
     void open_connection(kdp::UniqueFd socket, uint32_t roles, uint32_t process) override;
     void get_desk(uint32_t id) override;
     void get_capture(uint32_t id) override;
+    void get_screens(uint32_t id) override;
     void create_activation(uint32_t id, uint32_t serial, uint32_t origin, std::string_view app) override;
     void activate_layer(uint32_t layer, std::string_view token) override;
     void get_drag(uint32_t id) override;
@@ -161,6 +165,7 @@ private:
     Loop &m_loop;
     Desktop &m_desktop;
     Clipboard &m_clipboard;
+    Panels &m_panels;
     std::function<bool(kdp::UniqueFd, uint32_t, uint32_t)> m_adopt;
     std::function<void()> m_gone;
     int m_watched = -1;

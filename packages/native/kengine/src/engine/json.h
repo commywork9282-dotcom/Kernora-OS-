@@ -24,13 +24,20 @@ public:
     static std::optional<Json> parse(std::string_view text);
 
     const Json &operator[](std::string_view name) const;
+    Json &operator[](std::string_view name);
     const List &list() const;
+    List &items();
+    bool isList() const;
+    std::string dump() const;
+    bool operator==(const Json &) const = default;
     std::optional<bool> flag() const;
     std::optional<double> number() const;
     std::optional<int> whole() const;
     std::string text() const;
 
 private:
+    void write(std::string &out, int level) const;
+
     Value m_value = nullptr;
 };
 }

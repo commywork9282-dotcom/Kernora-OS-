@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <optional>
 #include <string>
@@ -31,6 +32,7 @@ namespace
 constexpr int badUse = 64;
 constexpr int cannotStart = 69;
 constexpr uint32_t sessionRoles = 1 | 2 | 4 | 8;
+const std::string displaysFile = "kwinoutputconfig.json";
 
 struct Arguments {
     std::optional<kengine::Headless::Shape> headless;
@@ -140,18 +142,38 @@ kengine::Snapping readSnapping(const kengine::Settings &settings)
             number("WindowSnapZone", usual.windowZone, 1000)};
 }
 
-kengine::Displays readDisplays()
+std::string readDisplays()
 {
-    const std::vector<std::string> places = kengine::Settings::places("kwinoutputconfig.json");
+    const std::vector<std::string> places = kengine::Settings::places(displaysFile);
     for (auto place = places.rbegin(); place != places.rend(); ++place) {
         if (std::ifstream file(*place); file) {
             constexpr std::streamsize most = 1 << 20;
             std::string text(most, '\0');
             file.read(text.data(), most);
-            return kengine::Displays::parse(std::string_view(text).substr(0, static_cast<size_t>(file.gcount())));
+            text.resize(static_cast<size_t>(file.gcount()));
+            return text;
         }
     }
     return {};
+}
+
+void keepDisplays(const std::string &text)
+{
+    const std::vector<std::string> places = kengine::Settings::places(displaysFile);
+    if (places.empty()) {
+        return;
+    }
+    const std::string &place = places.back();
+    std::error_code problem;
+    std::filesystem::create_directories(std::filesystem::path(place).parent_path(), problem);
+    const std::string fresh = place + ".new";
+    std::ofstream file(fresh, std::ios::binary | std::ios::trunc);
+    file << text;
+    file.close();
+    if (!file || std::rename(fresh.c_str(), place.c_str()) != 0) {
+        std::fprintf(stderr, "kengine: could not keep the screen settings in %s\n", place.c_str());
+        std::filesystem::remove(fresh, problem);
+    }
 }
 }
 
@@ -196,6 +218,7 @@ int main(int count, char **words)
     }
     options.layout = {from("XKB_DEFAULT_RULES"), from("XKB_DEFAULT_MODEL"), from("XKB_DEFAULT_LAYOUT"), from("XKB_DEFAULT_VARIANT"), from("XKB_DEFAULT_OPTIONS")};
     options.displays = readDisplays();
+    options.keepDisplays = keepDisplays;
     const auto windows = kengine::Settings::read(kengine::Settings::places("kwinrc"));
     options.snapping = readSnapping(windows);
     options.ornament = kengine::Ornament::read(windows);

@@ -5,6 +5,7 @@
 #include "connection.h"
 #include "dmabuf.h"
 #include "output_order.h"
+#include "panels.h"
 #include "programs.h"
 #include "screens.h"
 #include "spaces.h"
@@ -76,6 +77,7 @@ private:
     std::unique_ptr<Foreign> m_foreign;
     std::unique_ptr<Dmabuf> m_dmabuf;
     Programs m_programs;
+    std::unique_ptr<Panels> m_panels;
     std::unique_ptr<Spaces> m_spaces;
     std::unique_ptr<Windows> m_windows;
     std::unique_ptr<x11::Server> m_xwayland;

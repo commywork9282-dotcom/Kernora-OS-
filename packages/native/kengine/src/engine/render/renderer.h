@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "../lights.h"
 #include "../scene.h"
 #include "dmabuf.h"
 
@@ -66,6 +67,7 @@ public:
     size_t freeTextureCount() const;
     size_t freeTextureBytes() const;
     std::vector<std::shared_ptr<Buffer>> draw(const Frame &frame, GLuint framebuffer, int width, int height, const Color &background);
+    void tint(GLuint framebuffer, int width, int height, const Gains &gains);
 
 private:
     static constexpr int maxClips = 4;

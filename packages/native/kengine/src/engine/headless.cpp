@@ -21,9 +21,6 @@ public:
         , m_front(shape.width, shape.height, GL_RGBA8)
         , m_back(shape.width, shape.height, GL_RGBA8)
     {
-        if (m_monitor.connector.empty()) {
-            m_monitor.connector = "HEADLESS-" + std::to_string(m_id);
-        }
     }
     ~Panel() override
     {
@@ -39,6 +36,10 @@ public:
     const Monitor &monitor() const override
     {
         return m_monitor;
+    }
+    const Shape &shape() const
+    {
+        return m_shape;
     }
     int width() const override
     {
@@ -147,16 +148,55 @@ void Headless::show(Nanoseconds time)
     }
 }
 
+std::optional<Headless::Shape> Headless::chosen(const Shape &shape)
+{
+    Offer offer{shape.monitor, shape.modes};
+    if (offer.modes.empty()) {
+        offer.modes.push_back({shape.width, shape.height, shape.refresh, true});
+    }
+    const std::optional<size_t> mode = m_events->chooseModes({&offer, 1}).front();
+    if (!mode) {
+        return {};
+    }
+    Shape made = shape;
+    made.width = offer.modes[*mode].width;
+    made.height = offer.modes[*mode].height;
+    made.refresh = offer.modes[*mode].refresh;
+    return made;
+}
+
 void Headless::plug(const Shape &shape)
 {
     unplug();
-    m_panel = std::make_unique<Panel>(*this, ++m_lastPanel, shape);
-    const Offer offer{m_panel->monitor(), {{shape.width, shape.height, shape.refresh, true}}};
-    if (!m_events->chooseModes({&offer, 1}).front()) {
-        m_panel.reset();
-        return;
+    Shape named = shape;
+    const uint32_t id = ++m_lastPanel;
+    if (named.monitor.connector.empty()) {
+        named.monitor.connector = "HEADLESS-" + std::to_string(id);
     }
-    m_events->outputAdded(*m_panel);
+    if (const auto made = chosen(named)) {
+        m_panel = std::make_unique<Panel>(*this, id, *made);
+        m_events->outputAdded(*m_panel);
+    }
+}
+
+void Headless::refresh(std::function<void(bool)> done)
+{
+    m_loop->later([this, done = std::move(done)] {
+        if (!m_panel) {
+            done(false);
+            return;
+        }
+        const auto made = chosen(m_panel->shape());
+        if (!made || made->refuses) {
+            done(false);
+            return;
+        }
+        if (made->width != m_panel->width() || made->height != m_panel->height() || made->refresh != m_panel->refreshMillihertz()) {
+            m_panel = std::make_unique<Panel>(*this, m_panel->id(), *made);
+            m_events->outputReplaced(*m_panel);
+        }
+        done(true);
+    });
 }
 
 void Headless::unplug()

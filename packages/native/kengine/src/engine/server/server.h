@@ -4,6 +4,7 @@
 
 #include "client.h"
 #include "dmabuf_image.h"
+#include "panels.h"
 
 #include <map>
 #include <memory>
@@ -27,6 +28,7 @@ public:
     bool adopt(kdp::UniqueFd socket, uint32_t roles, uint32_t process = 0);
     size_t clients() const;
 
+    Panels &panels();
     void showOutput(const Screen &screen);
     void hideOutput(uint32_t name, Nanoseconds time);
     void frameDrawn(uint32_t output);
@@ -42,6 +44,7 @@ private:
     Loop &m_loop;
     Desktop &m_desktop;
     Clipboard m_clipboard;
+    Panels m_panels;
     const SeatInfo &m_seat;
     kdp::UniqueFd m_lock;
     kdp::UniqueFd m_socket;

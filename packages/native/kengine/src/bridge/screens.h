@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "retired.h"
+
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -75,13 +77,12 @@ public:
     void sendEnter(wl_resource *surface) const;
 
 private:
-    struct Retired;
     void sendLeave(const Output &output) const;
 
     wl_display *m_display;
     wl_global *m_logical;
     std::map<uint32_t, Monitor> m_monitors;
     std::vector<std::unique_ptr<Output>> m_outputs;
-    std::vector<std::unique_ptr<Retired>> m_retired;
+    Retired m_retired;
 };
 }

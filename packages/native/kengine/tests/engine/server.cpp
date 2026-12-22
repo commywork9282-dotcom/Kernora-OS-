@@ -47,17 +47,18 @@ struct Directory {
 };
 
 struct World {
-    explicit World(const Headless::Shape &shape = {400, 300, 60000}, std::optional<float> scale = 1.0f, const Displays &displays = {})
+    explicit World(const Headless::Shape &shape = {400, 300, 60000}, std::optional<float> scale = 1.0f, std::string displays = {})
         : screen(shape, Headless::Clock::Stepped)
-        , engine(loop, screen, options(scale, displays))
+        , engine(loop, screen, options(scale, std::move(displays)))
     {
         CHECK(engine.start());
         rest();
     }
-    Engine::Options options(std::optional<float> scale, const Displays &displays)
+    Engine::Options options(std::optional<float> scale, std::string displays)
     {
         Engine::Options made{directory.path, {"evdev", "pc105", "us", "", ""}, scale, {0, 0, 0, 1}, [this] { return now; }};
-        made.displays = displays;
+        made.displays = std::move(displays);
+        made.keepDisplays = [this](const std::string &text) { kept = text; };
         return made;
     }
     void settle()
@@ -81,6 +82,7 @@ struct World {
     }
 
     Nanoseconds now = 5000000000;
+    std::string kept;
     Directory directory;
     Loop loop;
     Headless screen;
@@ -108,13 +110,14 @@ struct TestImporter final : DmaBufImporter {
     const std::array<DmaFormat, 3> pairs{{{xrgb, 0, linear}, {xrgb, 0, tiled}, {argb, 0, linear}}};
 };
 
-struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEvents, kdp::WindowEvents, kdp::SeatEvents, kdp::SourceEvents {
+struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEvents, kdp::WindowEvents, kdp::SeatEvents, kdp::SourceEvents, kdp::ScreensEvents {
     enum class Kind {
         Buffer,
         Transaction,
         Window,
         Seat,
         Source,
+        Screens,
     };
 
     Peer(World &where, kdp::UniqueFd socket)
@@ -164,6 +167,9 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
                     break;
                 case Kind::Source:
                     good = kdp::dispatch(static_cast<kdp::SourceEvents &>(*this), *message);
+                    break;
+                case Kind::Screens:
+                    good = kdp::dispatch(static_cast<kdp::ScreensEvents &>(*this), *message);
                     break;
                 }
             }
@@ -250,6 +256,13 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
         }
         return id;
     }
+    uint32_t screens()
+    {
+        const uint32_t id = ++ids;
+        kinds.emplace(id, Kind::Screens);
+        kdp::connection::get_screens(channel, home, id);
+        return id;
+    }
     void colored(uint32_t change, uint32_t layer_id, float width, float height, Color color)
     {
         kdp::transaction::set_size(channel, change, layer_id, width, height);
@@ -318,6 +331,38 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "placed", .x = x, .y = y});
     }
+    void screen(uint32_t name, std::string_view connector, std::string_view, std::string_view, std::span<const std::byte> edid, uint32_t, uint32_t, uint32_t) override
+    {
+        note({.what = "screen", .a = name, .b = static_cast<uint32_t>(edid.size())});
+        connectors[name] = connector;
+    }
+    void mode(uint32_t, uint32_t mode, uint32_t width, uint32_t height, uint32_t refresh, uint32_t) override
+    {
+        note({.what = "mode", .a = mode, .x = static_cast<float>(width), .y = static_cast<float>(height), .time = refresh});
+    }
+    void state(uint32_t name, uint32_t enabled, uint32_t mode, int32_t x, int32_t y, float scale, uint32_t, float brightness, uint32_t soft) override
+    {
+        note({.what = "state", .a = name, .b = mode, .x = scale, .y = brightness, .time = enabled * 2 + soft});
+        spot = {static_cast<float>(x), static_cast<float>(y)};
+    }
+    void gone(uint32_t name) override
+    {
+        note({.what = "gone", .a = name});
+    }
+    void done() override
+    {
+        note({.what = "all"});
+    }
+    void light(uint32_t name, float level) override
+    {
+        note({.what = "light", .a = name, .x = level});
+    }
+    void applied(uint32_t serial, uint32_t good) override
+    {
+        note({.what = "applied", .a = serial, .b = good});
+    }
+    std::map<uint32_t, std::string> connectors;
+    Point spot;
     void selection(uint32_t kind, uint32_t number, std::string_view types) override
     {
         note({.what = "selection", .a = kind, .b = number});
@@ -466,10 +511,10 @@ bool is(World &world, int x, int y, std::array<int, 3> wanted, int allowed = 1)
 CASE("a monitor is called by its connector, and its scale follows its size and the stored settings")
 {
     const Monitor monitor{"DP-3", "Red Hat, Inc.", "Panel 7", "RHT 1 2 3 4 5", "aa", "", 600, 340, false};
-    Displays displays = Displays::parse(R"([{"name":"outputs","data":[{"connectorName":"DP-3","edidIdentifier":"RHT 1 2 3 4 5","edidHash":"aa","scale":1.25}]},
-        {"name":"setups","data":[{"lidClosed":false,"outputs":[{"enabled":true,"outputIndex":0,"position":{"x":50,"y":20},"priority":0}]}]}])");
+    const std::string displays = R"([{"name":"outputs","data":[{"connectorName":"DP-3","edidIdentifier":"RHT 1 2 3 4 5","edidHash":"aa","scale":1.25}]},
+        {"name":"setups","data":[{"lidClosed":false,"outputs":[{"enabled":true,"outputIndex":0,"position":{"x":50,"y":20},"priority":0}]}]}])";
     for (const bool known : {false, true}) {
-        World world({3000, 1700, 60000, monitor}, std::nullopt, known ? displays : Displays{});
+        World world({3000, 1700, 60000, monitor}, std::nullopt, known ? displays : std::string{});
         Peer peer(world);
         CHECK(peer.last("output").x == (known ? 2400 : 2308));
         const uint32_t name = peer.last("output").a;
@@ -1147,6 +1192,228 @@ CASE("a console switch stops drawing and everything is drawn after it")
     CHECK(world.step());
     shown.peer.talk();
     CHECK(shown.peer.last("presented").a == 8);
+}
+
+struct Trusted {
+    explicit Trusted(World &world, uint32_t roles = 1 | 4)
+        : peer(world, socket(world, roles))
+    {
+        kdp::connection::hello(peer.channel, home, kdp::kdp_version, "trusted");
+        peer.talk();
+    }
+    static kdp::UniqueFd socket(World &world, uint32_t roles)
+    {
+        int pair[2];
+        CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, pair) == 0);
+        CHECK(world.engine.server().adopt(kdp::UniqueFd(pair[0]), roles));
+        return kdp::UniqueFd(pair[1]);
+    }
+    Peer peer;
+};
+
+const Headless::Shape severalModes{400, 300, 60000, {"DP-3", "Maker", "Model", "MAK 1 2 3 4 5", "aa", "", 600, 340, false, {1, 2, 3}},
+                                   {{400, 300, 60000, true}, {200, 150, 60000, false}, {400, 300, 30000, false}}};
+
+CASE("the screens are told, and a mode changes in place")
+{
+    World world(severalModes, std::nullopt);
+    Trusted trusted(world);
+    Peer &peer = trusted.peer;
+    const uint32_t output = peer.last("output").a;
+    const uint32_t screens = peer.screens();
+    peer.talk();
+    CHECK(peer.count("screen") == 1 && peer.last("screen").b == 3);
+    CHECK(peer.connectors[peer.last("screen").a] == "DP-3");
+    CHECK(peer.count("mode") == 3 && peer.last("mode").time == 30000);
+    CHECK(peer.last("state").b == 0 && peer.last("state").x == 1 && peer.last("state").y == 1 && peer.last("state").time == 3);
+    CHECK(peer.heard.back().what == "all");
+
+    const uint32_t name = peer.last("screen").a;
+    kdp::screens::set(peer.channel, screens, name, 1, 1, 30, 20, 1.25f, 0, 1);
+    kdp::screens::apply(peer.channel, screens, 7);
+    peer.talk();
+    CHECK(peer.last("applied").a == 7 && peer.last("applied").b == 1);
+    CHECK(peer.last("state").b == 1 && peer.last("state").x == 1.25f);
+    CHECK(peer.spot.x == 30 && peer.spot.y == 20);
+    CHECK(peer.count("screen") == 1);
+    CHECK(peer.count("output gone") == 0);
+    CHECK(peer.last("output").a == output && peer.last("output").x == 160 && peer.last("output").y == 120);
+    CHECK(world.engine.desktop().screens().size() == 1);
+    world.engine.desktop().changed();
+    CHECK(world.step());
+    CHECK(world.step() || !world.screen.waiting());
+
+    const Displays kept = Displays::parse(world.kept);
+    CHECK(kept.mode(severalModes.monitor, severalModes.modes) == 1u);
+    CHECK(kept.scale(severalModes.monitor, severalModes.modes[1], false) == 1.25f);
+    World again(severalModes, std::nullopt, world.kept);
+    Trusted next(again);
+    next.peer.screens();
+    next.peer.talk();
+    CHECK(next.peer.last("state").b == 1 && next.peer.last("state").x == 1.25f && next.peer.spot.x == 30);
+}
+
+CASE("settings that cannot be used leave everything as it was")
+{
+    Headless::Shape stubborn = severalModes;
+    stubborn.refuses = true;
+    World world(stubborn, std::nullopt);
+    Trusted trusted(world);
+    Peer &peer = trusted.peer;
+    const uint32_t screens = peer.screens();
+    peer.talk();
+    const uint32_t name = peer.last("screen").a;
+    const auto refused = [&](uint32_t serial) {
+        kdp::screens::apply(peer.channel, screens, serial);
+        peer.talk();
+        CHECK(peer.last("applied").a == serial && peer.last("applied").b == 0);
+        CHECK(peer.count("state") == 1);
+        CHECK(world.kept.empty());
+    };
+    kdp::screens::set(peer.channel, screens, name, 1, 1, 0, 0, 1, 0, 1);
+    refused(1);
+    kdp::screens::set(peer.channel, screens, name, 0, 0, 0, 0, 1, 0, 1);
+    refused(2);
+    kdp::screens::set(peer.channel, screens, name, 1, 3, 0, 0, 1, 0, 1);
+    refused(3);
+    kdp::screens::set(peer.channel, screens, name + 1, 1, 0, 0, 0, 1, 0, 1);
+    refused(4);
+    kdp::screens::set(peer.channel, screens, name, 1, 0, 0, 0, 2, 0, 1);
+    kdp::screens::apply(peer.channel, screens, 5);
+    peer.talk();
+    CHECK(peer.last("applied").b == 1 && peer.last("state").x == 2);
+}
+
+CASE("brightness and night light change the screen and not the pictures taken of it")
+{
+    World world(severalModes, 1.0f);
+    Shown white(world, 200, 100, {1, 1, 1, 1});
+    Trusted trusted(world);
+    Peer &peer = trusted.peer;
+    const uint32_t screens = peer.screens();
+    peer.talk();
+    const uint32_t name = peer.last("screen").a;
+    const std::array<uint8_t, 4> plain = world.screen.pixel(150, 120);
+    CHECK(plain[0] == 255 && plain[1] == 255 && plain[2] == 255);
+    kdp::screens::set(peer.channel, screens, name, 1, 0, 0, 0, 1, 0, 0);
+    kdp::screens::apply(peer.channel, screens, 1);
+    peer.talk();
+    CHECK(peer.last("applied").b == 1 && peer.last("state").y == 0);
+    CHECK(Displays::parse(world.kept).brightness(severalModes.monitor) == 0);
+    int frames = 0;
+    while (world.step()) {
+        ++frames;
+        CHECK(frames < 40);
+    }
+    CHECK(frames >= 19 && frames <= 22);
+    const int darkest = static_cast<int>(std::lround(255 * std::pow(5.0 / 200, 1 / 2.2)));
+    CHECK(is(world, 150, 120, {darkest, darkest, darkest}));
+
+    const size_t bytes = 8 * 8 * 4;
+    kdp::UniqueFd memory(memfd_create("shot", MFD_CLOEXEC | MFD_ALLOW_SEALING));
+    CHECK(ftruncate(memory.get(), static_cast<off_t>(bytes)) == 0);
+    fcntl(memory.get(), F_ADD_SEALS, F_SEAL_SHRINK);
+    kdp::connection::get_capture(peer.channel, home, 900);
+    kdp::capture::area(peer.channel, 900, 1, kdp::UniqueFd(fcntl(memory.get(), F_DUPFD_CLOEXEC, 0)), 8, 8, 32, 146, 116, 1, 0);
+    peer.channel.flush();
+    std::array<uint8_t, 4> taken{};
+    for (int i = 0; i < 200 && taken[3] == 0; ++i) {
+        world.loop.turn(5);
+        CHECK(pread(memory.get(), taken.data(), 4, 4 * (8 * 4 + 4)) == 4);
+    }
+    CHECK(taken[0] == 255 && taken[1] == 255 && taken[2] == 255);
+}
+
+CASE("night light tints evenly over its time")
+{
+    World world(severalModes, 1.0f);
+    Trusted trusted(world);
+    Peer &peer = trusted.peer;
+    const uint32_t screens = peer.screens();
+    Shown white(world, 200, 100, {1, 1, 1, 1});
+    world.rest();
+    CHECK(is(world, 150, 120, {255, 255, 255}));
+    kdp::screens::set_warmth(peer.channel, screens, 4500, 200);
+    peer.talk();
+    int frames = 0;
+    while (world.step()) {
+        ++frames;
+        CHECK(frames < 40);
+    }
+    CHECK(frames >= 11 && frames <= 15);
+    CHECK(is(world, 150, 120, {255, 221, 188}));
+    kdp::screens::set_warmth(peer.channel, screens, 6500, 0);
+    peer.talk();
+    world.rest();
+    CHECK(is(world, 150, 120, {255, 255, 255}, 0));
+}
+
+CASE("a backlight takes over the brightness")
+{
+    World world(severalModes, 1.0f);
+    Trusted trusted(world);
+    Peer &peer = trusted.peer;
+    const uint32_t screens = peer.screens();
+    peer.talk();
+    const uint32_t name = peer.last("screen").a;
+    kdp::screens::set_backlight(peer.channel, screens, name, 1, 0.4f);
+    peer.talk();
+    world.rest();
+    peer.talk();
+    CHECK(std::abs(peer.last("state").y - 0.4f) < 1e-3f);
+    CHECK(peer.last("state").time == 2);
+    CHECK(std::abs(peer.last("light").x - 0.4f) < 1e-3f);
+    kdp::screens::dim(peer.channel, screens, name, 0.5f);
+    peer.talk();
+    world.rest();
+    peer.talk();
+    CHECK(std::abs(peer.last("light").x - 0.2f) < 1e-3f);
+    CHECK(std::abs(peer.last("state").y - 0.4f) < 1e-3f);
+    kdp::screens::set_backlight(peer.channel, screens, name, 2, 0.9f);
+    peer.talk();
+    CHECK(std::abs(peer.last("state").y - 0.4f) < 1e-3f);
+}
+
+CASE("wrong requests about the screens end the connection")
+{
+    World world(severalModes, 1.0f);
+    struct Mistake {
+        const char *name;
+        uint32_t code;
+        std::function<void(Peer &, uint32_t)> make;
+    };
+    const float bad = 1e30f;
+    const std::vector<Mistake> mistakes = {
+        {"a huge scale", 5, [&](Peer &p, uint32_t id) { kdp::screens::set(p.channel, id, 1, 1, 0, 0, 0, bad, 0, 1); }},
+        {"too small", 5, [](Peer &p, uint32_t id) { kdp::screens::set(p.channel, id, 1, 1, 0, 0, 0, 0.1f, 0, 1); }},
+        {"far away", 5, [](Peer &p, uint32_t id) { kdp::screens::set(p.channel, id, 1, 1, 0, 0x7fffffff, 0, 1, 0, 1); }},
+        {"too bright", 5, [](Peer &p, uint32_t id) { kdp::screens::set(p.channel, id, 1, 1, 0, 0, 0, 1, 0, 1.5f); }},
+        {"neither on nor off", 5, [](Peer &p, uint32_t id) { kdp::screens::set(p.channel, id, 1, 2, 0, 0, 0, 1, 0, 1); }},
+        {"too many", 7, [](Peer &p, uint32_t id) {
+             for (int i = 0; i < 65; ++i) {
+                 kdp::screens::set(p.channel, id, 1, 1, 0, 0, 0, 1, 0, 1);
+             }
+         }},
+        {"dark light", 5, [](Peer &p, uint32_t id) { kdp::screens::dim(p.channel, id, 1, -1); }},
+        {"an unknown backlight", 5, [](Peer &p, uint32_t id) { kdp::screens::set_backlight(p.channel, id, 1, 3, 0); }},
+        {"a cold night", 5, [](Peer &p, uint32_t id) { kdp::screens::set_warmth(p.channel, id, 999, 0); }},
+        {"a long night", 5, [](Peer &p, uint32_t id) { kdp::screens::set_warmth(p.channel, id, 4500, 3600001); }},
+        {"two lists", 7, [](Peer &p, uint32_t) { p.screens(); }},
+    };
+    for (const Mistake &mistake : mistakes) {
+        Trusted trusted(world);
+        mistake.make(trusted.peer, trusted.peer.screens());
+        for (int i = 0; i < 10 && trusted.peer.open; ++i) {
+            trusted.peer.talk();
+        }
+        if (trusted.peer.last("error").a != mistake.code || trusted.peer.open) {
+            check::fail(__FILE__, __LINE__, std::string(mistake.name) + ": error " + std::to_string(trusted.peer.last("error").a));
+        }
+    }
+    Trusted stranger(world, 2 | 4 | 8);
+    stranger.peer.screens();
+    stranger.peer.talk();
+    CHECK(stranger.peer.last("error").a == 6);
 }
 
 CASE("random requests never bring the engine down")

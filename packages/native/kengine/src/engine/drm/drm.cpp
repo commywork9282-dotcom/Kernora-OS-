@@ -62,6 +62,7 @@ public:
     bool start(Loop &loop, BackendEvents &events) override;
     Gpu &gpu() override { return m_scanout->gpu(); }
     bool hasLid() const override { return m_input && m_input->hasLid(); }
+    void refresh(std::function<void(bool)> done) override;
     void stop() override { close(); }
 
 private:
@@ -232,6 +233,15 @@ void DrmBackend::hotplug()
     if (probe && !m_failed) {
         m_scanout->hotplug();
     }
+}
+
+void DrmBackend::refresh(std::function<void(bool)> done)
+{
+    if (m_failed || !m_active) {
+        done(false);
+        return;
+    }
+    m_scanout->hotplug(std::move(done));
 }
 
 void DrmBackend::deactivate()

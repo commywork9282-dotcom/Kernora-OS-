@@ -12,11 +12,15 @@
 
 namespace kengine
 {
+class Json;
+
 struct Mode {
     int width = 0;
     int height = 0;
     uint32_t refresh = 60000;
     bool preferred = false;
+
+    bool operator==(const Mode &) const = default;
 };
 
 struct Monitor {
@@ -29,6 +33,9 @@ struct Monitor {
     int millimetresWide = 0;
     int millimetresHigh = 0;
     bool internal = false;
+    std::vector<uint8_t> edid{};
+
+    bool operator==(const Monitor &) const = default;
 };
 
 struct Spot {
@@ -38,15 +45,24 @@ struct Spot {
     bool enabled = true;
 };
 
+struct Wish {
+    Monitor monitor;
+    Spot spot;
+    std::vector<std::pair<std::string, Json>> settings;
+};
+
 class Displays
 {
 public:
     static Displays parse(std::string_view text);
     static std::optional<size_t> bestMode(std::span<const Mode> modes);
     static float bestScale(const Monitor &monitor, const Mode &mode, bool laptop);
+    static std::string changed(std::string_view text, std::span<const Wish> wishes, bool closed);
 
     std::optional<size_t> mode(const Monitor &monitor, std::span<const Mode> modes) const;
     float scale(const Monitor &monitor, const Mode &mode, bool laptop) const;
+    float brightness(const Monitor &monitor) const;
+    bool softBrightness(const Monitor &monitor) const;
     std::optional<std::vector<Spot>> spots(std::span<const Monitor> monitors, bool closed) const;
 
 private:
@@ -55,8 +71,10 @@ private:
         std::string hash;
         std::string path;
         std::string connector;
-        std::optional<Mode> mode;
-        std::optional<float> scale;
+        std::optional<Mode> mode{};
+        std::optional<float> scale{};
+        float brightness = 1;
+        bool softBrightness = true;
     };
     struct Member {
         size_t known = 0;
