@@ -30,7 +30,7 @@ public:
     size_t bytes() const;
 
 private:
-    SharedImage(void *memory, size_t bytes, const Shape &shape);
+    SharedImage(void *memory, size_t bytes, size_t skipped, const Shape &shape);
 
     void *m_memory;
     size_t m_bytes;

@@ -26,7 +26,7 @@ namespace
 {
 constexpr int badUse = 64;
 constexpr int cannotStart = 69;
-constexpr uint32_t sessionRoles = 1 | 4 | 8;
+constexpr uint32_t sessionRoles = 1 | 2 | 4 | 8;
 
 struct Arguments {
     std::optional<kdengine::Headless::Shape> headless;

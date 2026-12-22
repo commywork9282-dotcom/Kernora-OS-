@@ -986,7 +986,7 @@ bool Client::remembers(uint32_t serial) const
 
 void Client::commit(uint32_t transaction, std::vector<Change> &changes, uint32_t serial)
 {
-    if (m_waiting.size() >= mostWaiting) {
+    if (serial && m_waiting.size() >= mostWaiting) {
         fail(transaction, TooMuch, "too many commits without a frame");
         return;
     }
@@ -1001,7 +1001,9 @@ void Client::commit(uint32_t transaction, std::vector<Change> &changes, uint32_t
     }
     m_desktop.scene().apply(changes, m_desktop.frameTime());
     changes.clear();
-    m_waiting.push_back({transaction, serial, 0});
+    if (serial) {
+        m_waiting.push_back({transaction, serial, 0});
+    }
     m_desktop.committed(*this);
 }
 
@@ -1125,6 +1127,7 @@ void Client::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t
 
 void Client::keyboardEnter(uint32_t serial, uint32_t window, const std::vector<uint32_t> &keys)
 {
+    remember(serial);
     for (const Clipboard::Kind kind : Clipboard::kinds) {
         showSelection(kind);
     }

@@ -1,0 +1,198 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "bridge.h"
+
+#include "image.h"
+#include "seat.h"
+#include "selection.h"
+#include "shell.h"
+#include "surface.h"
+
+#include <algorithm>
+#include <cstdio>
+
+namespace bridge
+{
+namespace
+{
+constexpr uint32_t bridgeRole = 2;
+constexpr size_t largestQueue = size_t{4} << 20;
+constexpr std::chrono::seconds patience{5};
+}
+
+Bridge::Bridge(std::unique_ptr<kdp::Display> engine)
+    : m_engine(std::move(engine))
+    , m_wayland(wl_display_create())
+    , m_screens(m_wayland)
+{
+    m_watcher.listener.notify = clientCreated;
+    m_watcher.bridge = this;
+    wl_display_add_client_created_listener(m_wayland, &m_watcher.listener);
+    wl_display_set_default_max_buffer_size(m_wayland, largestQueue);
+}
+
+Bridge::~Bridge()
+{
+    wl_display_destroy_clients(m_wayland);
+    if (m_source) {
+        wl_event_source_remove(m_source);
+    }
+    m_dmabuf.reset();
+    m_screens.clear();
+    wl_list_remove(&m_watcher.listener.link);
+    wl_display_destroy(m_wayland);
+}
+
+bool Bridge::start(const std::string &display)
+{
+    m_engine->listen(Client::home, static_cast<kdp::ConnectionEvents *>(this));
+    if (!m_engine->roundtrip(patience)) {
+        std::fputs("kdp-bridge: the display engine does not answer\n", stderr);
+        return false;
+    }
+    if (!(m_roles & bridgeRole)) {
+        std::fputs("kdp-bridge: this connection may not be a bridge\n", stderr);
+        return false;
+    }
+    m_source = wl_event_loop_add_fd(loop(), m_engine->fd(), WL_EVENT_READABLE, ready, this);
+
+    Surface::announce(m_wayland);
+    Image::announce(m_wayland);
+    Seat::announce(m_wayland);
+    Selection::announce(m_wayland);
+    Shell::announce(m_wayland);
+    if (m_dmabuf) {
+        m_dmabuf->announce(m_wayland);
+    }
+
+    if (display.empty()) {
+        const char *made = wl_display_add_socket_auto(m_wayland);
+        m_name = made ? made : "";
+    } else if (wl_display_add_socket(m_wayland, display.c_str()) == 0) {
+        m_name = display;
+    }
+    if (m_name.empty()) {
+        std::fputs("kdp-bridge: no place for the Wayland socket\n", stderr);
+        return false;
+    }
+    return true;
+}
+
+const std::string &Bridge::name() const
+{
+    return m_name;
+}
+
+int Bridge::run()
+{
+    while (!m_code) {
+        for (Client *client : std::vector(m_clients)) {
+            client->flush();
+        }
+        if (!m_engine->flush()) {
+            stop(1);
+            break;
+        }
+        wl_display_flush_clients(m_wayland);
+        wl_event_loop_dispatch(loop(), -1);
+    }
+    return *m_code;
+}
+
+void Bridge::stop(int code)
+{
+    if (!m_code) {
+        m_code = code;
+    }
+}
+
+wl_event_loop *Bridge::loop() const
+{
+    return wl_display_get_event_loop(m_wayland);
+}
+
+wl_display *Bridge::wayland() const
+{
+    return m_wayland;
+}
+
+Screens &Bridge::screens()
+{
+    return m_screens;
+}
+
+const Dmabuf *Bridge::dmabuf() const
+{
+    return m_dmabuf.get();
+}
+
+void Bridge::introduce(kdp::UniqueFd socket)
+{
+    kdp::connection::open_connection(m_engine->channel(), Client::home, std::move(socket), 0);
+}
+
+void Bridge::arrived(Client &client)
+{
+    m_clients.push_back(&client);
+}
+
+void Bridge::left(Client &client)
+{
+    std::erase(m_clients, &client);
+}
+
+void Bridge::clientCreated(wl_listener *listener, void *data)
+{
+    Bridge &bridge = *reinterpret_cast<Watcher *>(listener)->bridge;
+    auto *client = static_cast<wl_client *>(data);
+    if (!Client::create(bridge, client)) {
+        wl_client_destroy(client);
+    }
+}
+
+int Bridge::ready(int, uint32_t, void *data)
+{
+    auto *bridge = static_cast<Bridge *>(data);
+    if (!bridge->m_engine->dispatch()) {
+        std::fputs("kdp-bridge: the display engine is gone\n", stderr);
+        wl_event_source_remove(std::exchange(bridge->m_source, nullptr));
+        bridge->stop(1);
+    }
+    return 0;
+}
+
+void Bridge::welcome(uint32_t, uint32_t roles, uint32_t)
+{
+    m_roles = roles;
+}
+
+void Bridge::done(uint32_t)
+{
+}
+
+void Bridge::error(uint32_t, uint32_t code, std::string_view message)
+{
+    std::fprintf(stderr, "kdp-bridge: error %u of the display engine: %.*s\n", code, static_cast<int>(message.size()), message.data());
+}
+
+void Bridge::deleted(uint32_t)
+{
+}
+
+void Bridge::output(uint32_t name, float x, float y, float width, float height, float scale, uint32_t refresh)
+{
+    m_screens.set({name, x, y, width, height, scale, refresh});
+}
+
+void Bridge::output_gone(uint32_t name)
+{
+    m_screens.remove(name);
+}
+
+void Bridge::dmabuf(uint64_t device, kdp::UniqueFd table, uint32_t count)
+{
+    if (!m_dmabuf) {
+        m_dmabuf = Dmabuf::read(device, std::move(table), count);
+    }
+}
+}

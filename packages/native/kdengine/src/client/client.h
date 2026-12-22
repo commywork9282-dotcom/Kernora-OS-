@@ -20,6 +20,7 @@ public:
                                        SourceEvents *>;
 
     static std::unique_ptr<Display> connect(std::string_view name = "kdp-client");
+    static std::unique_ptr<Display> use(UniqueFd socket, std::string_view name);
 
     int fd() const { return channel_.fd(); }
     Channel &channel() { return channel_; }

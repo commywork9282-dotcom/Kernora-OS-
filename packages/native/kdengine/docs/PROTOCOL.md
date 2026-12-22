@@ -10,7 +10,8 @@ in nanoseconds of the monotonic clock.
   shown window or below one. A client can only name its own layers.
 * A transaction collects changes and applies them all at `commit`, in the order they
   were made. It can be used again after that. The engine answers `presented` with
-  the serial when the first frame that contains the changes is on the screen.
+  the serial when the first frame that contains the changes is on the screen. Serial 0
+  asks for no answer.
 * A transaction is limited to 16384 changes.
 * `set_size` is the same as setting width and height. A layer without a size takes
   the size of its buffer divided by `scale`.
@@ -89,7 +90,7 @@ in nanoseconds of the monotonic clock.
 * Kind 1 is the clipboard, kind 2 the selection that the middle button inserts.
 * A `source` offers types, named like MIME types: up to 256, 255 bytes each, 32768 bytes
   together. All `add_type` come before `set_selection`, which needs the serial of a key,
-  button or touch of this client while one of its windows has the focus. Source 0
+  button, touch or `keyboard_enter` of this client while one of its windows has the focus. Source 0
   empties the clipboard. A request that comes too late is ignored and the source gets
   `cancelled`.
 * `selection` tells the client with the focus what is there: `types` has one type per

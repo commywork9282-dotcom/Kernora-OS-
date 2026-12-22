@@ -1,0 +1,62 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "connection.h"
+#include "dmabuf.h"
+#include "screens.h"
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace bridge
+{
+class Bridge final : private kdp::ConnectionEvents
+{
+public:
+    explicit Bridge(std::unique_ptr<kdp::Display> engine);
+    ~Bridge() override;
+
+    bool start(const std::string &display);
+    const std::string &name() const;
+    int run();
+    void stop(int code);
+
+    wl_event_loop *loop() const;
+    wl_display *wayland() const;
+    Screens &screens();
+    const Dmabuf *dmabuf() const;
+    void introduce(kdp::UniqueFd socket);
+    void arrived(Client &client);
+    void left(Client &client);
+
+private:
+    struct Watcher {
+        wl_listener listener;
+        Bridge *bridge;
+    };
+    static void clientCreated(wl_listener *listener, void *data);
+    static int ready(int fd, uint32_t mask, void *data);
+
+    void welcome(uint32_t version, uint32_t roles, uint32_t capabilities) override;
+    void done(uint32_t serial) override;
+    void error(uint32_t object, uint32_t code, std::string_view message) override;
+    void deleted(uint32_t id) override;
+    void output(uint32_t name, float x, float y, float width, float height, float scale, uint32_t refresh) override;
+    void output_gone(uint32_t name) override;
+    void dmabuf(uint64_t device, kdp::UniqueFd table, uint32_t count) override;
+
+    std::unique_ptr<kdp::Display> m_engine;
+    wl_display *m_wayland;
+    wl_event_source *m_source = nullptr;
+    Watcher m_watcher{};
+    Screens m_screens;
+    std::unique_ptr<Dmabuf> m_dmabuf;
+    std::vector<Client *> m_clients;
+    std::string m_name;
+    std::optional<int> m_code;
+    uint32_t m_roles = 0;
+};
+}

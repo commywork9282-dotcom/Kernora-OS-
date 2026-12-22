@@ -90,7 +90,11 @@ Display::Display(UniqueFd socket) : channel_(std::move(socket)) {}
 
 std::unique_ptr<Display> Display::connect(std::string_view name)
 {
-    auto socket = open_socket();
+    return use(open_socket(), name);
+}
+
+std::unique_ptr<Display> Display::use(UniqueFd socket, std::string_view name)
+{
     if (!socket)
         return {};
     auto display = std::unique_ptr<Display>(new Display(std::move(socket)));

@@ -1,0 +1,200 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "connection.h"
+#include "image.h"
+#include "region.h"
+
+#include <memory>
+#include <optional>
+#include <vector>
+
+namespace bridge
+{
+class Surface;
+
+enum class RoleKind {
+    None,
+    Cursor,
+    Child,
+    Toplevel,
+    Popup,
+    DragIcon,
+};
+
+class Role
+{
+public:
+    virtual ~Role() = default;
+    virtual bool mayCommit(bool content) = 0;
+    virtual void applied() = 0;
+    virtual bool waits() const = 0;
+    virtual bool hidden() const = 0;
+    virtual void surfaceGone() = 0;
+};
+
+struct Part {
+    double x = 0;
+    double y = 0;
+    double width = 0;
+    double height = 0;
+    bool operator==(const Part &) const = default;
+};
+
+struct Extent {
+    int32_t width = 0;
+    int32_t height = 0;
+    bool operator==(const Extent &) const = default;
+};
+
+struct State {
+    std::optional<std::shared_ptr<Image>> image;
+    int32_t shiftX = 0;
+    int32_t shiftY = 0;
+    Box surfaceDamage;
+    Box imageDamage;
+    std::optional<std::optional<Box>> input;
+    std::optional<int32_t> scale;
+    std::optional<int32_t> transform;
+    std::optional<std::optional<Part>> source;
+    std::optional<std::optional<Extent>> destination;
+    std::vector<Link<FrameAnswer>> answers;
+
+    void take(State newer);
+};
+
+class Child final : public Role
+{
+public:
+    Child(wl_resource *resource, Surface &surface, Surface &parent);
+    ~Child() override;
+
+    void set_position(int32_t x, int32_t y);
+    void place_above(wl_resource *sibling);
+    void place_below(wl_resource *sibling);
+    void set_sync();
+    void set_desync();
+
+    bool mayCommit(bool content) override;
+    void applied() override;
+    bool waits() const override;
+    bool hidden() const override;
+    void surfaceGone() override;
+
+    void parentGone();
+    void parentCommitted();
+    void place();
+    void setPresent();
+    int32_t x() const;
+    int32_t y() const;
+    const Surface *parent() const;
+
+private:
+    struct Spot {
+        int32_t x = 0;
+        int32_t y = 0;
+        bool operator==(const Spot &) const = default;
+    };
+    void restack(wl_resource *sibling, bool above);
+
+    wl_resource *m_resource;
+    Surface *m_surface;
+    Surface *m_parent;
+    Spot m_pending;
+    Spot m_cached;
+    Spot m_spot;
+    std::optional<std::pair<float, float>> m_shown;
+    bool m_sync = true;
+    bool m_present = false;
+    bool m_hung = false;
+};
+
+class Surface final : public Linked<Surface>
+{
+public:
+    static void announce(wl_display *display);
+    explicit Surface(wl_resource *resource);
+    ~Surface();
+
+    void attach(wl_resource *buffer, int32_t x, int32_t y);
+    void damage(int32_t x, int32_t y, int32_t width, int32_t height);
+    void frame(uint32_t callback);
+    void set_opaque_region(wl_resource *region);
+    void set_input_region(wl_resource *region);
+    void commit();
+    void set_buffer_transform(int32_t transform);
+    void set_buffer_scale(int32_t scale);
+    void damage_buffer(int32_t x, int32_t y, int32_t width, int32_t height);
+    void offset(int32_t x, int32_t y);
+
+    wl_resource *resource() const;
+    Client &client() const;
+    uint32_t node() const;
+    uint32_t picture() const;
+    State &pending();
+
+    bool take(RoleKind kind);
+    RoleKind kind() const;
+    void setRole(Role *role);
+    Role *role() const;
+
+    bool content() const;
+    bool everUsed() const;
+    bool visible() const;
+    bool hidden() const;
+    Box bounds() const;
+    void setOrigin(int64_t x, int64_t y);
+    int64_t originX() const;
+    int64_t originY() const;
+    void prefer(float scale);
+    float preferred() const;
+    void applyCached();
+
+    std::vector<Surface *> &nextStack();
+    void addChild(Surface &child);
+    void dropChild(Surface &child);
+
+    Link<class Viewport> viewport;
+    Link<class Fraction> fraction;
+
+private:
+    bool applyState(std::vector<Link<FrameAnswer>> &answers);
+    bool measure();
+    void setVisible(bool visible);
+    const std::vector<Surface *> &nextOrCurrent() const;
+    void sendInput();
+    Box damaged(const State &state, const Image &image) const;
+
+    wl_resource *m_resource;
+    Client &m_client;
+    uint32_t m_node;
+    uint32_t m_picture;
+    RoleKind m_kind = RoleKind::None;
+    Role *m_role = nullptr;
+    State m_pending;
+    State m_cached;
+    bool m_waiting = false;
+    bool m_content = false;
+    bool m_used = false;
+    bool m_visible = false;
+    Copies m_copies;
+
+    int32_t m_imageWidth = 0;
+    int32_t m_imageHeight = 0;
+    int32_t m_scale = 1;
+    int32_t m_transform = 0;
+    std::optional<Part> m_source;
+    std::optional<Extent> m_destination;
+    std::optional<Box> m_input;
+    Extent m_size;
+    Part m_crop;
+    int64_t m_originX = 0;
+    int64_t m_originY = 0;
+    float m_preferred;
+
+    std::vector<Surface *> m_stack;
+    std::optional<std::vector<Surface *>> m_stackPending;
+    std::optional<std::vector<Surface *>> m_stackCached;
+};
+}
