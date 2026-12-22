@@ -32,6 +32,7 @@ Window {
     property var handoffId: null
     property bool handoffLanded: false
     property bool handoffSettled: false
+    property bool settleLate: false
 
     readonly property bool active: slotA.busy || slotB.busy
     readonly property bool replying: current !== null && current.modelInterface.replying
@@ -150,6 +151,10 @@ Window {
         if (slot.mode === "toShade") {
             slot.mode = "docked";
             handoffLanded = true;
+            if (settleLate) {
+                settleLate = false;
+                handoffSettled = true;
+            }
             undock.slot = slot;
             undock.restart();
             return;
@@ -312,6 +317,7 @@ Window {
                 finishSlot(slot);
             }
         });
+        settleLate = false;
         handoffId = null;
         handoffLanded = false;
         handoffSettled = false;
@@ -494,7 +500,13 @@ Window {
 
     Timer {
         id: settleTimer
-        onTriggered: hun.handoffSettled = true
+        onTriggered: {
+            if (hun.handoffLanded) {
+                hun.handoffSettled = true;
+            } else {
+                hun.settleLate = true;
+            }
+        }
     }
 
     Timer {
