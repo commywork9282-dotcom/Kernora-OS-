@@ -1,0 +1,39 @@
+Source: kdengine
+Section: x11
+Priority: optional
+Maintainer: Kernora Developers <developers@kernora.invalid>
+Standards-Version: 4.7.4
+Build-Depends: debhelper-compat (= 13),
+ cmake,
+ libdrm-dev,
+ libegl-dev,
+ libegl-mesa0,
+ libgbm-dev,
+ libgl1-mesa-dri,
+ libgles-dev,
+ libinput-dev,
+ libpng-dev,
+ libsystemd-dev,
+ libudev-dev,
+ libwayland-dev,
+ libxkbcommon-dev,
+ ninja-build,
+ pkgconf,
+ python3,
+ wayland-protocols,
+ xkb-data
+Rules-Requires-Root: no
+
+Package: kdengine
+Architecture: amd64
+Depends:
+ ${misc:Depends},
+ ${shlibs:Depends},
+ systemd,
+ xkb-data
+Description: Kernora display engine (experimental)
+ KDEngine is the experimental compositor of Kernora OS. It speaks the Kernora
+ Display Protocol (KDP); Wayland applications run through KDP Bridge.
+ .
+ It stays off until it is turned on in Settings. Ctrl+Alt+Shift+F12 turns it
+ off again, saves its logs and restarts the computer with KWin and Wayland.

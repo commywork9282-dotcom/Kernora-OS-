@@ -1,0 +1,20 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Kernora Developers
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+mkdir -p "$root/.build"
+id=$(date +%s%N)
+rm -f "$root/.build/done"
+printf '%s %s\n' "$id" "${*:-}" > "$root/.build/request.tmp"
+mv "$root/.build/request.tmp" "$root/.build/request"
+n=0
+while :; do
+  if [ -f "$root/.build/done" ] && read -r done_id code < "$root/.build/done" && [ "$done_id" = "$id" ]; then
+    tail -n 150 "$root/.build/log"
+    exit "$code"
+  fi
+  n=$((n + 1))
+  [ "$n" -lt 600 ] || { echo "the build service did not answer" >&2; exit 90; }
+  sleep 0.5
+done

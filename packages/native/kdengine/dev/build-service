@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Kernora Developers
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -uo pipefail
+cache=${KDP_ROOTFS:?path of the build rootfs tarball}
+work=${KDP_WORK:-/tmp/kdp-work}
+root="$work/root"
+mkdir -p "$work"
+if [[ ! -e "$root/.ready" ]]; then
+  mkdir -p "$root"
+  tar -xJf "$cache" -C "$root" --no-same-owner --exclude='./dev/*' && touch "$root/.ready" || exit 1
+fi
+
+run() {
+  local tree=$1 build=$2 filter=$3
+  mkdir -p "$build"
+  timeout 280 bwrap --ro-bind "$root" / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run \
+    --ro-bind "$tree" /src --bind "$build" /build --unshare-all --die-with-parent --new-session \
+    --clearenv --setenv PATH /usr/sbin:/usr/bin:/sbin:/bin --setenv HOME /tmp --setenv LANG C.UTF-8 \
+    --setenv FILTER "$filter" --setenv XDG_RUNTIME_DIR /run --setenv LIBGL_ALWAYS_SOFTWARE 1 --chdir /build \
+    bash -c 'set -e
+      [ -e build.ninja ] || cmake -G Ninja -DCMAKE_BUILD_TYPE=Debug -DKDP_SANITIZE=ON /src
+      ninja -j4 -k 0
+      ctest --output-on-failure -j4 --timeout 60 ${FILTER:+-R "$FILTER"}'
+}
+
+echo "build service ready"
+while :; do
+  for tree in "$@"; do
+    request="$tree/.build/request"
+    [[ -f "$request" ]] || continue
+    read -r id filter < "$request"
+    rm -f "$request"
+    name=$(basename "$(realpath "$tree/../../..")")
+    printf '%s %s %s\n' "$(date +%T)" "$name" "$filter"
+    run "$tree" "$work/build-$name" "$filter" > "$tree/.build/log" 2>&1
+    code=$?
+    printf '%s %s\n' "$id" "$code" > "$tree/.build/done.tmp" && mv "$tree/.build/done.tmp" "$tree/.build/done"
+    printf '%s %s exit %s\n' "$(date +%T)" "$name" "$code"
+  done
+  sleep 0.3
+done

@@ -1,0 +1,86 @@
+# SPDX-FileCopyrightText: 2026 Kernora Developers
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+protocol kdp 1;
+
+interface connection {
+  request hello(version: u32, name: string);
+  request sync(serial: u32);
+  request create_layer(id: new layer);
+  request create_transaction(id: new transaction);
+  request create_shm_buffer(id: new buffer, memory: fd, offset: u32, width: u32, height: u32, stride: u32, format: u32);
+  request create_dmabuf_buffer(id: new buffer, memory: fd, offset: u32, width: u32, height: u32, stride: u32, format: u32, modifier: u64);
+  request create_window(id: new window, layer: object layer, kind: u32);
+  request get_seat(id: new seat);
+
+  event welcome(version: u32, roles: u32, capabilities: u32);
+  event done(serial: u32);
+  event error(object: u32, code: u32, message: string);
+  event deleted(id: u32);
+  event output(name: u32, x: f32, y: f32, width: f32, height: f32, scale: f32, refresh: u32);
+  event output_gone(name: u32);
+}
+
+interface layer {
+  request destroy();
+}
+
+interface buffer {
+  request destroy();
+  event released();
+}
+
+interface transaction {
+  request destroy();
+  request set_parent(layer: object layer, parent: object? layer);
+  request set_order(layer: object layer, order: i32);
+  request set_buffer(layer: object layer, buffer: object? buffer, scale: f32);
+  request set_color(layer: object layer, red: f32, green: f32, blue: f32, alpha: f32);
+  request set_size(layer: object layer, width: f32, height: f32);
+  request set_corners(layer: object layer, top_left: f32, top_right: f32, bottom_right: f32, bottom_left: f32);
+  request set_clip(layer: object layer, clip: u32);
+  request set_property(layer: object layer, property: u32, value: f32);
+  request animate_spring(layer: object layer, property: u32, target: f32, stiffness: f32, damping_ratio: f32, velocity: f32, delay: u32);
+  request animate_curve(layer: object layer, property: u32, target: f32, duration: u32, x1: f32, y1: f32, x2: f32, y2: f32, delay: u32);
+  request commit(serial: u32);
+
+  event presented(serial: u32, time: u64, refresh: u32);
+  event finished(layer: u32, property: u32, value: f32);
+}
+
+interface window {
+  request destroy();
+  request set_title(title: string);
+  request set_app(app: string);
+  request set_parent(parent: object? window);
+  request set_limits(min_width: f32, min_height: f32, max_width: f32, max_height: f32);
+  request set_popup(parent: object window, x: f32, y: f32, grab: u32);
+  request ack_configure(serial: u32);
+  request set_state(state: u32, on: u32);
+  request begin_move(serial: u32);
+  request begin_resize(serial: u32, edges: u32);
+
+  event configure(serial: u32, width: f32, height: f32, states: u32, scale: f32);
+  event close();
+}
+
+interface seat {
+  request destroy();
+  request set_cursor(serial: u32, layer: object? layer, hot_x: f32, hot_y: f32);
+
+  event capabilities(mask: u32);
+  event keymap(format: u32, memory: fd, size: u32);
+  event pointer_enter(serial: u32, layer: u32, x: f32, y: f32);
+  event pointer_leave(serial: u32, layer: u32);
+  event pointer_motion(time: u64, x: f32, y: f32);
+  event pointer_button(serial: u32, time: u64, button: u32, pressed: u32);
+  event pointer_axis(time: u64, axis: u32, value: f32, steps: i32, source: u32);
+  event keyboard_enter(serial: u32, window: u32, keys: bytes);
+  event keyboard_leave(serial: u32, window: u32);
+  event key(serial: u32, time: u64, key: u32, pressed: u32);
+  event modifiers(serial: u32, depressed: u32, latched: u32, locked: u32, group: u32);
+  event touch_down(serial: u32, time: u64, layer: u32, id: i32, x: f32, y: f32);
+  event touch_motion(time: u64, id: i32, x: f32, y: f32);
+  event touch_up(serial: u32, time: u64, id: i32);
+  event touch_cancel();
+}
