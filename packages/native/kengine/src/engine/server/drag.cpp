@@ -104,6 +104,7 @@ bool Drag::start(WindowOwner &owner, uint32_t source, uint32_t serial, LayerId o
         return false;
     }
     Grab &grab = m_grab.emplace();
+    m_desktop.releasePointerConstraint(false);
     grab.source = {&owner, source, actions, std::string(types)};
     grab.origin = origin;
     grab.originWindow = pointer ? m_desktop.m_under->window : finger->second.first.window;

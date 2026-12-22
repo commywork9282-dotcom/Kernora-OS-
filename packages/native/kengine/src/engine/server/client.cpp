@@ -470,10 +470,24 @@ struct Client::TransactionObject final : Object, kdp::TransactionRequests {
     void commit(uint32_t serial) override
     {
         paneCount = 0;
-        client.commit(id, changes, serial);
+        client.commit(id, changes, serial, &areas);
+        areaWeight = 0;
+    }
+    void update_pointer_constraint(uint32_t layer, uint32_t number, std::span<const std::byte> rects, uint32_t hint, float x, float y) override
+    {
+        if (auto area = client.pointerArea(id, layer, number, rects, hint, {x, y})) {
+            areaWeight += area->region.size() + 1;
+            if (areaWeight > mostChanges) {
+                client.fail(id, TooMuch, "too many pointer constraint rectangles");
+                return;
+            }
+            areas.push_back(std::move(*area));
+        }
     }
 
     std::vector<Change> changes;
+    std::vector<PointerArea> areas;
+    size_t areaWeight = 0;
     size_t paneCount = 0;
 
 private:
@@ -971,6 +985,7 @@ struct Client::SeatObject final : Object, kdp::SeatRequests {
                 client.m_desktop.inhibitShortcuts(client.global(object), false);
             }
         }
+        client.m_desktop.clearPointerConstraints(client);
         client.m_seat = 0;
         client.remove(id);
     }
@@ -1020,6 +1035,33 @@ struct Client::SeatObject final : Object, kdp::SeatRequests {
             for (const auto kind : Clipboard::kinds) {
                 client.showSelection(kind);
             }
+        }
+    }
+    void constrain_pointer(uint32_t layer, uint32_t number, uint32_t kind, uint32_t lifetime, std::span<const std::byte> rects) override
+    {
+        if (number <= client.m_lastConstraint || (kind != 1 && kind != 2) || (lifetime != 1 && lifetime != 2)) {
+            client.fail(id, BadValue, "bad pointer constraint");
+            return;
+        }
+        if (auto area = client.pointerArea(id, layer, number, rects, 0, {})) {
+            client.m_lastConstraint = number;
+            if (!client.m_desktop.constrainPointer(client, std::move(*area), kind == 1, lifetime == 2)) {
+                client.fail(id, WrongOrder, "the layer already has a pointer constraint");
+            }
+        }
+    }
+    void unconstrain_pointer(uint32_t layer, uint32_t number) override
+    {
+        if (!client.find<LayerObject>(layer) || !number) {
+            client.fail(id, BadValue, "bad pointer constraint target");
+            return;
+        }
+        client.m_desktop.unconstrainPointer(client, client.global(layer), number);
+    }
+    void set_layout(uint32_t group) override
+    {
+        if (client.allowed(shellRole, id) && client.m_seatInfo.selectLayout && group < 32 && !client.m_desktop.locked()) {
+            client.m_seatInfo.selectLayout(group);
         }
     }
     void set_shortcuts_inhibited(uint32_t layer, uint32_t on) override
@@ -2133,6 +2175,7 @@ void Client::get_seat(uint32_t id)
     if (m_seatInfo.keymap >= 0) {
         kdp::seat_event::keymap(m_channel, id, 1, kdp::UniqueFd(fcntl(m_seatInfo.keymap, F_DUPFD_CLOEXEC, 3)), m_seatInfo.keymapSize);
     }
+    layoutsChanged();
     m_desktop.greet(*this);
 }
 
@@ -2288,9 +2331,37 @@ bool Client::remembers(uint32_t serial) const
     return serial && std::ranges::find(m_inputs, serial) != m_inputs.end();
 }
 
-void Client::commit(uint32_t transaction, std::vector<Change> &changes, uint32_t serial)
+std::optional<PointerArea> Client::pointerArea(uint32_t object, uint32_t layer, uint32_t number, std::span<const std::byte> rects,
+                                                uint32_t hint, Point at)
 {
-    if (m_waiting.size() + m_submissions.size() >= mostWaiting || m_pendingChanges + changes.size() > mostChanges) {
+    if (!find<LayerObject>(layer) || !number || hint > 1 || !between(at.x, -farthest, farthest) || !between(at.y, -farthest, farthest)
+        || rects.size() % sizeof(Rect) || rects.size() > mostPanes * sizeof(Rect)) {
+        fail(object, BadValue, "bad pointer constraint area");
+        return std::nullopt;
+    }
+    PointerArea area{global(layer), number, std::vector<Rect>(rects.size() / sizeof(Rect)), hint ? std::optional(at) : std::nullopt};
+    if (!rects.empty()) {
+        std::memcpy(area.region.data(), rects.data(), rects.size());
+    }
+    for (const Rect rect : area.region) {
+        if (!between(rect.x, 0, farthest) || !between(rect.y, 0, farthest)
+            || !between(rect.width, 0, farthest) || !between(rect.height, 0, farthest)) {
+            fail(object, BadValue, "bad pointer constraint rectangle");
+            return std::nullopt;
+        }
+    }
+    return area;
+}
+
+void Client::commit(uint32_t transaction, std::vector<Change> &changes, uint32_t serial, std::vector<PointerArea> *areas)
+{
+    size_t weight = changes.size();
+    if (areas) {
+        for (const PointerArea &area : *areas) {
+            weight += area.region.size() + 1;
+        }
+    }
+    if (m_waiting.size() + m_submissions.size() >= mostWaiting || m_pendingChanges + weight > mostChanges) {
         fail(transaction, TooMuch, "too many changes or commits waiting for a frame");
         return;
     }
@@ -2300,11 +2371,11 @@ void Client::commit(uint32_t transaction, std::vector<Change> &changes, uint32_t
         }
     }
     if (m_submissions.empty() && unfinished(changes) < 0) {
-        apply(transaction, serial, changes);
+        apply(transaction, serial, changes, areas);
         return;
     }
-    m_pendingChanges += changes.size();
-    m_submissions.push_back({transaction, serial, std::exchange(changes, {})});
+    m_pendingChanges += weight;
+    m_submissions.push_back({transaction, serial, std::exchange(changes, {}), areas ? std::exchange(*areas, {}) : std::vector<PointerArea>{}, weight});
     if (m_awaited < 0) {
         applyReady();
     }
@@ -2337,12 +2408,12 @@ void Client::applyReady()
         }
         Submission next = std::move(m_submissions.front());
         m_submissions.pop_front();
-        m_pendingChanges -= next.changes.size();
-        apply(next.transaction, next.serial, next.changes);
+        m_pendingChanges -= next.weight;
+        apply(next.transaction, next.serial, next.changes, &next.areas);
     }
 }
 
-void Client::apply(uint32_t transaction, uint32_t serial, std::vector<Change> &changes)
+void Client::apply(uint32_t transaction, uint32_t serial, std::vector<Change> &changes, std::vector<PointerArea> *areas)
 {
     for (const Change &change : changes) {
         if (const auto *set = std::get_if<SetProperty>(&change)) {
@@ -2357,10 +2428,24 @@ void Client::apply(uint32_t transaction, uint32_t serial, std::vector<Change> &c
     }
     m_desktop.scene().apply(changes, m_desktop.frameTime());
     changes.clear();
+    if (areas) {
+        for (PointerArea &area : *areas) {
+            m_desktop.updatePointerArea(*this, std::move(area));
+        }
+        areas->clear();
+    }
     if (transaction && serial) {
         m_waiting.push_back({transaction, serial, 0});
     }
     m_desktop.committed(*this);
+}
+
+void Client::layoutsChanged()
+{
+    if (m_seat && (m_roles & shellRole)) {
+        kdp::seat_event::layouts(m_channel, m_seat, m_seatInfo.layoutGroup, m_seatInfo.layoutNames);
+        send();
+    }
 }
 
 void Client::seatChanged()
@@ -2475,6 +2560,23 @@ void Client::pointerLeave(uint32_t serial, LayerId layer)
 {
     if (m_seat) {
         kdp::seat_event::pointer_leave(m_channel, m_seat, serial, local(layer));
+        send();
+    }
+}
+
+void Client::relativePointer(Nanoseconds time, Point delta, Point raw)
+{
+    if (m_seat) {
+        kdp::seat_event::relative_motion(m_channel, m_seat, static_cast<uint64_t>(std::max<Nanoseconds>(0, time) / 1000),
+                                         delta.x, delta.y, raw.x, raw.y);
+        send();
+    }
+}
+
+void Client::pointerConstraint(uint32_t number, bool active)
+{
+    if (m_seat) {
+        kdp::seat_event::pointer_constraint(m_channel, m_seat, number, active);
         send();
     }
 }

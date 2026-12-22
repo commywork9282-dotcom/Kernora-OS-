@@ -71,6 +71,9 @@ private:
     void repeat(uint32_t delay, uint32_t interval) override;
     void pointer_enter(uint32_t serial, uint32_t layer, float x, float y) override;
     void pointer_leave(uint32_t serial, uint32_t layer) override;
+    void layouts(uint32_t, std::string_view) override {}
+    void relative_motion(uint64_t, float, float, float, float) override {}
+    void pointer_constraint(uint32_t, uint32_t) override {}
     void pointer_motion(uint64_t time, float x, float y) override;
     void pointer_button(uint32_t serial, uint64_t time, uint32_t button, uint32_t pressed) override;
     void pointer_axis(uint64_t time, uint32_t axis, float value, int32_t steps, uint32_t source) override;

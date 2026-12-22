@@ -150,7 +150,7 @@ DeviceHabits DeviceHabits::read(const Settings &input, DeviceKind kind, uint32_t
     result.tapAndDrag = getFlag("TapAndDrag");
     result.tapDragLock = getFlag("TapDragLock");
     result.middleEmulation = getFlag("MiddleButtonEmulation");
-    result.threeFingerTapIsMiddle = getFlag("LmrTapButtonMap");
+    result.leftMiddleRightTap = getFlag("LmrTapButtonMap");
     result.disableWhileTyping = getFlag("DisableWhileTyping");
     result.disableWithMouse = getFlag("DisableEventsOnExternalMouse");
     if (const auto value = get("PointerAcceleration"); value) {

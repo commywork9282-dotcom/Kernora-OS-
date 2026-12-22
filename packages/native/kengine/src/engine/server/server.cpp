@@ -223,6 +223,13 @@ void Server::animationsFinished(const std::vector<Finished> &finished)
     }
 }
 
+void Server::layoutsChanged()
+{
+    for (const auto &[number, client] : m_clients) {
+        client->layoutsChanged();
+    }
+}
+
 void Server::seatChanged()
 {
     for (const auto &[number, client] : m_clients) {

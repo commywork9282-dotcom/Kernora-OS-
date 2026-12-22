@@ -153,7 +153,7 @@ CASE("nothing set for a device leaves every value unset")
 {
     const DeviceHabits device = DeviceHabits::read(Settings{}, DeviceKind::Touchpad, 1739, 52619, "SYNA8004:00 06CB:CD8B Touchpad");
     CHECK(!device.enabled && !device.leftHanded && !device.naturalScroll && !device.tapToClick && !device.tapAndDrag);
-    CHECK(!device.tapDragLock && !device.middleEmulation && !device.threeFingerTapIsMiddle && !device.disableWhileTyping);
+    CHECK(!device.tapDragLock && !device.middleEmulation && !device.leftMiddleRightTap && !device.disableWhileTyping);
     CHECK(!device.disableWithMouse && !device.acceleration && !device.accelerationProfile && !device.scrollMethod);
     CHECK(!device.scrollButton && !device.clickMethod);
     CHECK(device.scrollFactor == 1);
@@ -254,7 +254,7 @@ CASE("flags map to the fields in struct order")
     CHECK(device.tapAndDrag == true);
     CHECK(device.tapDragLock == true);
     CHECK(device.middleEmulation == true);
-    CHECK(device.threeFingerTapIsMiddle == true);
+    CHECK(device.leftMiddleRightTap == true);
     CHECK(device.disableWhileTyping == true);
     CHECK(device.disableWithMouse == true);
 }
@@ -302,7 +302,7 @@ CASE("nonsense in every key leaves the usual values")
                                 "ScrollMethod=3\nScrollButton=0\nClickMethod=7\nScrollFactor=0\n";
     const DeviceHabits device = DeviceHabits::read(readFile(content), DeviceKind::Touchpad, 0, 0, "x");
     CHECK(!device.enabled && !device.leftHanded && !device.naturalScroll && !device.tapToClick && !device.tapAndDrag);
-    CHECK(!device.tapDragLock && !device.middleEmulation && !device.threeFingerTapIsMiddle && !device.disableWhileTyping);
+    CHECK(!device.tapDragLock && !device.middleEmulation && !device.leftMiddleRightTap && !device.disableWhileTyping);
     CHECK(!device.disableWithMouse && !device.acceleration && !device.accelerationProfile && !device.scrollMethod);
     CHECK(!device.scrollButton && !device.clickMethod);
     CHECK(device.scrollFactor == 1);

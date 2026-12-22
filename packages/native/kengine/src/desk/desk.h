@@ -8,6 +8,7 @@
 #include <QHash>
 #include <QList>
 #include <QSocketNotifier>
+#include <QStringList>
 
 #include <map>
 #include <memory>
@@ -45,6 +46,7 @@ public:
     kdp::Channel &channel();
     uint32_t id() const;
     void flushLater();
+    void selectKeyboardLayout(uint32_t group);
 
     KWin::Window *window(uint32_t number) const;
     QList<KWin::Window *> stack() const;
@@ -69,6 +71,7 @@ Q_SIGNALS:
     void windowRemoved(KWin::Window *window);
     void stackChanged();
     void activeChanged();
+    void keyboardLayoutsChanged(uint32_t group, const QStringList &names);
     void screensChanged();
     void outlineChanged(KWin::Window *window, const QRectF &place);
     void lost();
@@ -109,6 +112,9 @@ private:
     void repeat(uint32_t delay, uint32_t interval) override;
     void pointer_enter(uint32_t serial, uint32_t layer, float x, float y) override;
     void pointer_leave(uint32_t serial, uint32_t layer) override;
+    void layouts(uint32_t group, std::string_view names) override;
+    void relative_motion(uint64_t, float, float, float, float) override {}
+    void pointer_constraint(uint32_t, uint32_t) override {}
     void pointer_motion(uint64_t time, float x, float y) override;
     void pointer_button(uint32_t serial, uint64_t time, uint32_t button, uint32_t pressed) override;
     void pointer_axis(uint64_t time, uint32_t axis, float value, int32_t steps, uint32_t source) override;

@@ -12,6 +12,8 @@
 
 namespace bridge
 {
+class PointerConstraint;
+
 class Seat final : private kdp::SeatEvents
 {
 public:
@@ -28,6 +30,12 @@ public:
     void setCursorShape(uint32_t serial, uint32_t shape);
     void shiftCursor(Surface &surface, int32_t x, int32_t y);
     void finishFrames();
+    uint32_t nextConstraint();
+    void addConstraint(uint32_t number, PointerConstraint &constraint);
+    void forgetConstraint(uint32_t number);
+    bool canAddRelative() const;
+    void addRelative(wl_resource *resource);
+    void forgetRelative(wl_resource *resource);
     uint32_t id() const;
     bool focused() const;
     bool focused(const Surface &surface) const;
@@ -68,6 +76,9 @@ private:
     void repeat(uint32_t delay, uint32_t interval) override;
     void pointer_enter(uint32_t serial, uint32_t layer, float x, float y) override;
     void pointer_leave(uint32_t serial, uint32_t layer) override;
+    void layouts(uint32_t, std::string_view) override {}
+    void relative_motion(uint64_t microseconds, float dx, float dy, float rawX, float rawY) override;
+    void pointer_constraint(uint32_t number, uint32_t active) override;
     void pointer_motion(uint64_t time, float x, float y) override;
     void pointer_button(uint32_t serial, uint64_t time, uint32_t button, uint32_t pressed) override;
     void pointer_axis(uint64_t time, uint32_t axis, float value, int32_t steps, uint32_t source) override;
@@ -85,6 +96,9 @@ private:
     uint32_t m_id;
     std::vector<wl_resource *> m_seats;
     std::vector<wl_resource *> m_pointers;
+    std::vector<wl_resource *> m_relativePointers;
+    std::map<uint32_t, PointerConstraint *> m_constraints;
+    uint32_t m_lastConstraint = 0;
     std::vector<wl_resource *> m_keyboards;
     std::vector<wl_resource *> m_touches;
     uint32_t m_capabilities = 0;

@@ -18,6 +18,7 @@
 #include "layer.h"
 #include "manner.h"
 #include "seat.h"
+#include "pointer_extensions.h"
 #include "selection.h"
 #include "shadow.h"
 #include "shell.h"
@@ -82,6 +83,7 @@ bool Bridge::start(const std::string &display)
     Surface::announce(m_wayland);
     Image::announce(m_wayland);
     Seat::announce(m_wayland);
+    announcePointerExtensions(m_wayland);
     announceShortcutInhibit(m_wayland);
     announceIdle(m_wayland);
     announceCursorShape(m_wayland);

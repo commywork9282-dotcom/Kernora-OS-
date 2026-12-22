@@ -91,10 +91,52 @@ uint32_t Keyboard::size() const
     return m_size;
 }
 
+Modifiers Keyboard::modifiers() const
+{
+    return {xkb_state_serialize_mods(m_state, XKB_STATE_MODS_DEPRESSED), xkb_state_serialize_mods(m_state, XKB_STATE_MODS_LATCHED),
+            xkb_state_serialize_mods(m_state, XKB_STATE_MODS_LOCKED), xkb_state_serialize_layout(m_state, XKB_STATE_LAYOUT_EFFECTIVE)};
+}
+
+std::string Keyboard::layouts() const
+{
+    std::string names;
+    const auto count = xkb_keymap_num_layouts(m_keymap);
+    for (xkb_layout_index_t index = 0; index < count; ++index) {
+        if (index) {
+            names += '\n';
+        }
+        if (const char *name = xkb_keymap_layout_get_name(m_keymap, index)) {
+            names += name;
+        }
+    }
+    return names;
+}
+
+bool Keyboard::selectLayout(uint32_t group)
+{
+    if (group >= xkb_keymap_num_layouts(m_keymap)) {
+        return false;
+    }
+    const Modifiers current = modifiers();
+    xkb_state_update_mask(m_state, current.depressed, current.latched, current.locked, 0, 0, group);
+    return true;
+}
+
+void Keyboard::setNumLock(bool enabled)
+{
+    const auto num = xkb_keymap_mod_get_index(m_keymap, XKB_MOD_NAME_NUM);
+    if (num >= sizeof(xkb_mod_mask_t) * 8) {
+        return;
+    }
+    const Modifiers current = modifiers();
+    const xkb_mod_mask_t bit = xkb_mod_mask_t{1} << num;
+    const xkb_mod_mask_t locked = enabled ? current.locked | bit : current.locked & ~bit;
+    xkb_state_update_mask(m_state, current.depressed, current.latched, locked, 0, 0, current.group);
+}
+
 Modifiers Keyboard::change(uint32_t key, bool pressed)
 {
     xkb_state_update_key(m_state, key + firstKey, pressed ? XKB_KEY_DOWN : XKB_KEY_UP);
-    return {xkb_state_serialize_mods(m_state, XKB_STATE_MODS_DEPRESSED), xkb_state_serialize_mods(m_state, XKB_STATE_MODS_LATCHED),
-            xkb_state_serialize_mods(m_state, XKB_STATE_MODS_LOCKED), xkb_state_serialize_layout(m_state, XKB_STATE_LAYOUT_EFFECTIVE)};
+    return modifiers();
 }
 }

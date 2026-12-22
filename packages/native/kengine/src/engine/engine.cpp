@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "engine.h"
 
+#include "habits.h"
 #include "json.h"
 #include "loop.h"
 #include "render/gpu.h"
@@ -119,7 +120,17 @@ Engine::~Engine()
 
 bool Engine::start()
 {
-    m_keyboard = Keyboard::make(m_options.layout);
+    const auto layoutSettings = Settings::read(Settings::places("kxkbrc"));
+    const auto inputSettings = Settings::read(Settings::places("kcminputrc"));
+    const auto habits = KeyboardHabits::read(layoutSettings, inputSettings);
+    Keyboard::Layout layout = m_options.layout;
+    if (layoutSettings.flag("Layout", "Use", false) && !habits.layouts.empty()) {
+        layout.model = habits.model;
+        layout.layout = habits.layouts;
+        layout.variant = habits.variants;
+        layout.options = habits.options.value_or(layout.options);
+    }
+    m_keyboard = Keyboard::make(layout);
     if (!m_keyboard) {
         std::fputs("kengine: no keymap\n", stderr);
         return false;
@@ -134,6 +145,18 @@ bool Engine::start()
     m_seat.capabilities = HasPointer | HasKeyboard;
     m_seat.keymap = m_keyboard->memory();
     m_seat.keymapSize = m_keyboard->size();
+    m_seat.repeatDelay = static_cast<uint32_t>(habits.delay) * 1000;
+    m_seat.repeatInterval = habits.rate ? 1000000 / static_cast<uint32_t>(habits.rate) : 0;
+    m_seat.layoutNames = m_keyboard->layouts();
+    m_seat.selectLayout = [this](uint32_t group) {
+        if (m_keyboard->selectLayout(group)) {
+            setKeyboardModifiers(m_keyboard->modifiers());
+        }
+    };
+    if (habits.numLock) {
+        m_keyboard->setNumLock(*habits.numLock);
+    }
+    setKeyboardModifiers(m_keyboard->modifiers());
     if (!m_backend.start(m_loop, *this)) {
         return false;
     }
@@ -778,6 +801,7 @@ void Engine::framePresented(Output &output, Nanoseconds time)
 void Engine::activeChanged(bool active)
 {
     m_active = active;
+    m_desktop.setPointerSessionActive(active);
     if (active) {
         for (auto &[id, head] : m_heads) {
             if (head.pendingPower) {
@@ -790,11 +814,16 @@ void Engine::activeChanged(bool active)
 
 void Engine::pointerMoved(Nanoseconds time, float dx, float dy)
 {
+    relativePointer(time, dx, dy, dx, dy);
+}
+
+void Engine::relativePointer(Nanoseconds time, float dx, float dy, float rawX, float rawY)
+{
     inputActivity();
     if (wakeScreens()) {
         return;
     }
-    m_desktop.pointerMoved(time, dx, dy);
+    m_desktop.pointerMoved(time, dx, dy, Point{rawX, rawY});
 }
 
 void Engine::pointerPlaced(Nanoseconds time, float across, float along)
@@ -846,7 +875,16 @@ void Engine::keyChanged(Nanoseconds time, uint32_t key, bool pressed)
     }
     const Modifiers modifiers = m_keyboard->change(key, pressed);
     m_desktop.key(time, key, pressed);
+    setKeyboardModifiers(modifiers);
+}
+
+void Engine::setKeyboardModifiers(const Modifiers &modifiers)
+{
     m_desktop.setModifiers(modifiers);
+    if (m_seat.layoutGroup != modifiers.group) {
+        m_seat.layoutGroup = modifiers.group;
+        m_server.layoutsChanged();
+    }
 }
 
 void Engine::touchDown(Nanoseconds time, int32_t finger, float across, float along)

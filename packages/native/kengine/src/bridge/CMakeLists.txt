@@ -28,6 +28,8 @@ set(protocols
   unstable/keyboard-shortcuts-inhibit/keyboard-shortcuts-inhibit-unstable-v1
   unstable/idle-inhibit/idle-inhibit-unstable-v1
   unstable/xdg-foreign/xdg-foreign-unstable-v2
+  unstable/pointer-constraints/pointer-constraints-unstable-v1
+  unstable/relative-pointer/relative-pointer-unstable-v1
   unstable/primary-selection/primary-selection-unstable-v1
   unstable/xdg-decoration/xdg-decoration-unstable-v1
   unstable/xdg-output/xdg-output-unstable-v1
@@ -88,6 +90,7 @@ add_library(kdp_bridge STATIC
   output_management.cpp
   output_order.cpp
   panels.cpp
+  pointer_extensions.cpp
   programs.cpp
   region.cpp
   retired.cpp

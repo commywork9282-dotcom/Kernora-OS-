@@ -56,7 +56,8 @@ Box Box::joined(const Box &other) const
     return {std::min(left, other.left), std::min(top, other.top), std::max(right, other.right), std::max(bottom, other.bottom)};
 }
 
-Region::Region(wl_resource *)
+Region::Region(wl_resource *resource)
+    : m_resource(resource)
 {
 }
 
@@ -71,14 +72,14 @@ void Region::add(int32_t x, int32_t y, int32_t width, int32_t height)
     if (box.empty()) {
         return;
     }
-    if (m_boxes.size() >= mostBoxes) {
-        m_boxes = {bounds().joined(box)};
-        return;
-    }
     if (std::ranges::any_of(m_boxes, [&](const Box &other) {
             return !other.cut(box).empty();
         })) {
         subtract(x, y, width, height);
+    }
+    if (m_boxes.size() >= mostBoxes) {
+        wl_resource_post_no_memory(m_resource);
+        return;
     }
     m_boxes.push_back(box);
 }
@@ -103,9 +104,11 @@ void Region::subtract(int32_t x, int32_t y, int32_t width, int32_t height)
             }
         }
     }
-    if (left.size() <= mostBoxes) {
-        m_boxes = std::move(left);
+    if (left.size() > mostBoxes) {
+        wl_resource_post_no_memory(m_resource);
+        return;
     }
+    m_boxes = std::move(left);
 }
 
 const std::vector<Box> &Region::boxes() const
