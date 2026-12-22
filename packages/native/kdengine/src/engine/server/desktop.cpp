@@ -1021,6 +1021,7 @@ void Desktop::showDesktop(bool on)
             return;
         }
     }
+    focus(0);
 }
 
 WindowInfo Desktop::infoOf(const Window &window) const
