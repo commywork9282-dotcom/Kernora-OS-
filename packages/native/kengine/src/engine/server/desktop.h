@@ -1,0 +1,413 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "../scene.h"
+#include "../shot.h"
+#include "dock.h"
+#include "ornament.h"
+#include "popup.h"
+#include "xcursor.h"
+
+#include <wire.h>
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace kengine
+{
+enum WindowState : uint32_t {
+    Focused = 1,
+    Maximised = 2,
+    FullScreen = 4,
+    Resizing = 8,
+    Minimised = 16,
+    Resizable = 32,
+    Framed = 64,
+    Unseen = 128,
+    TiledLeft = 256,
+    TiledTop = 512,
+    TiledRight = 1024,
+    TiledBottom = 2048,
+    Moving = 4096,
+};
+inline constexpr uint32_t anyTile = TiledLeft | TiledTop | TiledRight | TiledBottom;
+inline constexpr uint32_t tileShift = 8;
+
+enum class WindowKind : uint32_t {
+    Normal = 1,
+    Popup = 2,
+    Docked = 16,
+};
+
+enum Level : uint32_t {
+    DesktopLevel,
+    BelowLevel,
+    NormalLevel,
+    AboveLevel,
+    NotificationLevel,
+    ActiveLevel,
+    PopupLevel,
+    CriticalLevel,
+    OnScreenLevel,
+    OverlayLevel,
+};
+
+enum class Keys : uint32_t {
+    Never,
+    OnClick,
+    Always,
+};
+
+enum WindowHint : uint32_t {
+    NotInTaskBar = 1,
+    NotInSwitcher = 2,
+    UnderPointer = 4,
+    IsDocked = 8,
+    Bare = 16,
+    X11Menu = 32,
+    X11Tooltip = 64,
+};
+inline constexpr uint32_t allHints = NotInTaskBar | NotInSwitcher | UnderPointer | Bare;
+inline constexpr uint32_t x11Hints = X11Menu | X11Tooltip;
+
+struct Borders {
+    float left = 0;
+    float top = 0;
+    float right = 0;
+    float bottom = 0;
+    bool operator==(const Borders &) const = default;
+};
+
+struct Snapping {
+    bool tiles = true;
+    bool maximises = true;
+    float corner = 0.25f;
+    float screenZone = 10;
+    float windowZone = 10;
+    bool operator==(const Snapping &) const = default;
+};
+
+struct FrameOffer {
+    Borders borders;
+    float grip = 0;
+    float corner = 0;
+};
+
+struct Modifiers {
+    uint32_t depressed = 0;
+    uint32_t latched = 0;
+    uint32_t locked = 0;
+    uint32_t group = 0;
+    bool operator==(const Modifiers &) const = default;
+};
+
+struct Screen {
+    uint32_t name = 0;
+    Rect area;
+    float scale = 1;
+    uint32_t refresh = 60000;
+    std::string connector;
+    std::string maker;
+    std::string model;
+    int millimetresWide = 0;
+    int millimetresHigh = 0;
+    uint32_t rank = 0;
+
+    bool operator==(const Screen &) const = default;
+};
+
+struct WindowIcon {
+    kdp::UniqueFd memory;
+    uint32_t width;
+    uint32_t height;
+};
+
+class WindowOwner
+{
+public:
+    virtual ~WindowOwner() = default;
+    virtual void configure(uint32_t window, uint32_t serial, Size size, uint32_t states, float scale) = 0;
+    virtual void close(uint32_t window) = 0;
+    virtual void contentPlace(uint32_t, Point) {}
+    virtual void placed(uint32_t window, Point at) = 0;
+    virtual void bounds(uint32_t window, Size room) = 0;
+    virtual uint32_t process() const = 0;
+    virtual void pointerEnter(uint32_t serial, LayerId layer, Point at) = 0;
+    virtual void pointerLeave(uint32_t serial, LayerId layer) = 0;
+    virtual void pointerMotion(Nanoseconds time, Point at) = 0;
+    virtual void pointerButton(uint32_t serial, Nanoseconds time, uint32_t button, bool pressed) = 0;
+    virtual void pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source) = 0;
+    virtual void keyboardEnter(uint32_t serial, uint32_t window, const std::vector<uint32_t> &keys) = 0;
+    virtual void keyboardLeave(uint32_t serial, uint32_t window) = 0;
+    virtual void key(uint32_t serial, Nanoseconds time, uint32_t code, bool pressed) = 0;
+    virtual void modifiers(uint32_t serial, const Modifiers &modifiers) = 0;
+    virtual void touchDown(uint32_t serial, Nanoseconds time, LayerId layer, int32_t finger, Point at) = 0;
+    virtual void touchMotion(Nanoseconds time, int32_t finger, Point at) = 0;
+    virtual void touchUp(uint32_t serial, Nanoseconds time, int32_t finger) = 0;
+    virtual void touchCancel() = 0;
+};
+
+using WindowId = uint32_t;
+
+struct WindowInfo {
+    uint32_t process = 0;
+    uint32_t level = NormalLevel;
+    uint32_t hints = 0;
+    std::string title;
+    std::string app;
+    WindowId parent = 0;
+    uint32_t states = 0;
+    Rect place;
+    std::string icon;
+    std::shared_ptr<const WindowIcon> picture;
+};
+
+class DeskWatcher
+{
+public:
+    virtual ~DeskWatcher() = default;
+    virtual void windowChanged(WindowId window, const WindowInfo *before, const WindowInfo &now) = 0;
+    virtual void windowClosed(WindowId window) = 0;
+    virtual void stackChanged(const std::vector<WindowId> &stack) = 0;
+    virtual void desktopShown(bool on) = 0;
+    virtual void roomChanged(uint32_t screen, const Rect &room) = 0;
+    virtual void outlineChanged(WindowId window, const Rect &place) = 0;
+};
+
+class ContentWatcher
+{
+public:
+    virtual ~ContentWatcher() = default;
+    virtual void contentChanged(const std::vector<WindowId> &windows) = 0;
+};
+
+class Desktop
+{
+public:
+    Desktop(std::function<void()> changed, std::function<Nanoseconds()> clock, std::string cursorTheme = "default", uint32_t cursorSize = 24);
+    ~Desktop();
+    Desktop(const Desktop &) = delete;
+    Desktop &operator=(const Desktop &) = delete;
+
+    Scene &scene();
+    void changed();
+    Nanoseconds frameTime() const;
+
+    void addScreen(const Screen &screen);
+    void removeScreen(uint32_t name);
+    const std::map<uint32_t, Screen> &screens() const;
+
+    WindowId open(WindowOwner &owner, uint32_t object, LayerId root, WindowKind kind);
+    void closeWindow(WindowId window);
+    void ownerGone(WindowOwner &owner);
+    void greet(WindowOwner &owner);
+    void layerGone(LayerId layer);
+    void setTitle(WindowId window, std::string title);
+    void setApp(WindowId window, std::string app);
+    void setIcon(WindowId window, std::string icon);
+    void setIconPicture(WindowId window, std::shared_ptr<const WindowIcon> picture);
+    void setParent(WindowId window, WindowId parent);
+    void setLimits(WindowId window, Size least, Size most);
+    bool setPopup(WindowId window, WindowId parent, const Placement &placement, bool grab);
+    void setDock(WindowId window, const Dock &dock);
+    void setLevel(WindowId window, uint32_t level);
+    void setPlace(WindowId window, Point at);
+    void setKeys(WindowId window, Keys keys);
+    void setHints(WindowId window, uint32_t hints);
+    void setFramed(WindowId window, bool on);
+    bool offerFrames(WindowOwner &framer, const FrameOffer &offer);
+    void withdrawFrames(WindowOwner &framer);
+    bool setFrame(const WindowOwner &framer, WindowId window, LayerId bar);
+    bool beginMove(const WindowOwner &framer, WindowId window, uint32_t serial);
+    bool acknowledge(WindowId window, uint32_t serial);
+    void committed(WindowOwner &owner);
+    void setState(WindowId window, uint32_t state, bool on);
+    void setTile(WindowId window, uint32_t edges);
+    void setSnapping(const Snapping &snapping);
+    void setOrnament(Ornament ornament);
+    void setCamera(std::function<void(Shot)> camera);
+    bool takeArea(std::shared_ptr<SharedCanvas> canvas, const View &view, bool cursor, std::function<void(bool, Nanoseconds)> done);
+    bool takeWindow(std::shared_ptr<SharedCanvas> canvas, WindowId window, float scale, std::function<void(bool, Nanoseconds)> done);
+    void watchContent(ContentWatcher &watcher);
+    void unwatchContent(ContentWatcher &watcher);
+    bool beginMove(WindowId window, uint32_t serial);
+    bool beginResize(WindowId window, uint32_t serial, uint32_t edges);
+    void activate(WindowId window);
+    void askToClose(WindowId window);
+    void showDesktop(bool on);
+    void watch(DeskWatcher &watcher);
+    void unwatch(DeskWatcher &watcher);
+    void publish();
+    bool advanceCursor(Nanoseconds time);
+    void setCursorShape(const WindowOwner &owner, uint32_t serial, uint32_t shape);
+    bool setCursor(const WindowOwner &owner, uint32_t serial, std::optional<LayerId> layer, Point hot);
+
+    void pointerMoved(Nanoseconds time, float dx, float dy);
+    void pointerPlaced(Nanoseconds time, float across, float along);
+    void pointerButton(Nanoseconds time, uint32_t button, bool pressed);
+    void pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source);
+    void key(Nanoseconds time, uint32_t code, bool pressed);
+    void setModifiers(const Modifiers &modifiers);
+    void touchDown(Nanoseconds time, int32_t finger, float across, float along);
+    void touchMoved(Nanoseconds time, int32_t finger, float across, float along);
+    void touchUp(Nanoseconds time, int32_t finger);
+    void touchCancelled();
+
+    Point pointer() const;
+    WindowId focused() const;
+    const WindowOwner *focusedOwner() const;
+    std::optional<Rect> place(WindowId window) const;
+    Rect room(uint32_t screen) const;
+
+private:
+    struct Window;
+    struct Hit {
+        LayerId layer = 0;
+        WindowId window = 0;
+        Point at;
+        bool bar = false;
+    };
+    struct Grip {
+        WindowId window = 0;
+        uint32_t edges = 0;
+        bool operator==(const Grip &) const = default;
+    };
+    struct Grab {
+        WindowId window = 0;
+        uint32_t edges = 0;
+        Point from;
+        Rect start;
+        std::optional<int32_t> finger;
+        uint32_t snap = 0;
+        std::optional<Nanoseconds> snapping;
+    };
+
+    Window *find(WindowId id) const;
+    uint32_t serial();
+    LayerId engineLayer();
+    const Screen *screenAt(Point point) const;
+    const Screen *screenOf(const Window &window) const;
+    Size contentOf(const Window &window) const;
+    Size sizeOf(const Window &window) const;
+    Borders bordersOf(const Window &window) const;
+    void setBorders(Window &window, const Borders &borders);
+    void arrangeFrame(Window &window);
+    void setBar(Window &window, LayerId bar);
+    bool awaitsBar(Window &window);
+    void showOverdue();
+    std::optional<Grip> gripAt(Point point, WindowId below) const;
+    bool grab(Window &window, uint32_t edges, Point from, std::optional<int32_t> finger);
+    void touchWindow(WindowId window);
+    WindowOwner *ownerOf(WindowId window) const;
+    WindowOwner *ownerOf(const Hit &hit) const;
+    WindowId baseOf(WindowId window) const;
+    bool within(WindowId window, WindowId above) const;
+    bool belongs(WindowId window, WindowId above) const;
+    const Screen *homeOf(const Window &window) const;
+    const Screen *dockScreen(const Dock &dock) const;
+    uint32_t levelOf(const Window &window) const;
+    bool coversDocks(const Window &window) const;
+    bool takesKeys(const Window &window, Keys least) const;
+    Point firstPlace(const Window &window) const;
+    Point cascaded(const Rect &wanted, const Rect &space) const;
+    WindowInfo infoOf(const Window &window) const;
+    void arrangeDocks();
+    void arrangeStack();
+    void dismissX11Popups(WindowId under);
+    Rect roomFor(const Window &parent) const;
+    void put(Window &popup, Size size);
+    void show(Window &window);
+    void hide(Window &window);
+    void move(Window &window, Point to);
+    void configure(Window &window, Size size);
+    void settle(Window &window);
+    void change(Window &window, uint32_t states, const Screen *screen = nullptr);
+    std::optional<Rect> largePlace(const Window &window, const Screen *screen = nullptr) const;
+    Rect tilePlace(const Screen &screen, uint32_t edges) const;
+    void arrangeTiles(uint32_t screen);
+    void dress();
+    void moveSplit(const Window &window, Point to);
+    Point snapped(const Window &window, Point corner) const;
+    Size snapped(const Window &window, const Rect &start, uint32_t edges, Size size) const;
+    std::vector<Rect> neighbours(const Window &window) const;
+    Point reachable(const Window &window, Point corner) const;
+    void chooseSnap(Point pointer);
+    void snapOverdue();
+    void showOutline(WindowId window, const Rect &place);
+    void cancelGrab();
+    void raise(Window &window);
+    void focus(WindowId id);
+    void focusNext();
+    void closePopups(WindowId above);
+    WindowId topPopup() const;
+    std::optional<Hit> hit(Point point) const;
+    Point inside(LayerId layer, Point point) const;
+    void refreshPointer(Nanoseconds time);
+    void movePointer(Nanoseconds time, Point to);
+    void drag(Point to);
+    void endGrab();
+    void makeCursor();
+    void dropCursor();
+    void placeCursor();
+
+    std::function<void()> m_changed;
+    std::function<Nanoseconds()> m_clock;
+    Scene m_scene;
+    std::map<uint32_t, Screen> m_screens;
+    std::map<WindowId, std::unique_ptr<Window>> m_windows;
+    std::vector<WindowId> m_stack;
+    std::vector<WindowId> m_order;
+    std::vector<WindowId> m_used;
+    std::map<uint32_t, Rect> m_rooms;
+    std::map<uint32_t, Rect> m_publishedRooms;
+    std::map<uint32_t, Point> m_splits;
+    Snapping m_snapping;
+    Ornament m_ornament;
+    std::function<void(Shot)> m_camera;
+    std::vector<ContentWatcher *> m_contentWatchers;
+    bool m_desktopShown = false;
+    std::vector<DeskWatcher *> m_watchers;
+    std::map<WindowId, WindowInfo> m_published;
+    std::vector<WindowId> m_publishedStack;
+    bool m_publishedDesktop = false;
+    std::map<LayerId, WindowId> m_roots;
+    std::map<LayerId, WindowId> m_bars;
+    WindowOwner *m_framer = nullptr;
+    std::optional<FrameOffer> m_offer;
+    std::optional<Grip> m_grip;
+    WindowId m_lastWindow = 0;
+    uint32_t m_lastSerial = 0;
+    uint32_t m_lastLayer = 0;
+    WindowId m_focused = 0;
+    LayerId m_windowSpace = 0;
+    LayerId m_cursorSpace = 0;
+    LayerId m_ownCursor = 0;
+    LayerId m_clientCursorSpace = 0;
+    uint32_t m_cursorShape = 1;
+    CursorTheme m_cursorTheme;
+    std::shared_ptr<Buffer> m_arrow;
+    std::shared_ptr<Buffer> m_cursorImage;
+    float m_cursorScale = 0;
+    std::optional<LayerId> m_clientCursor;
+    Point m_hot;
+    Point m_pointer;
+    std::optional<Hit> m_under;
+    uint32_t m_enterSerial = 0;
+    std::map<uint32_t, uint32_t> m_buttons;
+    Point m_pressed;
+    std::map<int32_t, std::pair<Hit, uint32_t>> m_fingers;
+    std::map<int32_t, Point> m_fingerPlaces;
+    std::set<uint32_t> m_keys;
+    Modifiers m_modifiers;
+    std::optional<Grab> m_grab;
+    std::pair<WindowId, Rect> m_outline;
+    std::pair<WindowId, Rect> m_publishedOutline;
+};
+}

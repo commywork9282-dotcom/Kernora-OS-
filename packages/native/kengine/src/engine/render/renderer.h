@@ -1,0 +1,139 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "../scene.h"
+#include "dmabuf.h"
+
+#include <GLES3/gl3.h>
+
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+namespace kengine
+{
+class Gpu;
+class Loop;
+
+class Texture
+{
+public:
+    Texture() = default;
+    Texture(int width, int height, GLenum format);
+    ~Texture();
+    Texture(Texture &&other) noexcept;
+    Texture &operator=(Texture &&other) noexcept;
+
+    bool valid() const
+    {
+        return m_framebuffer != 0;
+    }
+    GLuint texture() const
+    {
+        return m_texture;
+    }
+    GLuint framebuffer() const
+    {
+        return m_framebuffer;
+    }
+    int width() const
+    {
+        return m_width;
+    }
+    int height() const
+    {
+        return m_height;
+    }
+
+private:
+    GLuint m_texture = 0;
+    GLuint m_framebuffer = 0;
+    int m_width = 0;
+    int m_height = 0;
+};
+
+class Renderer
+{
+public:
+    explicit Renderer(const Gpu &gpu, Loop *loop = nullptr);
+    ~Renderer();
+    Renderer(const Renderer &) = delete;
+    Renderer &operator=(const Renderer &) = delete;
+
+    bool valid() const;
+    const DmaBufImporter &dmabufs() const;
+    size_t freeTextureCount() const;
+    size_t freeTextureBytes() const;
+    std::vector<std::shared_ptr<Buffer>> draw(const Frame &frame, GLuint framebuffer, int width, int height, const Color &background);
+
+private:
+    static constexpr int maxClips = 4;
+
+    struct Program {
+        GLuint id = 0;
+        int place(const char *name) const
+        {
+            return glGetUniformLocation(id, name);
+        }
+    };
+    struct FillPlaces {
+        int area, box, corners, tint, hasImage, part, opacity, clipCount, clipBox, clipCorners, paint, body, radius, line, lineColor, reach, shade;
+    };
+    struct GlassPlaces {
+        int area, box, corners, sourceSize, origin, extent, zoom, strength, clipCount, clipBox, clipCorners;
+    };
+    struct SharedTexture {
+        GLuint name = 0;
+        uint32_t width = 0;
+        uint32_t height = 0;
+        bool opaque = false;
+        Nanoseconds used = 0;
+        size_t bytes() const { return size_t{width} * height * 4; }
+    };
+    struct Kept {
+        std::weak_ptr<Buffer> buffer;
+        SharedTexture texture;
+        uint64_t revision = 0;
+    };
+    struct ClipList {
+        int count = 0;
+        float boxes[maxClips * 4] = {};
+        float corners[maxClips * 4] = {};
+        Rect bounds;
+        bool empty = false;
+    };
+
+    static Program build(const std::string &vertex, const std::string &fragment);
+    ClipList clipsFor(const Frame &frame, const Item &item, int width, int height) const;
+    static ClipList within(ClipList clips, const Body &body);
+    void fill(const Item &item, const ClipList &clips, const Color &tint, GLuint image, const Body *body);
+    void glass(const Item &item, const ClipList &clips, GLuint framebuffer, int width, int height);
+    bool prepare(int width, int height, int levels);
+    void pass(const Program &program, const Texture &from, const Texture &to, float step, float alpha);
+    GLuint textureFor(const std::shared_ptr<Buffer> &buffer, Nanoseconds now);
+    void upload(Kept &kept, const Buffer &buffer);
+    SharedTexture takeTexture(const Buffer &buffer);
+    void recycle(SharedTexture texture);
+    void collect(Nanoseconds now);
+    void planCollection();
+
+    const Gpu &m_gpu;
+    Loop *m_loop;
+    DmaBufGraphics m_dmabufs;
+    uint64_t m_collection = 0;
+    size_t m_freeBytes = 0;
+    std::vector<SharedTexture> m_free;
+
+    Program m_fill;
+    Program m_shrink;
+    Program m_down;
+    Program m_up;
+    Program m_glass;
+    FillPlaces m_fillAt{};
+    GlassPlaces m_glassAt{};
+    GLuint m_vertices = 0;
+    std::vector<Texture> m_levels;
+    std::unordered_map<const Buffer *, Kept> m_textures;
+};
+}

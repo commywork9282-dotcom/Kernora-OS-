@@ -1,0 +1,35 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "backend.h"
+
+#include <xf86drmMode.h>
+
+#include <cstddef>
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace kengine::drm
+{
+uint32_t refreshMillihertz(const drmModeModeInfo &mode);
+bool usable(const drmModeModeInfo &mode);
+
+struct Route {
+    uint32_t possible;
+    std::optional<unsigned> preferred;
+};
+
+struct Pipeline {
+    unsigned crtc;
+    size_t plane;
+};
+
+std::vector<std::optional<Pipeline>> assignScanout(std::span<const Route> routes, unsigned count,
+                                                  std::span<const uint32_t> planeMasks);
+std::vector<std::optional<unsigned>> assignCrtcs(std::span<const Route> routes, unsigned count);
+std::optional<std::vector<uint64_t>> parseModifiers(std::span<const std::byte> blob, uint32_t format);
+int32_t wheelSteps(double v120, AxisSource source);
+unsigned consoleNumber(uint32_t key, bool ctrl, bool alt, bool shift);
+}

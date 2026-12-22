@@ -1,0 +1,601 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "check.h"
+#include "loop.h"
+#include "render/gpu.h"
+#include "render/kawase.h"
+#include "render/renderer.h"
+
+#include <algorithm>
+#include <array>
+#include <vector>
+
+using namespace kengine;
+
+struct Shot {
+    int width;
+    int height;
+    std::vector<uint8_t> data;
+
+    std::array<int, 4> at(int x, int y) const
+    {
+        const uint8_t *p = &data[size_t(y * width + x) * 4];
+        return {p[0], p[1], p[2], p[3]};
+    }
+};
+
+struct Picture : Buffer {
+    Picture(uint32_t across, uint32_t along, uint32_t spare = 0)
+        : m_width(across)
+        , m_height(along)
+        , m_stride((across + spare) * 4)
+        , m_data(size_t(m_stride) * along)
+    {
+        m_pixels = {m_data, m_stride, false};
+    }
+    void set(uint32_t x, uint32_t y, uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha)
+    {
+        const size_t at = size_t(y) * m_stride + x * 4;
+        m_data[at] = std::byte{blue};
+        m_data[at + 1] = std::byte{green};
+        m_data[at + 2] = std::byte{red};
+        m_data[at + 3] = std::byte{alpha};
+        ++m_revision;
+    }
+    void ignoreAlpha()
+    {
+        m_pixels.opaque = true;
+    }
+    uint32_t width() const override
+    {
+        return m_width;
+    }
+    uint32_t height() const override
+    {
+        return m_height;
+    }
+    uint64_t revision() const override
+    {
+        return m_revision;
+    }
+    const Pixels *pixels() const override
+    {
+        return &m_pixels;
+    }
+
+private:
+    uint32_t m_width;
+    uint32_t m_height;
+    uint32_t m_stride;
+    std::vector<std::byte> m_data;
+    Pixels m_pixels;
+    uint64_t m_revision = 0;
+};
+
+static Gpu &gpu()
+{
+    static const std::unique_ptr<Gpu> shared = Gpu::headless();
+    if (!shared) {
+        std::cerr << "no headless EGL\n";
+        std::exit(1);
+    }
+    return *shared;
+}
+
+static Shot shoot(Renderer &renderer, const Frame &frame, int width, int height, Color background = {0, 0, 0, 1})
+{
+    const Texture target(width, height, GL_RGBA8);
+    renderer.draw(frame, target.framebuffer(), width, height, background);
+    Shot shot{width, height, std::vector<uint8_t>(size_t(width) * height * 4)};
+    glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer());
+    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, shot.data.data());
+    if (glGetError() != GL_NO_ERROR) {
+        check::fail(__FILE__, __LINE__, "GL error");
+    }
+    return shot;
+}
+
+static Item box(Rect rect, Color color, Corners corners = {})
+{
+    Item item;
+    item.rect = rect;
+    item.color = color;
+    item.corners = corners;
+    return item;
+}
+
+static Frame of(std::vector<Item> items, std::vector<Clip> clips = {})
+{
+    Frame frame;
+    frame.items = std::move(items);
+    frame.clips = std::move(clips);
+    return frame;
+}
+
+CASE("shaders build")
+{
+    CHECK(Renderer(gpu()).valid());
+}
+
+CASE("row zero is the top and edges on whole pixels are sharp")
+{
+    Renderer renderer(gpu());
+    const Shot shot = shoot(renderer, of({box({2, 1, 3, 2}, {1, 0, 0, 1})}), 10, 10);
+    for (int y = 0; y < 10; ++y) {
+        for (int x = 0; x < 10; ++x) {
+            const bool inside = x >= 2 && x < 5 && y >= 1 && y < 3;
+            CHECK(shot.at(x, y)[0] == (inside ? 255 : 0));
+        }
+    }
+}
+
+CASE("opacity is blended once")
+{
+    Renderer renderer(gpu());
+    Item item = box({0, 0, 4, 4}, {1, 1, 1, 0.5});
+    item.alpha = 0.5;
+    NEAR(shoot(renderer, of({item}), 4, 4).at(1, 1)[0], 63.75, 1);
+}
+
+CASE("a rounded corner covers the right area")
+{
+    Renderer renderer(gpu());
+    const Shot shot = shoot(renderer, of({box({0, 0, 100, 100}, {1, 1, 1, 1}, {40, 0, 20, 0})}), 100, 100);
+    double missing[4] = {};
+    for (int y = 0; y < 100; ++y) {
+        for (int x = 0; x < 100; ++x) {
+            const int corner = y < 50 ? (x < 50 ? 0 : 1) : (x < 50 ? 3 : 2);
+            missing[corner] += 1 - shot.at(x, y)[0] / 255.0;
+        }
+    }
+    const double square = 1 - M_PI / 4;
+    NEAR(missing[0], 1600 * square, 3);
+    NEAR(missing[1], 0, 0.01);
+    NEAR(missing[2], 400 * square, 2);
+    NEAR(missing[3], 0, 0.01);
+}
+
+CASE("an edge between pixels is soft")
+{
+    Renderer renderer(gpu());
+    const Shot shot = shoot(renderer, of({box({1.5, 0, 4, 4}, {1, 1, 1, 1})}), 8, 4);
+    NEAR(shot.at(1, 1)[0], 127.5, 2);
+    CHECK(shot.at(2, 1)[0] == 255);
+    NEAR(shot.at(5, 1)[0], 127.5, 2);
+    CHECK(shot.at(6, 1)[0] == 0);
+}
+
+CASE("pictures are sharp, have the right colours and honour the stride")
+{
+    Renderer renderer(gpu());
+    const auto picture = std::make_shared<Picture>(3, 2, 5);
+    picture->set(0, 0, 255, 0, 0, 255);
+    picture->set(1, 0, 0, 255, 0, 255);
+    picture->set(2, 0, 0, 0, 255, 255);
+    picture->set(0, 1, 64, 64, 64, 128);
+    Item item = box({1, 1, 3, 2}, {});
+    item.buffer = picture;
+    Shot shot = shoot(renderer, of({item}), 6, 6);
+    CHECK((shot.at(1, 1) == std::array{255, 0, 0, 255}));
+    CHECK((shot.at(2, 1) == std::array{0, 255, 0, 255}));
+    CHECK((shot.at(3, 1) == std::array{0, 0, 255, 255}));
+    CHECK((shot.at(1, 2) == std::array{64, 64, 64, 255}));
+    CHECK((shot.at(2, 2) == std::array{0, 0, 0, 255}));
+    CHECK((shot.at(4, 1) == std::array{0, 0, 0, 255}));
+
+    picture->set(0, 0, 0, 0, 255, 255);
+    shot = shoot(renderer, of({item}), 6, 6);
+    CHECK((shot.at(1, 1) == std::array{0, 0, 255, 255}));
+
+    item.color = {1, 1, 1, 1};
+    shot = shoot(renderer, of({item}), 6, 6);
+    NEAR(shot.at(1, 2)[0], 64 + 127, 1);
+}
+
+CASE("an opaque picture ignores its alpha")
+{
+    Renderer renderer(gpu());
+    const auto picture = std::make_shared<Picture>(1, 1);
+    picture->set(0, 0, 10, 20, 30, 0);
+    picture->ignoreAlpha();
+    Item item = box({0, 0, 2, 2}, {});
+    item.buffer = picture;
+    CHECK((shoot(renderer, of({item}), 2, 2, {1, 1, 1, 1}).at(0, 0) == std::array{10, 20, 30, 255}));
+}
+
+CASE("clips cut and round, also when nested")
+{
+    Renderer renderer(gpu());
+    Item item = box({0, 0, 60, 60}, {1, 1, 1, 1});
+    item.clip = 1;
+    const Shot shot = shoot(renderer, of({item}, {{{10, 10, 40, 40}, {}, -1}, {{5, 20, 40, 40}, {10, 10, 10, 10}, 0}}), 60, 60);
+    CHECK(shot.at(9, 30)[0] == 0 && shot.at(10, 35)[0] == 255);
+    CHECK(shot.at(30, 19)[0] == 0 && shot.at(30, 20)[0] == 255);
+    CHECK(shot.at(30, 49)[0] == 255 && shot.at(30, 50)[0] == 0);
+    CHECK(shot.at(44, 20)[0] < 40 && shot.at(45, 30)[0] == 0);
+}
+
+CASE("dimming darkens what is behind")
+{
+    Renderer renderer(gpu());
+    Item item = box({0, 0, 2, 4}, {});
+    item.dim = 0.32f;
+    const Shot shot = shoot(renderer, of({item}), 4, 4, {1, 1, 1, 1});
+    NEAR(shot.at(0, 0)[0], 255 * 0.68, 1);
+    CHECK(shot.at(3, 0)[0] == 255);
+}
+
+CASE("blurring one colour changes nothing")
+{
+    Renderer renderer(gpu());
+    Item item = box({40, 40, 200, 120}, {});
+    item.blur = 68;
+    const Shot shot = shoot(renderer, of({item}), 300, 200, {0.5, 0.25, 0.75, 1});
+    for (int y = 0; y < 200; y += 7) {
+        for (int x = 0; x < 300; x += 7) {
+            NEAR(shot.at(x, y)[0], 127.5, 1.6);
+            NEAR(shot.at(x, y)[1], 63.75, 1.6);
+            NEAR(shot.at(x, y)[2], 191.25, 1.6);
+        }
+    }
+}
+
+struct Plane {
+    int width;
+    int height;
+    std::vector<double> data;
+
+    Plane(int across, int along)
+        : width(across)
+        , height(along)
+        , data(size_t(across) * along)
+    {
+    }
+    double texel(int x, int y) const
+    {
+        return data[size_t(std::clamp(y, 0, height - 1)) * width + std::clamp(x, 0, width - 1)];
+    }
+    double at(double x, double y) const
+    {
+        const double left = std::floor(x - 0.5);
+        const double top = std::floor(y - 0.5);
+        const double right = x - 0.5 - left;
+        const double low = y - 0.5 - top;
+        const int column = int(left);
+        const int row = int(top);
+        return (texel(column, row) * (1 - right) + texel(column + 1, row) * right) * (1 - low)
+            + (texel(column, row + 1) * (1 - right) + texel(column + 1, row + 1) * right) * low;
+    }
+    template<typename Fill>
+    void each(Fill fill)
+    {
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                double &here = data[size_t(y) * width + x];
+                here = fill(x + 0.5, y + 0.5, here);
+            }
+        }
+    }
+};
+
+static constexpr double seventh = 360.0 / 7;
+static constexpr double androidDirections[] = {0, seventh, 2 * seventh, 3 * seventh, 3 * seventh + 180, 5 * seventh, seventh + 180};
+
+static Plane androidBlur(const Plane &picture, double radius)
+{
+    const Kawase kawase(radius);
+    const auto smaller = [](int size, int scale) {
+        return (size + scale - 1) / scale;
+    };
+    std::vector<Plane> levels;
+    levels.emplace_back(smaller(picture.width, 4), smaller(picture.height, 4));
+    levels[0].each([&](double x, double y, double) {
+        double sum = 0;
+        for (const double dx : {-0.25, 0.25}) {
+            for (const double dy : {-0.25, 0.25}) {
+                sum += picture.at((x + dx) * 4, (y + dy) * 4);
+            }
+        }
+        return sum / 4;
+    });
+    for (int i = 0; i < kawase.passes; ++i) {
+        const Plane from = levels[i];
+        levels.emplace_back(smaller(picture.width, 8 << i), smaller(picture.height, 8 << i));
+        levels.back().each([&](double x, double y, double) {
+            double sum = 4 * from.at(x * 2, y * 2);
+            for (const double dx : {-0.5, 0.5}) {
+                for (const double dy : {-0.5, 0.5}) {
+                    sum += from.at((x + dx) * 2, (y + dy) * 2);
+                }
+            }
+            return sum / 8;
+        });
+    }
+    for (int i = kawase.passes - 1; i >= 0; --i) {
+        const Plane &from = levels[i + 1];
+        levels[i].each([&](double x, double y, double before) {
+            double sum = from.at(x / 2, y / 2);
+            for (const double degrees : androidDirections) {
+                const double angle = degrees * M_PI / 180;
+                sum += from.at((x + std::cos(angle) * kawase.step) / 2, (y + std::sin(angle) * kawase.step) / 2);
+            }
+            return before * (1 - kawase.alpha[i]) + sum / 8 * kawase.alpha[i];
+        });
+    }
+    return levels[0];
+}
+
+CASE("blur gives the numbers of the Android filter and stays inside its shape")
+{
+    Renderer renderer(gpu());
+    for (const float radius : {8.0f, 20.0f, 68.0f, 102.0f}) {
+        Item glass = box({100, 100, 600, 200}, {}, {24, 24, 24, 24});
+        glass.blur = radius;
+        const Shot shot = shoot(renderer, of({box({400, 0, 400, 150}, {1, 1, 1, 1}), box({180, 160, 90, 400}, {1, 1, 1, 1}), glass}), 800, 400);
+        CHECK(shot.at(399, 50)[0] == 0 && shot.at(400, 50)[0] == 255);
+        CHECK(shot.at(99, 200)[0] == 0 && shot.at(500, 301)[0] == 0 && shot.at(200, 301)[0] == 255);
+        CHECK(shot.at(101, 101)[0] == 0 && shot.at(698, 101)[0] == 255);
+
+        const int reach = int(Kawase(radius).reach());
+        const int left = std::max(0, 100 - reach);
+        const int top = std::max(0, 100 - reach);
+        Plane picture(std::min(800, 701 + reach) - left, std::min(400, 301 + reach) - top);
+        picture.each([&](double x, double y, double) {
+            const double across = x + left;
+            const double along = y + top;
+            return (across > 400 && along < 150) || (across > 180 && across < 270 && along > 160) ? 1.0 : 0.0;
+        });
+        const Plane wanted = androidBlur(picture, radius);
+        const double strength = std::min(1.0, radius / 10.0);
+        double worst = 0;
+        for (int y = 126; y < 274; ++y) {
+            for (int x = 126; x < 674; ++x) {
+                const double behind = picture.texel(x - left, y - top);
+                const double value = wanted.at((x + 0.5 - left) / 4, (y + 0.5 - top) / 4) * strength + behind * (1 - strength);
+                worst = std::max(worst, std::abs(value * 255 - shot.at(x, y)[0]));
+            }
+        }
+        std::cerr << "     radius " << radius << ": largest difference " << worst << " of 255\n";
+        CHECK(worst < 1.6);
+    }
+}
+
+CASE("zoom enlarges what is behind around the middle")
+{
+    Renderer renderer(gpu());
+    Item glass = box({0, 0, 400, 400}, {});
+    glass.blur = 12;
+    glass.zoom = 0.5;
+    const Shot shot = shoot(renderer, of({box({250, 0, 150, 400}, {1, 1, 1, 1}), glass}), 400, 400);
+    CHECK(shot.at(200, 200)[0] < 10);
+    NEAR(shot.at(300, 200)[0], 127, 30);
+    CHECK(shot.at(390, 200)[0] > 245);
+}
+
+CASE("textures of dead buffers go away")
+{
+    Renderer renderer(gpu());
+    for (int i = 0; i < 50; ++i) {
+        const auto picture = std::make_shared<Picture>(1, 1);
+        picture->set(0, 0, uint8_t(i * 5), 0, 0, 255);
+        Item item = box({0, 0, 1, 1}, {});
+        item.buffer = picture;
+        CHECK(shoot(renderer, of({item}), 1, 1).at(0, 0)[0] == i * 5);
+    }
+}
+
+CASE("shared textures are reused with fresh pixels and idle pool entries expire")
+{
+    Loop loop;
+    Renderer renderer(gpu(), &loop);
+    Item item = box({0, 0, 16, 16}, {});
+    auto picture = std::make_shared<Picture>(16, 16);
+    item.buffer = picture;
+    picture->set(0, 0, 255, 0, 0, 255);
+    CHECK((shoot(renderer, of({item}), 16, 16).at(0, 0) == std::array<int, 4>{255, 0, 0, 255}));
+    picture.reset();
+    item.buffer.reset();
+    shoot(renderer, of({}), 16, 16);
+    CHECK(renderer.freeTextureCount() == 1 && renderer.freeTextureBytes() == 16 * 16 * 4);
+
+    auto replacement = std::make_shared<Picture>(16, 16);
+    replacement->set(0, 0, 0, 0, 255, 255);
+    item.buffer = replacement;
+    CHECK((shoot(renderer, of({item}), 16, 16).at(0, 0) == std::array<int, 4>{0, 0, 255, 255}));
+    CHECK(renderer.freeTextureCount() == 0);
+    replacement.reset();
+    item.buffer.reset();
+    shoot(renderer, of({}), 16, 16);
+    CHECK(renderer.freeTextureCount() == 1);
+    const auto deadline = monotonicNow() + 5500000000;
+    while (renderer.freeTextureCount() && monotonicNow() < deadline) {
+        loop.turn(deadline - monotonicNow());
+    }
+    CHECK(renderer.freeTextureCount() == 0 && renderer.freeTextureBytes() == 0);
+}
+
+CASE("the shared texture pool enforces count and byte limits")
+{
+    const auto fill = [](Renderer &renderer, uint32_t size, int count) {
+        std::vector<Item> pictures;
+        for (int i = 0; i < count; ++i) {
+            Item item = box({0, 0, 4, 4}, {});
+            item.buffer = std::make_shared<Picture>(size, size);
+            pictures.push_back(std::move(item));
+        }
+        shoot(renderer, of(pictures), 4, 4);
+        pictures.clear();
+        shoot(renderer, of({}), 4, 4);
+    };
+    Renderer small(gpu());
+    fill(small, 16, 10);
+    CHECK(small.freeTextureCount() == 8 && small.freeTextureBytes() == 8 * 16 * 16 * 4);
+
+    Renderer large(gpu());
+    fill(large, 2048, 5);
+    CHECK(large.freeTextureCount() == 4 && large.freeTextureBytes() == 64 * 1024 * 1024);
+}
+
+namespace
+{
+constexpr Rect frameAt{70, 60, 110, 90};
+constexpr float spread = 40;
+
+struct Expected {
+    double radius;
+    double line;
+    double lineAlpha;
+    double reach;
+    double shade;
+
+    double shadeFrom(double x, double y, double centreX, double centreY) const
+    {
+        const double t = std::clamp(1 - std::hypot(x - centreX, y - centreY) / reach, 0.0, 1.0);
+        return shade * t * t / (2 * (t * t - t) + 1);
+    }
+    double shadeAt(double x, double y) const
+    {
+        const double inner = radius + std::sqrt(reach);
+        const double width = frameAt.width;
+        const double height = frameAt.height;
+        const double nearX = x < inner ? inner : x > width - inner ? width - inner : x;
+        if (y < inner) {
+            return shadeFrom(x, y, nearX, inner);
+        }
+        return shadeFrom(x, y, nearX, y > height - radius ? height - radius : y);
+    }
+    double value(double x, double y, double content, double alpha, double background) const
+    {
+        const double width = frameAt.width;
+        const double height = frameAt.height;
+        const double behind = background * (1 - shadeAt(x, y));
+        if (x < 0 || y < 0 || x > width || y > height) {
+            return x < -spread || y < -spread || x > width + spread || y > height + spread ? background : behind;
+        }
+        const double centreX = x < radius ? radius : x > width - radius ? width - radius : x;
+        const double centreY = y < radius ? radius : y > height - radius ? height - radius : y;
+        const bool side = centreX != x || centreY != y;
+        const double distance = side ? std::hypot(x - centreX, y - centreY) : 0;
+        const bool straight = x >= radius && x <= width - radius && std::min(y, height - y) >= line;
+        const double lined = straight ? 0 : std::clamp(distance - radius + line + 0.5, 0.0, 1.0);
+        const double outside = std::clamp(distance - radius + 0.5, 0.0, 1.0);
+        const double plain = content * alpha;
+        const double withLine = plain * (1 - lineAlpha) + lineAlpha;
+        const double colour = plain + (withLine - plain) * lined;
+        const double solid = alpha + (1 - alpha) * lined;
+        return colour * (1 - outside) + behind * outside + background * (1 - outside) * (1 - solid);
+    }
+};
+
+Look look(float corner, float line, float lineAlpha, float reach, float shade)
+{
+    return {corner, line, {1, 1, 1, lineAlpha}, reach, {0, 0, 0, shade}};
+}
+
+void place(Scene &scene, LayerId id, std::optional<LayerId> parent, const Rect &rect, const Color &color)
+{
+    scene.create(id);
+    scene.apply({SetParent{id, parent}, SetProperty{id, Property::X, rect.x}, SetProperty{id, Property::Y, rect.y}, SetProperty{id, Property::Width, rect.width},
+                 SetProperty{id, Property::Height, rect.height}, SetColor{id, color}},
+                0);
+}
+
+void compare(const Shot &shot, const Expected &expected, double content, double alpha, double background)
+{
+    double worst = 0;
+    std::array<int, 2> where{};
+    for (int y = 0; y < shot.height; ++y) {
+        for (int x = 0; x < shot.width; ++x) {
+            const double wanted = expected.value(x + 0.5 - frameAt.x, y + 0.5 - frameAt.y, content, alpha, background) * 255;
+            if (const double away = std::abs(shot.at(x, y)[1] - wanted); away > worst) {
+                worst = away;
+                where = {x, y};
+            }
+        }
+    }
+    if (worst > 1.1) {
+        std::cerr << "the worst pixel is " << where[0] << ' ' << where[1] << '\n';
+    }
+    NEAR(worst, 0, 1.1);
+}
+}
+
+CASE("a window gets the corners, the line and the shadow of the effect")
+{
+    Renderer renderer(gpu());
+    for (const double alpha : {1.0, 0.6}) {
+        for (const float lit : {0.0f, 1.0f, 0.4f}) {
+            Scene scene;
+            place(scene, 1, std::nullopt, frameAt, {});
+            place(scene, 2, 1, {-spread, -spread, frameAt.width + 2 * spread, frameAt.height + 2 * spread}, {0.3f, 0.6f, 0.9f, 0.1f});
+            place(scene, 3, 1, {0, 0, frameAt.width, frameAt.height}, {0.2f, 0.25f, 0.3f, float(alpha)});
+            scene.apply({SetOrder{2, -5}, SetInput{2, Rect{}}, SetLooks{1, Looks{look(9, 1, 0.1f, 30, 0.25f), look(12.6f, 1.05f, 0.16f, 500, 0.5f)}},
+                         SetProperty{1, Property::Lit, lit}},
+                        0);
+            if (alpha < 1) {
+                scene.apply({SetParent{2, std::nullopt}}, 0);
+            }
+            scene.showAtTop(1);
+            const Frame frame = scene.frame({{0, 0, 250, 210}, 1}, 0);
+            const auto mix = [&](double from, double to) {
+                return from + (to - from) * lit;
+            };
+            const bool shadow = alpha == 1;
+            const Expected expected{mix(9, 12.6), mix(1, 1.05), mix(0.1, 0.16), std::min(mix(30, 500), std::hypot(40.0, 40.0)), shadow ? mix(0.25, 0.5) : 0};
+            compare(shoot(renderer, frame, 250, 210, {0.8f, 0.8f, 0.8f, 1}), expected, 0.25, alpha, 0.8);
+        }
+    }
+}
+
+CASE("a window of several layers has one even line")
+{
+    Renderer renderer(gpu());
+    Scene scene;
+    place(scene, 1, std::nullopt, frameAt, {});
+    place(scene, 2, 1, {0, 0, frameAt.width, 30}, {0.25f, 0.25f, 0.25f, 1});
+    place(scene, 3, 1, {0, 30, frameAt.width, frameAt.height - 30}, {0.25f, 0.25f, 0.25f, 1});
+    place(scene, 4, 1, {20, 0, 30, 30}, {0.25f, 0.25f, 0.25f, 0.5f});
+    scene.apply({SetLooks{1, Looks{look(12, 1, 0.16f, 60, 0.5f), {}}}}, 0);
+    scene.showAtTop(1);
+    const Frame frame = scene.frame({{0, 0, 250, 210}, 1}, 0);
+    CHECK(frame.items.size() == 3);
+    compare(shoot(renderer, frame, 250, 210, {0.8f, 0.8f, 0.8f, 1}), {12, 1, 0.16, 1, 0}, 0.25, 1, 0.8);
+}
+
+CASE("where the own shadow of a window is empty nothing is drawn")
+{
+    Renderer renderer(gpu());
+    Scene scene;
+    place(scene, 1, std::nullopt, frameAt, {});
+    place(scene, 2, 1, {-40, -40, 190, 170}, {});
+    const auto shadow = std::make_shared<Picture>(190, 170);
+    for (uint32_t y = 0; y < 170; ++y) {
+        for (uint32_t x = 0; x < 95; ++x) {
+            shadow->set(x, y, 0, 0, 0, 1);
+        }
+    }
+    scene.apply({SetBuffer{2, shadow, 1}, SetLooks{1, Looks{look(12, 1, 0.16f, 60, 0.5f), {}}}}, 0);
+    scene.showAtTop(1);
+    const Shot shot = shoot(renderer, scene.frame({{0, 0, 250, 210}, 1}, 0), 250, 210, {1, 1, 1, 1});
+    CHECK(shot.at(66, 100)[0] < 200);
+    CHECK(shot.at(183, 100)[0] == 255);
+    CHECK(shot.at(29, 100)[0] == 255);
+}
+
+CASE("glass inside a window stays within its corners")
+{
+    Renderer renderer(gpu());
+    Scene scene;
+    place(scene, 1, std::nullopt, frameAt, {});
+    place(scene, 2, 1, {0, 0, frameAt.width, frameAt.height}, {0, 0, 0, 0});
+    place(scene, 3, std::nullopt, {0, 0, 72, 210}, {1, 1, 1, 1});
+    scene.apply({SetOrder{3, -1}, SetProperty{2, Property::Blur, 20}, SetLooks{1, Looks{look(20, 0, 0, 0, 0), {}}}}, 0);
+    scene.showAtTop(3);
+    scene.showAtTop(1);
+    const Shot shot = shoot(renderer, scene.frame({{0, 0, 250, 210}, 1}, 0), 250, 210);
+    CHECK(shot.at(73, 61)[0] == 0);
+    CHECK(shot.at(73, 100)[0] > 60);
+    CHECK(shot.at(70, 60)[0] == 255);
+}
+
+CHECK_MAIN

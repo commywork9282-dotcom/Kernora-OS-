@@ -1,0 +1,195 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "headless.h"
+
+#include "loop.h"
+
+#include <cstdio>
+#include <fstream>
+#include <utility>
+
+namespace kengine
+{
+class Headless::Panel final : public Output
+{
+public:
+    Panel(Headless &headless, uint32_t id, const Shape &shape)
+        : m_headless(headless)
+        , m_id(id)
+        , m_shape(shape)
+        , m_monitor(shape.monitor)
+        , m_front(shape.width, shape.height, GL_RGBA8)
+        , m_back(shape.width, shape.height, GL_RGBA8)
+    {
+        if (m_monitor.connector.empty()) {
+            m_monitor.connector = "HEADLESS-" + std::to_string(m_id);
+        }
+    }
+    ~Panel() override
+    {
+        if (m_timer) {
+            m_headless.m_loop->cancel(m_timer);
+        }
+    }
+
+    uint32_t id() const override
+    {
+        return m_id;
+    }
+    const Monitor &monitor() const override
+    {
+        return m_monitor;
+    }
+    int width() const override
+    {
+        return m_shape.width;
+    }
+    int height() const override
+    {
+        return m_shape.height;
+    }
+    uint32_t refreshMillihertz() const override
+    {
+        return m_shape.refresh;
+    }
+    uint32_t beginFrame() override
+    {
+        return m_waiting ? 0 : m_back.framebuffer();
+    }
+    bool present(int) override
+    {
+        m_waiting = true;
+        if (m_headless.m_clock == Clock::Real) {
+            const Nanoseconds interval = Nanoseconds{1000000000000} / m_shape.refresh;
+            const Nanoseconds now = monotonicNow();
+            const Nanoseconds next = m_last ? m_last + ((now - m_last) / interval + 1) * interval : now + interval;
+            m_timer = m_headless.m_loop->at(next, [this, next] {
+                m_timer = 0;
+                shown(next);
+            });
+        }
+        return true;
+    }
+    void shown(Nanoseconds time)
+    {
+        m_waiting = false;
+        m_last = time;
+        std::swap(m_front, m_back);
+        m_headless.m_events->framePresented(*this, time);
+    }
+    bool waiting() const
+    {
+        return m_waiting;
+    }
+    const Texture &picture() const
+    {
+        return m_front;
+    }
+
+private:
+    Headless &m_headless;
+    uint32_t m_id;
+    Shape m_shape;
+    Monitor m_monitor;
+    Texture m_front;
+    Texture m_back;
+    bool m_waiting = false;
+    Nanoseconds m_last = 0;
+    uint64_t m_timer = 0;
+};
+
+Headless::Headless(const Shape &shape, Clock clock)
+    : m_clock(clock)
+    , m_shape(shape)
+{
+}
+
+Headless::~Headless() = default;
+
+bool Headless::start(Loop &loop, BackendEvents &events)
+{
+    m_loop = &loop;
+    m_events = &events;
+    m_gpu = Gpu::headless();
+    if (!m_gpu) {
+        std::fputs("kengine: no GLES 3 without a screen\n", stderr);
+        return false;
+    }
+    plug(m_shape);
+    return true;
+}
+
+Gpu &Headless::gpu()
+{
+    return *m_gpu;
+}
+
+void Headless::stop()
+{
+    unplug();
+    m_gpu.reset();
+}
+
+BackendEvents &Headless::input()
+{
+    return *m_events;
+}
+
+bool Headless::waiting() const
+{
+    return m_panel && m_panel->waiting();
+}
+
+void Headless::show(Nanoseconds time)
+{
+    if (waiting()) {
+        m_panel->shown(time);
+    }
+}
+
+void Headless::plug(const Shape &shape)
+{
+    unplug();
+    m_panel = std::make_unique<Panel>(*this, ++m_lastPanel, shape);
+    const Offer offer{m_panel->monitor(), {{shape.width, shape.height, shape.refresh, true}}};
+    if (!m_events->chooseModes({&offer, 1}).front()) {
+        m_panel.reset();
+        return;
+    }
+    m_events->outputAdded(*m_panel);
+}
+
+void Headless::unplug()
+{
+    if (m_panel) {
+        m_events->outputRemoved(*m_panel);
+        m_panel.reset();
+    }
+}
+
+std::array<uint8_t, 4> Headless::pixel(int x, int y)
+{
+    std::array<uint8_t, 4> value{};
+    if (m_panel) {
+        glBindFramebuffer(GL_FRAMEBUFFER, m_panel->picture().framebuffer());
+        glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, value.data());
+    }
+    return value;
+}
+
+bool Headless::save(const std::string &path)
+{
+    if (!m_panel) {
+        return false;
+    }
+    const int width = m_panel->width();
+    const int height = m_panel->height();
+    std::vector<uint8_t> pixels(size_t(width) * height * 4);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_panel->picture().framebuffer());
+    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    file << "P7\nWIDTH " << width << "\nHEIGHT " << height << "\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n";
+    file.write(reinterpret_cast<const char *>(pixels.data()), static_cast<std::streamsize>(pixels.size()));
+    return bool(file.flush());
+}
+}

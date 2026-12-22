@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# shellcheck source=lib/common.sh
+source "$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
+
+for dependency in awk mktemp; do
+  require_command "$dependency"
+done
+load_upstream_config
+
+tool="$PROJECT_ROOT/_state/tools/mmdebstrap/usr/bin/mmdebstrap"
+archive_keyring="$PROJECT_ROOT/_state/trust/debian-trixie-archive-keyring.gpg"
+control="$PROJECT_ROOT/packages/native/kengine/debian/control"
+cache_file="$PROJECT_ROOT/_cache/chroots/trixie-amd64-buildd-kdp.tar.xz"
+output=${1:-$cache_file}
+
+[[ -x "$tool" ]] || die "mmdebstrap is missing; run scripts/bootstrap-build-tools"
+[[ -s "$archive_keyring" ]] || die "Debian archive keyring is missing"
+
+packages=$(awk '
+  /^Build-Depends:/ { inside = 1; sub(/^Build-Depends:/, "") }
+  inside && /^[A-Z]/ { exit }
+  inside { gsub(/\([^)]*\)|<[^>]*>|,/, ""); print $1 }
+' "$control" | grep -v '^debhelper-compat$' | paste -sd, -)
+tests=qml6-module-qtquick,qml6-module-qtquick-window,qml6-module-qtquick-shapes,qml6-module-qtquick-effects,qml6-module-org-kde-kirigami,dbus,x11-apps,fonts-roboto-unhinted
+
+temporary_root=$(mktemp -d /tmp/kernora-kdp-rootfs.XXXXXX)
+chmod 0755 "$temporary_root"
+trap 'rm -r -- "$temporary_root"' EXIT
+install -m 0644 "$archive_keyring" "$temporary_root/keyring.gpg"
+
+"$tool" \
+  --mode=unshare \
+  --variant=buildd \
+  --architectures="$BASE_ARCH" \
+  --include="debhelper,debian-archive-keyring,$packages,$tests" \
+  --keyring="$temporary_root/keyring.gpg" \
+  --aptopt='Acquire::Check-Valid-Until "false"' \
+  --aptopt='Acquire::Languages "none"' \
+  --customize-hook='rm -f "$1/etc/hostname" "$1/etc/resolv.conf"' \
+  "$BASE_CODENAME" \
+  "$temporary_root/root.tar" \
+  "deb $DEBIAN_SNAPSHOT/$SNAPSHOT_TIMESTAMP $BASE_CODENAME main"
+
+mv -- "$temporary_root/root.tar" "$output"
+printf 'created %s\n' "$output"

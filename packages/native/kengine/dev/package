@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Kernora Developers
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+output=$(realpath "${1:?folder for the packages}")
+tree=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+work=${KDP_WORK:-/tmp/kdp-work}
+build="$work/package"
+[[ -e "$work/root/.ready" ]] || { echo "start dev/build-service first" >&2; exit 1; }
+rm -rf "$build"
+mkdir -p "$build/kengine"
+tar -C "$tree" --exclude=./.build -cf - . | tar -C "$build/kengine" -xf -
+bwrap --ro-bind "$work/root" / --dev /dev --proc /proc --tmpfs /tmp --bind "$build" /build \
+  --unshare-all --die-with-parent --new-session --clearenv --setenv PATH /usr/sbin:/usr/bin:/sbin:/bin \
+  --setenv HOME /tmp --setenv LANG C.UTF-8 --setenv DEB_BUILD_OPTIONS parallel=6 --chdir /build/kengine \
+  dpkg-buildpackage -us -uc -b -d > "$build/log" 2>&1 || { tail -n 25 "$build/log" | cut -c1-300; exit 1; }
+cp "$build"/*.deb "$output/"
+ls -l "$output"/kengine_*.deb

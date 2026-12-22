@@ -1,0 +1,52 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "backend.h"
+
+#include <libinput.h>
+#include <sys/types.h>
+
+#include <map>
+#include <set>
+
+struct udev;
+
+namespace kengine::drm
+{
+class Session;
+
+class Input
+{
+public:
+    Input(Session &session, kengine::Loop &loop, BackendEvents &events);
+    ~Input();
+
+    bool start(udev *udev);
+    void suspend();
+    bool resume();
+    bool owns(dev_t device) const;
+    bool hasLid() const;
+
+private:
+    static int openDevice(const char *path, int flags, void *data);
+    static void closeDevice(int fd, void *data);
+    void dispatch(bool deliver);
+    void event(libinput_event *event);
+    void key(libinput_device *device, Nanoseconds time, uint32_t code, bool down);
+    void cancelTouches();
+
+    Session &m_session;
+    kengine::Loop &m_loop;
+    BackendEvents &m_events;
+    libinput *m_input = nullptr;
+    bool m_suspended = true;
+    std::map<int, dev_t> m_devices;
+    std::map<libinput_device *, std::set<uint32_t>> m_deviceKeys;
+    std::map<uint32_t, unsigned> m_keys;
+    std::set<uint32_t> m_consoleKeys;
+    std::set<libinput_device *> m_lids;
+    std::set<uint32_t> m_buttons;
+    std::set<int32_t> m_touches;
+};
+}

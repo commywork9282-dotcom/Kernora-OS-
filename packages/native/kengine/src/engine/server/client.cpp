@@ -1,0 +1,1820 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "client.h"
+
+#include "../loop.h"
+#include "shared_image.h"
+#include "dmabuf_image.h"
+
+#include <drm_fourcc.h>
+
+#include <algorithm>
+#include <set>
+#include <cmath>
+#include <fcntl.h>
+#include <span>
+#include <sys/epoll.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <utility>
+
+namespace kengine
+{
+namespace
+{
+constexpr uint32_t connectionId = 1;
+constexpr size_t mostLayers = 4096;
+constexpr size_t mostBuffers = 1024;
+constexpr size_t mostWindows = 1024;
+constexpr size_t mostTransactions = 256;
+constexpr size_t mostSources = 64;
+constexpr size_t mostTypes = 256;
+constexpr size_t longestType = 255;
+constexpr size_t mostTypeBytes = 32768;
+constexpr uint32_t shellRole = 1;
+constexpr uint32_t bridgeRole = 2;
+constexpr uint32_t captureRole = 4;
+constexpr uint32_t withCursor = 1;
+constexpr size_t mostShots = 64;
+constexpr float farthest = 1 << 20;
+constexpr size_t mostChanges = 16384;
+constexpr size_t mostWaiting = 4096;
+constexpr size_t mostSharedBytes = size_t{512} << 20;
+constexpr uint32_t longestMicroseconds = 60000000;
+constexpr size_t longestText = 4096;
+constexpr uint32_t keepSpeedOverride = 1;
+
+enum ErrorCode : uint32_t {
+    BadMessage = 1,
+    UnknownObject = 2,
+    WrongType = 3,
+    IdInUse = 4,
+    BadValue = 5,
+    NotAllowed = 6,
+    TooMuch = 7,
+    WrongOrder = 8,
+};
+
+Nanoseconds fromMicroseconds(uint32_t value)
+{
+    return Nanoseconds{value} * 1000;
+}
+
+bool between(float value, float least, float most)
+{
+    return std::isfinite(value) && value >= least && value <= most;
+}
+}
+
+struct Client::Object {
+    Object(Client &made, uint32_t number, Kind what)
+        : client(made)
+        , id(number)
+        , sort(what)
+    {
+    }
+    virtual ~Object() = default;
+    Object(const Object &) = delete;
+    Object &operator=(const Object &) = delete;
+    virtual bool take(kdp::Reader &message) = 0;
+
+    Client &client;
+    const uint32_t id;
+    const Kind sort;
+};
+
+struct Client::LayerObject final : Object, kdp::LayerRequests {
+    static constexpr Kind own = Kind::Layer;
+
+    LayerObject(Client &made, uint32_t number)
+        : Object(made, number, own)
+    {
+        client.m_desktop.scene().create(client.global(id));
+    }
+    ~LayerObject() override
+    {
+        client.m_desktop.layerGone(client.global(id));
+        client.m_desktop.scene().destroy(client.global(id));
+    }
+    bool take(kdp::Reader &message) override
+    {
+        return kdp::dispatch(static_cast<kdp::LayerRequests &>(*this), message);
+    }
+    void destroy() override
+    {
+        if (window) {
+            client.fail(id, WrongOrder, "the layer belongs to a window");
+            return;
+        }
+        client.m_desktop.changed();
+        client.remove(id);
+    }
+
+    uint32_t window = 0;
+    bool hasParent = false;
+};
+
+struct Client::BufferObject final : Object, kdp::BufferRequests {
+    static constexpr Kind own = Kind::Buffer;
+
+    BufferObject(Client &made, uint32_t number, std::shared_ptr<SharedImage> picture)
+        : Object(made, number, own)
+        , image(std::move(picture))
+    {
+        client.m_sharedBytes += image->bytes();
+        ++client.m_sharedBuffers;
+    }
+    BufferObject(Client &made, uint32_t number, std::shared_ptr<DmaBufImage> picture)
+        : Object(made, number, own)
+        , dma(std::move(picture))
+    {
+    }
+    ~BufferObject() override
+    {
+        if (image) {
+            client.m_sharedBytes -= image->bytes();
+            --client.m_sharedBuffers;
+        }
+    }
+    bool take(kdp::Reader &message) override
+    {
+        return kdp::dispatch(static_cast<kdp::BufferRequests &>(*this), message);
+    }
+    void destroy() override
+    {
+        client.remove(id);
+    }
+    void plane(kdp::UniqueFd fd, uint32_t offset, uint32_t stride) override
+    {
+        if (!dma || dma->complete()) {
+            client.fail(id, WrongOrder, "the buffer has all its planes");
+            return;
+        }
+        const auto result = dma->add(client.m_dmabuf->importer, {std::move(fd), offset, stride});
+        if (result == DmaBufImage::Result::BadValue) {
+            client.fail(id, BadValue, "bad dma-buf plane");
+        } else if (result == DmaBufImage::Result::Failed) {
+            kdp::buffer_event::failed(client.m_channel, id);
+        }
+    }
+
+    std::shared_ptr<SharedImage> image;
+    std::shared_ptr<DmaBufImage> dma;
+    size_t uses = 0;
+};
+
+class Client::Attached final : public Buffer
+{
+public:
+    explicit Attached(const BufferObject &buffer)
+        : m_client(buffer.client.m_self)
+        , m_id(buffer.id)
+        , m_image(buffer.image)
+        , m_dma(buffer.dma)
+    {
+    }
+    ~Attached() override
+    {
+        Client *client = *m_client;
+        if (client && m_committed) {
+            if (BufferObject *buffer = object(*client); buffer && --buffer->uses == 0) {
+                kdp::buffer_event::released(client->m_channel, m_id);
+                client->send();
+            }
+        }
+    }
+    void commit(Client &client)
+    {
+        if (BufferObject *buffer = object(client)) {
+            ++buffer->uses;
+            m_committed = true;
+        }
+    }
+    int unfinished() const
+    {
+        return m_dma ? m_dma->unfinished() : -1;
+    }
+    uint32_t width() const override
+    {
+        return m_image ? m_image->shape().width : m_dma->buffer().width;
+    }
+    uint32_t height() const override
+    {
+        return m_image ? m_image->shape().height : m_dma->buffer().height;
+    }
+    const Pixels *pixels() const override
+    {
+        return m_image ? &m_image->pixels() : nullptr;
+    }
+    const DmaBuffer *dma() const override
+    {
+        return m_dma ? &m_dma->buffer() : nullptr;
+    }
+    const DmaTexture *dmaTexture() const override
+    {
+        return m_dma ? m_dma->texture() : nullptr;
+    }
+
+private:
+    BufferObject *object(Client &client) const
+    {
+        BufferObject *buffer = client.find<BufferObject>(m_id);
+        return buffer && buffer->image == m_image && buffer->dma == m_dma ? buffer : nullptr;
+    }
+
+    bool m_committed = false;
+    std::shared_ptr<Client *> m_client;
+    uint32_t m_id;
+    std::shared_ptr<SharedImage> m_image;
+    std::shared_ptr<DmaBufImage> m_dma;
+};
+
+struct Client::TransactionObject final : Object, kdp::TransactionRequests {
+    static constexpr Kind own = Kind::Transaction;
+
+    TransactionObject(Client &made, uint32_t number)
+        : Object(made, number, own)
+    {
+    }
+    bool take(kdp::Reader &message) override
+    {
+        return kdp::dispatch(static_cast<kdp::TransactionRequests &>(*this), message);
+    }
+    bool add(Change change)
+    {
+        if (changes.size() >= mostChanges) {
+            client.fail(id, TooMuch, "too many changes in one transaction");
+            return false;
+        }
+        changes.push_back(std::move(change));
+        return true;
+    }
+    std::optional<Property> property(uint32_t number, float value)
+    {
+        const std::optional<Property> known = propertyFrom(number);
+        if (!known || !acceptable(*known, value)) {
+            client.fail(id, BadValue, "bad property or value");
+            return std::nullopt;
+        }
+        return known;
+    }
+
+    void destroy() override
+    {
+        client.remove(id);
+    }
+    void set_parent(uint32_t layer, uint32_t parent) override
+    {
+        LayerObject *child = client.find<LayerObject>(layer);
+        if (!child || (parent && !client.find<LayerObject>(parent))) {
+            client.fail(layer, UnknownObject, "no such layer");
+            return;
+        }
+        if (child->window) {
+            client.fail(layer, BadValue, "the layer of a window has no parent");
+            return;
+        }
+        child->hasParent = parent != 0;
+        add(SetParent{client.global(layer), parent ? std::optional(client.global(parent)) : std::nullopt});
+    }
+    void set_order(uint32_t layer, int32_t order) override
+    {
+        if (known(layer)) {
+            add(SetOrder{client.global(layer), order});
+        }
+    }
+    void set_buffer(uint32_t layer, uint32_t buffer, float scale) override
+    {
+        if (!known(layer)) {
+            return;
+        }
+        if (!buffer) {
+            add(SetBuffer{client.global(layer), nullptr, 1});
+            return;
+        }
+        BufferObject *object = client.find<BufferObject>(buffer);
+        if (!object) {
+            client.fail(buffer, UnknownObject, "no such buffer");
+            return;
+        }
+        if (!between(scale, 0.125f, 16)) {
+            client.fail(id, BadValue, "bad buffer scale");
+            return;
+        }
+        if (object->dma && !object->dma->complete()) {
+            client.fail(buffer, WrongOrder, "the dma-buf has not all its planes");
+            return;
+        }
+        add(SetBuffer{client.global(layer), std::make_shared<Attached>(*object), scale});
+    }
+    void set_crop(uint32_t layer, float x, float y, float width, float height) override
+    {
+        if (!known(layer)) {
+            return;
+        }
+        if (!between(x, 0, farthest) || !between(y, 0, farthest) || !between(width, 0, farthest) || !between(height, 0, farthest)) {
+            client.fail(id, BadValue, "bad crop");
+            return;
+        }
+        add(SetCrop{client.global(layer), width > 0 && height > 0 ? std::optional(Rect{x, y, width, height}) : std::nullopt});
+    }
+    void set_color(uint32_t layer, float red, float green, float blue, float alpha) override
+    {
+        if (!known(layer)) {
+            return;
+        }
+        if (!between(red, 0, 1) || !between(green, 0, 1) || !between(blue, 0, 1) || !between(alpha, 0, 1)) {
+            client.fail(id, BadValue, "bad colour");
+            return;
+        }
+        add(SetColor{client.global(layer), {red, green, blue, alpha}});
+    }
+    void set_size(uint32_t layer, float width, float height) override
+    {
+        if (known(layer) && property(static_cast<uint32_t>(Property::Width), width) && property(static_cast<uint32_t>(Property::Height), height)
+            && add(SetProperty{client.global(layer), Property::Width, width})) {
+            add(SetProperty{client.global(layer), Property::Height, height});
+        }
+    }
+    void set_corners(uint32_t layer, float top_left, float top_right, float bottom_right, float bottom_left) override
+    {
+        const Corners corners{top_left, top_right, bottom_right, bottom_left};
+        if (!known(layer)) {
+            return;
+        }
+        if (!std::ranges::all_of(corners, [](float corner) {
+                return between(corner, 0, farthest);
+            })) {
+            client.fail(id, BadValue, "bad corner");
+            return;
+        }
+        add(SetCorners{client.global(layer), corners});
+    }
+    void set_clip(uint32_t layer, uint32_t clip) override
+    {
+        if (known(layer)) {
+            add(SetClip{client.global(layer), clip != 0});
+        }
+    }
+    void set_input(uint32_t layer, uint32_t mode, float x, float y, float width, float height) override
+    {
+        if (!known(layer)) {
+            return;
+        }
+        if (mode > 1 || !between(x, -farthest, farthest) || !between(y, -farthest, farthest) || !between(width, 0, 2 * farthest) || !between(height, 0, 2 * farthest)) {
+            client.fail(id, BadValue, "bad input area");
+            return;
+        }
+        add(SetInput{client.global(layer), mode ? std::optional(Rect{x, y, width, height}) : std::nullopt});
+    }
+    void set_hold(uint32_t layer, uint32_t edges) override
+    {
+        if (!known(layer)) {
+            return;
+        }
+        if (edges > allEdges || client.find<LayerObject>(layer)->window) {
+            client.fail(id, BadValue, "bad edges");
+            return;
+        }
+        add(SetHold{client.global(layer), edges});
+    }
+    void set_property(uint32_t layer, uint32_t number, float value) override
+    {
+        if (!known(layer)) {
+            return;
+        }
+        if (const std::optional<Property> what = property(number, value); what && movable(layer, *what)) {
+            add(SetProperty{client.global(layer), *what, value});
+        }
+    }
+    void animate_spring(uint32_t layer, uint32_t number, float target, float stiffness, float damping_ratio, float velocity, uint32_t flags, uint32_t delay) override
+    {
+        if (!known(layer)) {
+            return;
+        }
+        const std::optional<Property> what = property(number, target);
+        if (!what || !movable(layer, *what)) {
+            return;
+        }
+        if (!between(stiffness, 1, 100000) || !between(damping_ratio, 0.05f, 10) || !between(velocity, -1e6f, 1e6f) || flags > keepSpeedOverride
+            || delay > longestMicroseconds) {
+            client.fail(id, BadValue, "bad spring");
+            return;
+        }
+        add(AnimateSpring{client.global(layer), *what, target, {stiffness, damping_ratio}, flags & keepSpeedOverride ? std::optional(velocity) : std::nullopt,
+                          fromMicroseconds(delay)});
+    }
+    void animate_curve(uint32_t layer, uint32_t number, float target, uint32_t duration, float x1, float y1, float x2, float y2, uint32_t delay) override
+    {
+        if (!known(layer)) {
+            return;
+        }
+        const std::optional<Property> what = property(number, target);
+        if (!what || !movable(layer, *what)) {
+            return;
+        }
+        if (!between(x1, 0, 1) || !between(x2, 0, 1) || !between(y1, -4, 4) || !between(y2, -4, 4) || duration > longestMicroseconds || delay > longestMicroseconds) {
+            client.fail(id, BadValue, "bad curve");
+            return;
+        }
+        add(AnimateCurve{client.global(layer), *what, target, {fromMicroseconds(duration), x1, y1, x2, y2}, fromMicroseconds(delay)});
+    }
+    void commit(uint32_t serial) override
+    {
+        client.commit(id, changes, serial);
+    }
+
+    std::vector<Change> changes;
+
+private:
+    bool known(uint32_t layer)
+    {
+        if (!client.find<LayerObject>(layer)) {
+            client.fail(layer, UnknownObject, "no such layer");
+            return false;
+        }
+        return true;
+    }
+    bool movable(uint32_t layer, Property what)
+    {
+        if (client.find<LayerObject>(layer)->window && (what == Property::X || what == Property::Y)) {
+            client.fail(layer, BadValue, "the engine places windows");
+            return false;
+        }
+        return true;
+    }
+};
+
+struct Client::WindowObject final : Object, kdp::WindowRequests {
+    static constexpr Kind own = Kind::Window;
+
+    WindowObject(Client &made, uint32_t number, uint32_t root, WindowKind wanted)
+        : Object(made, number, own)
+        , layer(root)
+        , kind(wanted)
+    {
+    }
+    ~WindowObject() override
+    {
+        client.m_desktop.closeWindow(window);
+    }
+    bool take(kdp::Reader &message) override
+    {
+        return kdp::dispatch(static_cast<kdp::WindowRequests &>(*this), message);
+    }
+    bool text(std::string_view value)
+    {
+        if (value.size() > longestText) {
+            client.fail(id, BadValue, "the text is too long");
+            return false;
+        }
+        return true;
+    }
+
+    void destroy() override
+    {
+        if (LayerObject *root = client.find<LayerObject>(layer)) {
+            root->window = 0;
+        }
+        client.remove(id);
+    }
+    void set_title(std::string_view title) override
+    {
+        if (text(title)) {
+            client.m_desktop.setTitle(window, std::string(title));
+        }
+    }
+    void set_app(std::string_view app) override
+    {
+        if (text(app)) {
+            client.m_desktop.setApp(window, std::string(app));
+        }
+    }
+    void set_parent(uint32_t parent) override
+    {
+        const WindowObject *above = client.find<WindowObject>(parent);
+        if (parent && !above) {
+            client.fail(parent, UnknownObject, "no such window");
+            return;
+        }
+        client.m_desktop.setParent(window, above ? above->window : 0);
+    }
+    void set_limits(float min_width, float min_height, float max_width, float max_height) override
+    {
+        for (const float limit : {min_width, min_height, max_width, max_height}) {
+            if (!between(limit, 0, farthest)) {
+                client.fail(id, BadValue, "bad limit");
+                return;
+            }
+        }
+        client.m_desktop.setLimits(window, {min_width, min_height}, {max_width, max_height});
+    }
+    void set_popup(uint32_t parent, uint32_t grab, float x, float y, float width, float height, uint32_t anchor, uint32_t gravity, float offset_x, float offset_y,
+                   uint32_t adjust, float popup_width, float popup_height) override
+    {
+        const WindowObject *above = client.find<WindowObject>(parent);
+        if (!above) {
+            client.fail(parent, UnknownObject, "no such window");
+            return;
+        }
+        for (const float place : {x, y, offset_x, offset_y}) {
+            if (!between(place, -farthest, farthest)) {
+                client.fail(id, BadValue, "bad position");
+                return;
+            }
+        }
+        for (const float side : {width, height, popup_width, popup_height}) {
+            if (!between(side, 0, farthest)) {
+                client.fail(id, BadValue, "bad size");
+                return;
+            }
+        }
+        if (anchor > allEdges || gravity > allEdges || opposite(anchor) || opposite(gravity) || adjust > allAdjusts) {
+            client.fail(id, BadValue, "bad edges");
+            return;
+        }
+        const Placement placement{{x, y, width, height}, anchor, gravity, {offset_x, offset_y}, adjust, {popup_width, popup_height}};
+        if (!client.m_desktop.setPopup(window, above->window, placement, grab != 0)) {
+            kdp::window_event::close(client.m_channel, id);
+        }
+    }
+    void ack_configure(uint32_t serial) override
+    {
+        if (!client.m_desktop.acknowledge(window, serial)) {
+            client.fail(id, BadValue, "no such configure");
+        }
+    }
+    void set_state(uint32_t state, uint32_t on) override
+    {
+        if (state != Maximised && state != FullScreen && state != Minimised) {
+            client.fail(id, BadValue, "bad state");
+            return;
+        }
+        client.m_desktop.setState(window, state, on != 0);
+    }
+    void begin_move(uint32_t serial) override
+    {
+        client.m_desktop.beginMove(window, serial);
+    }
+    void begin_resize(uint32_t serial, uint32_t edges) override
+    {
+        if (edges == 0 || edges > allEdges || opposite(edges)) {
+            client.fail(id, BadValue, "bad edges");
+            return;
+        }
+        client.m_desktop.beginResize(window, serial, edges);
+    }
+    bool shell()
+    {
+        return client.allowed(shellRole, id);
+    }
+    void set_dock(uint32_t output, uint32_t edges, float width, float height, float left, float top, float right, float bottom, float reserve) override
+    {
+        if (!shell()) {
+            return;
+        }
+        for (const float side : {width, height}) {
+            if (!between(side, 0, farthest)) {
+                client.fail(id, BadValue, "bad size");
+                return;
+            }
+        }
+        for (const float margin : {left, top, right, bottom, reserve}) {
+            if (!between(margin, -farthest, farthest)) {
+                client.fail(id, BadValue, "bad margin");
+                return;
+            }
+        }
+        if (kind != WindowKind::Docked || edges > allEdges) {
+            client.fail(id, BadValue, "bad dock");
+            return;
+        }
+        client.m_desktop.setDock(window, {output, edges, {width, height}, {left, top, right, bottom}, reserve});
+    }
+    void set_level(uint32_t level) override
+    {
+        if (!client.allowed(shellRole | bridgeRole, id)) {
+            return;
+        }
+        if (level > OverlayLevel || kind == WindowKind::Popup) {
+            client.fail(id, BadValue, "bad level");
+            return;
+        }
+        client.m_desktop.setLevel(window, level);
+    }
+    void set_place(float x, float y) override
+    {
+        if (!client.allowed(shellRole | bridgeRole, id)) {
+            return;
+        }
+        if (!between(x, -farthest, farthest) || !between(y, -farthest, farthest)) {
+            client.fail(id, BadValue, "bad position");
+            return;
+        }
+        client.m_desktop.setPlace(window, {x, y});
+    }
+    void set_keys(uint32_t mode) override
+    {
+        if (!client.allowed(shellRole | bridgeRole, id)) {
+            return;
+        }
+        if (mode > static_cast<uint32_t>(Keys::Always)) {
+            client.fail(id, BadValue, "bad mode");
+            return;
+        }
+        client.m_desktop.setKeys(window, static_cast<Keys>(mode));
+    }
+    void set_hints(uint32_t hints) override
+    {
+        if (!client.allowed(shellRole | bridgeRole, id)) {
+            return;
+        }
+        const uint32_t allowed = allHints | ((client.m_roles & bridgeRole) ? x11Hints : 0u);
+        if ((hints & ~allowed) || (hints & x11Hints) == x11Hints) {
+            client.fail(id, BadValue, "bad hints");
+            return;
+        }
+        client.m_desktop.setHints(window, hints);
+    }
+    void set_framed(uint32_t on) override
+    {
+        client.m_desktop.setFramed(window, on != 0);
+    }
+
+    void set_icon(std::string_view name) override
+    {
+        if (text(name)) {
+            client.m_desktop.setIcon(window, std::string(name));
+        }
+    }
+    void set_icon_picture(kdp::UniqueFd memory, uint32_t width, uint32_t height) override
+    {
+        constexpr int required = F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE;
+        const int seals = fcntl(memory.get(), F_GET_SEALS);
+        struct stat info {};
+        if (!width || !height || width > 512 || height > 512 || seals < 0 || (seals & required) != required
+            || fstat(memory.get(), &info) < 0 || info.st_size != static_cast<off_t>(width * height * 4)) {
+            client.fail(id, BadValue, "bad icon picture");
+            return;
+        }
+        client.m_desktop.setIconPicture(window, std::make_shared<WindowIcon>(WindowIcon{std::move(memory), width, height}));
+    }
+    void activate() override
+    {
+        if (client.allowed(bridgeRole, id)) {
+            client.m_desktop.activate(window);
+        }
+    }
+
+    uint32_t layer;
+    WindowKind kind;
+    WindowId window = 0;
+};
+
+struct Client::SeatObject final : Object, kdp::SeatRequests {
+    static constexpr Kind own = Kind::Seat;
+
+    SeatObject(Client &made, uint32_t number)
+        : Object(made, number, own)
+    {
+    }
+    bool take(kdp::Reader &message) override
+    {
+        return kdp::dispatch(static_cast<kdp::SeatRequests &>(*this), message);
+    }
+    void destroy() override
+    {
+        client.m_seat = 0;
+        client.remove(id);
+    }
+    void set_cursor(uint32_t serial, uint32_t layer, float hot_x, float hot_y) override
+    {
+        const LayerObject *picture = client.find<LayerObject>(layer);
+        if (layer && (!picture || picture->window || picture->hasParent)) {
+            client.fail(layer, BadValue, "the layer cannot be a cursor");
+            return;
+        }
+        if (!between(hot_x, -1024, 1024) || !between(hot_y, -1024, 1024)) {
+            client.fail(id, BadValue, "bad hot spot");
+            return;
+        }
+        client.m_desktop.setCursor(client, serial, layer ? std::optional(client.global(layer)) : std::nullopt, {hot_x, hot_y});
+    }
+    void set_selection(uint32_t kind, uint32_t serial, uint32_t source) override;
+    void receive(uint32_t kind, uint32_t number, std::string_view type, kdp::UniqueFd to) override
+    {
+        if (!Clipboard::known(kind)) {
+            client.fail(id, BadValue, "bad kind of selection");
+            return;
+        }
+        client.m_clipboard.receive(static_cast<Clipboard::Kind>(kind), number, type, std::move(to));
+    }
+    void set_cursor_shape(uint32_t serial, uint32_t shape) override
+    {
+        if (!shape || shape > lastCursorShape) {
+            client.fail(id, BadValue, "bad cursor shape");
+            return;
+        }
+        client.m_desktop.setCursorShape(client, serial, shape);
+    }
+    void watch_selection(uint32_t on) override
+    {
+        if (!client.allowed(shellRole | bridgeRole, id)) {
+            return;
+        }
+        if (on > 1) {
+            client.fail(id, BadValue, "bad selection watch state");
+            return;
+        }
+        client.m_watchesSelection = on != 0;
+        if (on) {
+            for (const auto kind : Clipboard::kinds) {
+                client.showSelection(kind);
+            }
+        }
+    }
+};
+
+struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
+    static constexpr Kind own = Kind::Desk;
+
+    DeskObject(Client &made, uint32_t number)
+        : Object(made, number, own)
+    {
+    }
+    ~DeskObject() override
+    {
+        client.m_desktop.withdrawFrames(client);
+        client.m_desktop.unwatch(*this);
+    }
+    bool take(kdp::Reader &message) override
+    {
+        return kdp::dispatch(static_cast<kdp::DeskRequests &>(*this), message);
+    }
+
+    void destroy() override
+    {
+        client.remove(id);
+    }
+    void activate(uint32_t window) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        client.m_desktop.activate(window);
+    }
+    void close(uint32_t window) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        client.m_desktop.askToClose(window);
+    }
+    void set_state(uint32_t window, uint32_t state, uint32_t on) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (state != Maximised && state != FullScreen && state != Minimised) {
+            client.fail(id, BadValue, "bad state");
+            return;
+        }
+        client.m_desktop.setState(window, state, on != 0);
+    }
+    void show_desktop(uint32_t on) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        client.m_desktop.showDesktop(on != 0);
+    }
+    void offer_frames(float left, float top, float right, float bottom, float grip, float corner) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        for (const float side : {left, top, right, bottom, grip, corner}) {
+            if (!between(side, 0, 256)) {
+                client.fail(id, BadValue, "bad border");
+                return;
+            }
+        }
+        if (!client.m_desktop.offerFrames(client, {{left, top, right, bottom}, grip, corner})) {
+            client.fail(id, WrongOrder, "someone else draws the frames");
+        }
+    }
+    void set_frame(uint32_t window, uint32_t bar) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        const LayerObject *layer = client.find<LayerObject>(bar);
+        if (bar && (!layer || layer->window || layer->hasParent)) {
+            client.fail(bar, BadValue, "the layer cannot be a frame");
+            return;
+        }
+        if (!client.m_desktop.setFrame(client, window, bar ? client.global(bar) : 0)) {
+            client.fail(id, WrongOrder, "no frames were offered");
+        }
+    }
+    void begin_move(uint32_t window, uint32_t serial) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        client.m_desktop.beginMove(client, window, serial);
+    }
+    void set_tile(uint32_t window, uint32_t edges) override
+    {
+        const uint32_t across = edges & (LeftEdge | RightEdge);
+        const uint32_t along = edges & (TopEdge | BottomEdge);
+        if (edges && (edges >= allEdges || !across || !along)) {
+            client.fail(id, BadValue, "bad tile");
+            return;
+        }
+        client.m_desktop.setTile(window, edges);
+    }
+
+    void windowChanged(WindowId window, const WindowInfo *before, const WindowInfo &now) override
+    {
+        kdp::Channel &channel = client.m_channel;
+        if (!before || before->level != now.level || before->hints != now.hints) {
+            kdp::desk_event::opened(channel, id, window, now.process, now.level, now.hints);
+        }
+        if (!before || before->title != now.title) {
+            kdp::desk_event::title(channel, id, window, now.title);
+        }
+        if (!before || before->app != now.app) {
+            kdp::desk_event::app(channel, id, window, now.app);
+        }
+        if (!before || before->parent != now.parent) {
+            kdp::desk_event::parent(channel, id, window, now.parent);
+        }
+        if (!before || before->states != now.states) {
+            kdp::desk_event::states(channel, id, window, now.states);
+        }
+        if (!before || before->place != now.place) {
+            kdp::desk_event::place(channel, id, window, now.place.x, now.place.y, now.place.width, now.place.height);
+        }
+        if ((!before && !now.icon.empty()) || (before && (before->icon != now.icon || (before->picture && !now.picture)))) {
+            kdp::desk_event::icon(channel, id, window, now.icon);
+        }
+        if (now.picture && (!before || before->picture != now.picture)) {
+            kdp::UniqueFd copy(fcntl(now.picture->memory.get(), F_DUPFD_CLOEXEC, 3));
+            if (copy) {
+                kdp::desk_event::icon_picture(channel, id, window, std::move(copy), now.picture->width, now.picture->height);
+            }
+        }
+        client.send();
+    }
+    void windowClosed(WindowId window) override
+    {
+        kdp::desk_event::closed(client.m_channel, id, window);
+        client.send();
+    }
+    void stackChanged(const std::vector<WindowId> &stack) override
+    {
+        kdp::desk_event::stack(client.m_channel, id, std::as_bytes(std::span(stack)));
+        client.send();
+    }
+    void desktopShown(bool on) override
+    {
+        kdp::desk_event::desktop_shown(client.m_channel, id, on ? 1 : 0);
+        client.send();
+    }
+    void roomChanged(uint32_t screen, const Rect &room) override
+    {
+        kdp::desk_event::room(client.m_channel, id, screen, room.x, room.y, room.width, room.height);
+        client.send();
+    }
+    void outlineChanged(WindowId window, const Rect &place) override
+    {
+        kdp::desk_event::outline(client.m_channel, id, window, place.x, place.y, place.width, place.height);
+        client.send();
+    }
+};
+
+struct Client::CaptureObject final : Object, ContentWatcher, kdp::CaptureRequests {
+    static constexpr Kind own = Kind::Capture;
+
+    CaptureObject(Client &made, uint32_t number)
+        : Object(made, number, own)
+    {
+        client.m_desktop.watchContent(*this);
+    }
+    ~CaptureObject() override
+    {
+        client.m_desktop.unwatchContent(*this);
+    }
+    bool take(kdp::Reader &message) override
+    {
+        return kdp::dispatch(static_cast<kdp::CaptureRequests &>(*this), message);
+    }
+
+    void destroy() override
+    {
+        client.remove(id);
+    }
+    void area(uint32_t number, kdp::UniqueFd memory, uint32_t width, uint32_t height, uint32_t stride, float x, float y, float scale, uint32_t options) override
+    {
+        if (!between(x, -farthest, farthest) || !between(y, -farthest, farthest) || options > withCursor) {
+            client.fail(id, BadValue, "bad area");
+            return;
+        }
+        if (const auto canvas = prepare(memory, width, height, stride, scale)) {
+            const View view{{x, y, static_cast<float>(width) / scale, static_cast<float>(height) / scale}, scale};
+            taken(number, client.m_desktop.takeArea(canvas, view, options & withCursor, answer(number)));
+        }
+    }
+    void window(uint32_t number, kdp::UniqueFd memory, uint32_t width, uint32_t height, uint32_t stride, uint32_t window, float scale) override
+    {
+        if (const auto canvas = prepare(memory, width, height, stride, scale)) {
+            waiting.erase(window);
+            taken(number, client.m_desktop.takeWindow(canvas, window, scale, answer(number)));
+        }
+    }
+    void watch(uint32_t window, uint32_t on) override
+    {
+        if (on) {
+            watched.insert(window);
+        } else {
+            watched.erase(window);
+            waiting.erase(window);
+        }
+    }
+
+    std::shared_ptr<SharedCanvas> prepare(const kdp::UniqueFd &memory, uint32_t width, uint32_t height, uint32_t stride, float scale)
+    {
+        if (!between(scale, 0.001f, 16)) {
+            client.fail(id, BadValue, "bad scale");
+            return nullptr;
+        }
+        if (*shots >= mostShots) {
+            client.fail(id, TooMuch, "too many pictures at once");
+            return nullptr;
+        }
+        auto canvas = SharedCanvas::map(memory, width, height, stride);
+        if (!canvas) {
+            client.fail(id, BadValue, "bad memory for a picture");
+        }
+        return canvas;
+    }
+    std::function<void(bool, Nanoseconds)> answer(uint32_t number)
+    {
+        ++*shots;
+        return [owner = std::weak_ptr(client.m_self), count = std::weak_ptr(shots), capture = id, number](bool good, Nanoseconds time) {
+            const auto alive = owner.lock();
+            const auto left = count.lock();
+            if (!alive || !left) {
+                return;
+            }
+            --*left;
+            Client &to = **alive;
+            if (good) {
+                kdp::capture_event::done(to.m_channel, capture, number, static_cast<uint64_t>(time));
+            } else {
+                kdp::capture_event::failed(to.m_channel, capture, number);
+            }
+            to.send();
+        };
+    }
+    void taken(uint32_t number, bool begun)
+    {
+        if (!begun) {
+            --*shots;
+            kdp::capture_event::failed(client.m_channel, id, number);
+            client.send();
+        }
+    }
+    void contentChanged(const std::vector<WindowId> &windows) override
+    {
+        for (const WindowId window : windows) {
+            if (watched.contains(window) && waiting.insert(window).second) {
+                kdp::capture_event::changed(client.m_channel, id, window);
+                client.send();
+            }
+        }
+    }
+
+    std::set<uint32_t> watched;
+    std::set<uint32_t> waiting;
+    std::shared_ptr<size_t> shots = std::make_shared<size_t>(0);
+};
+
+struct Client::SourceObject final : Object, kdp::SourceRequests {
+    static constexpr Kind own = Kind::Source;
+
+    SourceObject(Client &made, uint32_t number)
+        : Object(made, number, own)
+    {
+    }
+    ~SourceObject() override
+    {
+        client.m_clipboard.forget(client, id);
+    }
+    bool take(kdp::Reader &message) override
+    {
+        return kdp::dispatch(static_cast<kdp::SourceRequests &>(*this), message);
+    }
+    void destroy() override
+    {
+        client.remove(id);
+    }
+    void add_type(std::string_view name) override
+    {
+        bytes += name.size() + 1;
+        if (used) {
+            client.fail(id, WrongOrder, "the source is in use");
+        } else if (name.empty() || name.size() > longestType || name.find('\n') != std::string_view::npos) {
+            client.fail(id, BadValue, "bad type");
+        } else if (types.size() >= mostTypes || bytes > mostTypeBytes) {
+            client.fail(id, TooMuch, "too many types");
+        } else {
+            types.emplace_back(name);
+        }
+    }
+
+    std::vector<std::string> types;
+    size_t bytes = 0;
+    bool used = false;
+};
+
+void Client::SeatObject::set_selection(uint32_t kind, uint32_t serial, uint32_t source)
+{
+    SourceObject *from = client.find<SourceObject>(source);
+    if (source && !from) {
+        client.fail(source, UnknownObject, "no such source");
+        return;
+    }
+    if (!Clipboard::known(kind) || (from && from->used)) {
+        client.fail(id, BadValue, "bad kind of selection or a used source");
+        return;
+    }
+    const bool allowed = (serial == 0 && client.m_watchesSelection)
+        || (client.m_desktop.focusedOwner() == &client && client.remembers(serial));
+    if (from) {
+        from->used = true;
+    }
+    if (!allowed) {
+        if (from) {
+            client.selectionCancelled(source);
+        }
+    } else if (from) {
+        client.m_clipboard.set(static_cast<Clipboard::Kind>(kind), client, source, from->types);
+    } else {
+        client.m_clipboard.clear(static_cast<Clipboard::Kind>(kind));
+    }
+}
+
+template<typename Made, typename... Arguments>
+Made *Client::make(uint32_t id, Arguments &&...arguments)
+{
+    if (id <= connectionId || id > 0x7fffffff || m_objects.contains(id)) {
+        fail(id, IdInUse, "the id is taken or not allowed");
+        return nullptr;
+    }
+    auto object = std::make_unique<Made>(*this, id, std::forward<Arguments>(arguments)...);
+    Made *made = object.get();
+    m_objects.emplace(id, std::move(object));
+    ++m_counts[Made::own];
+    return made;
+}
+
+template<typename Wanted>
+Wanted *Client::find(uint32_t id)
+{
+    const auto at = m_objects.find(id);
+    return at != m_objects.end() && at->second->sort == Wanted::own ? static_cast<Wanted *>(at->second.get()) : nullptr;
+}
+
+void Client::remove(uint32_t id)
+{
+    const auto at = m_objects.find(id);
+    if (at == m_objects.end()) {
+        return;
+    }
+    if (at->second->sort == Kind::Transaction) {
+        for (auto &submission : m_submissions) {
+            if (submission.transaction == id) {
+                submission.transaction = 0;
+            }
+        }
+    } else if (at->second->sort == Kind::Layer && !m_submissions.empty()) {
+        const auto layer = global(id);
+        for (auto &submission : m_submissions) {
+            m_pendingChanges -= std::erase_if(submission.changes, [layer](const Change &change) {
+                if (const auto *parent = std::get_if<SetParent>(&change); parent && parent->parent == layer) {
+                    return true;
+                }
+                return std::visit([layer](const auto &entry) { return entry.layer == layer; }, change);
+            });
+        }
+    }
+    --m_counts[at->second->sort];
+    std::unique_ptr<Object> object = std::move(at->second);
+    m_objects.erase(at);
+    std::erase_if(m_waiting, [id](const Shown &shown) {
+        return shown.transaction == id;
+    });
+    std::erase_if(m_drawn, [id](const Shown &shown) {
+        return shown.transaction == id;
+    });
+    std::erase_if(m_animations, [&](const auto &animation) {
+        return animation.second == id || animation.first.first == global(id);
+    });
+    object.reset();
+    kdp::connection_event::deleted(m_channel, connectionId, id);
+}
+
+size_t Client::count(Kind kind) const
+{
+    const auto at = m_counts.find(kind);
+    return at == m_counts.end() ? 0 : at->second;
+}
+
+Client::Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, uint32_t process, Loop &loop, Desktop &desktop, Clipboard &clipboard,
+               const SeatInfo &seat, const DmaBufFeedback *dmabuf, std::function<bool(kdp::UniqueFd, uint32_t, uint32_t)> adopt)
+    : m_number(number)
+    , m_channel(std::move(socket))
+    , m_roles(roles)
+    , m_process(process)
+    , m_loop(loop)
+    , m_desktop(desktop)
+    , m_clipboard(clipboard)
+    , m_adopt(std::move(adopt))
+    , m_seatInfo(seat)
+    , m_dmabuf(dmabuf)
+{
+}
+
+Client::~Client()
+{
+    *m_self = nullptr;
+    if (m_awaited >= 0) {
+        m_loop.forget(m_awaited);
+    }
+    if (m_watched >= 0) {
+        m_loop.forget(m_watched);
+    }
+    m_desktop.ownerGone(*this);
+    m_clipboard.forget(*this);
+    m_seat = 0;
+    std::vector<uint32_t> windows;
+    for (const auto &[id, object] : m_objects) {
+        if (object->sort == Kind::Window) {
+            windows.push_back(id);
+        }
+    }
+    for (const uint32_t id : windows) {
+        m_objects.erase(id);
+    }
+    m_objects.clear();
+    m_desktop.changed();
+}
+
+bool Client::start(std::function<void()> gone)
+{
+    const int fd = m_channel.fd();
+    if (!m_loop.watch(fd, EPOLLIN, [this](uint32_t) {
+            ready();
+        })) {
+        return false;
+    }
+    m_gone = std::move(gone);
+    m_watched = fd;
+    return true;
+}
+
+void Client::die()
+{
+    if (m_dead) {
+        return;
+    }
+    m_dead = true;
+    if (m_watched >= 0) {
+        m_loop.forget(std::exchange(m_watched, -1));
+    }
+    if (m_gone) {
+        m_gone();
+    }
+}
+
+bool Client::dead() const
+{
+    return m_dead;
+}
+
+uint32_t Client::number() const
+{
+    return m_number;
+}
+
+LayerId Client::global(uint32_t layer) const
+{
+    return LayerId{m_number} << 32 | layer;
+}
+
+uint32_t Client::local(LayerId layer) const
+{
+    return static_cast<uint32_t>(layer);
+}
+
+void Client::ready()
+{
+    if (m_dead) {
+        return;
+    }
+    const bool open = m_channel.receive();
+    while (!m_dead) {
+        std::optional<kdp::Reader> message = m_channel.next();
+        if (!message) {
+            break;
+        }
+        handle(*message);
+    }
+    if (!open) {
+        die();
+    }
+    send();
+}
+
+void Client::handle(kdp::Reader &message)
+{
+    const uint32_t id = message.object();
+    if (id == connectionId) {
+        if (!m_greeted && message.opcode() != kdp::ConnectionRequest::hello) {
+            fail(connectionId, WrongOrder, "hello comes first");
+        } else if (!kdp::dispatch(static_cast<kdp::ConnectionRequests &>(*this), message)) {
+            fail(connectionId, BadMessage, "bad message");
+        }
+        return;
+    }
+    const auto at = m_objects.find(id);
+    if (at == m_objects.end()) {
+        fail(id, UnknownObject, "no such object");
+    } else if (!at->second->take(message)) {
+        fail(id, BadMessage, "bad message");
+    }
+}
+
+void Client::send()
+{
+    if (m_channel.fd() < 0) {
+        die();
+    }
+    if (m_sendPlanned || m_dead) {
+        return;
+    }
+    m_sendPlanned = true;
+    m_loop.later([self = m_self] {
+        Client *client = *self;
+        if (!client) {
+            return;
+        }
+        client->m_sendPlanned = false;
+        if (client->m_dead) {
+            return;
+        }
+        if (!client->m_channel.flush()) {
+            client->die();
+            return;
+        }
+        const bool full = client->m_channel.pending();
+        if (full != client->m_waitsForRoom) {
+            client->m_waitsForRoom = full;
+            client->m_loop.change(client->m_watched, full ? EPOLLIN | EPOLLOUT : EPOLLIN);
+        }
+    });
+}
+
+void Client::fail(uint32_t object, uint32_t code, std::string_view why)
+{
+    if (m_dead) {
+        return;
+    }
+    kdp::connection_event::error(m_channel, connectionId, object, code, why);
+    m_channel.flush();
+    die();
+}
+
+void Client::hello(uint32_t, std::string_view name)
+{
+    if (m_greeted) {
+        fail(connectionId, WrongOrder, "hello came twice");
+        return;
+    }
+    if (name.size() > longestText) {
+        fail(connectionId, BadValue, "the name is too long");
+        return;
+    }
+    m_greeted = true;
+    m_name = name;
+    kdp::connection_event::welcome(m_channel, connectionId, kdp::kdp_version, m_roles, 0);
+    if (m_dmabuf) {
+        auto table = m_dmabuf->openTable();
+        if (table) {
+            kdp::connection_event::dmabuf(m_channel, connectionId, m_dmabuf->importer.device(), std::move(table),
+                                          static_cast<uint32_t>(m_dmabuf->importer.formats().size()));
+        } else {
+            m_dmabuf = nullptr;
+        }
+    }
+    for (const auto &[number, screen] : m_desktop.screens()) {
+        showOutput(screen);
+    }
+}
+
+void Client::sync(uint32_t serial)
+{
+    kdp::connection_event::done(m_channel, connectionId, serial);
+}
+
+void Client::create_layer(uint32_t id)
+{
+    if (count(Kind::Layer) >= mostLayers) {
+        fail(id, TooMuch, "too many layers");
+        return;
+    }
+    make<LayerObject>(id);
+}
+
+void Client::create_transaction(uint32_t id)
+{
+    if (count(Kind::Transaction) >= mostTransactions) {
+        fail(id, TooMuch, "too many transactions");
+        return;
+    }
+    make<TransactionObject>(id);
+}
+
+void Client::create_shm_buffer(uint32_t id, kdp::UniqueFd memory, uint32_t offset, uint32_t width, uint32_t height, uint32_t stride, uint32_t format)
+{
+    std::shared_ptr<SharedImage> image = SharedImage::map(std::move(memory), {offset, width, height, stride, format});
+    if (!image) {
+        fail(id, BadValue, "bad shared memory or shape");
+        return;
+    }
+    if (m_sharedBuffers + m_dmaImages >= mostBuffers || m_sharedBytes + image->bytes() > mostSharedBytes) {
+        fail(id, TooMuch, "too much shared memory");
+        return;
+    }
+    make<BufferObject>(id, std::move(image));
+}
+
+void Client::create_dmabuf_buffer(uint32_t id, uint32_t width, uint32_t height, uint32_t format, uint64_t modifier, uint32_t planes)
+{
+    if (m_sharedBuffers + m_dmaImages >= mostBuffers || planes > 4) {
+        fail(id, TooMuch, "too many buffers or dma-buf planes");
+        return;
+    }
+    if (!width || !height || width > 16384 || height > 16384 || !planes ||
+        (modifier == DRM_FORMAT_MOD_LINEAR && planes != 1) || !m_dmabuf ||
+        !std::ranges::any_of(m_dmabuf->importer.formats(), [&](const DmaFormat &entry) {
+            return entry.format == format && entry.modifier == modifier;
+        })) {
+        fail(id, BadValue, "bad dma-buf size, plane count, format or modifier");
+        return;
+    }
+    auto release = [self = m_self](DmaBufImage *image) {
+        delete image;
+        if (Client *client = *self) {
+            --client->m_dmaImages;
+        }
+    };
+    ++m_dmaImages;
+    auto image = std::shared_ptr<DmaBufImage>(new DmaBufImage({width, height, format, modifier, planes}), std::move(release));
+    make<BufferObject>(id, std::move(image));
+}
+
+void Client::create_window(uint32_t id, uint32_t layer, uint32_t kind)
+{
+    LayerObject *root = find<LayerObject>(layer);
+    if (!root) {
+        fail(layer, UnknownObject, "no such layer");
+        return;
+    }
+    if (root->window || root->hasParent) {
+        fail(layer, BadValue, "the layer is in use");
+        return;
+    }
+    const auto wanted = static_cast<WindowKind>(kind);
+    if (wanted == WindowKind::Docked && !allowed(shellRole, id)) {
+        return;
+    }
+    if (wanted != WindowKind::Normal && wanted != WindowKind::Popup && wanted != WindowKind::Docked) {
+        fail(id, BadValue, "bad kind of window");
+        return;
+    }
+    if (count(Kind::Window) >= mostWindows) {
+        fail(id, TooMuch, "too many windows");
+        return;
+    }
+    if (WindowObject *window = make<WindowObject>(id, layer, wanted)) {
+        root->window = id;
+        window->window = m_desktop.open(*this, id, global(layer), wanted);
+        if (m_roles & (shellRole | bridgeRole)) {
+            kdp::window_event::number(m_channel, id, window->window);
+            send();
+        }
+    }
+}
+
+void Client::get_seat(uint32_t id)
+{
+    if (m_seat) {
+        fail(id, WrongOrder, "there is one seat");
+        return;
+    }
+    if (!make<SeatObject>(id)) {
+        return;
+    }
+    m_seat = id;
+    seatChanged();
+    kdp::seat_event::repeat(m_channel, id, m_seatInfo.repeatDelay, m_seatInfo.repeatInterval);
+    if (m_seatInfo.keymap >= 0) {
+        kdp::seat_event::keymap(m_channel, id, 1, kdp::UniqueFd(fcntl(m_seatInfo.keymap, F_DUPFD_CLOEXEC, 3)), m_seatInfo.keymapSize);
+    }
+    m_desktop.greet(*this);
+}
+
+void Client::create_source(uint32_t id)
+{
+    if (count(Kind::Source) >= mostSources) {
+        fail(id, TooMuch, "too many sources");
+        return;
+    }
+    make<SourceObject>(id);
+}
+
+void Client::open_connection(kdp::UniqueFd socket, uint32_t roles, uint32_t process)
+{
+    if (!m_roles || roles & ~m_roles) {
+        fail(connectionId, NotAllowed, "this connection cannot give these roles");
+        return;
+    }
+    int family = 0;
+    int type = 0;
+    socklen_t size = sizeof(family);
+    const bool good = getsockopt(socket.get(), SOL_SOCKET, SO_DOMAIN, &family, &size) == 0 && family == AF_UNIX
+        && getsockopt(socket.get(), SOL_SOCKET, SO_TYPE, &type, &size) == 0 && type == SOCK_STREAM;
+    if (!good) {
+        fail(connectionId, BadValue, "this is not a socket for a connection");
+        return;
+    }
+    m_adopt(std::move(socket), roles, process);
+}
+
+void Client::get_desk(uint32_t id)
+{
+    if (!allowed(shellRole | bridgeRole, id)) {
+        return;
+    }
+    if (count(Kind::Desk) > 0) {
+        fail(id, TooMuch, "one desk is enough");
+        return;
+    }
+    if (DeskObject *desk = make<DeskObject>(id)) {
+        m_desktop.watch(*desk);
+    }
+}
+
+void Client::get_capture(uint32_t id)
+{
+    if (!allowed(captureRole, id)) {
+        return;
+    }
+    if (count(Kind::Capture) > 0) {
+        fail(id, TooMuch, "one capture is enough");
+        return;
+    }
+    make<CaptureObject>(id);
+}
+
+bool Client::allowed(uint32_t role, uint32_t object)
+{
+    if (m_roles & role) {
+        return true;
+    }
+    fail(object, NotAllowed, "this needs a role that the connection does not have");
+    return false;
+}
+
+void Client::selectionWanted(uint32_t source, std::string_view type, kdp::UniqueFd to)
+{
+    if (!m_channel.pending()) {
+        kdp::source_event::send(m_channel, source, type, std::move(to));
+        m_channel.flush();
+        send();
+    }
+}
+
+void Client::selectionCancelled(uint32_t source)
+{
+    kdp::source_event::cancelled(m_channel, source);
+    send();
+}
+
+void Client::showSelection(Clipboard::Kind kind)
+{
+    if (m_seat) {
+        const Clipboard::Offer &offer = m_clipboard.offer(kind);
+        kdp::seat_event::selection(m_channel, m_seat, kind, offer.number, offer.types);
+        send();
+    }
+}
+
+void Client::remember(uint32_t serial)
+{
+    m_inputs[m_nextInput++ % m_inputs.size()] = serial;
+}
+
+bool Client::remembers(uint32_t serial) const
+{
+    return serial && std::ranges::find(m_inputs, serial) != m_inputs.end();
+}
+
+void Client::commit(uint32_t transaction, std::vector<Change> &changes, uint32_t serial)
+{
+    if (m_waiting.size() + m_submissions.size() >= mostWaiting || m_pendingChanges + changes.size() > mostChanges) {
+        fail(transaction, TooMuch, "too many changes or commits waiting for a frame");
+        return;
+    }
+    for (const Change &change : changes) {
+        if (const auto *attachment = std::get_if<SetBuffer>(&change); attachment && attachment->buffer) {
+            static_cast<Attached &>(*attachment->buffer).commit(*this);
+        }
+    }
+    if (m_submissions.empty() && unfinished(changes) < 0) {
+        apply(transaction, serial, changes);
+        return;
+    }
+    m_pendingChanges += changes.size();
+    m_submissions.push_back({transaction, serial, std::exchange(changes, {})});
+    if (m_awaited < 0) {
+        applyReady();
+    }
+}
+
+int Client::unfinished(const std::vector<Change> &changes) const
+{
+    for (const Change &change : changes) {
+        if (const auto *set = std::get_if<SetBuffer>(&change); set && set->buffer) {
+            if (const int file = static_cast<const Attached &>(*set->buffer).unfinished(); file >= 0) {
+                return file;
+            }
+        }
+    }
+    return -1;
+}
+
+void Client::applyReady()
+{
+    if (m_awaited >= 0) {
+        m_loop.forget(std::exchange(m_awaited, -1));
+    }
+    while (!m_dead && !m_submissions.empty()) {
+        const int file = unfinished(m_submissions.front().changes);
+        if (file >= 0 && m_loop.watch(file, EPOLLIN, [this](uint32_t) {
+                applyReady();
+            })) {
+            m_awaited = file;
+            return;
+        }
+        Submission next = std::move(m_submissions.front());
+        m_submissions.pop_front();
+        m_pendingChanges -= next.changes.size();
+        apply(next.transaction, next.serial, next.changes);
+    }
+}
+
+void Client::apply(uint32_t transaction, uint32_t serial, std::vector<Change> &changes)
+{
+    for (const Change &change : changes) {
+        if (const auto *set = std::get_if<SetProperty>(&change)) {
+            m_animations.erase({set->layer, set->property});
+        } else if (const auto *spring = std::get_if<AnimateSpring>(&change)) {
+            m_animations.insert_or_assign({spring->layer, spring->property}, transaction);
+        } else if (const auto *curve = std::get_if<AnimateCurve>(&change)) {
+            m_animations.insert_or_assign({curve->layer, curve->property}, transaction);
+        }
+    }
+    m_desktop.scene().apply(changes, m_desktop.frameTime());
+    changes.clear();
+    if (transaction && serial) {
+        m_waiting.push_back({transaction, serial, 0});
+    }
+    m_desktop.committed(*this);
+}
+
+void Client::seatChanged()
+{
+    if (m_seat) {
+        kdp::seat_event::capabilities(m_channel, m_seat, m_seatInfo.capabilities);
+        send();
+    }
+}
+
+void Client::showOutput(const Screen &screen)
+{
+    if (m_greeted) {
+        kdp::connection_event::monitor(m_channel, connectionId, screen.name, screen.connector, screen.maker, screen.model, static_cast<uint32_t>(screen.millimetresWide),
+                                       static_cast<uint32_t>(screen.millimetresHigh), screen.rank);
+        kdp::connection_event::output(m_channel, connectionId, screen.name, screen.area.x, screen.area.y, screen.area.width, screen.area.height, screen.scale,
+                                      screen.refresh);
+        send();
+    }
+}
+
+void Client::hideOutput(uint32_t name)
+{
+    if (m_greeted) {
+        kdp::connection_event::output_gone(m_channel, connectionId, name);
+        send();
+    }
+}
+
+void Client::frameDrawn(uint32_t output)
+{
+    for (Shown &shown : m_waiting) {
+        shown.output = output;
+        m_drawn.push_back(shown);
+    }
+    m_waiting.clear();
+}
+
+void Client::framePresented(uint32_t output, Nanoseconds time, uint32_t refresh)
+{
+    const auto rest = std::ranges::stable_partition(m_drawn, [output](const Shown &shown) {
+        return shown.output == output;
+    });
+    if (rest.begin() == m_drawn.begin()) {
+        return;
+    }
+    for (auto shown = m_drawn.begin(); shown != rest.begin(); ++shown) {
+        kdp::transaction_event::presented(m_channel, shown->transaction, shown->serial, static_cast<uint64_t>(time), refresh);
+    }
+    m_drawn.erase(m_drawn.begin(), rest.begin());
+    send();
+}
+
+void Client::animationFinished(const Finished &finished)
+{
+    const auto at = m_animations.find({finished.layer, finished.property});
+    if (at != m_animations.end()) {
+        if (at->second) {
+            kdp::transaction_event::finished(m_channel, at->second, local(finished.layer), static_cast<uint32_t>(finished.property), finished.value);
+            send();
+        }
+        m_animations.erase(at);
+    }
+}
+
+void Client::configure(uint32_t window, uint32_t serial, Size size, uint32_t states, float scale)
+{
+    kdp::window_event::configure(m_channel, window, serial, size.width, size.height, states, scale);
+    send();
+}
+
+void Client::close(uint32_t window)
+{
+    kdp::window_event::close(m_channel, window);
+    send();
+}
+
+void Client::bounds(uint32_t window, Size room)
+{
+    kdp::window_event::bounds(m_channel, window, room.width, room.height);
+    send();
+}
+
+uint32_t Client::process() const
+{
+    return m_process;
+}
+
+void Client::contentPlace(uint32_t window, Point at)
+{
+    if (m_roles & (shellRole | bridgeRole)) {
+        kdp::window_event::place(m_channel, window, at.x, at.y);
+        send();
+    }
+}
+
+void Client::placed(uint32_t window, Point at)
+{
+    kdp::window_event::placed(m_channel, window, at.x, at.y);
+    send();
+}
+
+void Client::pointerEnter(uint32_t serial, LayerId layer, Point at)
+{
+    if (m_seat) {
+        kdp::seat_event::pointer_enter(m_channel, m_seat, serial, local(layer), at.x, at.y);
+        send();
+    }
+}
+
+void Client::pointerLeave(uint32_t serial, LayerId layer)
+{
+    if (m_seat) {
+        kdp::seat_event::pointer_leave(m_channel, m_seat, serial, local(layer));
+        send();
+    }
+}
+
+void Client::pointerMotion(Nanoseconds time, Point at)
+{
+    if (m_seat) {
+        kdp::seat_event::pointer_motion(m_channel, m_seat, static_cast<uint64_t>(time), at.x, at.y);
+        send();
+    }
+}
+
+void Client::pointerButton(uint32_t serial, Nanoseconds time, uint32_t button, bool pressed)
+{
+    remember(serial);
+    if (m_seat) {
+        kdp::seat_event::pointer_button(m_channel, m_seat, serial, static_cast<uint64_t>(time), button, pressed);
+        send();
+    }
+}
+
+void Client::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source)
+{
+    if (m_seat) {
+        kdp::seat_event::pointer_axis(m_channel, m_seat, static_cast<uint64_t>(time), horizontal, value, steps, source);
+        send();
+    }
+}
+
+void Client::keyboardEnter(uint32_t serial, uint32_t window, const std::vector<uint32_t> &keys)
+{
+    remember(serial);
+    for (const Clipboard::Kind kind : Clipboard::kinds) {
+        showSelection(kind);
+    }
+    if (m_seat) {
+        kdp::seat_event::keyboard_enter(m_channel, m_seat, serial, window, std::as_bytes(std::span(keys)));
+        send();
+    }
+}
+
+void Client::keyboardLeave(uint32_t serial, uint32_t window)
+{
+    if (m_seat) {
+        kdp::seat_event::keyboard_leave(m_channel, m_seat, serial, window);
+        send();
+    }
+}
+
+void Client::key(uint32_t serial, Nanoseconds time, uint32_t code, bool pressed)
+{
+    remember(serial);
+    if (m_seat) {
+        kdp::seat_event::key(m_channel, m_seat, serial, static_cast<uint64_t>(time), code, pressed);
+        send();
+    }
+}
+
+void Client::modifiers(uint32_t serial, const Modifiers &modifiers)
+{
+    if (m_seat) {
+        kdp::seat_event::modifiers(m_channel, m_seat, serial, modifiers.depressed, modifiers.latched, modifiers.locked, modifiers.group);
+        send();
+    }
+}
+
+void Client::touchDown(uint32_t serial, Nanoseconds time, LayerId layer, int32_t finger, Point at)
+{
+    remember(serial);
+    if (m_seat) {
+        kdp::seat_event::touch_down(m_channel, m_seat, serial, static_cast<uint64_t>(time), local(layer), finger, at.x, at.y);
+        send();
+    }
+}
+
+void Client::touchMotion(Nanoseconds time, int32_t finger, Point at)
+{
+    if (m_seat) {
+        kdp::seat_event::touch_motion(m_channel, m_seat, static_cast<uint64_t>(time), finger, at.x, at.y);
+        send();
+    }
+}
+
+void Client::touchUp(uint32_t serial, Nanoseconds time, int32_t finger)
+{
+    if (m_seat) {
+        kdp::seat_event::touch_up(m_channel, m_seat, serial, static_cast<uint64_t>(time), finger);
+        send();
+    }
+}
+
+void Client::touchCancel()
+{
+    if (m_seat) {
+        kdp::seat_event::touch_cancel(m_channel, m_seat);
+        send();
+    }
+}
+}

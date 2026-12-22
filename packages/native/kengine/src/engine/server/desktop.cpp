@@ -1,0 +1,2534 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "desktop.h"
+
+#include "cursor.h"
+
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+#include <limits>
+#include <utility>
+
+namespace kengine
+{
+namespace
+{
+constexpr int32_t cursorOrder = 1000000;
+constexpr float smallestWindow = 48;
+constexpr float unlimited = 1 << 18;
+constexpr Nanoseconds longestWaitForBar = 250000000;
+constexpr uint32_t leftButton = 0x110;
+constexpr uint32_t rightButton = 0x111;
+constexpr uint32_t metaKey = 1 << 6;
+constexpr uint32_t escapeKey = 1;
+constexpr Nanoseconds innerEdgeDelay = 250000000;
+constexpr float tileZone = 20;
+constexpr float maximiseZone = 5;
+constexpr float leastSplit = 0.15f;
+constexpr float leastBar = 100;
+
+float within(float value, float least, float most)
+{
+    return std::clamp(value, least, std::max(least, most));
+}
+
+uint32_t sideways(bool left, bool right)
+{
+    return left ? uint32_t{LeftEdge} : right ? uint32_t{RightEdge} : 0u;
+}
+
+uint32_t upright(bool above, bool below)
+{
+    return above ? uint32_t{TopEdge} : below ? uint32_t{BottomEdge} : 0u;
+}
+
+uint32_t nearestEdges(Point point, const Rect &rect)
+{
+    const float across = rect.width > 0 ? (point.x - rect.x) / rect.width : 0;
+    const float along = rect.height > 0 ? (point.y - rect.y) / rect.height : 0;
+    const uint32_t edges = sideways(across < 1.0f / 3, across >= 2.0f / 3) | upright(along < 1.0f / 3, along >= 2.0f / 3);
+    return edges ? edges : sideways(across < 0.5f, across >= 0.5f);
+}
+
+class Snap
+{
+public:
+    Snap(float from, float length)
+        : m_from(from)
+        , m_length(length)
+        , m_best(from)
+    {
+    }
+    void to(float position, float zone)
+    {
+        const float away = std::abs(position - m_from);
+        if (away < zone && away < m_nearest) {
+            m_nearest = away;
+            m_best = position;
+        }
+    }
+    void screen(float low, float high, float zone)
+    {
+        to(low, zone);
+        to(high - m_length, zone);
+    }
+    void beside(float low, float high, float zone)
+    {
+        to(high, zone);
+        to(low - m_length, zone);
+    }
+    void level(float low, float high, float zone)
+    {
+        to(high - m_length, zone);
+        to(low, zone);
+    }
+    bool touches(float low, float high) const
+    {
+        return m_best == high || m_best + m_length == low;
+    }
+    float place() const
+    {
+        return m_best;
+    }
+
+private:
+    float m_from;
+    float m_length;
+    float m_best;
+    float m_nearest = std::numeric_limits<float>::max();
+};
+
+struct Anchor {
+    uint32_t edges = 0;
+    Rect start;
+    uint32_t until = 0;
+
+    Point placeOf(Size size) const
+    {
+        return {edges & LeftEdge ? start.right() - size.width : start.x, edges & TopEdge ? start.bottom() - size.height : start.y};
+    }
+};
+}
+
+struct Desktop::Window {
+    WindowId id = 0;
+    WindowOwner *owner = nullptr;
+    uint32_t object = 0;
+    LayerId root = 0;
+    LayerId frame = 0;
+    WindowKind kind = WindowKind::Normal;
+    std::optional<Dock> dock;
+    uint32_t level = NormalLevel;
+    Keys keys = Keys::Always;
+    uint32_t hints = 0;
+    std::optional<Point> spot;
+    Point offset;
+    Size told;
+    bool listed = false;
+    int32_t order = -1;
+    std::optional<Placement> placement;
+    bool grabs = false;
+    bool shown = false;
+    bool dismissed = false;
+    WindowId parent = 0;
+    Point at;
+    uint32_t states = 0;
+    Rect normal;
+    Size least{1, 1};
+    Size most{unlimited, unlimited};
+    uint32_t sent = 0;
+    uint32_t seen = 0;
+    std::optional<std::pair<uint32_t, Point>> next;
+    bool framed = false;
+    LayerId bar = 0;
+    Borders borders;
+    std::optional<std::pair<uint32_t, Borders>> nextBorders;
+    std::optional<Nanoseconds> awaited;
+    std::optional<Size> wanted;
+    Size asked;
+    std::optional<Anchor> anchor;
+    std::string title;
+    std::string app;
+    std::optional<bool> suits;
+    std::optional<bool> lit;
+    std::optional<Looks> looks;
+    Size covers;
+    std::string icon;
+    std::shared_ptr<const WindowIcon> picture;
+    std::optional<Point> contentPlace;
+
+    bool popup() const
+    {
+        return kind == WindowKind::Popup;
+    }
+};
+
+Desktop::Desktop(std::function<void()> changed, std::function<Nanoseconds()> clock, std::string cursorTheme, uint32_t cursorSize)
+    : m_changed(std::move(changed))
+    , m_clock(std::move(clock))
+    , m_cursorTheme(std::move(cursorTheme), cursorSize)
+{
+    m_windowSpace = engineLayer();
+    m_cursorSpace = engineLayer();
+    m_scene.apply({SetOrder{m_cursorSpace, cursorOrder}}, 0);
+    m_scene.showAtTop(m_windowSpace);
+    m_scene.showAtTop(m_cursorSpace);
+    makeCursor();
+}
+
+Desktop::~Desktop() = default;
+
+Scene &Desktop::scene()
+{
+    return m_scene;
+}
+
+void Desktop::changed()
+{
+    m_changed();
+}
+
+Nanoseconds Desktop::frameTime() const
+{
+    return m_clock();
+}
+
+LayerId Desktop::engineLayer()
+{
+    const LayerId id = ++m_lastLayer;
+    m_scene.create(id);
+    return id;
+}
+
+uint32_t Desktop::serial()
+{
+    if (++m_lastSerial == 0) {
+        ++m_lastSerial;
+    }
+    return m_lastSerial;
+}
+
+Desktop::Window *Desktop::find(WindowId id) const
+{
+    const auto at = m_windows.find(id);
+    return at == m_windows.end() ? nullptr : at->second.get();
+}
+
+WindowOwner *Desktop::ownerOf(WindowId id) const
+{
+    const Window *window = find(id);
+    return window ? window->owner : nullptr;
+}
+
+WindowOwner *Desktop::ownerOf(const Hit &hit) const
+{
+    return hit.bar ? m_framer : ownerOf(hit.window);
+}
+
+WindowId Desktop::baseOf(WindowId id) const
+{
+    const Window *window = find(id);
+    while (window && window->popup()) {
+        window = find(window->parent);
+    }
+    return window ? window->id : 0;
+}
+
+bool Desktop::within(WindowId id, WindowId above) const
+{
+    for (const Window *window = find(id); window; window = window->popup() ? find(window->parent) : nullptr) {
+        if (window->id == above) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Desktop::belongs(WindowId id, WindowId above) const
+{
+    for (const Window *window = find(id); window; window = find(window->parent)) {
+        if (window->id == above) {
+            return true;
+        }
+    }
+    return false;
+}
+
+Rect Desktop::room(uint32_t screen) const
+{
+    const auto at = m_rooms.find(screen);
+    return at == m_rooms.end() ? Rect{} : at->second;
+}
+
+void Desktop::addScreen(const Screen &screen)
+{
+    const bool first = m_screens.empty();
+    m_screens.insert_or_assign(screen.name, screen);
+    arrangeDocks();
+    if (first) {
+        m_pointer = {screen.area.x + screen.area.width / 2, screen.area.y + screen.area.height / 2};
+        placeCursor();
+    }
+    changed();
+}
+
+void Desktop::removeScreen(uint32_t name)
+{
+    m_screens.erase(name);
+    m_rooms.erase(name);
+    if (m_screens.empty()) {
+        return;
+    }
+    std::vector<WindowId> homeless;
+    for (const auto &[id, window] : m_windows) {
+        if (window->dock && window->dock->output == name) {
+            homeless.push_back(id);
+        }
+    }
+    for (const WindowId id : homeless) {
+        Window *window = find(id);
+        if (window && window->owner) {
+            hide(*window);
+            window->owner->close(window->object);
+        }
+    }
+    arrangeDocks();
+    const Rect home = m_screens.begin()->second.area;
+    for (const auto &[id, window] : m_windows) {
+        if (window->shown && window->kind == WindowKind::Normal && !screenOf(*window)) {
+            move(*window, {home.x, home.y});
+            settle(*window);
+        }
+    }
+    movePointer(frameTime(), m_pointer);
+}
+
+const std::map<uint32_t, Screen> &Desktop::screens() const
+{
+    return m_screens;
+}
+
+const Screen *Desktop::screenAt(Point point) const
+{
+    for (const auto &[name, screen] : m_screens) {
+        if (screen.area.contains(point)) {
+            return &screen;
+        }
+    }
+    return nullptr;
+}
+
+const Screen *Desktop::screenOf(const Window &window) const
+{
+    const Size size = sizeOf(window);
+    const Rect rect{window.at.x, window.at.y, std::max(size.width, 1.0f), std::max(size.height, 1.0f)};
+    const Screen *best = nullptr;
+    float most = 0;
+    for (const auto &[name, screen] : m_screens) {
+        const Rect shared = rect.intersected(screen.area);
+        if (shared.width * shared.height > most) {
+            most = shared.width * shared.height;
+            best = &screen;
+        }
+    }
+    return best;
+}
+
+const Screen *Desktop::dockScreen(const Dock &dock) const
+{
+    const auto at = dock.output ? m_screens.find(dock.output) : m_screens.begin();
+    return at == m_screens.end() ? nullptr : &at->second;
+}
+
+const Screen *Desktop::homeOf(const Window &window) const
+{
+    const Screen *screen = nullptr;
+    if (window.dock) {
+        screen = dockScreen(*window.dock);
+    } else if (const Window *parent = find(window.parent); parent && !window.shown) {
+        screen = homeOf(*parent);
+    } else if (window.shown) {
+        screen = screenOf(window);
+    }
+    if (!screen) {
+        screen = screenAt(m_pointer);
+    }
+    return screen || m_screens.empty() ? screen : &m_screens.begin()->second;
+}
+
+Size Desktop::contentOf(const Window &window) const
+{
+    return m_scene.size(window.root, frameTime()).value_or(Size{});
+}
+
+Size Desktop::sizeOf(const Window &window) const
+{
+    const Size content = contentOf(window);
+    return {content.width + window.borders.left + window.borders.right, content.height + window.borders.top + window.borders.bottom};
+}
+
+Borders Desktop::bordersOf(const Window &window) const
+{
+    const bool shows = window.framed && m_offer && window.kind == WindowKind::Normal && !(window.states & FullScreen);
+    return shows ? m_offer->borders : Borders{};
+}
+
+void Desktop::setBorders(Window &window, const Borders &borders)
+{
+    window.nextBorders.reset();
+    if (window.borders != borders) {
+        window.borders = borders;
+        m_scene.apply({SetProperty{window.root, Property::X, borders.left}, SetProperty{window.root, Property::Y, borders.top}}, frameTime());
+        move(window, window.at);
+    }
+    arrangeFrame(window);
+}
+
+void Desktop::arrangeFrame(Window &window)
+{
+    if (!window.bar) {
+        return;
+    }
+    const Size size = sizeOf(window);
+    m_scene.apply({SetProperty{window.bar, Property::Width, size.width}, SetProperty{window.bar, Property::Height, window.borders.top},
+                   SetProperty{window.bar, Property::Alpha, window.borders.top > 0 ? 1.0f : 0.0f}},
+                  frameTime());
+}
+
+void Desktop::setBar(Window &window, LayerId bar)
+{
+    if (window.bar == bar) {
+        return;
+    }
+    if (window.bar) {
+        m_bars.erase(window.bar);
+        if (m_under && m_under->layer && m_under->bar && m_under->window == window.id) {
+            if (m_framer) {
+                m_framer->pointerLeave(serial(), m_under->layer);
+            }
+            m_under.reset();
+        }
+        std::erase_if(m_fingers, [&](const auto &finger) {
+            return finger.second.first.bar && finger.second.first.window == window.id;
+        });
+        if (m_scene.exists(window.bar)) {
+            m_scene.apply({SetParent{window.bar, std::nullopt}}, frameTime());
+        }
+    }
+    window.bar = bar;
+    if (bar) {
+        m_bars.emplace(bar, window.id);
+        m_scene.apply({SetParent{bar, window.frame}, SetOrder{bar, -1}, SetProperty{bar, Property::X, 0}, SetProperty{bar, Property::Y, 0}}, frameTime());
+        arrangeFrame(window);
+    }
+    changed();
+}
+
+void Desktop::setFramed(WindowId id, bool on)
+{
+    Window *window = find(id);
+    if (!window || window->kind != WindowKind::Normal || window->framed == on) {
+        return;
+    }
+    window->framed = on;
+    if (!m_offer) {
+        changed();
+        return;
+    }
+    if (!window->shown) {
+        setBorders(*window, bordersOf(*window));
+    }
+    settle(*window);
+    changed();
+}
+
+bool Desktop::offerFrames(WindowOwner &framer, const FrameOffer &offer)
+{
+    if (m_framer && m_framer != &framer) {
+        return false;
+    }
+    m_framer = &framer;
+    m_offer = offer;
+    for (const auto &[id, window] : m_windows) {
+        if (window->framed) {
+            if (!window->shown) {
+                setBorders(*window, bordersOf(*window));
+            }
+            settle(*window);
+        }
+    }
+    changed();
+    return true;
+}
+
+void Desktop::withdrawFrames(WindowOwner &framer)
+{
+    if (m_framer != &framer) {
+        return;
+    }
+    for (const auto &[id, window] : m_windows) {
+        setBar(*window, 0);
+    }
+    m_framer = nullptr;
+    refreshPointer(frameTime());
+}
+
+bool Desktop::setFrame(const WindowOwner &framer, WindowId id, LayerId bar)
+{
+    if (m_framer != &framer) {
+        return false;
+    }
+    if (Window *window = find(id)) {
+        setBar(*window, bar);
+        committed(*window->owner);
+    }
+    return true;
+}
+
+bool Desktop::awaitsBar(Window &window)
+{
+    if (!m_framer || window.bar || bordersOf(window) == Borders{}) {
+        return false;
+    }
+    const Nanoseconds now = frameTime();
+    if (!window.awaited) {
+        window.awaited = now;
+    }
+    return now - *window.awaited < longestWaitForBar;
+}
+
+
+WindowId Desktop::open(WindowOwner &owner, uint32_t object, LayerId root, WindowKind kind)
+{
+    auto made = std::make_unique<Window>();
+    Window &window = *made;
+    window.id = ++m_lastWindow;
+    window.owner = &owner;
+    window.object = object;
+    window.root = root;
+    window.kind = kind;
+    window.frame = engineLayer();
+    if (kind == WindowKind::Docked) {
+        window.level = AboveLevel;
+        window.keys = Keys::Never;
+    }
+    m_windows.emplace(window.id, std::move(made));
+    m_roots.emplace(root, window.id);
+    m_scene.apply({SetParent{root, window.frame}}, frameTime());
+    if (kind == WindowKind::Normal) {
+        configure(window, {});
+    }
+    return window.id;
+}
+
+void Desktop::closeWindow(WindowId id)
+{
+    Window *window = find(id);
+    if (!window) {
+        return;
+    }
+    closePopups(id);
+    hide(*window);
+    if (m_scene.exists(window->root)) {
+        m_scene.apply({SetParent{window->root, std::nullopt}}, frameTime());
+    }
+    setBar(*window, 0);
+    m_scene.destroy(window->frame);
+    m_roots.erase(window->root);
+    const bool docked = window->dock.has_value();
+    m_windows.erase(id);
+    std::erase(m_used, id);
+    if (m_grip && m_grip->window == id) {
+        m_grip.reset();
+    }
+    if (docked) {
+        arrangeDocks();
+    }
+    for (const auto &[other, left] : m_windows) {
+        if (left->parent == id) {
+            left->parent = 0;
+        }
+    }
+    changed();
+}
+
+void Desktop::ownerGone(WindowOwner &owner)
+{
+    withdrawFrames(owner);
+    const auto owned = [&](const Hit &hit) {
+        return ownerOf(hit) == &owner;
+    };
+    if (m_under && owned(*m_under)) {
+        m_under.reset();
+    }
+    std::erase_if(m_fingers, [&](const auto &finger) {
+        return owned(finger.second.first);
+    });
+    if (ownerOf(m_focused) == &owner) {
+        m_focused = 0;
+    }
+    std::vector<WindowId> gone;
+    for (const auto &[id, window] : m_windows) {
+        if (window->owner == &owner) {
+            window->owner = nullptr;
+            gone.push_back(id);
+        }
+    }
+    for (const WindowId id : gone) {
+        closeWindow(id);
+    }
+    if (!m_focused) {
+        focusNext();
+    }
+    refreshPointer(frameTime());
+}
+
+void Desktop::greet(WindowOwner &owner)
+{
+    if (const Window *window = find(m_focused); window && window->owner == &owner) {
+        owner.keyboardEnter(serial(), window->object, {m_keys.begin(), m_keys.end()});
+        owner.modifiers(serial(), m_modifiers);
+    }
+    if (m_under && ownerOf(*m_under) == &owner) {
+        m_enterSerial = serial();
+        owner.pointerEnter(m_enterSerial, m_under->layer, m_under->at);
+    }
+}
+
+void Desktop::layerGone(LayerId layer)
+{
+    if (m_under && m_under->layer == layer) {
+        m_under.reset();
+        dropCursor();
+    }
+    std::erase_if(m_fingers, [&](const auto &finger) {
+        return finger.second.first.layer == layer;
+    });
+    if (m_clientCursor == layer) {
+        m_clientCursor.reset();
+        placeCursor();
+    }
+    if (const auto bar = m_bars.find(layer); bar != m_bars.end()) {
+        setBar(*find(bar->second), 0);
+    }
+}
+
+void Desktop::setTitle(WindowId id, std::string title)
+{
+    if (Window *window = find(id)) {
+        window->title = std::move(title);
+        changed();
+    }
+}
+
+void Desktop::setApp(WindowId id, std::string app)
+{
+    if (Window *window = find(id)) {
+        window->app = std::move(app);
+        changed();
+    }
+}
+
+void Desktop::setIcon(WindowId id, std::string icon)
+{
+    if (Window *window = find(id)) {
+        window->icon = std::move(icon);
+        window->picture.reset();
+        changed();
+    }
+}
+
+void Desktop::setIconPicture(WindowId id, std::shared_ptr<const WindowIcon> picture)
+{
+    if (Window *window = find(id)) {
+        window->picture = std::move(picture);
+        changed();
+    }
+}
+
+void Desktop::setParent(WindowId id, WindowId parent)
+{
+    Window *window = find(id);
+    if (window && window->parent != parent && !window->popup() && !(parent && belongs(parent, id))) {
+        window->parent = parent;
+        arrangeStack();
+    }
+}
+
+void Desktop::setLimits(WindowId id, Size least, Size most)
+{
+    if (Window *window = find(id)) {
+        window->least = {std::max(least.width, 1.0f), std::max(least.height, 1.0f)};
+        window->most = {most.width > 0 ? most.width : unlimited, most.height > 0 ? most.height : unlimited};
+        changed();
+    }
+}
+
+void Desktop::setDock(WindowId id, const Dock &dock)
+{
+    Window *window = find(id);
+    if (!window || window->kind != WindowKind::Docked) {
+        return;
+    }
+    window->dock = dock;
+    if (!dockScreen(dock)) {
+        hide(*window);
+        window->owner->close(window->object);
+        return;
+    }
+    arrangeDocks();
+}
+
+void Desktop::setLevel(WindowId id, uint32_t level)
+{
+    if (Window *window = find(id); window && window->level != level) {
+        window->level = level;
+        arrangeDocks();
+        arrangeStack();
+    }
+}
+
+void Desktop::setPlace(WindowId id, Point at)
+{
+    Window *window = find(id);
+    if (!window || window->kind != WindowKind::Normal) {
+        return;
+    }
+    window->spot = at;
+    if (window->shown && !(window->states & (Maximised | FullScreen | anyTile))) {
+        window->anchor.reset();
+        move(*window, at);
+    }
+}
+
+void Desktop::setKeys(WindowId id, Keys keys)
+{
+    Window *window = find(id);
+    if (!window || window->popup() || window->keys == keys) {
+        return;
+    }
+    window->keys = keys;
+    if (!window->shown) {
+        return;
+    }
+    if (keys == Keys::Never && within(m_focused, id)) {
+        focusNext();
+    } else if (keys == Keys::Always && levelOf(*window) >= AboveLevel && !within(m_focused, id)) {
+        focus(id);
+    }
+}
+
+void Desktop::setHints(WindowId id, uint32_t hints)
+{
+    if (Window *window = find(id)) {
+        const bool changedPopup = (window->hints ^ hints) & x11Hints;
+        window->hints = hints;
+        if (window->shown && changedPopup) {
+            if (m_focused == id && (hints & x11Hints)) {
+                focusNext();
+            }
+            arrangeStack();
+            refreshPointer(frameTime());
+        }
+        changed();
+    }
+}
+
+void Desktop::arrangeDocks()
+{
+    std::vector<Window *> docks;
+    for (const auto &[id, window] : m_windows) {
+        if (window->dock) {
+            docks.push_back(window.get());
+        }
+    }
+    std::ranges::stable_sort(docks, std::ranges::greater{}, &Window::level);
+
+    std::map<uint32_t, Rect> rooms;
+    for (const auto &[name, screen] : m_screens) {
+        rooms.emplace(name, screen.area);
+    }
+    for (const bool reserving : {true, false}) {
+        for (Window *window : docks) {
+            const Dock &dock = *window->dock;
+            const Screen *screen = dockScreen(dock);
+            if (!screen || (dock.reserve > 0) != reserving) {
+                continue;
+            }
+            Rect &room = rooms[screen->name];
+            const Rect base = dock.reserve < 0 ? screen->area : room;
+            const Size size = dockSize(dock, base);
+            if (!window->sent || size.width != window->asked.width || size.height != window->asked.height) {
+                configure(*window, size);
+            }
+            if (window->shown) {
+                const Point to = dockPlace(dock, base, sizeOf(*window));
+                if (to.x != window->at.x || to.y != window->at.y) {
+                    move(*window, to);
+                }
+                room = reserving ? roomBeside(dock, room) : room;
+            }
+        }
+    }
+    if (rooms == m_rooms) {
+        return;
+    }
+    m_rooms = std::move(rooms);
+    for (const auto &[id, window] : m_windows) {
+        if (window->shown && window->states & (Maximised | anyTile) && !(window->states & FullScreen)) {
+            settle(*window);
+        }
+    }
+}
+
+bool Desktop::coversDocks(const Window &window) const
+{
+    if (!(window.states & FullScreen)) {
+        return false;
+    }
+    const Window *focused = find(baseOf(m_focused));
+    return focused && (belongs(focused->id, window.id) || screenOf(*focused) != screenOf(window));
+}
+
+uint32_t Desktop::levelOf(const Window &window) const
+{
+    uint32_t level = window.popup() || (window.hints & x11Hints) ? uint32_t{PopupLevel} : window.level;
+    if (level == NormalLevel && coversDocks(window)) {
+        level = ActiveLevel;
+    }
+    if (m_desktopShown && level == DesktopLevel) {
+        level = AboveLevel;
+    } else if (m_desktopShown && level == AboveLevel && window.dock) {
+        level = NotificationLevel;
+    }
+    const Window *parent = find(window.parent);
+    return parent && parent->shown ? std::max(level, levelOf(*parent)) : level;
+}
+
+void Desktop::arrangeStack()
+{
+    std::vector<std::pair<uint32_t, WindowId>> levels;
+    levels.reserve(m_stack.size());
+    for (const WindowId id : m_stack) {
+        levels.emplace_back(levelOf(*find(id)), id);
+    }
+    std::ranges::stable_sort(levels, {}, &std::pair<uint32_t, WindowId>::first);
+    std::vector<Change> changes;
+    m_order.clear();
+    for (const auto &[level, id] : levels) {
+        Window *window = find(id);
+        const auto order = static_cast<int32_t>(m_order.size());
+        m_order.push_back(id);
+        if (window->order != order) {
+            window->order = order;
+            changes.emplace_back(SetOrder{window->frame, order});
+        }
+    }
+    if (!changes.empty()) {
+        m_scene.apply(changes, frameTime());
+    }
+    changed();
+}
+
+bool Desktop::takesKeys(const Window &window, Keys least) const
+{
+    return !(window.hints & x11Hints) && (window.popup() || window.keys >= least);
+}
+
+void Desktop::dismissX11Popups(WindowId under)
+{
+    const Window *target = find(under);
+    const bool inMenu = target && (target->hints & X11Menu);
+    for (const auto &[id, window] : m_windows) {
+        if (window->shown && (window->hints & (inMenu ? uint32_t{X11Tooltip} : x11Hints))) {
+            window->dismissed = true;
+            hide(*window);
+            window->owner->close(window->object);
+        }
+    }
+}
+
+bool Desktop::setPopup(WindowId id, WindowId parent, const Placement &placement, bool grab)
+{
+    Window *window = find(id);
+    const Window *above = find(parent);
+    if (!window || !window->popup() || !above || !above->shown || within(parent, id) || (window->shown && window->parent != parent)) {
+        return false;
+    }
+    window->parent = parent;
+    window->grabs = grab;
+    window->placement = placement;
+    if (placement.size.width > 0 && placement.size.height > 0) {
+        put(*window, placement.size);
+    } else if (window->shown) {
+        put(*window, sizeOf(*window));
+    } else {
+        configure(*window, {});
+    }
+    return true;
+}
+
+Rect Desktop::roomFor(const Window &parent) const
+{
+    const Rect place = m_scene.bounds(parent.root, frameTime()).value_or(Rect{});
+    const Screen *screen = screenAt({place.x, place.y});
+    if (const Window *base = find(baseOf(parent.id)); base && !screen) {
+        screen = screenOf(*base);
+    }
+    if (!screen) {
+        return {-unlimited, -unlimited, 2 * unlimited, 2 * unlimited};
+    }
+    const Window *base = find(baseOf(parent.id));
+    const Rect area = base && base->states & FullScreen ? screen->area : room(screen->name);
+    return {area.x - place.x, area.y - place.y, area.width, area.height};
+}
+
+void Desktop::put(Window &popup, Size size)
+{
+    const Window *parent = find(popup.parent);
+    if (!parent) {
+        return;
+    }
+    Placement placement = *popup.placement;
+    placement.size = size;
+    const Rect rect = placePopup(placement, roomFor(*parent));
+    popup.offset = {std::round(rect.x), std::round(rect.y)};
+    move(popup, {parent->at.x + parent->borders.left + popup.offset.x, parent->at.y + parent->borders.top + popup.offset.y});
+    if (popup.owner) {
+        popup.owner->placed(popup.object, popup.offset);
+    }
+    configure(popup, {rect.width, rect.height});
+}
+
+void Desktop::configure(Window &window, Size size)
+{
+    if (!window.owner) {
+        return;
+    }
+    const Borders target = bordersOf(window);
+    const Screen *screen = homeOf(window);
+    if (screen && window.kind == WindowKind::Normal) {
+        const Rect screenRoom = room(screen->name);
+        const Size space{std::max(screenRoom.width - target.left - target.right, 1.0f), std::max(screenRoom.height - target.top - target.bottom, 1.0f)};
+        if (space.width != window.told.width || space.height != window.told.height) {
+            window.told = space;
+            window.owner->bounds(window.object, window.told);
+        }
+    }
+    window.sent = serial();
+    window.asked = size;
+    if (target != window.borders) {
+        window.nextBorders = {window.sent, target};
+    } else {
+        window.nextBorders.reset();
+    }
+    const Size content{size.width > 0 ? std::max(size.width - target.left - target.right, 1.0f) : 0,
+                       size.height > 0 ? std::max(size.height - target.top - target.bottom, 1.0f) : 0};
+    window.owner->configure(window.object, window.sent, content, window.states, screen ? screen->scale : 1);
+}
+
+bool Desktop::acknowledge(WindowId id, uint32_t number)
+{
+    Window *window = find(id);
+    if (!window || number == 0 || number > window->sent) {
+        return false;
+    }
+    window->seen = std::max(window->seen, number);
+    return true;
+}
+
+void Desktop::committed(WindowOwner &owner)
+{
+    std::vector<WindowId> own;
+    bool docked = false;
+    for (const auto &[id, window] : m_windows) {
+        if (window->owner == &owner) {
+            own.push_back(id);
+            docked = docked || window->dock;
+        }
+    }
+    for (const WindowId id : own) {
+        Window *window = find(id);
+        if (!window) {
+            continue;
+        }
+        const Size content = contentOf(*window);
+        const bool visible = content.width > 0 && content.height > 0;
+        if (window->nextBorders && window->seen >= window->nextBorders->first) {
+            setBorders(*window, window->nextBorders->second);
+        } else {
+            arrangeFrame(*window);
+        }
+        const Size size = sizeOf(*window);
+        if (window->next && window->seen >= window->next->first) {
+            move(*window, window->next->second);
+            window->next.reset();
+        }
+        if (window->anchor && window->shown) {
+            move(*window, window->anchor->placeOf(size));
+            if (window->anchor->until && window->seen >= window->anchor->until) {
+                window->anchor.reset();
+            }
+        }
+        if (window->wanted && window->seen >= window->sent) {
+            const Size wanted = *std::exchange(window->wanted, std::nullopt);
+            const auto place = window->shown ? largePlace(*window) : std::nullopt;
+            configure(*window, place ? Size{place->width, place->height} : wanted);
+            if (place) {
+                window->next = {window->sent, Point{place->x, place->y}};
+            }
+        }
+        const bool ready = !window->shown && !window->dismissed && visible && window->seen && !(window->states & Minimised)
+            && (!window->popup() || window->placement)
+            && (window->kind != WindowKind::Docked || window->dock);
+        if (ready && !awaitsBar(*window)) {
+            show(*window);
+        } else if (window->shown && !visible) {
+            hide(*window);
+            window->seen = 0;
+            window->placement.reset();
+            if (window->kind == WindowKind::Normal) {
+                configure(*window, {});
+            } else if (window->dock) {
+                window->sent = 0;
+            }
+        }
+    }
+    if (docked) {
+        arrangeDocks();
+    }
+    refreshPointer(frameTime());
+    changed();
+    for (ContentWatcher *watcher : m_contentWatchers) {
+        watcher->contentChanged(own);
+    }
+}
+
+Point Desktop::firstPlace(const Window &window) const
+{
+    const Size size = sizeOf(window);
+    const Screen *screen = homeOf(window);
+    const Rect space = screen ? room(screen->name) : Rect{};
+    if (window.spot) {
+        return *window.spot;
+    }
+    const auto kept = [&](Point at) {
+        return Point{kengine::within(at.x, space.x, space.right() - size.width), kengine::within(at.y, space.y, space.bottom() - size.height)};
+    };
+    if (window.hints & UnderPointer) {
+        return kept(m_pointer);
+    }
+    if (window.level == OnScreenLevel || window.level == NotificationLevel || window.level == CriticalLevel) {
+        return {std::trunc(space.x + (space.width - size.width) / 2), std::trunc(space.y + std::trunc(2 * space.height / 3) - size.height / 2)};
+    }
+    if (const Window *parent = find(window.parent); parent && parent->shown && parent->level != DesktopLevel) {
+        const Size above = sizeOf(*parent);
+        return kept({std::round(parent->at.x + above.width / 2) - size.width / 2, std::round(parent->at.y + above.height / 2) - size.height / 2});
+    }
+    const Point centre{std::trunc(std::max(space.x + (space.width - size.width) / 2, space.x)),
+                       std::trunc(std::max(space.y + (space.height - size.height) / 2, space.y))};
+    return cascaded({centre.x, centre.y, size.width, size.height}, space);
+}
+
+Point Desktop::cascaded(const Rect &wanted, const Rect &space) const
+{
+    const Point step{std::trunc(space.width / 48), std::trunc(space.height / 48)};
+    const auto holds = [](const Rect &outer, const Rect &inner) {
+        return !outer.empty() && !inner.empty() && outer.x <= inner.x && outer.y <= inner.y && outer.right() >= inner.right() && outer.bottom() >= inner.bottom();
+    };
+    Rect place = wanted;
+    for (bool again = step.x > 0 || step.y > 0; again;) {
+        again = false;
+        Rect covered;
+        for (auto id = m_order.rbegin(); id != m_order.rend(); ++id) {
+            const Window &other = *find(*id);
+            const Size size = sizeOf(other);
+            const Rect taken{other.at.x, other.at.y, size.width, size.height};
+            if (!other.shown || other.level == DesktopLevel || taken.intersected(place).empty()) {
+                continue;
+            }
+            if (holds(place, taken) && !holds(covered, taken)) {
+                place.x = taken.x + step.x;
+                place.y = taken.y + step.y;
+                if (place.right() > space.right() || place.bottom() > space.bottom()) {
+                    return {wanted.x, wanted.y};
+                }
+                again = true;
+                break;
+            }
+            covered = covered.united(taken);
+            if (holds(covered, space)) {
+                break;
+            }
+        }
+    }
+    return {place.x, place.y};
+}
+
+void Desktop::show(Window &window)
+{
+    if (window.popup() && !find(window.parent)) {
+        return;
+    }
+    window.shown = true;
+    window.awaited.reset();
+    window.listed = window.listed || !window.popup();
+    m_stack.push_back(window.id);
+    m_scene.apply({SetParent{window.frame, m_windowSpace}}, frameTime());
+    if (window.popup()) {
+        if (!(window.placement->size.width > 0 && window.placement->size.height > 0)) {
+            put(window, sizeOf(window));
+        }
+        arrangeStack();
+        if (window.grabs) {
+            focus(window.id);
+        }
+        return;
+    }
+    if (window.kind == WindowKind::Normal) {
+        if (!(window.states & (Maximised | FullScreen | anyTile))) {
+            window.shown = false;
+            const Point at = firstPlace(window);
+            window.shown = true;
+            move(window, at);
+            const Size size = sizeOf(window);
+            window.normal = {window.at.x, window.at.y, size.width, size.height};
+        }
+        if (window.level == NormalLevel) {
+            m_desktopShown = false;
+        }
+    } else {
+        arrangeDocks();
+    }
+    arrangeStack();
+    if (takesKeys(window, Keys::Always) && (window.level >= NormalLevel || !m_focused)) {
+        focus(window.id);
+    }
+}
+
+void Desktop::hide(Window &window)
+{
+    if (!window.shown) {
+        return;
+    }
+    closePopups(window.id);
+    window.shown = false;
+    window.order = -1;
+    m_scene.apply({SetParent{window.frame, std::nullopt}}, frameTime());
+    std::erase(m_stack, window.id);
+    if (window.dock) {
+        arrangeDocks();
+    }
+    if (m_grab && m_grab->window == window.id) {
+        m_grab.reset();
+    }
+    if (m_under && m_under->window == window.id) {
+        if (WindowOwner *owner = ownerOf(*m_under)) {
+            owner->pointerLeave(serial(), m_under->layer);
+        }
+        m_under.reset();
+    }
+    if (m_focused == window.id) {
+        if (window.popup() && find(window.parent)) {
+            focus(window.parent);
+        } else {
+            focusNext();
+        }
+    }
+    arrangeStack();
+}
+
+void Desktop::move(Window &window, Point to)
+{
+    window.at = to;
+    m_scene.apply({SetProperty{window.frame, Property::X, to.x}, SetProperty{window.frame, Property::Y, to.y}}, frameTime());
+    for (const auto &[id, popup] : m_windows) {
+        if (popup->popup() && popup->shown && popup->parent == window.id) {
+            move(*popup, {to.x + window.borders.left + popup->offset.x, to.y + window.borders.top + popup->offset.y});
+        }
+    }
+    changed();
+}
+
+void Desktop::raise(Window &window)
+{
+    WindowId top = window.id;
+    for (const Window *parent = find(window.parent); parent; parent = find(parent->parent)) {
+        top = parent->id;
+    }
+    const auto place = [&](WindowId id) {
+        return belongs(id, window.id) ? 2 : belongs(id, top) ? 1 : 0;
+    };
+    const std::vector<WindowId> before = m_stack;
+    std::ranges::stable_sort(m_stack, {}, place);
+    if (m_stack != before) {
+        arrangeStack();
+    }
+}
+
+void Desktop::focus(WindowId id)
+{
+    if (id == m_focused) {
+        return;
+    }
+    const WindowId before = baseOf(m_focused);
+    const WindowId after = baseOf(id);
+    if (const Window *old = find(m_focused); old && old->owner) {
+        old->owner->keyboardLeave(serial(), old->object);
+    }
+    m_focused = id;
+    if (after) {
+        std::erase(m_used, after);
+        m_used.push_back(after);
+    }
+    if (before != after) {
+        if (Window *old = find(before)) {
+            old->states &= ~Focused;
+            settle(*old);
+        }
+        if (Window *base = find(after)) {
+            base->states |= Focused;
+            settle(*base);
+        }
+        arrangeStack();
+    }
+    if (const Window *now = find(id); now && now->owner) {
+        now->owner->keyboardEnter(serial(), now->object, {m_keys.begin(), m_keys.end()});
+        now->owner->modifiers(serial(), m_modifiers);
+    }
+    if (before != after) {
+        dismissX11Popups(0);
+    }
+}
+
+void Desktop::focusNext()
+{
+    const auto usable = [&](WindowId id) {
+        const Window *window = find(id);
+        return window && window->shown && !window->popup() && takesKeys(*window, Keys::OnClick);
+    };
+    for (const bool desktop : {false, true}) {
+        for (const std::vector<WindowId> *list : {&m_used, &m_order}) {
+            const auto at = std::ranges::find_if(list->rbegin(), list->rend(), [&](WindowId id) {
+                return id != m_focused && usable(id) && (find(id)->level == DesktopLevel) == desktop;
+            });
+            if (at != list->rend()) {
+                focus(*at);
+                return;
+            }
+        }
+    }
+    focus(0);
+}
+
+void Desktop::settle(Window &window)
+{
+    const Screen *screen = screenOf(window);
+    if (window.dock) {
+        configure(window, window.asked);
+    } else if (const auto place = largePlace(window, screen)) {
+        configure(window, {place->width, place->height});
+        if (window.shown) {
+            window.next = {window.sent, Point{place->x, place->y}};
+        }
+    } else if (!window.shown && window.asked.width <= 0) {
+        configure(window, {});
+    } else {
+        const Borders before = window.nextBorders ? window.nextBorders->second : window.borders;
+        Size size = window.sent > window.seen ? window.asked : sizeOf(window);
+        if (window.wanted) {
+            size = *std::exchange(window.wanted, std::nullopt);
+        } else if (size.width > 0 && size.height > 0) {
+            const Borders after = bordersOf(window);
+            size.width += after.left + after.right - before.left - before.right;
+            size.height += after.top + after.bottom - before.top - before.bottom;
+        }
+        configure(window, size);
+    }
+}
+
+void Desktop::closePopups(WindowId above)
+{
+    std::vector<WindowId> children;
+    for (const auto &[id, window] : m_windows) {
+        if (window->popup() && window->parent == above && window->shown) {
+            children.push_back(id);
+        }
+    }
+    for (const WindowId id : children) {
+        if (Window *window = find(id)) {
+            hide(*window);
+            if (window->owner) {
+                window->owner->close(window->object);
+            }
+        }
+    }
+}
+
+WindowId Desktop::topPopup() const
+{
+    WindowId top = 0;
+    for (const auto &[id, window] : m_windows) {
+        if (window->popup() && window->grabs && window->shown) {
+            top = id;
+        }
+    }
+    return top;
+}
+
+void Desktop::setState(WindowId id, uint32_t state, bool on)
+{
+    Window *window = find(id);
+    if (!window || window->kind != WindowKind::Normal) {
+        return;
+    }
+    if (state == Minimised) {
+        if (on) {
+            window->states |= Minimised;
+            hide(*window);
+        } else if (window->states & Minimised) {
+            window->states &= ~Minimised;
+            window->shown = true;
+            m_desktopShown = false;
+            m_scene.apply({SetParent{window->frame, m_windowSpace}}, frameTime());
+            m_stack.push_back(id);
+            arrangeStack();
+            focus(id);
+        }
+        settle(*window);
+        changed();
+        return;
+    }
+    if (bool(window->states & state) == on) {
+        settle(*window);
+        return;
+    }
+    change(*window, on ? (window->states | state) & ~(state == Maximised ? anyTile : 0) : window->states & ~state);
+}
+
+void Desktop::setTile(WindowId id, uint32_t edges)
+{
+    Window *window = find(id);
+    if (!window || window->kind != WindowKind::Normal || window->states & FullScreen || (edges && !(infoOf(*window).states & Resizable))) {
+        return;
+    }
+    const uint32_t states = (window->states & ~(anyTile | (edges ? uint32_t{Maximised} : 0u))) | edges << tileShift;
+    if (states != window->states) {
+        change(*window, states);
+    }
+}
+
+void Desktop::change(Window &window, uint32_t states, const Screen *screen)
+{
+    constexpr uint32_t large = Maximised | FullScreen | anyTile;
+    if (states & large && !(window.states & large)) {
+        const Size size = sizeOf(window);
+        window.normal = {window.at.x, window.at.y, size.width, size.height};
+    }
+    window.states = states;
+    window.wanted.reset();
+    window.anchor.reset();
+    if (!screen) {
+        screen = screenOf(window);
+    }
+    if (states & anyTile && screen) {
+        const bool alone = std::ranges::none_of(m_windows, [&](const auto &entry) {
+            const Window &other = *entry.second;
+            return other.id != window.id && other.shown && other.states & anyTile && screenOf(other) == screen;
+        });
+        if (alone) {
+            m_splits.erase(screen->name);
+        }
+    }
+    const Rect place = largePlace(window, screen).value_or(window.normal);
+    configure(window, {place.width, place.height});
+    window.next = {window.sent, Point{place.x, place.y}};
+    arrangeStack();
+}
+
+std::optional<Rect> Desktop::largePlace(const Window &window, const Screen *screen) const
+{
+    if (!screen) {
+        screen = screenOf(window);
+    }
+    if (!screen) {
+        if (m_screens.empty()) {
+            return std::nullopt;
+        }
+        screen = &m_screens.begin()->second;
+    }
+    if (window.states & FullScreen) {
+        return screen->area;
+    }
+    if (window.states & Maximised) {
+        return room(screen->name);
+    }
+    if (window.states & anyTile) {
+        return tilePlace(*screen, (window.states & anyTile) >> tileShift);
+    }
+    return std::nullopt;
+}
+
+Rect Desktop::tilePlace(const Screen &screen, uint32_t edges) const
+{
+    const Rect space = room(screen.name);
+    const auto kept = m_splits.find(screen.name);
+    const Point split = kept == m_splits.end() ? Point{0.5f, 0.5f} : kept->second;
+    const float middle = std::round(space.x + space.width * split.x);
+    const float centre = std::round(space.y + space.height * split.y);
+    const float left = edges & LeftEdge ? space.x : middle;
+    const float top = edges & TopEdge ? space.y : centre;
+    const float right = edges & RightEdge ? space.right() : middle;
+    const float bottom = edges & BottomEdge ? space.bottom() : centre;
+    return {left, top, right - left, bottom - top};
+}
+
+void Desktop::arrangeTiles(uint32_t name)
+{
+    for (const auto &[id, window] : m_windows) {
+        const Screen *screen = window->shown && window->states & anyTile ? screenOf(*window) : nullptr;
+        if (!screen || screen->name != name || window->states & (Maximised | FullScreen)) {
+            continue;
+        }
+        if (window->seen >= window->sent) {
+            settle(*window);
+        } else {
+            const Rect place = *largePlace(*window, screen);
+            window->wanted = {place.width, place.height};
+        }
+    }
+}
+
+void Desktop::moveSplit(const Window &window, Point to)
+{
+    const Screen *screen = screenOf(window);
+    if (!screen) {
+        return;
+    }
+    const Rect space = room(screen->name);
+    Point &split = m_splits.try_emplace(screen->name, Point{0.5f, 0.5f}).first->second;
+    const Rect &start = m_grab->start;
+    if (m_grab->edges & (LeftEdge | RightEdge) && space.width > 0) {
+        const float edge = m_grab->edges & LeftEdge ? start.x : start.right();
+        split.x = std::clamp((edge + to.x - m_grab->from.x - space.x) / space.width, leastSplit, 1 - leastSplit);
+    }
+    if (m_grab->edges & (TopEdge | BottomEdge) && space.height > 0) {
+        const float edge = m_grab->edges & TopEdge ? start.y : start.bottom();
+        split.y = std::clamp((edge + to.y - m_grab->from.y - space.y) / space.height, leastSplit, 1 - leastSplit);
+    }
+    arrangeTiles(screen->name);
+}
+
+void Desktop::setCamera(std::function<void(Shot)> camera)
+{
+    m_camera = std::move(camera);
+}
+
+bool Desktop::takeArea(std::shared_ptr<SharedCanvas> canvas, const View &view, bool cursor, std::function<void(bool, Nanoseconds)> done)
+{
+    if (!m_camera) {
+        return false;
+    }
+    std::vector<LayerId> layers{m_windowSpace};
+    if (cursor) {
+        layers.push_back(m_cursorSpace);
+    }
+    m_camera({std::move(canvas), std::move(layers), view, std::move(done)});
+    return true;
+}
+
+bool Desktop::takeWindow(std::shared_ptr<SharedCanvas> canvas, WindowId id, float scale, std::function<void(bool, Nanoseconds)> done)
+{
+    const Window *window = find(id);
+    if (!m_camera || !window) {
+        return false;
+    }
+    const Size size = sizeOf(*window);
+    m_camera({std::move(canvas), {window->frame}, {{window->at.x, window->at.y, size.width, size.height}, scale}, std::move(done)});
+    return true;
+}
+
+void Desktop::watchContent(ContentWatcher &watcher)
+{
+    m_contentWatchers.push_back(&watcher);
+}
+
+void Desktop::unwatchContent(ContentWatcher &watcher)
+{
+    std::erase(m_contentWatchers, &watcher);
+}
+
+void Desktop::setOrnament(Ornament ornament)
+{
+    m_ornament = std::move(ornament);
+    changed();
+}
+
+void Desktop::dress()
+{
+    if (!m_ornament.on) {
+        return;
+    }
+    struct Candidate {
+        Window *window;
+        Rect place;
+    };
+    std::vector<Candidate> candidates;
+    std::vector<Rect> loose;
+    std::vector<size_t> looseAt;
+    for (const auto &[id, window] : m_windows) {
+        if (window->popup() || !(window->shown || window->states & Minimised)) {
+            continue;
+        }
+        if (!window->suits) {
+            window->suits = m_ornament.suits(window->owner ? programOf(window->owner->process()) : std::string(), window->app, window->title);
+        }
+        const Size size = sizeOf(*window);
+        candidates.push_back({window.get(), {window->at.x, window->at.y, size.width, size.height}});
+    }
+    std::vector<bool> plain(candidates.size());
+    for (size_t i = 0; i < candidates.size(); ++i) {
+        const auto &[window, place] = candidates[i];
+        const Screen *screen = screenOf(*window);
+        plain[i] = !*window->suits || window->hints & Bare || window->states & FullScreen || (screen && fills(place, room(screen->name)));
+        if (!plain[i]) {
+            loose.push_back(place);
+            looseAt.push_back(i);
+        }
+    }
+    for (const auto &[name, space] : m_rooms) {
+        const std::vector<bool> found = inRows(loose, space);
+        for (size_t i = 0; i < found.size(); ++i) {
+            if (found[i]) {
+                plain[looseAt[i]] = true;
+            }
+        }
+    }
+    const WindowId active = baseOf(m_focused);
+    std::vector<Change> changes;
+    for (size_t i = 0; i < candidates.size(); ++i) {
+        const auto &[window, place] = candidates[i];
+        const std::optional<Looks> looks = plain[i] ? std::nullopt : std::optional(m_ornament.looks);
+        if (window->looks != looks) {
+            window->looks = looks;
+            changes.emplace_back(SetLooks{window->frame, looks});
+        }
+        if (looks && (window->covers.width != place.width || window->covers.height != place.height)) {
+            window->covers = {place.width, place.height};
+            changes.emplace_back(SetProperty{window->frame, Property::Width, place.width});
+            changes.emplace_back(SetProperty{window->frame, Property::Height, place.height});
+        }
+        const bool lit = window->id == active;
+        if (window->lit != lit) {
+            if (window->lit && m_ornament.blend > 0) {
+                changes.emplace_back(AnimateCurve{window->frame, Property::Lit, lit ? 1.0f : 0.0f, Curve{m_ornament.blend}, 0});
+            } else {
+                changes.emplace_back(SetProperty{window->frame, Property::Lit, lit ? 1.0f : 0.0f});
+            }
+            window->lit = lit;
+        }
+    }
+    if (!changes.empty()) {
+        m_scene.apply(changes, frameTime());
+    }
+}
+
+void Desktop::setSnapping(const Snapping &snapping)
+{
+    m_snapping = snapping;
+}
+
+std::vector<Rect> Desktop::neighbours(const Window &window) const
+{
+    std::vector<Rect> places;
+    for (const auto &[id, other] : m_windows) {
+        if (other->shown && other->kind == WindowKind::Normal && id != window.id) {
+            const Size size = sizeOf(*other);
+            places.push_back({other->at.x, other->at.y, size.width, size.height});
+        }
+    }
+    return places;
+}
+
+Point Desktop::snapped(const Window &window, Point corner) const
+{
+    const Size size = sizeOf(window);
+    const Screen *screen = screenAt({corner.x + size.width / 2, corner.y + size.height / 2});
+    if (!screen) {
+        screen = screenOf(window);
+    }
+    if (!screen) {
+        return corner;
+    }
+    const Rect space = room(screen->name);
+    const std::vector<Rect> others = neighbours(window);
+    Snap across(corner.x, size.width);
+    Snap along(corner.y, size.height);
+    across.screen(space.x, space.right(), m_snapping.screenZone);
+    along.screen(space.y, space.bottom(), m_snapping.screenZone);
+    for (const Rect &other : others) {
+        if (corner.y <= other.bottom() && corner.y + size.height >= other.y) {
+            across.beside(other.x, other.right(), m_snapping.windowZone);
+        }
+        if (corner.x <= other.right() && corner.x + size.width >= other.x) {
+            along.beside(other.y, other.bottom(), m_snapping.windowZone);
+        }
+        if (across.touches(other.x, other.right())) {
+            along.level(other.y, other.bottom(), m_snapping.windowZone);
+        }
+        if (along.touches(other.y, other.bottom())) {
+            across.level(other.x, other.right(), m_snapping.windowZone);
+        }
+    }
+    return {across.place(), along.place()};
+}
+
+Size Desktop::snapped(const Window &window, const Rect &start, uint32_t edges, Size size) const
+{
+    const Screen *screen = screenOf(window);
+    if (!screen) {
+        return size;
+    }
+    const Rect space = room(screen->name);
+    const Rect now{edges & LeftEdge ? start.right() - size.width : start.x, edges & TopEdge ? start.bottom() - size.height : start.y, size.width, size.height};
+    Snap left(now.x, 0);
+    Snap right(now.right(), 0);
+    Snap top(now.y, 0);
+    Snap bottom(now.bottom(), 0);
+    left.to(space.x, m_snapping.screenZone);
+    right.to(space.right(), m_snapping.screenZone);
+    top.to(space.y, m_snapping.screenZone);
+    bottom.to(space.bottom(), m_snapping.screenZone);
+    for (const Rect &other : neighbours(window)) {
+        if (now.y <= other.bottom() && now.bottom() >= other.y) {
+            left.to(other.right(), m_snapping.windowZone);
+            right.to(other.x, m_snapping.windowZone);
+        }
+        if (now.x <= other.right() && now.right() >= other.x) {
+            top.to(other.bottom(), m_snapping.windowZone);
+            bottom.to(other.y, m_snapping.windowZone);
+        }
+    }
+    if (edges & LeftEdge) {
+        size.width = start.right() - left.place();
+    } else if (edges & RightEdge) {
+        size.width = right.place() - start.x;
+    }
+    if (edges & TopEdge) {
+        size.height = start.bottom() - top.place();
+    } else if (edges & BottomEdge) {
+        size.height = bottom.place() - start.y;
+    }
+    return size;
+}
+
+Point Desktop::reachable(const Window &window, Point corner) const
+{
+    const Rect bar{corner.x, corner.y, sizeOf(window).width, std::max(window.borders.top, 1.0f)};
+    const float needed = std::min(leastBar, bar.width);
+    for (const auto &[name, space] : m_rooms) {
+        const Rect seen = bar.intersected(space);
+        if (seen.width >= needed && seen.height >= bar.height) {
+            return corner;
+        }
+    }
+    const Screen *screen = screenAt(m_grab && m_grab->finger ? m_fingerPlaces.at(*m_grab->finger) : m_pointer);
+    if (!screen) {
+        return corner;
+    }
+    const Rect space = room(screen->name);
+    return {kengine::within(corner.x, space.x - bar.width + needed, space.right() - needed), kengine::within(corner.y, space.y, space.bottom() - bar.height)};
+}
+
+void Desktop::chooseSnap(Point pointer)
+{
+    const Window &window = *find(m_grab->window);
+    const Screen *screen = screenAt(pointer);
+    uint32_t states = 0;
+    bool within = false;
+    if (screen && infoOf(window).states & Resizable) {
+        const Rect space = room(screen->name);
+        uint32_t edges = 0;
+        if (m_snapping.tiles && pointer.x <= space.x + tileZone) {
+            edges = LeftEdge;
+            within = screenAt({space.x - 1, pointer.y});
+        } else if (m_snapping.tiles && pointer.x >= space.right() - tileZone) {
+            edges = RightEdge;
+            within = screenAt({space.right() + 1, pointer.y});
+        }
+        if (edges) {
+            if (pointer.y <= space.y + space.height * m_snapping.corner) {
+                edges |= TopEdge;
+            } else if (pointer.y >= space.bottom() - space.height * m_snapping.corner) {
+                edges |= BottomEdge;
+            } else {
+                edges |= TopEdge | BottomEdge;
+            }
+            states = edges << tileShift;
+        } else if (m_snapping.maximises && pointer.y <= space.y + maximiseZone) {
+            states = Maximised;
+            within = screenAt({pointer.x, space.y - 1});
+        }
+    }
+    if (states == m_grab->snap) {
+        return;
+    }
+    m_grab->snap = states;
+    m_grab->snapping.reset();
+    if (!states) {
+        showOutline(0, {});
+    } else {
+        m_grab->snapping = frameTime() + (within ? innerEdgeDelay : 0);
+        snapOverdue();
+    }
+}
+
+void Desktop::snapOverdue()
+{
+    if (!m_grab || !m_grab->snapping) {
+        return;
+    }
+    if (frameTime() < *m_grab->snapping) {
+        changed();
+        return;
+    }
+    const Screen *screen = screenAt(m_grab->finger ? m_fingerPlaces[*m_grab->finger] : m_pointer);
+    if (!screen) {
+        return;
+    }
+    showOutline(m_grab->window, m_grab->snap & Maximised ? room(screen->name) : tilePlace(*screen, m_grab->snap >> tileShift));
+}
+
+void Desktop::showOutline(WindowId window, const Rect &place)
+{
+    if (m_outline != std::pair(window, place)) {
+        m_outline = {window, place};
+        changed();
+    }
+}
+
+void Desktop::cancelGrab()
+{
+    const Grab grab = *std::exchange(m_grab, std::nullopt);
+    showOutline(0, {});
+    if (Window *window = find(grab.window)) {
+        window->states &= ~Resizing;
+        window->wanted.reset();
+        window->anchor.reset();
+        configure(*window, {grab.start.width, grab.start.height});
+        window->next = {window->sent, Point{grab.start.x, grab.start.y}};
+    }
+    refreshPointer(frameTime());
+    changed();
+}
+
+void Desktop::activate(WindowId id)
+{
+    Window *window = find(id);
+    if (!window || window->popup() || !window->listed) {
+        return;
+    }
+    if (window->states & Minimised) {
+        setState(id, Minimised, false);
+        return;
+    }
+    if (window->level != DesktopLevel && m_desktopShown) {
+        m_desktopShown = false;
+        arrangeStack();
+    }
+    raise(*window);
+    if (window->shown && takesKeys(*window, Keys::OnClick) && !within(m_focused, id)) {
+        focus(id);
+    }
+}
+
+void Desktop::askToClose(WindowId id)
+{
+    if (const Window *window = find(id); window && window->owner) {
+        window->owner->close(window->object);
+    }
+}
+
+void Desktop::showDesktop(bool on)
+{
+    if (m_desktopShown == on) {
+        return;
+    }
+    m_desktopShown = on;
+    arrangeStack();
+    if (!on) {
+        const auto last = std::ranges::find_if(m_used.rbegin(), m_used.rend(), [&](WindowId id) {
+            const Window *window = find(id);
+            return window && window->shown && window->level == NormalLevel;
+        });
+        if (last != m_used.rend()) {
+            focus(*last);
+        }
+        return;
+    }
+    for (const auto &[id, window] : m_windows) {
+        if (window->shown && window->level == DesktopLevel && takesKeys(*window, Keys::OnClick)) {
+            focus(id);
+            return;
+        }
+    }
+    focus(0);
+}
+
+WindowInfo Desktop::infoOf(const Window &window) const
+{
+    const Size size = sizeOf(window);
+    const bool fixed = window.least.width == window.most.width && window.least.height == window.most.height;
+    const Window *parent = find(window.parent);
+    return {window.owner ? window.owner->process() : 0,
+            window.level,
+            window.hints | (window.kind == WindowKind::Docked ? uint32_t{IsDocked} : 0u),
+            window.title,
+            window.app,
+            parent && parent->listed ? parent->id : 0,
+            window.states | (m_grab && m_grab->window == window.id && !m_grab->edges ? uint32_t{Moving} : 0u) | (fixed || window.kind != WindowKind::Normal ? 0u : uint32_t{Resizable}) | (window.framed ? uint32_t{Framed} : 0u)
+                | (window.listed ? 0u : uint32_t{Unseen}),
+            {window.at.x, window.at.y, size.width, size.height}, window.icon, window.picture};
+}
+
+void Desktop::watch(DeskWatcher &watcher)
+{
+    if (m_watchers.empty()) {
+        m_published.clear();
+        m_publishedStack.clear();
+        m_publishedDesktop = false;
+        m_publishedRooms.clear();
+        m_publishedOutline = {};
+        m_watchers.push_back(&watcher);
+        publish();
+        return;
+    }
+    publish();
+    m_watchers.push_back(&watcher);
+    for (const auto &[name, space] : m_publishedRooms) {
+        watcher.roomChanged(name, space);
+    }
+    for (const auto &[id, info] : m_published) {
+        watcher.windowChanged(id, nullptr, info);
+    }
+    watcher.stackChanged(m_publishedStack);
+    watcher.desktopShown(m_publishedDesktop);
+}
+
+void Desktop::unwatch(DeskWatcher &watcher)
+{
+    std::erase(m_watchers, &watcher);
+}
+
+void Desktop::showOverdue()
+{
+    std::vector<WindowId> waiting;
+    for (const auto &[id, window] : m_windows) {
+        if (window->awaited && !window->shown && !window->bar) {
+            waiting.push_back(id);
+        }
+    }
+    for (const WindowId id : waiting) {
+        Window &window = *find(id);
+        if (frameTime() - *window.awaited < longestWaitForBar) {
+            changed();
+        } else {
+            committed(*window.owner);
+            window.awaited.reset();
+        }
+    }
+}
+
+void Desktop::publish()
+{
+    showOverdue();
+    snapOverdue();
+    dress();
+    for (const auto &[id, window] : m_windows) {
+        if (window->owner && window->shown) {
+            const Point at{window->at.x + window->borders.left, window->at.y + window->borders.top};
+            if (!window->contentPlace || window->contentPlace->x != at.x || window->contentPlace->y != at.y) {
+                window->contentPlace = at;
+                window->owner->contentPlace(window->object, at);
+            }
+        }
+    }
+    if (m_watchers.empty()) {
+        return;
+    }
+    std::vector<WindowId> closed;
+    for (const auto &[id, info] : m_published) {
+        if (!find(id)) {
+            closed.push_back(id);
+        }
+    }
+    for (const WindowId id : closed) {
+        m_published.erase(id);
+        for (DeskWatcher *watcher : m_watchers) {
+            watcher->windowClosed(id);
+        }
+    }
+    for (const auto &[id, window] : m_windows) {
+        if (!window->listed && !(window->framed && m_framer)) {
+            continue;
+        }
+        const auto known = m_published.find(id);
+        const WindowInfo now = infoOf(*window);
+        const WindowInfo *before = known == m_published.end() ? nullptr : &known->second;
+        for (DeskWatcher *watcher : m_watchers) {
+            watcher->windowChanged(id, before, now);
+        }
+        m_published.insert_or_assign(id, now);
+    }
+    std::vector<WindowId> stack;
+    std::ranges::copy_if(m_order, std::back_inserter(stack), [&](WindowId id) {
+        return find(id)->listed;
+    });
+    if (stack != m_publishedStack) {
+        m_publishedStack = std::move(stack);
+        for (DeskWatcher *watcher : m_watchers) {
+            watcher->stackChanged(m_publishedStack);
+        }
+    }
+    for (const auto &[name, space] : m_rooms) {
+        const auto known = m_publishedRooms.find(name);
+        if (known == m_publishedRooms.end() || known->second != space) {
+            for (DeskWatcher *watcher : m_watchers) {
+                watcher->roomChanged(name, space);
+            }
+        }
+    }
+    m_publishedRooms = m_rooms;
+    if (m_publishedOutline != m_outline) {
+        m_publishedOutline = m_outline;
+        for (DeskWatcher *watcher : m_watchers) {
+            watcher->outlineChanged(m_outline.first, m_outline.second);
+        }
+    }
+    if (m_publishedDesktop != m_desktopShown) {
+        m_publishedDesktop = m_desktopShown;
+        for (DeskWatcher *watcher : m_watchers) {
+            watcher->desktopShown(m_desktopShown);
+        }
+    }
+}
+
+bool Desktop::beginMove(WindowId id, uint32_t number)
+{
+    return beginResize(id, number, 0);
+}
+
+bool Desktop::beginResize(WindowId id, uint32_t number, uint32_t edges)
+{
+    Window *window = find(id);
+    if (!window) {
+        return false;
+    }
+    const bool pressed = std::ranges::any_of(m_buttons, [&](const auto &button) {
+        return button.second == number;
+    });
+    if (pressed) {
+        return m_under && m_under->window == id && !m_under->bar && grab(*window, edges, m_pointer, std::nullopt);
+    }
+    const auto finger = std::ranges::find_if(m_fingers, [&](const auto &entry) {
+        return entry.second.second == number && entry.second.first.window == id && !entry.second.first.bar;
+    });
+    return finger != m_fingers.end() && grab(*window, edges, m_fingerPlaces[finger->first], finger->first);
+}
+
+bool Desktop::beginMove(const WindowOwner &framer, WindowId id, uint32_t number)
+{
+    Window *window = find(id);
+    if (!window || m_framer != &framer) {
+        return false;
+    }
+    const bool pressed = std::ranges::any_of(m_buttons, [&](const auto &button) {
+        return button.second == number;
+    });
+    if (pressed) {
+        return m_under && m_under->window == id && m_under->bar && grab(*window, 0, m_pressed, std::nullopt);
+    }
+    const auto finger = std::ranges::find_if(m_fingers, [&](const auto &entry) {
+        return entry.second.second == number && entry.second.first.window == id && entry.second.first.bar;
+    });
+    return finger != m_fingers.end() && grab(*window, 0, m_fingerPlaces[finger->first], finger->first);
+}
+
+bool Desktop::grab(Window &window, uint32_t edges, Point from, std::optional<int32_t> finger)
+{
+    if (!window.shown || window.kind != WindowKind::Normal || window.states & FullScreen || (edges && window.states & Maximised) || m_grab) {
+        return false;
+    }
+    if (edges && window.states & anyTile) {
+        edges &= ~((window.states & anyTile) >> tileShift);
+        if (!edges) {
+            return false;
+        }
+    }
+    if (finger) {
+        const auto held = m_fingers.find(*finger);
+        WindowOwner *owner = held == m_fingers.end() ? nullptr : ownerOf(held->second.first);
+        std::erase_if(m_fingers, [&](const auto &entry) {
+            return ownerOf(entry.second.first) == owner;
+        });
+        if (owner) {
+            owner->touchCancel();
+        }
+    } else if (m_under) {
+        if (WindowOwner *owner = ownerOf(*m_under)) {
+            owner->pointerLeave(serial(), m_under->layer);
+        }
+        m_under.reset();
+    }
+    Size size = sizeOf(window);
+    Grab grab;
+    grab.window = window.id;
+    grab.edges = edges;
+    grab.from = from;
+    grab.finger = finger;
+    if (!edges && window.states & (Maximised | anyTile)) {
+        const float across = size.width > 0 ? (from.x - window.at.x) / size.width : 0;
+        size = {window.normal.width, window.normal.height};
+        window.normal.x = std::round(from.x - across * size.width);
+        window.normal.y = window.at.y;
+        change(window, window.states & ~(Maximised | anyTile));
+        grab.start = window.normal;
+    } else {
+        grab.start = {window.at.x, window.at.y, size.width, size.height};
+    }
+    m_grab = grab;
+    window.anchor.reset();
+    if (edges) {
+        window.states |= Resizing;
+        if (window.states & anyTile) {
+            settle(window);
+        } else {
+            window.anchor = {edges, grab.start, 0};
+            configure(window, size);
+        }
+    }
+    changed();
+    return true;
+}
+
+void Desktop::drag(Point to)
+{
+    Window *window = find(m_grab->window);
+    if (!window) {
+        m_grab.reset();
+        return;
+    }
+    const float dx = to.x - m_grab->from.x;
+    const float dy = to.y - m_grab->from.y;
+    const Rect &start = m_grab->start;
+    if (!m_grab->edges) {
+        const Point corner = reachable(*window, snapped(*window, {std::round(start.x + dx), std::round(start.y + dy)}));
+        if (window->next) {
+            window->next->second = corner;
+        } else {
+            move(*window, corner);
+        }
+        chooseSnap(to);
+        return;
+    }
+    if (window->states & anyTile) {
+        moveSplit(*window, to);
+        return;
+    }
+    Size size{start.width, start.height};
+    if (m_grab->edges & (LeftEdge | RightEdge)) {
+        size.width += m_grab->edges & LeftEdge ? -dx : dx;
+    }
+    if (m_grab->edges & (TopEdge | BottomEdge)) {
+        size.height += m_grab->edges & TopEdge ? -dy : dy;
+    }
+    size = snapped(*window, start, m_grab->edges, size);
+    const Size extra{window->borders.left + window->borders.right, window->borders.top + window->borders.bottom};
+    size.width = std::round(kengine::within(size.width, std::max(window->least.width, smallestWindow) + extra.width, window->most.width + extra.width));
+    size.height = std::round(kengine::within(size.height, std::max(window->least.height, smallestWindow) + extra.height, window->most.height + extra.height));
+    if (window->seen >= window->sent) {
+        configure(*window, size);
+    } else {
+        window->wanted = size;
+    }
+}
+
+void Desktop::endGrab()
+{
+    const Grab grab = *std::exchange(m_grab, std::nullopt);
+    changed();
+    if (Window *window = find(grab.window); window && grab.edges) {
+        window->states &= ~Resizing;
+        settle(*window);
+        if (window->anchor) {
+            window->anchor->until = window->sent;
+        }
+    } else if (window && grab.snapping && m_outline.first) {
+        const Point pointer = grab.finger && m_fingerPlaces.contains(*grab.finger) ? m_fingerPlaces[*grab.finger] : m_pointer;
+        change(*window, window->states | grab.snap, screenAt(pointer));
+        window->normal = grab.start;
+    }
+    showOutline(0, {});
+    refreshPointer(frameTime());
+}
+
+std::optional<Desktop::Hit> Desktop::hit(Point point) const
+{
+    LayerId layer = m_scene.hit(m_windowSpace, point, frameTime());
+    if (layer) {
+        const auto path = m_scene.path(layer);
+        const bool tooltip = std::ranges::any_of(path, [this](LayerId step) {
+            const auto root = m_roots.find(step);
+            return root != m_roots.end() && (find(root->second)->hints & X11Tooltip);
+        });
+        if (tooltip) {
+            layer = 0;
+            for (auto id = m_order.rbegin(); id != m_order.rend() && !layer; ++id) {
+                const Window &window = *find(*id);
+                if (!(window.hints & X11Tooltip)) {
+                    layer = m_scene.hit(window.frame, point, frameTime());
+                }
+            }
+        }
+    }
+    if (!layer) {
+        return std::nullopt;
+    }
+    for (const LayerId step : m_scene.path(layer)) {
+        if (const auto root = m_roots.find(step); root != m_roots.end()) {
+            return Hit{layer, root->second, inside(layer, point)};
+        }
+        if (const auto bar = m_bars.find(step); bar != m_bars.end()) {
+            return Hit{step, bar->second, inside(step, point), true};
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<Desktop::Grip> Desktop::gripAt(Point point, WindowId below) const
+{
+    if (!m_offer || m_offer->grip <= 0) {
+        return std::nullopt;
+    }
+    for (auto id = m_order.rbegin(); id != m_order.rend() && *id != below; ++id) {
+        const Window &window = *find(*id);
+        if (bordersOf(window) == Borders{} || window.states & Maximised) {
+            continue;
+        }
+        const Size size = sizeOf(window);
+        const Rect frame{window.at.x, window.at.y, size.width, size.height};
+        const float grip = m_offer->grip;
+        if (frame.contains(point) || !Rect{frame.x - grip, frame.y - grip, frame.width + 2 * grip, frame.height + 2 * grip}.contains(point)) {
+            continue;
+        }
+        if (!(infoOf(window).states & Resizable)) {
+            return Grip{window.id, 0};
+        }
+        const float corner = m_offer->corner;
+        const uint32_t beside = sideways(point.x < frame.x, point.x >= frame.right());
+        const uint32_t along = upright(point.y < frame.y, point.y >= frame.bottom());
+        uint32_t edges = beside | along;
+        if (!along) {
+            edges |= upright(point.y < frame.y + corner, point.y >= frame.bottom() - corner);
+        } else if (!beside) {
+            edges |= sideways(point.x < frame.x + corner, point.x >= frame.right() - corner);
+        }
+        edges &= ~((window.states & anyTile) >> tileShift);
+        if (!edges) {
+            return std::nullopt;
+        }
+        return Grip{window.id, edges};
+    }
+    return std::nullopt;
+}
+
+Point Desktop::inside(LayerId layer, Point point) const
+{
+    return m_scene.inside(layer, point, frameTime()).value_or(Point{});
+}
+
+void Desktop::refreshPointer(Nanoseconds time)
+{
+    if (m_grab || !m_buttons.empty()) {
+        return;
+    }
+    std::optional<Hit> now = hit(m_pointer);
+    const std::optional<Grip> grip = gripAt(m_pointer, now ? now->window : 0);
+    if (grip) {
+        now.reset();
+    }
+    if (m_grip != grip) {
+        m_grip = grip;
+        placeCursor();
+    }
+    if (m_under && now && m_under->layer == now->layer) {
+        if (m_under->at.x != now->at.x || m_under->at.y != now->at.y) {
+            m_under = now;
+            if (WindowOwner *owner = ownerOf(*now)) {
+                owner->pointerMotion(time, now->at);
+            }
+        }
+        return;
+    }
+    WindowOwner *before = m_under ? ownerOf(*m_under) : nullptr;
+    WindowOwner *after = now ? ownerOf(*now) : nullptr;
+    if (before) {
+        before->pointerLeave(serial(), m_under->layer);
+    }
+    m_under = now;
+    if (before != after) {
+        dropCursor();
+    }
+    if (after) {
+        m_enterSerial = serial();
+        after->pointerEnter(m_enterSerial, now->layer, now->at);
+    }
+}
+
+void Desktop::movePointer(Nanoseconds time, Point to)
+{
+    float nearest = std::numeric_limits<float>::max();
+    Point best = m_pointer;
+    for (const auto &[name, screen] : m_screens) {
+        const Point kept{std::clamp(to.x, screen.area.x, screen.area.right() - 1 / screen.scale), std::clamp(to.y, screen.area.y, screen.area.bottom() - 1 / screen.scale)};
+        const float away = std::hypot(kept.x - to.x, kept.y - to.y);
+        if (away < nearest) {
+            nearest = away;
+            best = kept;
+        }
+    }
+    m_pointer = best;
+    placeCursor();
+    if (m_grab && !m_grab->finger) {
+        drag(m_pointer);
+    } else if (!m_buttons.empty()) {
+        if (m_under) {
+            if (WindowOwner *owner = ownerOf(*m_under)) {
+                m_under->at = inside(m_under->layer, m_pointer);
+                owner->pointerMotion(time, m_under->at);
+            }
+        }
+    } else {
+        refreshPointer(time);
+    }
+    changed();
+}
+
+void Desktop::pointerMoved(Nanoseconds time, float dx, float dy)
+{
+    movePointer(time, {m_pointer.x + dx, m_pointer.y + dy});
+}
+
+void Desktop::pointerPlaced(Nanoseconds time, float across, float along)
+{
+    if (!m_screens.empty()) {
+        const Rect area = m_screens.begin()->second.area;
+        movePointer(time, {area.x + across * area.width, area.y + along * area.height});
+    }
+}
+
+void Desktop::touchWindow(WindowId id)
+{
+    Window *window = find(id);
+    if (!window) {
+        return;
+    }
+    raise(*window);
+    if (takesKeys(*window, Keys::OnClick) && !within(m_focused, id)) {
+        focus(id);
+    }
+}
+
+void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
+{
+    if (!pressed) {
+        if (!m_buttons.erase(button)) {
+            return;
+        }
+        if (m_grab && !m_grab->finger) {
+            if (m_buttons.empty()) {
+                endGrab();
+            }
+            return;
+        }
+        if (WindowOwner *owner = m_under ? ownerOf(*m_under) : nullptr) {
+            owner->pointerButton(serial(), time, button, false);
+        }
+        refreshPointer(time);
+        return;
+    }
+    if (m_grab) {
+        return;
+    }
+    if (m_buttons.empty()) {
+        dismissX11Popups(m_under ? m_under->window : 0);
+        refreshPointer(time);
+    }
+    if (const WindowId popup = topPopup(); popup && m_buttons.empty()) {
+        const WindowId base = baseOf(popup);
+        if (!m_under || !within(m_under->window, popup)) {
+            const WindowId keep = m_under && within(popup, m_under->window) && m_under->window != base ? m_under->window : base;
+            closePopups(keep);
+            if (keep == base) {
+                return;
+            }
+        }
+    }
+    const uint32_t number = serial();
+    const bool first = m_buttons.empty();
+    m_buttons.insert_or_assign(button, number);
+    if (first) {
+        m_pressed = m_pointer;
+    }
+    if (first && m_grip) {
+        const Grip grip = *m_grip;
+        touchWindow(grip.window);
+        if (Window *window = find(grip.window); window && grip.edges && button == leftButton) {
+            grab(*window, grip.edges, m_pointer, std::nullopt);
+        }
+        return;
+    }
+    if (!m_under) {
+        return;
+    }
+    if (first) {
+        const WindowId base = baseOf(m_under->window);
+        touchWindow(base);
+        if (Window *window = find(base); window && m_modifiers.depressed & metaKey && (button == leftButton || button == rightButton)
+            && window->kind == WindowKind::Normal && window->level != DesktopLevel) {
+            grab(*window, button == leftButton ? 0 : nearestEdges(m_pointer, {window->at.x, window->at.y, sizeOf(*window).width, sizeOf(*window).height}), m_pointer,
+                 std::nullopt);
+            return;
+        }
+    }
+    if (WindowOwner *owner = m_under ? ownerOf(*m_under) : nullptr) {
+        owner->pointerButton(number, time, button, true);
+    }
+}
+
+void Desktop::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source)
+{
+    if (WindowOwner *owner = m_under ? ownerOf(*m_under) : nullptr) {
+        owner->pointerAxis(time, horizontal, value, steps, source);
+    }
+}
+
+void Desktop::key(Nanoseconds time, uint32_t code, bool pressed)
+{
+    if (pressed ? !m_keys.insert(code).second : !m_keys.erase(code)) {
+        return;
+    }
+    if (m_grab && pressed && code == escapeKey) {
+        m_keys.erase(code);
+        cancelGrab();
+        return;
+    }
+    if (WindowOwner *owner = ownerOf(m_focused)) {
+        owner->key(serial(), time, code, pressed);
+    }
+}
+
+void Desktop::setModifiers(const Modifiers &modifiers)
+{
+    if (modifiers == m_modifiers) {
+        return;
+    }
+    m_modifiers = modifiers;
+    if (WindowOwner *owner = ownerOf(m_focused)) {
+        owner->modifiers(serial(), modifiers);
+    }
+}
+
+void Desktop::touchDown(Nanoseconds time, int32_t finger, float across, float along)
+{
+    if (m_screens.empty() || m_fingerPlaces.contains(finger)) {
+        return;
+    }
+    const Rect area = m_screens.begin()->second.area;
+    const Point point{area.x + across * area.width, area.y + along * area.height};
+    m_fingerPlaces.insert_or_assign(finger, point);
+    const std::optional<Hit> under = hit(point);
+    dismissX11Popups(under ? under->window : 0);
+    if (const WindowId popup = topPopup(); popup && !(under && within(under->window, popup))) {
+        closePopups(baseOf(popup));
+        return;
+    }
+    if (const std::optional<Grip> grip = gripAt(point, under ? under->window : 0)) {
+        touchWindow(grip->window);
+        if (Window *window = find(grip->window); window && grip->edges) {
+            grab(*window, grip->edges, point, finger);
+        }
+        return;
+    }
+    if (!under) {
+        return;
+    }
+    touchWindow(baseOf(under->window));
+    const uint32_t number = serial();
+    m_fingers.insert_or_assign(finger, std::pair{*under, number});
+    if (WindowOwner *owner = ownerOf(*under)) {
+        owner->touchDown(number, time, under->layer, finger, under->at);
+    }
+}
+
+void Desktop::touchMoved(Nanoseconds time, int32_t finger, float across, float along)
+{
+    const auto place = m_fingerPlaces.find(finger);
+    if (m_screens.empty() || place == m_fingerPlaces.end()) {
+        return;
+    }
+    const Rect area = m_screens.begin()->second.area;
+    place->second = {area.x + across * area.width, area.y + along * area.height};
+    if (m_grab && m_grab->finger == finger) {
+        drag(place->second);
+        return;
+    }
+    const auto at = m_fingers.find(finger);
+    if (at != m_fingers.end()) {
+        if (WindowOwner *owner = ownerOf(at->second.first)) {
+            owner->touchMotion(time, finger, inside(at->second.first.layer, place->second));
+        }
+    }
+}
+
+void Desktop::touchUp(Nanoseconds time, int32_t finger)
+{
+    m_fingerPlaces.erase(finger);
+    if (m_grab && m_grab->finger == finger) {
+        endGrab();
+        return;
+    }
+    const auto at = m_fingers.find(finger);
+    if (at != m_fingers.end()) {
+        WindowOwner *owner = ownerOf(at->second.first);
+        m_fingers.erase(at);
+        if (owner) {
+            owner->touchUp(serial(), time, finger);
+        }
+    }
+}
+
+void Desktop::touchCancelled()
+{
+    std::set<WindowOwner *> owners;
+    for (const auto &[finger, held] : m_fingers) {
+        owners.insert(ownerOf(held.first));
+    }
+    m_fingers.clear();
+    m_fingerPlaces.clear();
+    if (m_grab && m_grab->finger) {
+        endGrab();
+    }
+    for (WindowOwner *owner : owners) {
+        if (owner) {
+            owner->touchCancel();
+        }
+    }
+}
+
+void Desktop::setCursorShape(const WindowOwner &owner, uint32_t number, uint32_t shape)
+{
+    if (number != m_enterSerial || !m_under || ownerOf(*m_under) != &owner) {
+        return;
+    }
+    if (m_clientCursor) {
+        dropCursor();
+    }
+    m_cursorShape = shape;
+    placeCursor();
+    changed();
+}
+
+bool Desktop::setCursor(const WindowOwner &owner, uint32_t number, std::optional<LayerId> layer, Point hot)
+{
+    if (number != m_enterSerial || !m_under || ownerOf(*m_under) != &owner) {
+        return false;
+    }
+    if (m_clientCursor != layer) {
+        dropCursor();
+    }
+    m_clientCursor = layer.value_or(LayerId{0});
+    m_hot = hot;
+    if (layer) {
+        m_scene.apply({SetParent{*layer, m_clientCursorSpace}}, frameTime());
+    }
+    placeCursor();
+    changed();
+    return true;
+}
+
+void Desktop::dropCursor()
+{
+    m_cursorShape = 1;
+    if (m_clientCursor && m_scene.exists(*m_clientCursor)) {
+        m_scene.apply({SetParent{*m_clientCursor, std::nullopt}}, frameTime());
+    }
+    m_clientCursor.reset();
+    placeCursor();
+}
+
+void Desktop::makeCursor()
+{
+    m_ownCursor = engineLayer();
+    m_clientCursorSpace = engineLayer();
+    m_arrow = arrowPicture();
+    m_scene.apply({SetParent{m_ownCursor, m_cursorSpace}, SetParent{m_clientCursorSpace, m_cursorSpace}}, 0);
+    advanceCursor(0);
+}
+
+void Desktop::placeCursor()
+{
+    advanceCursor(frameTime());
+}
+
+bool Desktop::advanceCursor(Nanoseconds time)
+{
+    const uint32_t edges = m_grab ? m_grab->edges : m_grip ? m_grip->edges : 0;
+    const bool clientImage = m_clientCursor && !m_grab && !m_grip;
+    Point hot = m_hot;
+    if (!clientImage) {
+        const auto *screen = screenAt(m_pointer);
+        const float scale = screen ? screen->scale : 1;
+        const uint32_t shape = m_grab || edges ? resizeCursorShape(edges) : m_grip ? 1 : m_cursorShape;
+        const CursorFrame *frame = m_cursorTheme.at(shape, scale, time);
+        const auto &image = frame ? frame->buffer : m_arrow;
+        const float bufferScale = frame ? scale : arrowPictureScale;
+        hot = frame ? Point{frame->hot.x / scale, frame->hot.y / scale} : arrowHotSpot;
+        if (m_cursorImage != image || m_cursorScale != bufferScale) {
+            m_scene.apply({SetBuffer{m_ownCursor, image, bufferScale}}, time);
+            m_cursorImage = image;
+            m_cursorScale = bufferScale;
+        }
+    }
+    m_scene.apply({SetProperty{m_ownCursor, Property::Alpha, clientImage ? 0.0f : 1.0f},
+                   SetProperty{m_clientCursorSpace, Property::Alpha, clientImage ? 1.0f : 0.0f},
+                   SetProperty{m_cursorSpace, Property::X, m_pointer.x - hot.x},
+                   SetProperty{m_cursorSpace, Property::Y, m_pointer.y - hot.y}}, time);
+    return !clientImage && m_cursorTheme.animated();
+}
+
+Point Desktop::pointer() const
+{
+    return m_pointer;
+}
+
+WindowId Desktop::focused() const
+{
+    return m_focused;
+}
+
+const WindowOwner *Desktop::focusedOwner() const
+{
+    return ownerOf(m_focused);
+}
+
+std::optional<Rect> Desktop::place(WindowId id) const
+{
+    const Window *window = find(id);
+    if (!window || !window->shown) {
+        return std::nullopt;
+    }
+    return m_scene.bounds(window->root, frameTime());
+}
+}
