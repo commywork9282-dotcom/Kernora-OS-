@@ -139,12 +139,17 @@ std::string Output::title() const
 void Output::describe(wl_resource *resource) const
 {
     const int version = wl_resource_get_version(resource);
-    wl_output_send_geometry(resource, whole(m_screen.x), whole(m_screen.y), 0, 0, WL_OUTPUT_SUBPIXEL_UNKNOWN, "Kernora", title().c_str(),
+    wl_client *client = wl_resource_get_client(resource);
+    Bridge &bridge = Client::of(client).bridge();
+    const bool xwayland = bridge.isXwayland(client);
+    const float coordinateScale = bridge.xscale(client);
+    const float pixelScale = xwayland ? coordinateScale : m_screen.scale;
+    wl_output_send_geometry(resource, whole(m_screen.x * coordinateScale), whole(m_screen.y * coordinateScale), 0, 0, WL_OUTPUT_SUBPIXEL_UNKNOWN, "Kernora", title().c_str(),
                             WL_OUTPUT_TRANSFORM_NORMAL);
-    wl_output_send_mode(resource, WL_OUTPUT_MODE_CURRENT | WL_OUTPUT_MODE_PREFERRED, whole(m_screen.width * m_screen.scale),
-                        whole(m_screen.height * m_screen.scale), static_cast<int32_t>(m_screen.refresh));
+    wl_output_send_mode(resource, WL_OUTPUT_MODE_CURRENT | WL_OUTPUT_MODE_PREFERRED, whole(m_screen.width * pixelScale),
+                        whole(m_screen.height * pixelScale), static_cast<int32_t>(m_screen.refresh));
     if (version >= WL_OUTPUT_SCALE_SINCE_VERSION) {
-        wl_output_send_scale(resource, static_cast<int32_t>(std::ceil(m_screen.scale)));
+        wl_output_send_scale(resource, xwayland ? 1 : static_cast<int32_t>(std::ceil(m_screen.scale)));
     }
     if (version >= WL_OUTPUT_NAME_SINCE_VERSION) {
         wl_output_send_name(resource, title().c_str());
@@ -157,8 +162,10 @@ void Output::describe(wl_resource *resource) const
 
 void Output::describeLogical(wl_resource *resource) const
 {
-    zxdg_output_v1_send_logical_position(resource, whole(m_screen.x), whole(m_screen.y));
-    zxdg_output_v1_send_logical_size(resource, whole(m_screen.width), whole(m_screen.height));
+    wl_client *client = wl_resource_get_client(resource);
+    const float scale = Client::of(client).bridge().xscale(client);
+    zxdg_output_v1_send_logical_position(resource, whole(m_screen.x * scale), whole(m_screen.y * scale));
+    zxdg_output_v1_send_logical_size(resource, whole(m_screen.width * scale), whole(m_screen.height * scale));
     if (wl_resource_get_version(resource) >= ZXDG_OUTPUT_V1_NAME_SINCE_VERSION) {
         zxdg_output_v1_send_name(resource, title().c_str());
         zxdg_output_v1_send_description(resource, title().c_str());

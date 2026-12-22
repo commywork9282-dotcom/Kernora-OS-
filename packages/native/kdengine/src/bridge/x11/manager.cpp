@@ -1,0 +1,539 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "manager.h"
+
+#include "../bridge.h"
+#include "../seat.h"
+#include "selection.h"
+#include "server.h"
+#include "surface.h"
+#include "window.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+#include <xcb/composite.h>
+#include <xcb/xcbext.h>
+#include <xcb/xfixes.h>
+
+namespace bridge::x11
+{
+namespace
+{
+constexpr size_t mostWindows = 768;
+constexpr size_t mostReplies = 16384;
+
+template<typename T>
+const T &as(const xcb_generic_event_t &event)
+{
+    return reinterpret_cast<const T &>(event);
+}
+}
+
+std::unique_ptr<Manager> Manager::create(Server &server, Client &client, kdp::UniqueFd fd)
+{
+    xcb_connection_t *xcb = xcb_connect_to_fd(fd.release(), nullptr);
+    if (xcb_connection_has_error(xcb)) {
+        xcb_disconnect(xcb);
+        return {};
+    }
+    const auto screens = xcb_setup_roots_iterator(xcb_get_setup(xcb));
+    if (!screens.rem) {
+        xcb_disconnect(xcb);
+        return {};
+    }
+    auto manager = std::unique_ptr<Manager>(new Manager(server, client, xcb, screens.data->root));
+    if (!manager->start()) {
+        return {};
+    }
+    return manager;
+}
+
+Manager::Manager(Server &server, Client &client, xcb_connection_t *xcb, xcb_window_t root)
+    : m_server(server), m_client(client), m_xcb(xcb), m_root(root)
+{
+}
+
+Manager::~Manager()
+{
+    if (m_source) {
+        wl_event_source_remove(m_source);
+    }
+    m_selections.reset();
+    m_windows.clear();
+    xcb_disconnect(m_xcb);
+}
+
+bool Manager::alive() const
+{
+    return m_server.client() != nullptr;
+}
+
+bool Manager::start()
+{
+    m_source = wl_event_loop_add_fd(m_client.bridge().loop(), xcb_get_file_descriptor(m_xcb), WL_EVENT_READABLE, ready, this);
+    if (!m_source) {
+        return false;
+    }
+    std::array<xcb_intern_atom_cookie_t, atomNames.size()> requests;
+    for (size_t i = 0; i < requests.size(); ++i) {
+        requests[i] = xcb_intern_atom(m_xcb, 0, atomNames[i].size(), atomNames[i].data());
+    }
+    for (size_t i = 0; i < requests.size(); ++i) {
+        std::unique_ptr<xcb_intern_atom_reply_t, decltype(&free)> reply(xcb_intern_atom_reply(m_xcb, requests[i], nullptr), free);
+        if (!reply || !reply->atom) {
+            return false;
+        }
+        m_atoms[i] = reply->atom;
+    }
+
+    const uint32_t rootEvents = XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY;
+    const auto redirect = xcb_change_window_attributes_checked(m_xcb, m_root, XCB_CW_EVENT_MASK, &rootEvents);
+    const auto composite = xcb_composite_redirect_subwindows_checked(m_xcb, m_root, XCB_COMPOSITE_REDIRECT_MANUAL);
+    for (const auto request : {redirect, composite}) {
+        std::unique_ptr<xcb_generic_error_t, decltype(&free)> error(xcb_request_check(m_xcb, request), free);
+        if (error) {
+            return false;
+        }
+    }
+
+    m_support = xcb_generate_id(m_xcb);
+    const uint32_t events = XCB_EVENT_MASK_PROPERTY_CHANGE;
+    xcb_create_window(m_xcb, XCB_COPY_FROM_PARENT, m_support, m_root, 0, 0, 1, 1, 0,
+                      XCB_WINDOW_CLASS_INPUT_OUTPUT, XCB_COPY_FROM_PARENT, XCB_CW_EVENT_MASK, &events);
+    xcb_set_selection_owner(m_xcb, m_support, atom(Atom::WM_S0), XCB_CURRENT_TIME);
+    for (xcb_window_t window : {m_root, m_support}) {
+        xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, window, atom(Atom::_NET_SUPPORTING_WM_CHECK), XCB_ATOM_WINDOW, 32, 1, &m_support);
+    }
+    constexpr std::string_view name = "KDP Bridge";
+    xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_support, atom(Atom::_NET_WM_NAME), atom(Atom::UTF8_STRING), 8, name.size(), name.data());
+    const std::array supported = {
+        atom(Atom::_NET_SUPPORTING_WM_CHECK), atom(Atom::_NET_SUPPORTED), atom(Atom::_NET_WM_NAME), atom(Atom::_NET_WM_STATE),
+        atom(Atom::_NET_WM_STATE_MAXIMIZED_VERT), atom(Atom::_NET_WM_STATE_MAXIMIZED_HORZ), atom(Atom::_NET_WM_STATE_FULLSCREEN),
+        atom(Atom::_NET_WM_STATE_HIDDEN), atom(Atom::_NET_WM_STATE_FOCUSED), atom(Atom::_NET_WM_STATE_SKIP_TASKBAR), atom(Atom::_NET_ACTIVE_WINDOW),
+        atom(Atom::_NET_CLOSE_WINDOW), atom(Atom::_NET_WM_MOVERESIZE), atom(Atom::_NET_WM_WINDOW_TYPE), atom(Atom::_NET_WM_ICON),
+        atom(Atom::_NET_CLIENT_LIST), atom(Atom::_NET_CLIENT_LIST_STACKING),
+    };
+    xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_SUPPORTED), XCB_ATOM_ATOM, 32, supported.size(), supported.data());
+    xcb_client_message_event_t notice{};
+    notice.response_type = XCB_CLIENT_MESSAGE;
+    notice.format = 32;
+    notice.window = m_root;
+    const auto manager = xcb_intern_atom(m_xcb, 0, 7, "MANAGER");
+    std::unique_ptr<xcb_intern_atom_reply_t, decltype(&free)> reply(xcb_intern_atom_reply(m_xcb, manager, nullptr), free);
+    if (!reply) {
+        return false;
+    }
+    notice.type = reply->atom;
+    notice.data.data32[1] = atom(Atom::WM_S0);
+    notice.data.data32[2] = m_support;
+    xcb_send_event(m_xcb, 0, m_root, XCB_EVENT_MASK_STRUCTURE_NOTIFY, reinterpret_cast<const char *>(&notice));
+
+    const xcb_query_extension_reply_t *fixes = xcb_get_extension_data(m_xcb, &xcb_xfixes_id);
+    if (!fixes || !fixes->present) {
+        return false;
+    }
+    m_selectionEvent = fixes->first_event + XCB_XFIXES_SELECTION_NOTIFY;
+    const auto query = xcb_xfixes_query_version(m_xcb, 5, 0);
+    await(query.sequence, [this](const void *version) {
+        if (!version || static_cast<const xcb_xfixes_query_version_reply_t *>(version)->major_version < 2) {
+            m_failed = true;
+            return;
+        }
+        m_selections = std::make_unique<Selections>(*this);
+    });
+
+    m_desk = m_client.display().allocate_id(kdp::ObjectType::desk);
+    m_client.display().listen(m_desk, static_cast<kdp::DeskEvents *>(this));
+    kdp::connection::get_desk(m_client.channel(), Client::home, m_desk);
+    const auto tree = xcb_query_tree(m_xcb, m_root);
+    await(tree.sequence, [this](const void *data) {
+        const auto *children = static_cast<const xcb_query_tree_reply_t *>(data);
+        if (!children) {
+            return;
+        }
+        const xcb_window_t *ids = xcb_query_tree_children(children);
+        for (size_t i = 0; i < std::min<size_t>(children->children_len, mostWindows); ++i) {
+            if (ids[i] != m_support) {
+                adopt(ids[i]);
+            }
+        }
+    });
+    listClients();
+    return true;
+}
+
+int Manager::ready(int, uint32_t, void *data)
+{
+    static_cast<Manager *>(data)->dispatch();
+    return 0;
+}
+
+void Manager::await(unsigned sequence, Reply callback)
+{
+    if (m_replies.size() >= mostReplies) {
+        xcb_discard_reply(m_xcb, sequence);
+        return;
+    }
+    m_replies.emplace(sequence, std::move(callback));
+}
+
+bool Manager::dispatch()
+{
+    if (m_failed || !alive() || xcb_connection_has_error(m_xcb)) {
+        return false;
+    }
+    size_t events = 0;
+    while (auto *incoming = xcb_poll_for_event(m_xcb)) {
+        event(*incoming);
+        free(incoming);
+        if (++events == 256) {
+            wl_event_source_check(m_source);
+            break;
+        }
+    }
+    for (auto at = m_replies.begin(); at != m_replies.end();) {
+        void *reply = nullptr;
+        xcb_generic_error_t *error = nullptr;
+        if (!xcb_poll_for_reply(m_xcb, at->first, &reply, &error)) {
+            ++at;
+            continue;
+        }
+        auto done = m_replies.extract(at++);
+        done.mapped()(reply);
+        free(reply);
+        free(error);
+    }
+    if (m_selections) {
+        m_selections->flush();
+    }
+    xcb_flush(m_xcb);
+    return !m_failed && !xcb_connection_has_error(m_xcb);
+}
+
+void Manager::event(const xcb_generic_event_t &raw)
+{
+    const auto type = raw.response_type & 0x7f;
+    if (m_selections && m_selections->event(type, raw, m_selectionEvent)) {
+        return;
+    }
+    switch (type) {
+    case XCB_MAP_REQUEST:
+        mapped(as<xcb_map_request_event_t>(raw).window, false);
+        break;
+    case XCB_MAP_NOTIFY: {
+        const auto &notice = as<xcb_map_notify_event_t>(raw);
+        if (notice.event == m_root && notice.override_redirect) {
+            mapped(notice.window, true);
+        }
+        break;
+    }
+    case XCB_CONFIGURE_REQUEST:
+        configure(as<xcb_configure_request_event_t>(raw));
+        break;
+    case XCB_CONFIGURE_NOTIFY: {
+        const auto &notice = as<xcb_configure_notify_event_t>(raw);
+        if (!(raw.response_type & 0x80)) {
+            if (Window *window = find(notice.window); window && window->unmanaged()) {
+                window->geometry(notice);
+            }
+        }
+        break;
+    }
+    case XCB_UNMAP_NOTIFY:
+        if (as<xcb_unmap_notify_event_t>(raw).event == m_root) {
+            gone(as<xcb_unmap_notify_event_t>(raw).window, false);
+        }
+        break;
+    case XCB_DESTROY_NOTIFY:
+        gone(as<xcb_destroy_notify_event_t>(raw).window, true);
+        break;
+    case XCB_PROPERTY_NOTIFY: {
+        const auto &notice = as<xcb_property_notify_event_t>(raw);
+        if (Window *window = find(notice.window)) {
+            window->property(notice.atom);
+        }
+        break;
+    }
+    case XCB_CLIENT_MESSAGE:
+        message(as<xcb_client_message_event_t>(raw));
+        break;
+    default:
+        break;
+    }
+}
+
+void Manager::adopt(xcb_window_t xid)
+{
+    const auto query = xcb_get_window_attributes(m_xcb, xid);
+    await(query.sequence, [this, xid](const void *data) {
+        const auto *attributes = static_cast<const xcb_get_window_attributes_reply_t *>(data);
+        if (attributes && attributes->map_state != XCB_MAP_STATE_UNMAPPED && attributes->_class == XCB_WINDOW_CLASS_INPUT_OUTPUT) {
+            mapped(xid, attributes->override_redirect);
+        }
+    });
+}
+
+void Manager::mapped(xcb_window_t xid, bool unmanaged)
+{
+    if (xid == m_support || !xid || m_windows.size() >= mostWindows || find(xid)) {
+        return;
+    }
+    auto made = std::make_unique<Window>(*this, xid, unmanaged, ++m_generation);
+    Window &window = *made;
+    m_windows.emplace(xid, std::move(made));
+    window.read();
+    if (!unmanaged) {
+        xcb_map_window(m_xcb, xid);
+    }
+    if (const auto at = m_serials.find(xid); at != m_serials.end()) {
+        serial(xid, at->second);
+    }
+    listClients();
+}
+
+void Manager::gone(xcb_window_t xid, bool destroyed)
+{
+    m_selections ? m_selections->gone(xid) : void();
+    m_serials.erase(xid);
+    if (auto old = m_windows.extract(xid)) {
+        if (!destroyed && !old.mapped()->unmanaged()) {
+            xcb_delete_property(m_xcb, xid, atom(Atom::WM_STATE));
+        }
+        old.mapped().reset();
+        refreshParents();
+        listClients();
+    }
+    if (m_focused == xid) {
+        keyboard(0);
+    }
+}
+
+void Manager::serial(xcb_window_t xid, uint64_t value)
+{
+    if (!value || !xid || (m_serials.size() >= mostWindows && !m_serials.contains(xid))) {
+        return;
+    }
+    m_serials.insert_or_assign(xid, value);
+    if (Window *window = find(xid); window && !window->surface()) {
+        for (Surface *surface : m_client.surfaces) {
+            if (surface->kind() == RoleKind::Xwayland) {
+                auto &role = *static_cast<XSurface *>(surface->role());
+                if (role.serial() == value) {
+                    associate(role);
+                    return;
+                }
+            }
+        }
+    }
+}
+
+void Manager::surfacesReady()
+{
+    for (Surface *surface : m_client.surfaces) {
+        if (surface->kind() == RoleKind::Xwayland && surface->role()) {
+            associate(*static_cast<XSurface *>(surface->role()));
+        }
+    }
+}
+
+void Manager::associate(XSurface &surface)
+{
+    if (!surface.serial()) {
+        return;
+    }
+    for (const auto &[xid, value] : m_serials) {
+        if (value == surface.serial()) {
+            if (Window *window = find(xid); window && !window->surface() && !surface.window()) {
+                window->pair(surface);
+                m_serials.erase(xid);
+            }
+            return;
+        }
+    }
+}
+
+void Manager::disassociate(XSurface &surface)
+{
+    for (const auto &[xid, window] : m_windows) {
+        if (window->surface() == &surface) {
+            window->unpair();
+            return;
+        }
+    }
+    std::erase_if(m_serials, [&](const auto &pair) { return pair.second == surface.serial(); });
+}
+
+void Manager::configure(const xcb_configure_request_event_t &request)
+{
+    if (Window *window = find(request.window)) {
+        window->configureRequest(request);
+        return;
+    }
+    const std::array<uint32_t, 7> fields{static_cast<uint32_t>(request.x), static_cast<uint32_t>(request.y), request.width,
+                                         request.height, request.border_width, request.sibling, request.stack_mode};
+    std::array<uint32_t, 7> values{};
+    size_t length = 0;
+    for (size_t i = 0; i < fields.size(); ++i) {
+        if (request.value_mask & (1u << i)) {
+            values[length++] = fields[i];
+        }
+    }
+    xcb_configure_window(m_xcb, request.window, request.value_mask & 127, values.data());
+}
+
+void Manager::message(const xcb_client_message_event_t &request)
+{
+    if (request.format != 32) {
+        return;
+    }
+    const auto &data = request.data.data32;
+    if (request.type == atom(Atom::WL_SURFACE_SERIAL)) {
+        serial(request.window, (uint64_t{data[1]} << 32) | data[0]);
+        return;
+    }
+    auto *window = find(request.window);
+    if (!window || window->unmanaged()) {
+        return;
+    }
+    if (request.type == atom(Atom::_NET_ACTIVE_WINDOW)) {
+        window->activate();
+    } else if (request.type == atom(Atom::_NET_CLOSE_WINDOW)) {
+        window->close();
+    } else if (request.type == atom(Atom::_NET_WM_STATE)) {
+        window->state(data[0], data[1], data[2]);
+    } else if (request.type == atom(Atom::WM_CHANGE_STATE) && data[0] == 3) {
+        window->minimize();
+    } else if (request.type == atom(Atom::_NET_WM_MOVERESIZE)) {
+        window->moveResize(data[2], m_button);
+    }
+}
+
+void Manager::button(uint32_t serial, uint64_t time, bool pressed)
+{
+    m_button = pressed ? serial : 0;
+    m_time = static_cast<xcb_timestamp_t>(time / 1000000);
+}
+
+xcb_timestamp_t Manager::timestamp() const
+{
+    if (m_time != XCB_CURRENT_TIME) {
+        return m_time;
+    }
+    return static_cast<xcb_timestamp_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+void Manager::keyboard(uint32_t id)
+{
+    for (const auto &[xid, window] : m_windows) {
+        if (id && window->window() == id && !window->unmanaged()) {
+            m_focused = xid;
+            window->focus();
+            xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_ACTIVE_WINDOW), XCB_ATOM_WINDOW, 32, 1, &m_focused);
+            return;
+        }
+    }
+    m_focused = XCB_WINDOW_NONE;
+    xcb_set_input_focus(m_xcb, XCB_INPUT_FOCUS_NONE, XCB_WINDOW_NONE, XCB_CURRENT_TIME);
+    xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_ACTIVE_WINDOW), XCB_ATOM_WINDOW, 32, 1, &m_focused);
+}
+
+void Manager::refreshParents()
+{
+    for (const auto &[xid, window] : m_windows) {
+        window->setParent();
+    }
+}
+
+Window *Manager::find(xcb_window_t xid) const
+{
+    const auto at = m_windows.find(xid);
+    return at == m_windows.end() ? nullptr : at->second.get();
+}
+
+float Manager::scale() const
+{
+    return m_server.scale();
+}
+
+void Manager::stack(std::span<const std::byte> windows)
+{
+    m_stack.resize(windows.size() / sizeof(uint32_t));
+    if (!m_stack.empty()) {
+        std::memcpy(m_stack.data(), windows.data(), m_stack.size() * sizeof(uint32_t));
+    }
+    restack();
+}
+
+void Manager::listClients()
+{
+    std::vector<const Window *> order;
+    for (const auto &[xid, window] : m_windows) {
+        if (!window->unmanaged()) {
+            order.push_back(window.get());
+        }
+    }
+    std::ranges::sort(order, {}, &Window::generation);
+    std::vector<xcb_window_t> ids;
+    for (const Window *window : order) {
+        ids.push_back(window->xid());
+    }
+    xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_CLIENT_LIST), XCB_ATOM_WINDOW, 32, ids.size(), ids.data());
+    restack();
+}
+
+void Manager::restack()
+{
+    std::map<uint32_t, const Window *> globals;
+    std::vector<const Window *> remaining;
+    for (const auto &[xid, window] : m_windows) {
+        if (window->global()) {
+            globals.emplace(window->global(), window.get());
+        }
+        remaining.push_back(window.get());
+    }
+    std::ranges::sort(remaining, {}, &Window::generation);
+    std::vector<xcb_window_t> order;
+    const auto append = [&](bool unmanaged) {
+        for (const Window *window : remaining) {
+            if (window->unmanaged() == unmanaged && std::ranges::find(order, window->xid()) == order.end()) {
+                order.push_back(window->xid());
+            }
+        }
+    };
+    for (uint32_t id : m_stack) {
+        const auto at = globals.find(id);
+        if (at != globals.end() && !at->second->unmanaged()) {
+            order.push_back(at->second->xid());
+        }
+    }
+    append(false);
+    xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_CLIENT_LIST_STACKING), XCB_ATOM_WINDOW, 32, order.size(), order.data());
+    for (uint32_t id : m_stack) {
+        const auto at = globals.find(id);
+        if (at != globals.end() && at->second->unmanaged()) {
+            order.push_back(at->second->xid());
+        }
+    }
+    append(true);
+    xcb_window_t previous = XCB_WINDOW_NONE;
+    for (xcb_window_t xid : order) {
+        const uint32_t values[] = {previous, XCB_STACK_MODE_ABOVE};
+        if (previous) {
+            xcb_configure_window(m_xcb, xid, XCB_CONFIG_WINDOW_SIBLING | XCB_CONFIG_WINDOW_STACK_MODE, values);
+        } else {
+            const uint32_t below = XCB_STACK_MODE_BELOW;
+            xcb_configure_window(m_xcb, xid, XCB_CONFIG_WINDOW_STACK_MODE, &below);
+        }
+        previous = xid;
+    }
+}
+
+void Manager::selection(uint32_t kind, uint32_t number, std::string_view types)
+{
+    if (m_selections) {
+        m_selections->native(kind, number, types);
+    }
+}
+}

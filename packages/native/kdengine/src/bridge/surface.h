@@ -23,6 +23,7 @@ enum class RoleKind {
     Popup,
     DragIcon,
     Layer,
+    Xwayland,
 };
 
 class Role

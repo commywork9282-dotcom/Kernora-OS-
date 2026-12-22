@@ -14,6 +14,7 @@
 #include <span>
 #include <sys/epoll.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
 
@@ -31,6 +32,7 @@ constexpr size_t mostTypes = 256;
 constexpr size_t longestType = 255;
 constexpr size_t mostTypeBytes = 32768;
 constexpr uint32_t shellRole = 1;
+constexpr uint32_t bridgeRole = 2;
 constexpr float farthest = 1 << 20;
 constexpr size_t mostChanges = 16384;
 constexpr size_t mostWaiting = 4096;
@@ -588,7 +590,7 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
     }
     void set_level(uint32_t level) override
     {
-        if (!shell()) {
+        if (!client.allowed(shellRole | bridgeRole, id)) {
             return;
         }
         if (level > OverlayLevel || kind == WindowKind::Popup) {
@@ -599,7 +601,7 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
     }
     void set_place(float x, float y) override
     {
-        if (!shell()) {
+        if (!client.allowed(shellRole | bridgeRole, id)) {
             return;
         }
         if (!between(x, -farthest, farthest) || !between(y, -farthest, farthest)) {
@@ -610,7 +612,7 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
     }
     void set_keys(uint32_t mode) override
     {
-        if (!shell()) {
+        if (!client.allowed(shellRole | bridgeRole, id)) {
             return;
         }
         if (mode > static_cast<uint32_t>(Keys::Always)) {
@@ -621,7 +623,7 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
     }
     void set_hints(uint32_t hints) override
     {
-        if (!shell()) {
+        if (!client.allowed(shellRole | bridgeRole, id)) {
             return;
         }
         if (hints & ~allHints) {
@@ -633,6 +635,31 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
     void set_framed(uint32_t on) override
     {
         client.m_desktop.setFramed(window, on != 0);
+    }
+
+    void set_icon(std::string_view name) override
+    {
+        if (text(name)) {
+            client.m_desktop.setIcon(window, std::string(name));
+        }
+    }
+    void set_icon_picture(kdp::UniqueFd memory, uint32_t width, uint32_t height) override
+    {
+        constexpr int required = F_SEAL_SHRINK | F_SEAL_WRITE;
+        const int seals = fcntl(memory.get(), F_GET_SEALS);
+        struct stat info {};
+        if (!width || !height || width > 512 || height > 512 || seals < 0 || (seals & required) != required
+            || fstat(memory.get(), &info) < 0 || info.st_size != static_cast<off_t>(width * height * 4)) {
+            client.fail(id, BadValue, "bad icon picture");
+            return;
+        }
+        client.m_desktop.setIconPicture(window, std::make_shared<WindowIcon>(WindowIcon{std::move(memory), width, height}));
+    }
+    void activate() override
+    {
+        if (client.allowed(bridgeRole, id)) {
+            client.m_desktop.activate(window);
+        }
     }
 
     uint32_t layer;
@@ -688,7 +715,7 @@ struct Client::SeatObject final : Object, kdp::SeatRequests {
     }
     void watch_selection(uint32_t on) override
     {
-        if (!client.allowed(shellRole, id)) {
+        if (!client.allowed(shellRole | bridgeRole, id)) {
             return;
         }
         if (on > 1) {
@@ -727,14 +754,23 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     }
     void activate(uint32_t window) override
     {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
         client.m_desktop.activate(window);
     }
     void close(uint32_t window) override
     {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
         client.m_desktop.askToClose(window);
     }
     void set_state(uint32_t window, uint32_t state, uint32_t on) override
     {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
         if (state != Maximised && state != FullScreen && state != Minimised) {
             client.fail(id, BadValue, "bad state");
             return;
@@ -743,10 +779,16 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     }
     void show_desktop(uint32_t on) override
     {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
         client.m_desktop.showDesktop(on != 0);
     }
     void offer_frames(float left, float top, float right, float bottom, float grip, float corner) override
     {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
         for (const float side : {left, top, right, bottom, grip, corner}) {
             if (!between(side, 0, 256)) {
                 client.fail(id, BadValue, "bad border");
@@ -759,6 +801,9 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     }
     void set_frame(uint32_t window, uint32_t bar) override
     {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
         const LayerObject *layer = client.find<LayerObject>(bar);
         if (bar && (!layer || layer->window || layer->hasParent)) {
             client.fail(bar, BadValue, "the layer cannot be a frame");
@@ -770,6 +815,9 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     }
     void begin_move(uint32_t window, uint32_t serial) override
     {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
         client.m_desktop.beginMove(client, window, serial);
     }
 
@@ -793,6 +841,15 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         }
         if (!before || before->place != now.place) {
             kdp::desk_event::place(channel, id, window, now.place.x, now.place.y, now.place.width, now.place.height);
+        }
+        if ((!before && !now.icon.empty()) || (before && (before->icon != now.icon || (before->picture && !now.picture)))) {
+            kdp::desk_event::icon(channel, id, window, now.icon);
+        }
+        if (now.picture && (!before || before->picture != now.picture)) {
+            kdp::UniqueFd copy(fcntl(now.picture->memory.get(), F_DUPFD_CLOEXEC, 3));
+            if (copy) {
+                kdp::desk_event::icon_picture(channel, id, window, std::move(copy), now.picture->width, now.picture->height);
+            }
         }
         client.send();
     }
@@ -1223,6 +1280,10 @@ void Client::create_window(uint32_t id, uint32_t layer, uint32_t kind)
     if (WindowObject *window = make<WindowObject>(id, layer, wanted)) {
         root->window = id;
         window->window = m_desktop.open(*this, id, global(layer), wanted);
+        if (m_roles & (shellRole | bridgeRole)) {
+            kdp::window_event::number(m_channel, id, window->window);
+            send();
+        }
     }
 }
 
@@ -1273,7 +1334,7 @@ void Client::open_connection(kdp::UniqueFd socket, uint32_t roles, uint32_t proc
 
 void Client::get_desk(uint32_t id)
 {
-    if (!allowed(shellRole, id)) {
+    if (!allowed(shellRole | bridgeRole, id)) {
         return;
     }
     if (count(Kind::Desk) > 0) {
@@ -1483,6 +1544,14 @@ void Client::bounds(uint32_t window, Size room)
 uint32_t Client::process() const
 {
     return m_process;
+}
+
+void Client::contentPlace(uint32_t window, Point at)
+{
+    if (m_roles & (shellRole | bridgeRole)) {
+        kdp::window_event::place(m_channel, window, at.x, at.y);
+        send();
+    }
 }
 
 void Client::placed(uint32_t window, Point at)

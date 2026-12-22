@@ -1,0 +1,628 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "window.h"
+
+#include "../icon.h"
+#include "../text.h"
+#include "surface.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <limits>
+
+namespace bridge::x11
+{
+namespace
+{
+constexpr uint32_t focused = 1;
+constexpr uint32_t maximised = 2;
+constexpr uint32_t fullscreen = 4;
+constexpr uint32_t minimised = 16;
+
+std::string_view bytes(const xcb_get_property_reply_t &reply)
+{
+    return {static_cast<const char *>(xcb_get_property_value(&reply)), static_cast<size_t>(xcb_get_property_value_length(&reply))};
+}
+
+std::span<const uint32_t> words(const xcb_get_property_reply_t &reply, xcb_atom_t type)
+{
+    if (reply.format != 32 || reply.type != type || reply.bytes_after) {
+        return {};
+    }
+    return {static_cast<const uint32_t *>(xcb_get_property_value(&reply)), reply.value_len};
+}
+
+std::string latin1(std::string_view text)
+{
+    std::string converted;
+    for (unsigned char ch : text) {
+        if (ch >= 128) {
+            converted.push_back(static_cast<char>(0xc0 | (ch >> 6)));
+            converted.push_back(static_cast<char>(0x80 | (ch & 63)));
+        } else {
+            converted.push_back(static_cast<char>(ch));
+        }
+    }
+    return cleaned(converted);
+}
+
+int16_t coordinate(float dimension)
+{
+    return static_cast<int16_t>(std::lround(std::clamp(dimension, -32768.f, 32767.f)));
+}
+
+uint16_t size(float dimension)
+{
+    return static_cast<uint16_t>(std::lround(std::clamp(dimension, 1.f, 65535.f)));
+}
+}
+
+Window::Window(Manager &manager, xcb_window_t xid, bool unmanaged, uint64_t generation)
+    : m_manager(manager), m_xid(xid), m_generation(generation), m_unmanaged(unmanaged)
+{
+}
+
+Window::~Window()
+{
+    unpair();
+}
+
+void Window::read()
+{
+    const uint32_t events = XCB_EVENT_MASK_PROPERTY_CHANGE;
+    xcb_connection_t *xcb = m_manager.connection();
+    xcb_change_window_attributes(xcb, m_xid, XCB_CW_EVENT_MASK, &events);
+    const auto query = xcb_get_geometry(xcb, m_xid);
+    m_manager.await(query.sequence, [manager = &m_manager, xid = m_xid, generation = m_generation](const void *data) {
+        auto *window = manager->find(xid);
+        if (window && window->generation() == generation && data) {
+            const auto &geo = *static_cast<const xcb_get_geometry_reply_t *>(data);
+            window->m_x = geo.x;
+            window->m_y = geo.y;
+            window->m_width = geo.width;
+            window->m_height = geo.height;
+        }
+    });
+    if (!m_unmanaged) {
+        for (const auto atom : {XCB_ATOM_WM_NAME, XCB_ATOM_WM_CLASS, XCB_ATOM_WM_TRANSIENT_FOR, XCB_ATOM_WM_NORMAL_HINTS, XCB_ATOM_WM_HINTS}) {
+            property(atom);
+        }
+        for (const auto atom : {Atom::_NET_WM_NAME, Atom::_KDE_NET_WM_DESKTOP_FILE, Atom::_GTK_APPLICATION_ID, Atom::WM_PROTOCOLS, Atom::_MOTIF_WM_HINTS,
+                                Atom::_NET_WM_WINDOW_TYPE, Atom::_NET_WM_STATE, Atom::_NET_WM_ICON}) {
+            property(m_manager.atom(atom));
+        }
+    }
+    const auto barrier = xcb_get_input_focus(xcb);
+    m_manager.await(barrier.sequence, [manager = &m_manager, xid = m_xid, generation = m_generation](const void *data) {
+        auto *window = manager->find(xid);
+        if (window && window->generation() == generation && data) {
+            window->m_loaded = true;
+            window->open();
+        }
+    });
+}
+
+void Window::property(xcb_atom_t name)
+{
+    const auto atom = [&](Atom key) { return m_manager.atom(key); };
+    if (m_unmanaged || (m_loaded && name == atom(Atom::_NET_WM_STATE))) {
+        return;
+    }
+    const bool icon = name == atom(Atom::_NET_WM_ICON);
+    if (!icon && name != XCB_ATOM_WM_NAME && name != XCB_ATOM_WM_CLASS && name != XCB_ATOM_WM_TRANSIENT_FOR
+        && name != XCB_ATOM_WM_NORMAL_HINTS && name != XCB_ATOM_WM_HINTS && name != atom(Atom::_NET_WM_NAME)
+        && name != atom(Atom::_KDE_NET_WM_DESKTOP_FILE) && name != atom(Atom::_GTK_APPLICATION_ID) && name != atom(Atom::WM_PROTOCOLS)
+        && name != atom(Atom::_MOTIF_WM_HINTS) && name != atom(Atom::_NET_WM_WINDOW_TYPE) && name != atom(Atom::_NET_WM_STATE)) {
+        return;
+    }
+    const auto query = xcb_get_property(m_manager.connection(), 0, m_xid, name, XCB_GET_PROPERTY_TYPE_ANY, 0, icon ? 1048576 : 1024);
+    m_manager.await(query.sequence, [manager = &m_manager, xid = m_xid, generation = m_generation, name](const void *data) {
+        auto *window = manager->find(xid);
+        if (window && window->generation() == generation && data) {
+            window->got(name, static_cast<const xcb_get_property_reply_t *>(data));
+        }
+    });
+}
+
+void Window::got(xcb_atom_t name, const xcb_get_property_reply_t *data)
+{
+    const auto &reply = *data;
+    const auto atom = [&](Atom key) { return m_manager.atom(key); };
+    const auto string = [&]() {
+        if (reply.format != 8 || (reply.type != XCB_ATOM_STRING && reply.type != atom(Atom::UTF8_STRING))) {
+            return std::string{};
+        }
+        auto text = bytes(reply);
+        text = text.substr(0, text.find('\0'));
+        return reply.type == XCB_ATOM_STRING ? latin1(text) : cleaned(text);
+    };
+    if (name == XCB_ATOM_WM_NAME || name == atom(Atom::_NET_WM_NAME)) {
+        (name == XCB_ATOM_WM_NAME ? m_legacyTitle : m_title) = string();
+        setTitle();
+    } else if (name == XCB_ATOM_WM_CLASS) {
+        m_class.clear();
+        if (reply.type == XCB_ATOM_STRING && reply.format == 8) {
+            auto text = bytes(reply);
+            if (const size_t split = text.find('\0'); split != text.npos) {
+                text.remove_prefix(split + 1);
+                m_class = latin1(text.substr(0, text.find('\0')));
+                for (char &ch : m_class) {
+                    if (ch >= 'A' && ch <= 'Z') {
+                        ch += 'a' - 'A';
+                    }
+                }
+            }
+        }
+        setApp();
+    } else if (name == atom(Atom::_KDE_NET_WM_DESKTOP_FILE) || name == atom(Atom::_GTK_APPLICATION_ID)) {
+        (name == atom(Atom::_KDE_NET_WM_DESKTOP_FILE) ? m_app : m_gtkApp) = string();
+        if (m_app.ends_with(".desktop")) {
+            m_app.resize(m_app.size() - std::string_view(".desktop").size());
+        }
+        setApp();
+    } else if (name == XCB_ATOM_WM_TRANSIENT_FOR) {
+        const auto value = words(reply, XCB_ATOM_WINDOW);
+        m_parent = value.size() == 1 ? value.front() : static_cast<xcb_window_t>(XCB_WINDOW_NONE);
+        setParent();
+    } else if (name == XCB_ATOM_WM_NORMAL_HINTS) {
+        const auto value = words(reply, XCB_ATOM_WM_SIZE_HINTS);
+        m_limits = {};
+        if (value.size() >= 9 && (value[0] & 16)) {
+            std::copy_n(value.data() + 5, 2, m_limits.data());
+        }
+        if (value.size() >= 9 && (value[0] & 32)) {
+            std::copy_n(value.data() + 7, 2, m_limits.data() + 2);
+        }
+        for (auto &limit : m_limits) {
+            if (limit > 65535) {
+                limit = 0;
+            }
+        }
+        setLimits();
+    } else if (name == XCB_ATOM_WM_HINTS) {
+        const auto value = words(reply, XCB_ATOM_WM_HINTS);
+        m_input = value.size() < 2 || !(value[0] & 1) || value[1] != 0;
+        if (!m_loaded && value.size() >= 3 && (value[0] & 2) && value[2] == 3) {
+            m_wanted |= minimised;
+        }
+        setHints();
+    } else if (name == atom(Atom::WM_PROTOCOLS)) {
+        const auto protocols = words(reply, XCB_ATOM_ATOM);
+        m_delete = std::ranges::find(protocols, atom(Atom::WM_DELETE_WINDOW)) != protocols.end();
+        m_takeFocus = std::ranges::find(protocols, atom(Atom::WM_TAKE_FOCUS)) != protocols.end();
+        setHints();
+    } else if (name == atom(Atom::_MOTIF_WM_HINTS)) {
+        const auto value = words(reply, atom(Atom::_MOTIF_WM_HINTS));
+        m_decorate = value.size() < 3 || !(value[0] & 2) || value[2] != 0;
+        setFraming();
+    } else if (name == atom(Atom::_NET_WM_WINDOW_TYPE)) {
+        const auto value = words(reply, XCB_ATOM_ATOM);
+        m_type = XCB_ATOM_NONE;
+        for (auto kind : value) {
+            if (kind == atom(Atom::_NET_WM_WINDOW_TYPE_DESKTOP) || kind == atom(Atom::_NET_WM_WINDOW_TYPE_DOCK)
+                || kind == atom(Atom::_NET_WM_WINDOW_TYPE_DIALOG) || kind == atom(Atom::_NET_WM_WINDOW_TYPE_NORMAL)
+                || kind == atom(Atom::_NET_WM_WINDOW_TYPE_NOTIFICATION) || kind == atom(Atom::_NET_WM_WINDOW_TYPE_MENU)
+                || kind == atom(Atom::_NET_WM_WINDOW_TYPE_DROPDOWN_MENU) || kind == atom(Atom::_NET_WM_WINDOW_TYPE_POPUP_MENU)
+                || kind == atom(Atom::_NET_WM_WINDOW_TYPE_TOOLTIP) || kind == atom(Atom::_NET_WM_WINDOW_TYPE_DND)) {
+                m_type = kind;
+                break;
+            }
+        }
+        setFraming();
+        setHints();
+    } else if (name == atom(Atom::_NET_WM_STATE) && !m_loaded) {
+        for (auto value : words(reply, XCB_ATOM_ATOM)) {
+            state(1, value, XCB_ATOM_NONE);
+        }
+    } else if (name == atom(Atom::_NET_WM_ICON)) {
+        setIcon(reply);
+    }
+}
+
+void Window::pair(XSurface &surface)
+{
+    m_surface = &surface;
+    surface.paired(this);
+    open();
+}
+
+void Window::unpair()
+{
+    if (XSurface *surface = std::exchange(m_surface, nullptr)) {
+        surface->paired(nullptr);
+    }
+    if (m_window && m_manager.alive()) {
+        m_manager.client().display().destroy(m_window);
+    }
+    m_window = 0;
+    m_global = 0;
+    m_configured = false;
+    m_placed = false;
+}
+
+void Window::open()
+{
+    if (!m_surface || m_window || !m_loaded) {
+        return;
+    }
+    Client &client = m_manager.client();
+    m_window = client.display().allocate_id(kdp::ObjectType::window);
+    if (!m_window) {
+        client.fail("too many X windows");
+        return;
+    }
+    client.display().listen(m_window, static_cast<kdp::WindowEvents *>(this));
+    kdp::connection::create_window(client.channel(), Client::home, m_window, m_surface->surface().node(), 1);
+    setTitle();
+    setApp();
+    m_manager.refreshParents();
+    setLimits();
+    setHints();
+    setFraming();
+    sendIcon();
+    if (m_unmanaged) {
+        kdp::window::set_place(client.channel(), m_window, m_x / m_manager.scale(), m_y / m_manager.scale());
+    }
+    for (uint32_t state : {maximised, fullscreen, minimised}) {
+        if (m_wanted & state) {
+            kdp::window::set_state(client.channel(), m_window, state, 1);
+        }
+    }
+}
+
+void Window::painted()
+{
+    Client &client = m_manager.client();
+    const Extent dimensions = m_surface->surface().size();
+    const float factor = m_manager.scale();
+    kdp::transaction::set_size(client.change(), client.transaction(), m_surface->surface().node(), dimensions.width / factor, dimensions.height / factor);
+}
+
+void Window::setTitle()
+{
+    if (m_window) {
+        kdp::window::set_title(m_manager.client().channel(), m_window, m_title.empty() ? m_legacyTitle : m_title);
+    }
+}
+
+void Window::setApp()
+{
+    if (m_window) {
+        kdp::window::set_app(m_manager.client().channel(), m_window, m_app.empty() ? (m_gtkApp.empty() ? m_class : m_gtkApp) : m_app);
+    }
+}
+
+xcb_window_t Window::parent() const
+{
+    return m_parent == m_xid || m_unmanaged ? static_cast<xcb_window_t>(XCB_WINDOW_NONE) : m_parent;
+}
+
+void Window::setParent()
+{
+    if (m_window) {
+        const auto *above = m_manager.find(parent());
+        kdp::window::set_parent(m_manager.client().channel(), m_window, above && !above->unmanaged() ? above->window() : 0);
+    }
+}
+
+void Window::setLimits()
+{
+    if (m_window) {
+        const float factor = m_manager.scale();
+        kdp::window::set_limits(m_manager.client().channel(), m_window,
+                                m_limits[0] / factor, m_limits[1] / factor, m_limits[2] / factor, m_limits[3] / factor);
+    }
+}
+
+void Window::setHints()
+{
+    if (!m_window) {
+        return;
+    }
+    const auto atom = [&](Atom key) { return m_manager.atom(key); };
+    uint32_t level = 2;
+    bool skip = m_skip;
+    bool keys = m_input || m_takeFocus;
+    if (m_unmanaged) {
+        level = 6;
+        skip = true;
+        keys = false;
+    } else if (m_type == atom(Atom::_NET_WM_WINDOW_TYPE_DESKTOP) || m_type == atom(Atom::_NET_WM_WINDOW_TYPE_DOCK)
+               || m_type == atom(Atom::_NET_WM_WINDOW_TYPE_NOTIFICATION)) {
+        level = m_type == atom(Atom::_NET_WM_WINDOW_TYPE_DESKTOP) ? 0 : (m_type == atom(Atom::_NET_WM_WINDOW_TYPE_DOCK) ? 3 : 4);
+        keys = false;
+        skip = true;
+    } else if (m_type == atom(Atom::_NET_WM_WINDOW_TYPE_DROPDOWN_MENU) || m_type == atom(Atom::_NET_WM_WINDOW_TYPE_POPUP_MENU)
+               || m_type == atom(Atom::_NET_WM_WINDOW_TYPE_TOOLTIP) || m_type == atom(Atom::_NET_WM_WINDOW_TYPE_DND)) {
+        level = 6;
+        keys = false;
+        skip = true;
+    }
+    auto &channel = m_manager.client().channel();
+    kdp::window::set_level(channel, m_window, level);
+    kdp::window::set_keys(channel, m_window, keys ? 2 : 0);
+    kdp::window::set_hints(channel, m_window, skip ? (level == 2 ? 1 : 3) : 0);
+}
+
+void Window::setFraming()
+{
+    if (m_window) {
+        const bool framed = !m_unmanaged && m_decorate
+            && (!m_type || m_type == m_manager.atom(Atom::_NET_WM_WINDOW_TYPE_NORMAL)
+                || m_type == m_manager.atom(Atom::_NET_WM_WINDOW_TYPE_DIALOG) || m_type == m_manager.atom(Atom::_NET_WM_WINDOW_TYPE_MENU));
+        kdp::window::set_framed(m_manager.client().channel(), m_window, framed);
+    }
+}
+
+void Window::setIcon(const xcb_get_property_reply_t &reply)
+{
+    auto data = words(reply, XCB_ATOM_CARDINAL);
+    std::span<const uint32_t> best;
+    const float target = std::clamp(48.f * m_manager.scale(), 1.f, 512.f);
+    float nearest = std::numeric_limits<float>::infinity();
+    while (data.size() >= 2) {
+        const uint32_t width = data[0];
+        const uint32_t height = data[1];
+        const uint64_t pixels = uint64_t{width} * height;
+        if (!pixels || pixels > data.size() - 2) {
+            break;
+        }
+        const float distance = std::abs(static_cast<float>(std::min(width, height)) - target);
+        if (width <= 512 && height <= 512 && (distance < nearest || (distance == nearest && pixels > best.size()))) {
+            nearest = distance;
+            best = data.subspan(2, pixels);
+            m_iconWidth = width;
+            m_iconHeight = height;
+        }
+        data = data.subspan(static_cast<size_t>(pixels) + 2);
+    }
+    m_icon.assign(best.begin(), best.end());
+    for (uint32_t &pixel : m_icon) {
+        const uint32_t alpha = pixel >> 24;
+        const auto component = [&](unsigned shift) { return ((((pixel >> shift) & 255) * alpha + 127) / 255) << shift; };
+        pixel = (alpha << 24) | component(16) | component(8) | component(0);
+    }
+    sendIcon();
+}
+
+void Window::sendIcon()
+{
+    if (!m_window) {
+        return;
+    }
+    auto &channel = m_manager.client().channel();
+    if (m_icon.empty()) {
+        kdp::window::set_icon(channel, m_window, "");
+    } else if (auto memory = iconMemory(std::as_bytes(std::span(m_icon)))) {
+        kdp::window::set_icon_picture(channel, m_window, std::move(memory), m_iconWidth, m_iconHeight);
+    }
+}
+
+void Window::setState(uint32_t state, bool on)
+{
+    if (on == !!(m_wanted & state)) {
+        return;
+    }
+    m_wanted = on ? m_wanted | state : m_wanted & ~state;
+    if (m_window) {
+        kdp::window::set_state(m_manager.client().channel(), m_window, state, on);
+    }
+}
+
+void Window::state(uint32_t action, xcb_atom_t first, xcb_atom_t second)
+{
+    if (action > 2) {
+        return;
+    }
+    const auto has = [&](Atom name) {
+        return first == m_manager.atom(name) || second == m_manager.atom(name);
+    };
+    const auto value = [&](bool on) { return action == 2 ? !on : action == 1; };
+    if (has(Atom::_NET_WM_STATE_MAXIMIZED_VERT) || has(Atom::_NET_WM_STATE_MAXIMIZED_HORZ)) {
+        setState(maximised, value(m_wanted & maximised));
+    }
+    if (has(Atom::_NET_WM_STATE_FULLSCREEN)) {
+        setState(fullscreen, value(m_wanted & fullscreen));
+    }
+    if (has(Atom::_NET_WM_STATE_HIDDEN)) {
+        setState(minimised, value(m_wanted & minimised));
+    }
+    if (has(Atom::_NET_WM_STATE_SKIP_TASKBAR)) {
+        m_skip = value(m_skip);
+        setHints();
+        if (m_window) {
+            publishState();
+        }
+    }
+}
+
+void Window::minimize()
+{
+    setState(minimised, true);
+}
+
+void Window::publishState()
+{
+    std::vector<xcb_atom_t> values;
+    const auto add = [&](uint32_t state, Atom atom) {
+        if (m_states & state) {
+            values.push_back(m_manager.atom(atom));
+        }
+    };
+    add(maximised, Atom::_NET_WM_STATE_MAXIMIZED_VERT);
+    add(maximised, Atom::_NET_WM_STATE_MAXIMIZED_HORZ);
+    add(fullscreen, Atom::_NET_WM_STATE_FULLSCREEN);
+    add(minimised, Atom::_NET_WM_STATE_HIDDEN);
+    add(focused, Atom::_NET_WM_STATE_FOCUSED);
+    if (m_skip) {
+        values.push_back(m_manager.atom(Atom::_NET_WM_STATE_SKIP_TASKBAR));
+    }
+    auto *xcb = m_manager.connection();
+    xcb_change_property(xcb, XCB_PROP_MODE_REPLACE, m_xid, m_manager.atom(Atom::_NET_WM_STATE), XCB_ATOM_ATOM, 32, values.size(), values.data());
+    const xcb_atom_t state = m_manager.atom(Atom::WM_STATE);
+    const uint32_t wmState[] = {hidden() ? 3u : 1u, XCB_WINDOW_NONE};
+    xcb_change_property(xcb, XCB_PROP_MODE_REPLACE, m_xid, state, state, 32, 2, wmState);
+}
+
+void Window::sendProtocol(Atom protocol)
+{
+    xcb_client_message_event_t message{};
+    message.response_type = XCB_CLIENT_MESSAGE;
+    message.format = 32;
+    message.window = m_xid;
+    message.type = m_manager.atom(Atom::WM_PROTOCOLS);
+    message.data.data32[0] = m_manager.atom(protocol);
+    message.data.data32[1] = m_manager.timestamp();
+    xcb_send_event(m_manager.connection(), 0, m_xid, XCB_EVENT_MASK_NO_EVENT, reinterpret_cast<const char *>(&message));
+}
+
+void Window::focus()
+{
+    if (m_input) {
+        xcb_set_input_focus(m_manager.connection(), XCB_INPUT_FOCUS_POINTER_ROOT, m_xid, XCB_CURRENT_TIME);
+    }
+    if (m_takeFocus) {
+        sendProtocol(Atom::WM_TAKE_FOCUS);
+    }
+}
+
+void Window::activate()
+{
+    if (m_window) {
+        kdp::window::activate(m_manager.client().channel(), m_window);
+    }
+}
+
+void Window::close()
+{
+    if (m_delete) {
+        sendProtocol(Atom::WM_DELETE_WINDOW);
+    } else {
+        xcb_kill_client(m_manager.connection(), m_xid);
+    }
+}
+
+void Window::moveResize(uint32_t direction, uint32_t serial)
+{
+    if (!m_window || !serial) {
+        return;
+    }
+    constexpr std::array<uint32_t, 8> edges{3, 2, 6, 4, 12, 8, 9, 1};
+    auto &channel = m_manager.client().channel();
+    if (direction < edges.size()) {
+        kdp::window::begin_resize(channel, m_window, serial, edges[direction]);
+    } else if (direction == 8) {
+        kdp::window::begin_move(channel, m_window, serial);
+    }
+}
+
+void Window::applyGeometry(uint16_t mask)
+{
+    const std::array<uint32_t, 5> fields{static_cast<uint32_t>(m_x), static_cast<uint32_t>(m_y), m_width, m_height, 0};
+    std::array<uint32_t, 5> values{};
+    size_t length = 0;
+    for (size_t i = 0; i < fields.size(); ++i) {
+        if (mask & (1u << i)) {
+            values[length++] = fields[i];
+        }
+    }
+    if (length) {
+        xcb_configure_window(m_manager.connection(), m_xid, mask, values.data());
+    }
+}
+
+void Window::notifyGeometry()
+{
+    xcb_configure_notify_event_t notice{};
+    notice.response_type = XCB_CONFIGURE_NOTIFY;
+    notice.event = m_xid;
+    notice.window = m_xid;
+    notice.x = m_x;
+    notice.y = m_y;
+    notice.width = m_width;
+    notice.height = m_height;
+    notice.override_redirect = m_unmanaged;
+    xcb_send_event(m_manager.connection(), 0, m_xid, XCB_EVENT_MASK_STRUCTURE_NOTIFY, reinterpret_cast<const char *>(&notice));
+}
+
+void Window::configureRequest(const xcb_configure_request_event_t &request)
+{
+    if (m_unmanaged || !(m_states & (maximised | fullscreen))) {
+        if (request.value_mask & XCB_CONFIG_WINDOW_WIDTH) {
+            m_width = std::max<uint16_t>(1, request.width);
+        }
+        if (request.value_mask & XCB_CONFIG_WINDOW_HEIGHT) {
+            m_height = std::max<uint16_t>(1, request.height);
+        }
+        applyGeometry(request.value_mask & (XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT | XCB_CONFIG_WINDOW_BORDER_WIDTH));
+    }
+    notifyGeometry();
+}
+
+void Window::geometry(const xcb_configure_notify_event_t &geometry)
+{
+    const bool moved = geometry.x != m_x || geometry.y != m_y;
+    m_x = geometry.x;
+    m_y = geometry.y;
+    m_width = geometry.width;
+    m_height = geometry.height;
+    if (m_unmanaged && moved && m_window) {
+        kdp::window::set_place(m_manager.client().channel(), m_window, m_x / m_manager.scale(), m_y / m_manager.scale());
+    }
+}
+
+void Window::configure(uint32_t serial, float width, float height, uint32_t states, float)
+{
+    auto &client = m_manager.client();
+    m_states = states;
+    if (m_configured) {
+        m_wanted = states;
+    }
+    m_configured = true;
+    if (!m_unmanaged) {
+        uint16_t mask = 0;
+        const auto change = [&](float dp, uint16_t &current, uint16_t bit) {
+            if (dp > 0) {
+                const auto pixels = size(dp * m_manager.scale());
+                if (current != pixels) {
+                    current = pixels;
+                    mask |= bit;
+                }
+            }
+        };
+        change(width, m_width, XCB_CONFIG_WINDOW_WIDTH);
+        change(height, m_height, XCB_CONFIG_WINDOW_HEIGHT);
+        applyGeometry(mask);
+        publishState();
+    }
+    kdp::window::ack_configure(client.channel(), m_window, serial);
+    m_surface->surface().applyCached();
+    client.change();
+    client.commit({}, hidden());
+}
+
+void Window::place(float x, float y)
+{
+    if (m_unmanaged) {
+        return;
+    }
+    m_placed = true;
+    m_dpX = x;
+    m_dpY = y;
+    const int16_t left = coordinate(x * m_manager.scale());
+    const int16_t top = coordinate(y * m_manager.scale());
+    if (left != m_x || top != m_y) {
+        m_x = left;
+        m_y = top;
+        applyGeometry(XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y);
+    }
+    notifyGeometry();
+}
+
+void Window::number(uint32_t window)
+{
+    m_global = window;
+    m_manager.restack();
+}
+}

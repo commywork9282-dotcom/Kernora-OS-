@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "bridge.h"
+#include "x11/server.h"
 
 #include <cerrno>
 #include <csignal>
@@ -33,17 +34,14 @@ int childChanged(int, void *data)
 {
     auto *running = static_cast<Running *>(data);
     int status = 0;
-    pid_t ended = 0;
-    while ((ended = waitpid(-1, &status, WNOHANG)) > 0) {
-        if (ended == running->child) {
-            running->child = -1;
-            running->bridge.stop(WIFEXITED(status) ? WEXITSTATUS(status) : 1);
-        }
+    if (running->child > 0 && waitpid(running->child, &status, WNOHANG) == running->child) {
+        running->child = -1;
+        running->bridge.stop(WIFEXITED(status) ? WEXITSTATUS(status) : 1);
     }
     return 0;
 }
 
-pid_t launch(char **program, const std::string &display)
+pid_t launch(char **program, const bridge::Bridge &bridge)
 {
     const pid_t child = fork();
     if (child != 0) {
@@ -54,7 +52,9 @@ pid_t launch(char **program, const std::string &display)
     sigprocmask(SIG_SETMASK, &none, nullptr);
     std::signal(SIGPIPE, SIG_DFL);
     prctl(PR_SET_PDEATHSIG, SIGTERM);
-    setenv("WAYLAND_DISPLAY", display.c_str(), 1);
+    setenv("WAYLAND_DISPLAY", bridge.name().c_str(), 1);
+    setenv("DISPLAY", bridge.xwayland().display().name().c_str(), 1);
+    setenv("XAUTHORITY", bridge.xwayland().display().authority().c_str(), 1);
     unsetenv("KDP_SOCKET");
     execvp(program[0], program);
     std::fprintf(stderr, "kdp-bridge: cannot start %s: %s\n", program[0], std::strerror(errno));
@@ -98,7 +98,7 @@ int main(int count, char **words)
         std::printf("%s\n", bridge.name().c_str());
         std::fflush(stdout);
         if (program) {
-            running.child = launch(program, bridge.name());
+            running.child = launch(program, bridge);
         }
         if (!program || running.child > 0) {
             code = bridge.run();

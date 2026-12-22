@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "seat.h"
+#include "x11/manager.h"
 
 #include "bridge.h"
 #include "shell.h"
@@ -204,7 +205,8 @@ Link<Surface> Seat::byWindow(uint32_t window) const
 void Seat::enter(wl_resource *pointer) const
 {
     if (m_under && m_under->surface) {
-        wl_pointer_send_enter(pointer, m_under->serial, m_under->surface->resource(), fixed(m_under->x), fixed(m_under->y));
+        const float scale = m_client.bridge().xscale(m_client.wayland());
+        wl_pointer_send_enter(pointer, m_under->serial, m_under->surface->resource(), fixed(m_under->x * scale), fixed(m_under->y * scale));
         if (wl_resource_get_version(pointer) >= WL_POINTER_FRAME_SINCE_VERSION) {
             wl_pointer_send_frame(pointer);
         }
@@ -327,14 +329,18 @@ void Seat::pointer_motion(uint64_t time, float x, float y)
     }
     m_under->x = x;
     m_under->y = y;
+    const float scale = m_client.bridge().xscale(m_client.wayland());
     for (wl_resource *pointer : m_pointers) {
-        wl_pointer_send_motion(pointer, milliseconds(time), fixed(x), fixed(y));
+        wl_pointer_send_motion(pointer, milliseconds(time), fixed(x * scale), fixed(y * scale));
     }
     framePointer();
 }
 
 void Seat::pointer_button(uint32_t serial, uint64_t time, uint32_t button, uint32_t pressed)
 {
+    if (auto *xwm = m_client.bridge().xwm(m_client.wayland())) {
+        xwm->button(serial, time, pressed != 0);
+    }
     finishFrames();
     if (!m_under || !m_under->surface) {
         return;
@@ -381,6 +387,9 @@ void Seat::pointer_axis(uint64_t time, uint32_t axis, float value, int32_t steps
 
 void Seat::keyboard_enter(uint32_t serial, uint32_t window, std::span<const std::byte> keys)
 {
+    if (auto *xwm = m_client.bridge().xwm(m_client.wayland())) {
+        xwm->keyboard(window);
+    }
     m_focus = Focus{byWindow(window), serial, std::vector<uint32_t>(keys.size() / sizeof(uint32_t))};
     if (!m_focus->keys.empty()) {
         std::memcpy(m_focus->keys.data(), keys.data(), m_focus->keys.size() * sizeof(uint32_t));
@@ -395,6 +404,9 @@ void Seat::keyboard_enter(uint32_t serial, uint32_t window, std::span<const std:
 
 void Seat::keyboard_leave(uint32_t serial, uint32_t)
 {
+    if (auto *xwm = m_client.bridge().xwm(m_client.wayland())) {
+        xwm->keyboard(0);
+    }
     const std::optional<Focus> last = std::exchange(m_focus, std::nullopt);
     if (last && last->surface) {
         for (wl_resource *keyboard : m_keyboards) {
@@ -488,6 +500,9 @@ void Seat::touch_cancel()
 
 void Seat::selection(uint32_t kind, uint32_t number, std::string_view types)
 {
+    if (auto *xwm = m_client.bridge().xwm(m_client.wayland())) {
+        xwm->selection(kind, number, types);
+    }
     selection(kind == static_cast<uint32_t>(Selection::Kind::Clipboard) ? Selection::Kind::Clipboard : Selection::Kind::Primary).set(number, types);
 }
 }

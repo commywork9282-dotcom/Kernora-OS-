@@ -58,6 +58,8 @@ private:
     void configure(uint32_t serial, float width, float height, uint32_t states, float scale) override;
     void close() override;
     void placed(float x, float y) override;
+    void place(float, float) override {}
+    void number(uint32_t) override {}
     void bounds(float width, float height) override;
 
     wl_resource *m_resource;

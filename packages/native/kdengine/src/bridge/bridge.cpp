@@ -7,6 +7,7 @@
 #include "dialog.h"
 #include "foreign.h"
 #include "frames.h"
+#include "icon.h"
 #include "image.h"
 #include "layer.h"
 #include "manner.h"
@@ -15,6 +16,7 @@
 #include "shadow.h"
 #include "shell.h"
 #include "surface.h"
+#include "x11/server.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -44,6 +46,7 @@ Bridge::Bridge(std::unique_ptr<kdp::Display> engine)
 
 Bridge::~Bridge()
 {
+    m_xwayland.reset();
     wl_display_destroy_clients(m_wayland);
     if (m_source) {
         wl_event_source_remove(m_source);
@@ -74,6 +77,7 @@ bool Bridge::start(const std::string &display)
     announceCursorShape(m_wayland);
     Selection::announce(m_wayland);
     Shell::announce(m_wayland);
+    announceIcons(m_wayland);
     announceShadow(m_wayland);
     m_outputOrder.announce(m_wayland);
     announceDialog(m_wayland);
@@ -88,6 +92,12 @@ bool Bridge::start(const std::string &display)
     }
     if (m_dmabuf) {
         m_dmabuf->announce(m_wayland);
+    }
+
+    m_xwayland = std::make_unique<x11::Server>(*this);
+    if (!m_xwayland->prepare()) {
+        std::fputs("kdp-bridge: no place for Xwayland\n", stderr);
+        return false;
     }
 
     if (display.empty()) {
@@ -108,6 +118,34 @@ bool Bridge::framesWindows() const
     return m_roles & shellRole;
 }
 
+wl_client *Bridge::connectXwayland(int fd)
+{
+    m_creatingXwayland = true;
+    wl_client *client = wl_client_create(m_wayland, fd);
+    m_creatingXwayland = false;
+    return client;
+}
+
+bool Bridge::isXwayland(const wl_client *client) const
+{
+    return m_xwayland && m_xwayland->owns(client);
+}
+
+float Bridge::xscale(const wl_client *client) const
+{
+    return isXwayland(client) ? m_xwayland->scale() : 1.f;
+}
+
+x11::Manager *Bridge::xwm(const wl_client *client) const
+{
+    return isXwayland(client) ? m_xwayland->manager() : nullptr;
+}
+
+const x11::Server &Bridge::xwayland() const
+{
+    return *m_xwayland;
+}
+
 const std::string &Bridge::name() const
 {
     return m_name;
@@ -116,6 +154,7 @@ const std::string &Bridge::name() const
 int Bridge::run()
 {
     while (!m_code) {
+        m_xwayland->flush();
         for (Client *client : std::vector(m_clients)) {
             client->flush();
         }
@@ -160,7 +199,7 @@ void Bridge::introduce(kdp::UniqueFd socket, wl_client *client)
 {
     pid_t process = 0;
     wl_client_get_credentials(client, &process, nullptr, nullptr);
-    kdp::connection::open_connection(m_engine->channel(), Client::home, std::move(socket), m_roles & shellRole, static_cast<uint32_t>(process));
+    kdp::connection::open_connection(m_engine->channel(), Client::home, std::move(socket), m_creatingXwayland ? bridgeRole : m_roles & shellRole, static_cast<uint32_t>(process));
 }
 
 void Bridge::arrived(Client &client)
@@ -185,6 +224,9 @@ void Bridge::clientCreated(wl_listener *listener, void *data)
 bool Bridge::visible(const wl_client *client, const wl_global *global, void *data)
 {
     const std::string_view interface = wl_global_get_interface(global)->name;
+    if (interface == "xwayland_shell_v1") {
+        return static_cast<Bridge *>(data)->isXwayland(client);
+    }
     if (interface != Windows::name) {
         return true;
     }
@@ -224,12 +266,18 @@ void Bridge::deleted(uint32_t)
 void Bridge::output(uint32_t name, float x, float y, float width, float height, float scale, uint32_t refresh)
 {
     m_screens.set({name, x, y, width, height, scale, refresh});
+    if (m_xwayland) {
+        m_xwayland->outputsChanged();
+    }
     m_outputOrder.changed();
 }
 
 void Bridge::output_gone(uint32_t name)
 {
     m_screens.remove(name);
+    if (m_xwayland) {
+        m_xwayland->outputsChanged();
+    }
     m_outputOrder.changed();
 }
 

@@ -43,6 +43,7 @@ private:
         std::string title;
         std::string app;
         std::string icon;
+        std::string explicitIcon;
         std::string program;
         int32_t x = 0;
         int32_t y = 0;
@@ -69,6 +70,8 @@ private:
     void closed(uint32_t window) override;
     void stack(std::span<const std::byte> windows) override;
     void desktop_shown(uint32_t on) override;
+    void icon(uint32_t window, std::string_view name) override;
+    void icon_picture(uint32_t window, kdp::UniqueFd memory, uint32_t width, uint32_t height) override;
 
     kdp::Display &m_engine;
     Programs &m_programs;

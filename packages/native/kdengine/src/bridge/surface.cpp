@@ -662,8 +662,9 @@ bool Surface::measure()
                                    static_cast<float>(crop.width), static_cast<float>(crop.height));
     }
     if (size != m_size) {
+        const float scale = m_client.bridge().xscale(m_client.wayland());
         m_size = size;
-        kdp::transaction::set_size(m_client.change(), m_client.transaction(), m_picture, static_cast<float>(size.width), static_cast<float>(size.height));
+        kdp::transaction::set_size(m_client.change(), m_client.transaction(), m_picture, size.width / scale, size.height / scale);
     }
     return true;
 }
@@ -671,8 +672,9 @@ bool Surface::measure()
 void Surface::sendInput()
 {
     const Box box = m_input ? m_input->cut(Box::of(0, 0, m_size.width, m_size.height)) : Box{};
-    kdp::transaction::set_input(m_client.change(), m_client.transaction(), m_picture, m_input ? 1 : 0, static_cast<float>(box.left),
-                                static_cast<float>(box.top), static_cast<float>(box.width()), static_cast<float>(box.height()));
+    const float scale = m_client.bridge().xscale(m_client.wayland());
+    kdp::transaction::set_input(m_client.change(), m_client.transaction(), m_picture, m_input ? 1 : 0, box.left / scale,
+                                box.top / scale, box.width() / scale, box.height() / scale);
 }
 
 void Surface::setVisible(bool visible)

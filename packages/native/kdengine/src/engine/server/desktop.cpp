@@ -95,6 +95,9 @@ struct Desktop::Window {
     std::optional<Anchor> anchor;
     std::string title;
     std::string app;
+    std::string icon;
+    std::shared_ptr<const WindowIcon> picture;
+    std::optional<Point> contentPlace;
 
     bool popup() const
     {
@@ -564,6 +567,23 @@ void Desktop::setApp(WindowId id, std::string app)
 {
     if (Window *window = find(id)) {
         window->app = std::move(app);
+        changed();
+    }
+}
+
+void Desktop::setIcon(WindowId id, std::string icon)
+{
+    if (Window *window = find(id)) {
+        window->icon = std::move(icon);
+        window->picture.reset();
+        changed();
+    }
+}
+
+void Desktop::setIconPicture(WindowId id, std::shared_ptr<const WindowIcon> picture)
+{
+    if (Window *window = find(id)) {
+        window->picture = std::move(picture);
         changed();
     }
 }
@@ -1236,7 +1256,7 @@ WindowInfo Desktop::infoOf(const Window &window) const
             parent && parent->listed ? parent->id : 0,
             window.states | (fixed || window.kind != WindowKind::Normal ? 0u : uint32_t{Resizable}) | (window.framed ? uint32_t{Framed} : 0u)
                 | (window.listed ? 0u : uint32_t{Unseen}),
-            {window.at.x, window.at.y, size.width, size.height}};
+            {window.at.x, window.at.y, size.width, size.height}, window.icon, window.picture};
 }
 
 void Desktop::watch(DeskWatcher &watcher)
@@ -1285,6 +1305,15 @@ void Desktop::showOverdue()
 void Desktop::publish()
 {
     showOverdue();
+    for (const auto &[id, window] : m_windows) {
+        if (window->owner && window->shown) {
+            const Point at{window->at.x + window->borders.left, window->at.y + window->borders.top};
+            if (!window->contentPlace || window->contentPlace->x != at.x || window->contentPlace->y != at.y) {
+                window->contentPlace = at;
+                window->owner->contentPlace(window->object, at);
+            }
+        }
+    }
     if (m_watchers.empty()) {
         return;
     }

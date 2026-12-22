@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "shell.h"
 
+#include <fcntl.h>
+
 #include "bridge.h"
 #include "manner.h"
 #include "text.h"
@@ -802,6 +804,7 @@ void ShellSurface::open()
             m_surface->manner->tell(m_window);
         }
         m_toplevel->opened();
+        sendIcon();
     } else {
         m_popup->place();
     }
@@ -828,6 +831,11 @@ void ShellSurface::shut()
 
 void ShellSurface::applied()
 {
+    if (m_pendingIcon) {
+        m_icon = std::move(*m_pendingIcon);
+        m_pendingIcon.reset();
+        sendIcon();
+    }
     if (!m_window) {
         return;
     }
@@ -896,6 +904,32 @@ Link<Surface> ShellSurface::surface() const
 wl_resource *ShellSurface::toplevelResource() const
 {
     return m_toplevel ? m_toplevel->resource() : nullptr;
+}
+
+ShellSurface *ShellSurface::fromToplevel(wl_resource *resource)
+{
+    auto *top = from<Toplevel>(resource);
+    return top ? top->owner() : nullptr;
+}
+
+void ShellSurface::stageIcon(std::shared_ptr<WindowIcon> icon)
+{
+    m_pendingIcon = std::move(icon);
+}
+
+void ShellSurface::sendIcon()
+{
+    if (!m_window || !m_toplevel) {
+        return;
+    }
+    auto &channel = m_client.channel();
+    kdp::window::set_icon(channel, m_window, m_icon ? std::string_view(m_icon->name) : std::string_view{});
+    if (m_icon && m_icon->picture) {
+        kdp::UniqueFd copy(fcntl(m_icon->picture.get(), F_DUPFD_CLOEXEC, 3));
+        if (copy) {
+            kdp::window::set_icon_picture(channel, m_window, std::move(copy), m_icon->width, m_icon->height);
+        }
+    }
 }
 
 void ShellSurface::setToplevel(Toplevel *toplevel)

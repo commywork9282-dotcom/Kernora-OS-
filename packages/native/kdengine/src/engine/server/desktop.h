@@ -7,6 +7,8 @@
 #include "popup.h"
 #include "xcursor.h"
 
+#include <wire.h>
+
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -91,12 +93,19 @@ struct Screen {
     uint32_t refresh = 60000;
 };
 
+struct WindowIcon {
+    kdp::UniqueFd memory;
+    uint32_t width;
+    uint32_t height;
+};
+
 class WindowOwner
 {
 public:
     virtual ~WindowOwner() = default;
     virtual void configure(uint32_t window, uint32_t serial, Size size, uint32_t states, float scale) = 0;
     virtual void close(uint32_t window) = 0;
+    virtual void contentPlace(uint32_t, Point) {}
     virtual void placed(uint32_t window, Point at) = 0;
     virtual void bounds(uint32_t window, Size room) = 0;
     virtual uint32_t process() const = 0;
@@ -126,6 +135,8 @@ struct WindowInfo {
     WindowId parent = 0;
     uint32_t states = 0;
     Rect place;
+    std::string icon;
+    std::shared_ptr<const WindowIcon> picture;
 };
 
 class DeskWatcher
@@ -161,6 +172,8 @@ public:
     void layerGone(LayerId layer);
     void setTitle(WindowId window, std::string title);
     void setApp(WindowId window, std::string app);
+    void setIcon(WindowId window, std::string icon);
+    void setIconPicture(WindowId window, std::shared_ptr<const WindowIcon> picture);
     void setParent(WindowId window, WindowId parent);
     void setLimits(WindowId window, Size least, Size most);
     bool setPopup(WindowId window, WindowId parent, const Placement &placement, bool grab);

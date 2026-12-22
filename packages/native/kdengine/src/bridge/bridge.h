@@ -18,6 +18,7 @@
 namespace bridge
 {
 class Foreign;
+namespace x11 { class Server; class Manager; }
 
 class Bridge final : private kdp::ConnectionEvents
 {
@@ -28,6 +29,11 @@ public:
     bool start(const std::string &display);
     const std::string &name() const;
     bool framesWindows() const;
+    bool isXwayland(const wl_client *client) const;
+    float xscale(const wl_client *client) const;
+    x11::Manager *xwm(const wl_client *client) const;
+    const x11::Server &xwayland() const;
+    wl_client *connectXwayland(int fd);
     int run();
     void stop(int code);
 
@@ -67,9 +73,11 @@ private:
     Programs m_programs;
     std::unique_ptr<Spaces> m_spaces;
     std::unique_ptr<Windows> m_windows;
+    std::unique_ptr<x11::Server> m_xwayland;
     std::vector<Client *> m_clients;
     std::string m_name;
     std::optional<int> m_code;
     uint32_t m_roles = 0;
+    bool m_creatingXwayland = false;
 };
 }

@@ -5,6 +5,7 @@ pkg_check_modules(WAYLAND_SERVER REQUIRED IMPORTED_TARGET wayland-server>=1.23)
 pkg_get_variable(WAYLAND_SCANNER wayland-scanner wayland_scanner)
 pkg_get_variable(WAYLAND_PROTOCOLS wayland-protocols pkgdatadir)
 pkg_check_modules(DRM REQUIRED IMPORTED_TARGET libdrm)
+pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb xcb-composite xcb-xfixes)
 
 find_path(PLASMA_PROTOCOLS plasma-shell.xml PATHS /usr/share/plasma-wayland-protocols REQUIRED)
 set(OWN_PROTOCOLS ${PROJECT_SOURCE_DIR}/protocol/wayland)
@@ -19,6 +20,8 @@ set(protocols
   staging/ext-data-control/ext-data-control-v1
   staging/fractional-scale/fractional-scale-v1
   staging/xdg-dialog/xdg-dialog-v1
+  staging/xdg-toplevel-icon/xdg-toplevel-icon-v1
+  staging/xwayland-shell/xwayland-shell-v1
   unstable/xdg-foreign/xdg-foreign-unstable-v2
   unstable/primary-selection/primary-selection-unstable-v1
   unstable/xdg-decoration/xdg-decoration-unstable-v1
@@ -58,6 +61,7 @@ add_library(kdp_bridge STATIC
   dmabuf.cpp
   foreign.cpp
   frames.cpp
+  icon.cpp
   image.cpp
   layer.cpp
   manner.cpp
@@ -73,10 +77,16 @@ add_library(kdp_bridge STATIC
   surface.cpp
   text.cpp
   windows.cpp
+  x11/display.cpp
+  x11/manager.cpp
+  x11/selection.cpp
+  x11/server.cpp
+  x11/surface.cpp
+  x11/window.cpp
   ${generated}
 )
 target_include_directories(kdp_bridge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(kdp_bridge PUBLIC kdp_client PkgConfig::WAYLAND_SERVER PRIVATE PkgConfig::DRM)
+target_link_libraries(kdp_bridge PUBLIC kdp_client PkgConfig::WAYLAND_SERVER PRIVATE PkgConfig::DRM PkgConfig::XCB)
 
 add_executable(kdp-bridge main.cpp)
 target_link_libraries(kdp-bridge PRIVATE kdp_bridge)

@@ -357,11 +357,25 @@ void Windows::app(uint32_t window, std::string_view app)
 {
     Entry &entry = m_entries[window];
     entry.app = app;
-    entry.icon = m_programs.iconOf(entry.app);
+    entry.icon = entry.explicitIcon.empty() ? m_programs.iconOf(entry.app) : entry.explicitIcon;
     each(window, [](wl_resource *row, const Entry &known) {
         org_kde_plasma_window_send_app_id_changed(row, known.app.c_str());
         org_kde_plasma_window_send_themed_icon_name_changed(row, known.icon.c_str());
     });
+}
+
+void Windows::icon(uint32_t window, std::string_view themeName)
+{
+    Entry &entry = m_entries[window];
+    entry.explicitIcon = themeName;
+    entry.icon = themeName.empty() ? m_programs.iconOf(entry.app) : std::string(themeName);
+    each(window, [](wl_resource *row, const Entry &known) {
+        org_kde_plasma_window_send_themed_icon_name_changed(row, known.icon.c_str());
+    });
+}
+
+void Windows::icon_picture(uint32_t, kdp::UniqueFd, uint32_t, uint32_t)
+{
 }
 
 void Windows::parent(uint32_t window, uint32_t parent)
