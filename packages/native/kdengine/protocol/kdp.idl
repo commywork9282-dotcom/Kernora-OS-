@@ -40,7 +40,7 @@ interface transaction {
   request set_corners(layer: object layer, top_left: f32, top_right: f32, bottom_right: f32, bottom_left: f32);
   request set_clip(layer: object layer, clip: u32);
   request set_property(layer: object layer, property: u32, value: f32);
-  request animate_spring(layer: object layer, property: u32, target: f32, stiffness: f32, damping_ratio: f32, velocity: f32, delay: u32);
+  request animate_spring(layer: object layer, property: u32, target: f32, stiffness: f32, damping_ratio: f32, velocity: f32, flags: u32, delay: u32);
   request animate_curve(layer: object layer, property: u32, target: f32, duration: u32, x1: f32, y1: f32, x2: f32, y2: f32, delay: u32);
   request commit(serial: u32);
 
@@ -70,6 +70,7 @@ interface seat {
 
   event capabilities(mask: u32);
   event keymap(format: u32, memory: fd, size: u32);
+  event repeat(delay: u32, interval: u32);
   event pointer_enter(serial: u32, layer: u32, x: f32, y: f32);
   event pointer_leave(serial: u32, layer: u32);
   event pointer_motion(time: u64, x: f32, y: f32);

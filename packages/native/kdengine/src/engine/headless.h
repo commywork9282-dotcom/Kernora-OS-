@@ -1,0 +1,55 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "backend.h"
+#include "render/gpu.h"
+#include "render/renderer.h"
+
+#include <array>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace kdengine
+{
+class Headless final : public Backend
+{
+public:
+    struct Shape {
+        int width = 1280;
+        int height = 800;
+        uint32_t refresh = 60000;
+    };
+    enum class Clock {
+        Real,
+        Stepped,
+    };
+
+    Headless(const Shape &shape, Clock clock);
+    ~Headless() override;
+
+    bool start(Loop &loop, BackendEvents &events) override;
+    Gpu &gpu() override;
+
+    BackendEvents &input();
+    bool waiting() const;
+    void show(Nanoseconds time);
+    void plug(const Shape &shape);
+    void unplug();
+    std::array<uint8_t, 4> pixel(int x, int y);
+    bool save(const std::string &path);
+
+private:
+    class Panel;
+
+    Clock m_clock;
+    Shape m_shape;
+    Loop *m_loop = nullptr;
+    BackendEvents *m_events = nullptr;
+    std::unique_ptr<Gpu> m_gpu;
+    std::unique_ptr<Panel> m_panel;
+    uint32_t m_lastPanel = 0;
+};
+}

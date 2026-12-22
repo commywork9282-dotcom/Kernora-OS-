@@ -37,7 +37,7 @@ Properties (`set_property`, `animate_*`):
 | 9 | dim | 0 to 1, black over what is behind the layer | 0 |
 | 10 | zoom | 0.5 to 1, what is behind a blur is enlarged by 1/zoom around the middle | 1 |
 
-Limits per client: 4096 layers, 1024 buffers, 256 MiB of shm in use. More is
+Limits per client: 4096 layers, 1024 buffers, 512 MiB of shm in use. More is
 error 7.
 
 ## Backend

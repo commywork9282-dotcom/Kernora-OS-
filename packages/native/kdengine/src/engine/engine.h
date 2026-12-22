@@ -1,0 +1,85 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "backend.h"
+#include "keyboard.h"
+#include "server/desktop.h"
+#include "server/server.h"
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace kdengine
+{
+class Loop;
+class Renderer;
+
+class Engine final : private BackendEvents
+{
+public:
+    struct Options {
+        std::string directory;
+        Keyboard::Layout layout;
+        std::optional<float> scale;
+        Color background{0, 0, 0, 1};
+        std::function<Nanoseconds()> clock;
+    };
+
+    Engine(Loop &loop, Backend &backend, Options options);
+    ~Engine() override;
+
+    bool start();
+    Desktop &desktop();
+    Server &server();
+
+private:
+    struct Head {
+        Output *output = nullptr;
+        Screen screen;
+        bool dirty = false;
+        bool planned = false;
+        bool inFlight = false;
+        Nanoseconds shown = 0;
+        Nanoseconds aimed = 0;
+        uint64_t retry = 0;
+    };
+
+    void outputAdded(Output &output) override;
+    void outputRemoved(Output &output) override;
+    void framePresented(Output &output, Nanoseconds time) override;
+    void activeChanged(bool active) override;
+    void pointerMoved(Nanoseconds time, float dx, float dy) override;
+    void pointerPlaced(Nanoseconds time, float across, float along) override;
+    void pointerButton(Nanoseconds time, uint32_t button, bool pressed) override;
+    void pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps120, AxisSource source) override;
+    void keyChanged(Nanoseconds time, uint32_t key, bool pressed) override;
+    void touchDown(Nanoseconds time, int32_t finger, float across, float along) override;
+    void touchMoved(Nanoseconds time, int32_t finger, float across, float along) override;
+    void touchUp(Nanoseconds time, int32_t finger) override;
+    void touchCancelled() override;
+
+    float scaleFor(const Output &output) const;
+    Nanoseconds aim(const Head &head) const;
+    Nanoseconds nextFrame() const;
+    void changed();
+    void plan(uint32_t id);
+    void draw(uint32_t id);
+
+    Loop &m_loop;
+    Backend &m_backend;
+    Options m_options;
+    SeatInfo m_seat;
+    std::unique_ptr<Keyboard> m_keyboard;
+    std::unique_ptr<Renderer> m_renderer;
+    std::map<uint32_t, Head> m_heads;
+    Nanoseconds m_newest = 0;
+    bool m_active = true;
+    std::shared_ptr<Engine *> m_self = std::make_shared<Engine *>(this);
+    Desktop m_desktop;
+    Server m_server;
+};
+}

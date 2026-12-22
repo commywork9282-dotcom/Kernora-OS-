@@ -120,6 +120,7 @@ struct SeatListener : SeatEvents {
         size = size_value;
         received = std::move(memory);
     }
+    void repeat(uint32_t, uint32_t) override { ++calls; }
     void pointer_enter(uint32_t, uint32_t, float, float) override { ++calls; }
     void pointer_leave(uint32_t, uint32_t) override { ++calls; }
     void pointer_motion(uint64_t time_value, float, float) override { ++calls; time = time_value; }

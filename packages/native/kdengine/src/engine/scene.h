@@ -131,6 +131,10 @@ public:
     void apply(const std::vector<Change> &changes, Nanoseconds now);
     Frame frame(const View &view, Nanoseconds now);
     std::optional<Rect> bounds(LayerId id, Nanoseconds now) const;
+    std::optional<Point> inside(LayerId id, Point point, Nanoseconds now) const;
+    std::optional<Size> size(LayerId id, Nanoseconds now) const;
+    LayerId hit(LayerId below, Point point, Nanoseconds now) const;
+    std::vector<LayerId> path(LayerId id) const;
 
 private:
     struct Layer;
@@ -141,6 +145,7 @@ private:
     void detach(Layer &layer);
     static void sort(Layer &parent);
     void collect(Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
+    static LayerId hit(const Layer &layer, Point point, Nanoseconds now);
 
     std::unordered_map<LayerId, std::unique_ptr<Layer>> m_layers;
     std::unique_ptr<Layer> m_top;

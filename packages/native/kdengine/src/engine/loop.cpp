@@ -112,7 +112,7 @@ void Loop::turn(Nanoseconds longest)
     for (int i = 0; i < count; ++i) {
         for (const auto &[fd, watch] : m_watches) {
             if (watch.get() == events[i].data.ptr) {
-                ready.emplace_back(watch, events[i].events);
+                ready.emplace_back(watch, uint32_t{events[i].events});
                 break;
             }
         }

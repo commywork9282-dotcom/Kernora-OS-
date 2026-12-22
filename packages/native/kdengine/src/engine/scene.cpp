@@ -110,6 +110,33 @@ struct Scene::Layer {
         return properties[slot(property)].moving();
     }
 
+    std::optional<Point> enter(Point point, Nanoseconds now) const
+    {
+        const float own = value(Property::Scale, now);
+        if (own <= 0) {
+            return std::nullopt;
+        }
+        const Size around = size(now);
+        return Point{(point.x - value(Property::X, now) - around.width * (1 - own) / 2) / own,
+                     (point.y - value(Property::Y, now) - around.height * (1 - own) / 2) / own};
+    }
+
+    bool covers(Point point, Nanoseconds now) const
+    {
+        const Size around = size(now);
+        if (!Rect{0, 0, around.width, around.height}.contains(point)) {
+            return false;
+        }
+        const bool left = point.x < around.width / 2;
+        const bool above = point.y < around.height / 2;
+        const float single = value(Property::Corner, now);
+        const float wanted = single > 0 ? single : corners[above ? (left ? 0 : 1) : (left ? 3 : 2)];
+        const float radius = std::min(wanted, std::min(around.width, around.height) / 2);
+        const float across = radius - (left ? point.x : around.width - point.x);
+        const float along = radius - (above ? point.y : around.height - point.y);
+        return across <= 0 || along <= 0 || across * across + along * along <= radius * radius;
+    }
+
     LayerId id;
     Layer *parent = nullptr;
     std::vector<Layer *> children;
@@ -368,5 +395,71 @@ std::optional<Rect> Scene::bounds(LayerId id, Nanoseconds now) const
         rect.height *= own;
     }
     return std::nullopt;
+}
+
+std::optional<Size> Scene::size(LayerId id, Nanoseconds now) const
+{
+    const Layer *layer = find(id);
+    return layer ? std::optional(layer->size(now)) : std::nullopt;
+}
+
+std::vector<LayerId> Scene::path(LayerId id) const
+{
+    std::vector<LayerId> result;
+    for (const Layer *at = find(id); at && at != m_top.get(); at = at->parent) {
+        result.push_back(at->id);
+    }
+    return result;
+}
+
+std::optional<Point> Scene::inside(LayerId id, Point point, Nanoseconds now) const
+{
+    const Layer *layer = find(id);
+    if (!layer) {
+        return std::nullopt;
+    }
+    const std::vector<LayerId> way = path(id);
+    for (auto step = way.rbegin(); step != way.rend(); ++step) {
+        const std::optional<Point> next = find(*step)->enter(point, now);
+        if (!next) {
+            return std::nullopt;
+        }
+        point = *next;
+    }
+    return point;
+}
+
+LayerId Scene::hit(LayerId below, Point point, Nanoseconds now) const
+{
+    const Layer *layer = find(below);
+    if (!layer) {
+        return 0;
+    }
+    if (layer->parent && layer->parent != m_top.get()) {
+        const std::optional<Point> start = inside(layer->parent->id, point, now);
+        if (!start) {
+            return 0;
+        }
+        point = *start;
+    }
+    return hit(*layer, point, now);
+}
+
+LayerId Scene::hit(const Layer &layer, Point point, Nanoseconds now)
+{
+    const std::optional<Point> here = layer.enter(point, now);
+    if (!here || layer.value(Property::Alpha, now) <= 0) {
+        return 0;
+    }
+    const bool covered = layer.covers(*here, now);
+    if (layer.clip && !covered) {
+        return 0;
+    }
+    for (auto child = layer.children.rbegin(); child != layer.children.rend(); ++child) {
+        if (const LayerId found = hit(**child, *here, now)) {
+            return found;
+        }
+    }
+    return covered && (layer.buffer || layer.color.alpha > 0) ? layer.id : 0;
 }
 }
