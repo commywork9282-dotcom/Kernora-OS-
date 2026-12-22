@@ -310,6 +310,23 @@ CASE("a look shapes everything below its layer and reaches as far as the shadow 
     CHECK(frame.bodies.empty() && frame.items.size() == 2 && frame.items[0].body == -1);
 }
 
+CASE("an edge exactly between two pixels goes to the next one at every scale")
+{
+    for (const float scale : {1.05f, 1.15f, 1.25f, 1.35f, 1.45f, 1.55f, 1.7f}) {
+        for (int at = 1; at < 1800; ++at) {
+            Scene scene;
+            box(scene, 1, float(at), 0, 40, 40);
+            scene.showAtTop(1);
+            const int wanted = (at * static_cast<int>(std::lround(scale * 100)) + 50) / 100;
+            const float got = scene.frame({{0, 0, 2000, 800}, scale}, 0).items[0].rect.x;
+            if (got != float(wanted)) {
+                NEAR(got, wanted, 0);
+                return;
+            }
+        }
+    }
+}
+
 CASE("programs cannot touch the light of a window")
 {
     CHECK(propertyFrom(clientPropertyCount) == Property::Zoom);

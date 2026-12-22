@@ -25,11 +25,17 @@ struct Overloaded : Kinds... {
     using Kinds::operator()...;
 };
 
+float wholePixel(float at)
+{
+    constexpr float doubt = 1.0f / 256;
+    return std::floor(at + 0.5f + doubt);
+}
+
 Rect snapped(const Rect &rect)
 {
-    const float left = std::round(rect.x);
-    const float top = std::round(rect.y);
-    return {left, top, std::round(rect.right()) - left, std::round(rect.bottom()) - top};
+    const float left = wholePixel(rect.x);
+    const float top = wholePixel(rect.y);
+    return {left, top, wholePixel(rect.right()) - left, wholePixel(rect.bottom()) - top};
 }
 
 Look blended(const Looks &looks, float lit, float scale)
