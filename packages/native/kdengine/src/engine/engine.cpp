@@ -49,6 +49,7 @@ Engine::Engine(Loop &loop, Backend &backend, Options options)
     if (!m_options.clock) {
         m_options.clock = monotonicNow;
     }
+    m_desktop.setSnapping(m_options.snapping);
 }
 
 Engine::~Engine()

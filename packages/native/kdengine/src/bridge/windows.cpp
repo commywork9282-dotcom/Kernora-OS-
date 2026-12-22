@@ -440,6 +440,14 @@ void Windows::stack(std::span<const std::byte> windows)
     }
 }
 
+void Windows::room(uint32_t, float, float, float, float)
+{
+}
+
+void Windows::outline(uint32_t, float, float, float, float)
+{
+}
+
 void Windows::desktop_shown(uint32_t on)
 {
     m_desktop = on != 0;

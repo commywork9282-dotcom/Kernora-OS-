@@ -726,38 +726,52 @@ CASE("a dialog opens over its parent and stays in front of it")
     CHECK(owner.last("enter").target == above);
 }
 
+namespace
+{
+class Watched final : public DeskWatcher
+{
+public:
+    void windowChanged(WindowId window, const WindowInfo *before, const WindowInfo &now) override
+    {
+        opened += before ? 0 : 1;
+        known.insert_or_assign(window, now);
+    }
+    void windowClosed(WindowId window) override
+    {
+        known.erase(window);
+    }
+    void stackChanged(const std::vector<WindowId> &order) override
+    {
+        stack = order;
+    }
+    void desktopShown(bool on) override
+    {
+        desktop = on;
+    }
+    void roomChanged(uint32_t screen, const Rect &room) override
+    {
+        rooms[screen] = room;
+    }
+    void outlineChanged(WindowId window, const Rect &place) override
+    {
+        outline = {window, place};
+    }
+    std::map<uint32_t, Rect> rooms;
+    std::pair<WindowId, Rect> outline;
+    std::map<WindowId, WindowInfo> known;
+    std::vector<WindowId> stack;
+    int opened = 0;
+    bool desktop = false;
+};
+}
+
 CASE("the desk hears of windows, their order and their end")
 {
-    class Watcher final : public DeskWatcher
-    {
-    public:
-        void windowChanged(WindowId window, const WindowInfo *before, const WindowInfo &now) override
-        {
-            opened += before ? 0 : 1;
-            known.insert_or_assign(window, now);
-        }
-        void windowClosed(WindowId window) override
-        {
-            known.erase(window);
-        }
-        void stackChanged(const std::vector<WindowId> &order) override
-        {
-            stack = order;
-        }
-        void desktopShown(bool on) override
-        {
-            desktop = on;
-        }
-        std::map<WindowId, WindowInfo> known;
-        std::vector<WindowId> stack;
-        int opened = 0;
-        bool desktop = false;
-    };
     Room room;
     Owner owner;
     const WindowId first = room.window(owner, room.layer(0, 0, 300, 300), 1);
     room.desktop.setTitle(first, "One");
-    Watcher watcher;
+    Watched watcher;
     room.desktop.watch(watcher);
     CHECK(watcher.known.size() == 1 && watcher.known[first].title == "One" && watcher.known[first].process == 77);
     CHECK(watcher.known[first].states == (Focused | Resizable));
@@ -1034,4 +1048,167 @@ CASE("a window that is already there keeps the size of its content when it gets 
     CHECK(owner.last("configure").size.width == 400 && owner.last("configure").size.height == 300);
     room.obey(owner, window);
     CHECK(room.at(window, 300, 250, 400, 300));
+}
+
+namespace
+{
+struct Tiles : FramedRoom {
+    explicit Tiles(float width = 400, float height = 300)
+    {
+        root = layer(0, 0, width, height);
+        window = framed(owner, root);
+        FramedRoom::bar(window);
+        obey(owner, window);
+    }
+    void follow()
+    {
+        const auto asked = owner.last("configure").size;
+        size(root, asked.width, asked.height);
+        obey(owner, window);
+    }
+    void grabBar()
+    {
+        point(500, 240);
+        press();
+        CHECK(desktop.beginMove(framer, window, framer.last("press").serial));
+    }
+
+    Owner owner;
+    LayerId root = 0;
+    WindowId window = 0;
+};
+}
+
+CASE("half and quarter of the screen, and the way back")
+{
+    Tiles room;
+    room.desktop.setTile(room.window, LeftEdge | TopEdge | BottomEdge);
+    CHECK(room.owner.last("configure").size.width == 500 && room.owner.last("configure").size.height == 752);
+    CHECK(room.owner.last("configure").states & TiledLeft && !(room.owner.last("configure").states & TiledRight));
+    room.follow();
+    CHECK(room.at(room.window, 0, 48, 500, 752));
+    room.desktop.setTile(room.window, RightEdge | BottomEdge);
+    room.follow();
+    CHECK(room.at(room.window, 500, 448, 500, 352));
+    room.desktop.setState(room.window, Maximised, true);
+    room.follow();
+    CHECK(room.at(room.window, 0, 48, 1000, 752));
+    CHECK(!(room.owner.last("configure").states & anyTile));
+    room.desktop.setTile(room.window, RightEdge | TopEdge | BottomEdge);
+    CHECK(!(room.owner.last("configure").states & Maximised));
+    room.follow();
+    room.desktop.setTile(room.window, 0);
+    room.follow();
+    CHECK(room.at(room.window, 300, 274, 400, 300));
+}
+
+CASE("the border between two halves moves both windows")
+{
+    Tiles room;
+    Owner other;
+    const LayerId root = room.layer(0, 0, 200, 200);
+    const WindowId second = room.framed(other, root);
+    room.FramedRoom::bar(second);
+    room.obey(other, second);
+    const auto follow = [&] {
+        room.follow();
+        room.size(root, other.last("configure").size.width, other.last("configure").size.height);
+        room.obey(other, second);
+    };
+    room.desktop.setTile(room.window, LeftEdge | TopEdge | BottomEdge);
+    room.desktop.setTile(second, RightEdge | TopEdge | BottomEdge);
+    follow();
+    CHECK(room.at(second, 500, 48, 500, 752));
+    room.desktop.setModifiers({1 << 6, 0, 0, 0});
+    room.point(490, 400);
+    room.desktop.pointerButton(room.now, 0x111, true);
+    room.point(590, 400);
+    follow();
+    follow();
+    room.desktop.pointerButton(room.now, 0x111, false);
+    follow();
+    CHECK(room.at(room.window, 0, 48, 600, 752));
+    CHECK(room.at(second, 600, 48, 400, 752));
+    room.point(400, 400);
+    room.desktop.pointerButton(room.now, 0x111, true);
+    room.point(9, 400);
+    room.desktop.pointerButton(room.now, 0x111, false);
+    follow();
+    CHECK(room.owner.last("configure").size.width >= 150);
+    room.desktop.setTile(room.window, 0);
+    room.desktop.setTile(second, 0);
+    follow();
+    room.desktop.setTile(second, LeftEdge | TopEdge | BottomEdge);
+    CHECK(other.last("configure").size.width == 500);
+}
+
+CASE("a window pulled to an edge shows an outline and takes that place")
+{
+    Tiles room;
+    Watched watcher;
+    room.desktop.watch(watcher);
+    room.grabBar();
+    CHECK(watcher.outline.first == 0);
+    room.point(15, 400);
+    room.desktop.publish();
+    CHECK(watcher.outline == std::pair(room.window, Rect{0, 0, 500, 800}));
+    CHECK(watcher.known[room.window].states & Moving);
+    room.point(15, 100);
+    room.desktop.publish();
+    CHECK(watcher.outline == std::pair(room.window, Rect{0, 0, 500, 400}));
+    room.point(500, 3);
+    room.desktop.publish();
+    CHECK(watcher.outline == std::pair(room.window, Rect{0, 0, 1000, 800}));
+    room.point(500, 300);
+    room.desktop.publish();
+    CHECK(watcher.outline.first == 0);
+    room.point(995, 400);
+    room.release();
+    room.desktop.publish();
+    CHECK(watcher.outline.first == 0);
+    CHECK(!(watcher.known[room.window].states & Moving));
+    room.follow();
+    CHECK(room.at(room.window, 500, 48, 500, 752));
+    room.desktop.setTile(room.window, 0);
+    room.follow();
+    CHECK(room.at(room.window, 300, 274, 400, 300));
+    CHECK((watcher.rooms[1] == Rect{0, 0, 1000, 800}));
+    room.desktop.unwatch(watcher);
+}
+
+CASE("escape ends a move where it began")
+{
+    Tiles room;
+    room.grabBar();
+    room.point(600, 340);
+    CHECK(room.at(room.window, 400, 374, 400, 300));
+    room.desktop.key(room.now, 1, true);
+    room.desktop.key(room.now, 1, false);
+    room.follow();
+    CHECK(room.at(room.window, 300, 274, 400, 300));
+    room.point(700, 440);
+    CHECK(room.at(room.window, 300, 274, 400, 300));
+}
+
+CASE("moving windows stick to the screen and to each other, and stay within reach")
+{
+    Tiles room;
+    Owner other;
+    const WindowId second = room.framed(other, room.layer(0, 0, 100, 100));
+    room.FramedRoom::bar(second);
+    room.obey(other, second);
+    CHECK(room.at(second, 450, 374, 100, 100));
+    room.desktop.setPlace(second, {60, 48});
+    room.grabBar();
+    room.point(500 - 291, 240);
+    CHECK(room.at(room.window, 0, 274, 400, 300));
+    room.point(500 - 289, 240);
+    CHECK(room.at(room.window, 11, 274, 400, 300));
+    room.point(500, 5);
+    CHECK(room.at(room.window, 300, 48, 400, 300));
+    room.point(500, 790);
+    CHECK(room.at(room.window, 300, 800, 400, 300));
+    room.point(999, 400);
+    CHECK(room.at(room.window, 799, 434, 400, 300));
+    room.release();
 }

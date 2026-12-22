@@ -28,6 +28,17 @@ QString iconName(const QString &app)
 
 namespace KWin
 {
+Tile::Tile(Window *window)
+    : m_window(window)
+{
+    connect(window, &Window::frameGeometryChanged, this, &Tile::absoluteGeometryChanged);
+}
+
+QRectF Tile::absoluteGeometry() const
+{
+    return m_window->frameGeometry();
+}
+
 Window::Window(desk::Desk *desk, uint32_t number, uint32_t process, uint32_t level, uint32_t hints)
     : QObject(desk)
     , m_desk(desk)
@@ -208,9 +219,26 @@ bool Window::isTransient() const
     return m_parent != 0;
 }
 
+bool Window::isMoving() const
+{
+    return m_states & desk::Moving;
+}
+
 QObject *Window::tile() const
 {
-    return nullptr;
+    return m_tile.get();
+}
+
+void Window::setTile(QObject *tile)
+{
+    if (!tile && m_tile && m_desk && !m_deleted) {
+        m_desk->setTile(*this, 0);
+    }
+}
+
+uint32_t Window::tileEdges() const
+{
+    return m_states & (desk::Maximised | desk::FullScreen) ? 0 : m_states >> desk::tileShift & desk::allEdges;
 }
 
 uint32_t Window::states() const
@@ -294,6 +322,13 @@ void Window::setStates(uint32_t states)
     }
     if (changed & desk::FullScreen) {
         Q_EMIT fullScreenChanged();
+    }
+    if (changed & desk::Moving) {
+        Q_EMIT moveChanged();
+    }
+    if (bool(tileEdges()) != bool(m_tile)) {
+        const std::unique_ptr<Tile> before = std::exchange(m_tile, tileEdges() ? std::make_unique<Tile>(this) : nullptr);
+        Q_EMIT tileChanged();
     }
     if (changed & desk::Resizable) {
         Q_EMIT resizableChanged();

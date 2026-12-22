@@ -239,6 +239,7 @@ void Desk::opened(uint32_t number, uint32_t process, uint32_t level, uint32_t hi
         entry.window->update(level, hints);
     } else {
         entry.window = std::make_unique<KWin::Window>(this, number, process, level, hints);
+        connect(entry.window.get(), &KWin::Window::activeChanged, this, &Desk::activeChanged);
     }
 }
 
@@ -320,6 +321,33 @@ void Desk::stack(std::span<const std::byte> windows)
 
 void Desk::desktop_shown(uint32_t)
 {
+}
+
+void Desk::room(uint32_t output, float x, float y, float width, float height)
+{
+    m_rooms[output] = QRectF(x, y, width, height);
+    Q_EMIT screensChanged();
+}
+
+void Desk::outline(uint32_t number, float x, float y, float width, float height)
+{
+    Q_EMIT outlineChanged(window(number), QRectF(x, y, width, height));
+}
+
+QRectF Desk::roomOf(uint32_t output) const
+{
+    const auto at = m_rooms.find(output);
+    if (at != m_rooms.end()) {
+        return at->second;
+    }
+    const auto screen = m_screens.find(output);
+    return screen == m_screens.end() ? QRectF() : screen->second.area;
+}
+
+void Desk::setTile(const KWin::Window &window, uint32_t edges)
+{
+    kdp::desk::set_tile(channel(), m_desk, window.number(), edges);
+    flushLater();
 }
 
 void Desk::capabilities(uint32_t)

@@ -7,6 +7,8 @@
 #include <QRectF>
 #include <QUuid>
 
+#include <memory>
+
 namespace desk
 {
 class Desk;
@@ -19,7 +21,10 @@ enum State : uint32_t {
     Resizable = 32,
     Framed = 64,
     Unseen = 128,
+    Moving = 4096,
 };
+inline constexpr uint32_t tileShift = 8;
+inline constexpr uint32_t allEdges = 15;
 
 enum Hint : uint32_t {
     NotInTaskBar = 1,
@@ -30,6 +35,24 @@ enum Hint : uint32_t {
 
 namespace KWin
 {
+class Window;
+
+class Tile final : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QRectF absoluteGeometry READ absoluteGeometry NOTIFY absoluteGeometryChanged)
+
+public:
+    explicit Tile(Window *window);
+    QRectF absoluteGeometry() const;
+
+Q_SIGNALS:
+    void absoluteGeometryChanged();
+
+private:
+    Window *m_window;
+};
+
 class Window : public QObject
 {
     Q_OBJECT
@@ -62,7 +85,8 @@ class Window : public QObject
     Q_PROPERTY(qreal height READ height NOTIFY frameGeometryChanged)
     Q_PROPERTY(KWin::Window *transientFor READ transientFor NOTIFY transientChanged)
     Q_PROPERTY(bool transient READ isTransient NOTIFY transientChanged)
-    Q_PROPERTY(QObject *tile READ tile NOTIFY tileChanged)
+    Q_PROPERTY(bool move READ isMoving NOTIFY moveChanged)
+    Q_PROPERTY(QObject *tile READ tile WRITE setTile NOTIFY tileChanged)
 
 public:
     Window(desk::Desk *desk, uint32_t number, uint32_t process, uint32_t level, uint32_t hints);
@@ -100,7 +124,10 @@ public:
     qreal height() const;
     KWin::Window *transientFor() const;
     bool isTransient() const;
+    bool isMoving() const;
     QObject *tile() const;
+    void setTile(QObject *tile);
+    uint32_t tileEdges() const;
     uint32_t states() const;
     bool seen() const;
 
@@ -130,6 +157,7 @@ Q_SIGNALS:
     void frameGeometryChanged(const QRectF &oldGeometry);
     void transientChanged();
     void tileChanged();
+    void moveChanged();
     void statesChanged();
 
 private:
@@ -147,6 +175,7 @@ private:
     QString m_caption;
     QIcon m_icon;
     QRectF m_place;
+    std::unique_ptr<Tile> m_tile;
     bool m_deleted = false;
 };
 }

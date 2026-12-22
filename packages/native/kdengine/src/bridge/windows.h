@@ -69,6 +69,8 @@ private:
     void closed(uint32_t window) override;
     void stack(std::span<const std::byte> windows) override;
     void desktop_shown(uint32_t on) override;
+    void room(uint32_t output, float x, float y, float width, float height) override;
+    void outline(uint32_t window, float x, float y, float width, float height) override;
 
     kdp::Display &m_engine;
     Programs &m_programs;

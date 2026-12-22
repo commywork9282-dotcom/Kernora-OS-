@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "decorations.h"
 #include "desk.h"
+#include "places.h"
+#include "workspace.h"
 
 #include <QGuiApplication>
 
@@ -49,6 +51,8 @@ int main(int count, char **words)
     if (!desk.start()) {
         return cannotStart;
     }
+    desk::Places places;
+    KWin::registerModule(desk);
     desk::Decorations decorations(desk);
     if (!decorations.start()) {
         std::fputs("kdp-desk: windows stay without title bars\n", stderr);

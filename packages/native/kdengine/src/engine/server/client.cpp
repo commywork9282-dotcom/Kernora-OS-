@@ -772,6 +772,16 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     {
         client.m_desktop.beginMove(client, window, serial);
     }
+    void set_tile(uint32_t window, uint32_t edges) override
+    {
+        const uint32_t across = edges & (LeftEdge | RightEdge);
+        const uint32_t along = edges & (TopEdge | BottomEdge);
+        if (edges && (edges >= allEdges || !across || !along)) {
+            client.fail(id, BadValue, "bad tile");
+            return;
+        }
+        client.m_desktop.setTile(window, edges);
+    }
 
     void windowChanged(WindowId window, const WindowInfo *before, const WindowInfo &now) override
     {
@@ -809,6 +819,16 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     void desktopShown(bool on) override
     {
         kdp::desk_event::desktop_shown(client.m_channel, id, on ? 1 : 0);
+        client.send();
+    }
+    void roomChanged(uint32_t screen, const Rect &room) override
+    {
+        kdp::desk_event::room(client.m_channel, id, screen, room.x, room.y, room.width, room.height);
+        client.send();
+    }
+    void outlineChanged(WindowId window, const Rect &place) override
+    {
+        kdp::desk_event::outline(client.m_channel, id, window, place.x, place.y, place.width, place.height);
         client.send();
     }
 };

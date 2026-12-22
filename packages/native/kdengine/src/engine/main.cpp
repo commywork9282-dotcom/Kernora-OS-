@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "drm/drm.h"
 #include "engine.h"
+#include "settings.h"
 #include "headless.h"
 #include "loop.h"
 
@@ -121,6 +122,20 @@ pid_t launch(char **program, const std::string &display, int socket)
     std::fprintf(stderr, "kdengine: cannot start %s: %s\n", program[0], std::strerror(errno));
     _exit(127);
 }
+
+kdengine::Snapping readSnapping(const kdengine::Settings &settings)
+{
+    const kdengine::Snapping usual;
+    const auto number = [&](const char *key, float otherwise, float most) {
+        const double value = settings.number("Windows", key, otherwise);
+        return value >= 0 && value <= most ? static_cast<float>(value) : otherwise;
+    };
+    return {settings.flag("Windows", "ElectricBorderTiling", usual.tiles),
+            settings.flag("Windows", "ElectricBorderMaximize", usual.maximises),
+            number("ElectricBorderCornerRatio", usual.corner, 1),
+            number("BorderSnapZone", usual.screenZone, 1000),
+            number("WindowSnapZone", usual.windowZone, 1000)};
+}
 }
 
 int main(int count, char **words)
@@ -162,6 +177,7 @@ int main(int count, char **words)
         options.cursorSize = size;
     }
     options.layout = {from("XKB_DEFAULT_RULES"), from("XKB_DEFAULT_MODEL"), from("XKB_DEFAULT_LAYOUT"), from("XKB_DEFAULT_VARIANT"), from("XKB_DEFAULT_OPTIONS")};
+    options.snapping = readSnapping(kdengine::Settings::read(kdengine::Settings::places("kwinrc")));
     int code = 0;
     {
         kdengine::Engine engine(loop, *backend, options);

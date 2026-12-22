@@ -27,7 +27,14 @@ enum WindowState : uint32_t {
     Resizable = 32,
     Framed = 64,
     Unseen = 128,
+    TiledLeft = 256,
+    TiledTop = 512,
+    TiledRight = 1024,
+    TiledBottom = 2048,
+    Moving = 4096,
 };
+inline constexpr uint32_t anyTile = TiledLeft | TiledTop | TiledRight | TiledBottom;
+inline constexpr uint32_t tileShift = 8;
 
 enum class WindowKind : uint32_t {
     Normal = 1,
@@ -68,6 +75,15 @@ struct Borders {
     float right = 0;
     float bottom = 0;
     bool operator==(const Borders &) const = default;
+};
+
+struct Snapping {
+    bool tiles = true;
+    bool maximises = true;
+    float corner = 0.25f;
+    float screenZone = 10;
+    float windowZone = 10;
+    bool operator==(const Snapping &) const = default;
 };
 
 struct FrameOffer {
@@ -136,6 +152,8 @@ public:
     virtual void windowClosed(WindowId window) = 0;
     virtual void stackChanged(const std::vector<WindowId> &stack) = 0;
     virtual void desktopShown(bool on) = 0;
+    virtual void roomChanged(uint32_t screen, const Rect &room) = 0;
+    virtual void outlineChanged(WindowId window, const Rect &place) = 0;
 };
 
 class Desktop
@@ -177,6 +195,8 @@ public:
     bool acknowledge(WindowId window, uint32_t serial);
     void committed(WindowOwner &owner);
     void setState(WindowId window, uint32_t state, bool on);
+    void setTile(WindowId window, uint32_t edges);
+    void setSnapping(const Snapping &snapping);
     bool beginMove(WindowId window, uint32_t serial);
     bool beginResize(WindowId window, uint32_t serial, uint32_t edges);
     void activate(WindowId window);
@@ -225,6 +245,8 @@ private:
         Point from;
         Rect start;
         std::optional<int32_t> finger;
+        uint32_t snap = 0;
+        std::optional<Nanoseconds> snapping;
     };
 
     Window *find(WindowId id) const;
@@ -264,6 +286,19 @@ private:
     void move(Window &window, Point to);
     void configure(Window &window, Size size);
     void settle(Window &window);
+    void change(Window &window, uint32_t states, const Screen *screen = nullptr);
+    std::optional<Rect> largePlace(const Window &window, const Screen *screen = nullptr) const;
+    Rect tilePlace(const Screen &screen, uint32_t edges) const;
+    void arrangeTiles(uint32_t screen);
+    void moveSplit(const Window &window, Point to);
+    Point snapped(const Window &window, Point corner) const;
+    Size snapped(const Window &window, const Rect &start, uint32_t edges, Size size) const;
+    std::vector<Rect> neighbours(const Window &window) const;
+    Point reachable(const Window &window, Point corner) const;
+    void chooseSnap(Point pointer);
+    void snapOverdue();
+    void showOutline(WindowId window, const Rect &place);
+    void cancelGrab();
     void raise(Window &window);
     void focus(WindowId id);
     void focusNext();
@@ -288,6 +323,9 @@ private:
     std::vector<WindowId> m_order;
     std::vector<WindowId> m_used;
     std::map<uint32_t, Rect> m_rooms;
+    std::map<uint32_t, Rect> m_publishedRooms;
+    std::map<uint32_t, Point> m_splits;
+    Snapping m_snapping;
     bool m_desktopShown = false;
     std::vector<DeskWatcher *> m_watchers;
     std::map<WindowId, WindowInfo> m_published;
@@ -323,5 +361,7 @@ private:
     std::set<uint32_t> m_keys;
     Modifiers m_modifiers;
     std::optional<Grab> m_grab;
+    std::pair<WindowId, Rect> m_outline;
+    std::pair<WindowId, Rect> m_publishedOutline;
 };
 }

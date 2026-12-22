@@ -29,6 +29,7 @@ public:
         std::function<Nanoseconds()> clock;
         std::string cursorTheme = "default";
         uint32_t cursorSize = 24;
+        Snapping snapping{};
     };
 
     Engine(Loop &loop, Backend &backend, Options options);

@@ -54,6 +54,8 @@ public:
     void activate(const KWin::Window &window);
     void close(const KWin::Window &window);
     void setState(const KWin::Window &window, uint32_t state, bool on);
+    void setTile(const KWin::Window &window, uint32_t edges);
+    QRectF roomOf(uint32_t output) const;
 
     void addTarget(uint32_t layer, PointerTarget &target);
     void dropTarget(uint32_t layer);
@@ -63,7 +65,9 @@ Q_SIGNALS:
     void windowAdded(KWin::Window *window);
     void windowRemoved(KWin::Window *window);
     void stackChanged();
+    void activeChanged();
     void screensChanged();
+    void outlineChanged(KWin::Window *window, const QRectF &place);
     void lost();
 
 private:
@@ -88,6 +92,8 @@ private:
     void closed(uint32_t window) override;
     void stack(std::span<const std::byte> windows) override;
     void desktop_shown(uint32_t on) override;
+    void room(uint32_t output, float x, float y, float width, float height) override;
+    void outline(uint32_t window, float x, float y, float width, float height) override;
 
     void capabilities(uint32_t mask) override;
     void keymap(uint32_t format, kdp::UniqueFd memory, uint32_t size) override;
@@ -124,6 +130,7 @@ private:
     std::map<uint32_t, Entry> m_windows;
     QList<uint32_t> m_stack;
     std::map<uint32_t, Screen> m_screens;
+    std::map<uint32_t, QRectF> m_rooms;
     QHash<uint32_t, PointerTarget *> m_targets;
     uint32_t m_under = 0;
     Qt::MouseButtons m_buttons;
