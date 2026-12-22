@@ -25,6 +25,7 @@ class Output
 public:
     Output(wl_display *display, const Screen &screen);
     ~Output();
+    wl_global *retire();
     void set(const Screen &screen);
     const Screen &screen() const;
     wl_resource *seenBy(wl_client *client) const;
@@ -58,10 +59,12 @@ public:
     void sendEnter(wl_resource *surface) const;
 
 private:
+    struct Retired;
     void sendLeave(const Output &output) const;
 
     wl_display *m_display;
     wl_global *m_logical;
     std::vector<std::unique_ptr<Output>> m_outputs;
+    std::vector<std::unique_ptr<Retired>> m_retired;
 };
 }

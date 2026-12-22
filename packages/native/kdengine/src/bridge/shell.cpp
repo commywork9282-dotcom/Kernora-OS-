@@ -179,7 +179,8 @@ class Toplevel : public Linked<Toplevel>
 {
 public:
     Toplevel(wl_resource *resource, ShellSurface &owner)
-        : m_resource(resource)
+        : Linked(this)
+        , m_resource(resource)
         , m_owner(owner.link())
     {
         owner.setToplevel(this);
@@ -187,8 +188,8 @@ public:
     ~Toplevel()
     {
         if (m_owner) {
-            m_owner->setToplevel(nullptr);
             m_owner->shut();
+            m_owner->setToplevel(nullptr);
         }
     }
 
@@ -604,7 +605,8 @@ void Shell::announce(wl_display *display)
 }
 
 Shell::Shell(wl_resource *resource)
-    : m_resource(resource)
+    : Linked(this)
+    , m_resource(resource)
 {
 }
 
@@ -646,7 +648,8 @@ wl_resource *Shell::resource() const
 }
 
 ShellSurface::ShellSurface(wl_resource *resource, Shell &shell, Surface &surface)
-    : m_resource(resource)
+    : Linked(this)
+    , m_resource(resource)
     , m_client(surface.client())
     , m_shell(shell.link())
     , m_surface(surface.link())
@@ -772,6 +775,9 @@ void ShellSurface::open()
 void ShellSurface::shut()
 {
     if (m_window) {
+        if (m_shown && m_toplevel) {
+            kdp::window::set_state(m_client.channel(), m_window, Minimised, 1);
+        }
         m_client.display().destroy(std::exchange(m_window, 0));
     }
     m_sent.clear();
@@ -782,6 +788,7 @@ void ShellSurface::shut()
     m_answered = false;
     m_shown = false;
     m_geometry.reset();
+    m_size = {};
 }
 
 void ShellSurface::applied()

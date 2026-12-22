@@ -20,7 +20,7 @@ One process, one event loop (`epoll`), no Qt. C++20.
   with the filter of Android 17 (see `src/blur/kawase.h` in
   kwin-effect-kernora-launch).
 * **Backend** gives outputs and page flips. `headless` renders into memory and
-  writes PNG files for tests; its clock is set by the test.
+  writes PAM files for tests; its clock is set by the test.
 
 Properties (`set_property`, `animate_*`):
 

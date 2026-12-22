@@ -45,7 +45,7 @@ an order below or above 0 as `place_below` and `place_above` say.
 * `wl_shm`: the pool is given to the engine without a copy when its descriptor is a
   memfd that has the seal `F_SEAL_SHRINK` or takes it. `wl_buffer.release` follows
   `released`. Any other pool is copied, only the damaged rows, into sealed memory of the
-  bridge, at most three buffers for a surface; then `wl_buffer.release` follows at once.
+  bridge, usually three buffers for a surface and never more than eight (then the oldest is dropped); then `wl_buffer.release` follows at once.
   The size of a pool is checked before every read; a client that cuts its file must not
   end the bridge.
 * `zwp_linux_dmabuf_v1` version 4 with the feedback from the `dmabuf` event.

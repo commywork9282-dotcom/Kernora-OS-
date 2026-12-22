@@ -17,7 +17,8 @@ class Viewport final : public Linked<Viewport>
 {
 public:
     Viewport(wl_resource *resource, Surface &surface)
-        : m_resource(resource)
+        : Linked(this)
+        , m_resource(resource)
         , m_surface(surface.link())
     {
     }
@@ -75,7 +76,8 @@ class Fraction final : public Linked<Fraction>
 {
 public:
     Fraction(wl_resource *resource, Surface &surface)
-        : m_resource(resource)
+        : Linked(this)
+        , m_resource(resource)
     {
         prefer(surface.preferred());
     }
@@ -408,7 +410,8 @@ void Surface::announce(wl_display *display)
 }
 
 Surface::Surface(wl_resource *resource)
-    : m_resource(resource)
+    : Linked(this)
+    , m_resource(resource)
     , m_client(Client::of(resource))
     , m_node(m_client.makeLayer())
     , m_picture(m_client.makeLayer())

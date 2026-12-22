@@ -45,8 +45,8 @@ public:
     }
 
 protected:
-    Linked()
-        : m_self(std::make_shared<Target *>(static_cast<Target *>(this)))
+    explicit Linked(Target *self)
+        : m_self(std::make_shared<Target *>(self))
     {
     }
     ~Linked()

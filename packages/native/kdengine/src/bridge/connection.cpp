@@ -24,7 +24,8 @@ uint32_t milliseconds(uint64_t nanoseconds)
 }
 
 FrameAnswer::FrameAnswer(wl_resource *resource, Kind kind)
-    : m_resource(resource)
+    : Linked(this)
+    , m_resource(resource)
     , m_kind(kind)
 {
 }

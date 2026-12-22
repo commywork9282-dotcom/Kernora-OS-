@@ -51,7 +51,8 @@ class Parameters final : public Linked<Parameters>
 {
 public:
     Parameters(wl_resource *resource, const Dmabuf &dmabuf)
-        : m_resource(resource)
+        : Linked(this)
+        , m_resource(resource)
         , m_client(Client::of(resource))
         , m_dmabuf(dmabuf)
     {
@@ -104,8 +105,13 @@ public:
             }
             return;
         }
-        Client &client = m_client;
-        Image::graphics(m_client, buffer, width, height, [&client] { client.fail("a dma-buf cannot be used"); })->give(id, 1);
+        Image::graphics(m_client, buffer, width, height, [params = link(), &client = m_client] {
+            if (params) {
+                params->refuse(ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_INVALID_WL_BUFFER, "a dma-buf cannot be used");
+            } else {
+                client.fail("a dma-buf cannot be used");
+            }
+        })->give(id, 1);
     }
 
 private:

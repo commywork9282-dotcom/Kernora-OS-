@@ -13,8 +13,8 @@ namespace bridge
 {
 namespace
 {
-constexpr uint32_t wheel = 0;
-constexpr uint32_t finger = 1;
+constexpr uint32_t wheel = 1;
+constexpr uint32_t finger = 2;
 constexpr int32_t fullStep = 120;
 constexpr int32_t farthestHot = 1024;
 

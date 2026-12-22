@@ -1,0 +1,565 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "bridge.h"
+#include "engine.h"
+#include "headless.h"
+#include "loop.h"
+#include "text.h"
+
+#include <fractional-scale-v1-client.h>
+#include <linux-dmabuf-v1-client.h>
+#include <primary-selection-unstable-v1-client.h>
+#include <viewporter-client.h>
+#include <xdg-decoration-unstable-v1-client.h>
+#include <xdg-shell-client.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cerrno>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <optional>
+#include <poll.h>
+#include <random>
+#include <signal.h>
+#include <source_location>
+#include <string>
+#include <string_view>
+#include <sys/eventfd.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+#include <sys/wait.h>
+#include <thread>
+#include <unistd.h>
+#include <vector>
+#include <fcntl.h>
+#include <linux/input-event-codes.h>
+
+namespace
+{
+using namespace std::chrono_literals;
+using kdengine::Nanoseconds;
+using Pixel = std::array<uint8_t, 4>;
+constexpr Pixel black{0, 0, 0, 255};
+constexpr Pixel red{255, 0, 0, 255};
+constexpr Pixel green{0, 255, 0, 255};
+constexpr Pixel blue{0, 0, 255, 255};
+constexpr uint32_t redWord = 0xffff0000;
+constexpr uint32_t greenWord = 0xff00ff00;
+constexpr uint32_t blueWord = 0xff0000ff;
+constexpr Nanoseconds interval = 16666667;
+constexpr int width = 144;
+constexpr int height = 120;
+
+void check(bool ok, std::string_view what, const std::source_location &location)
+{
+    if (!ok) {
+        std::fprintf(stderr, "%s:%u: %.*s\n", location.file_name(), location.line(), static_cast<int>(what.size()), what.data());
+        std::exit(1);
+    }
+}
+
+#define CHECK(...) check(static_cast<bool>((__VA_ARGS__)), #__VA_ARGS__, std::source_location::current())
+
+struct Directory {
+    Directory()
+    {
+        std::string pattern = "/tmp/kdp-bridge-XXXXXX";
+        char *made = mkdtemp(pattern.data());
+        CHECK(made);
+        path = made;
+    }
+    ~Directory()
+    {
+        std::filesystem::remove_all(path);
+    }
+    std::string path;
+};
+
+struct DmaFeedback final : kdengine::DmaBufImporter {
+    dev_t device() const override { return makedev(226, 128); }
+    std::span<const kdengine::DmaFormat> formats() const override { return supported; }
+    std::unique_ptr<kdengine::DmaTexture> import(const kdengine::DmaBuffer &) const override
+    {
+        CHECK(false);
+        return nullptr;
+    }
+    static constexpr uint32_t xrgb = 0x34325258;
+    const std::array<kdengine::DmaFormat, 1> supported{{{xrgb, 0, 0}}};
+};
+
+struct World {
+    explicit World(bool dmaFeedback = false)
+        : engine(loop, screen, {directory.path, {"evdev", "pc105", "us", "", ""}, 1.0f, {0, 0, 0, 1}, [this] { return now; }})
+    {
+        CHECK(setenv("XDG_RUNTIME_DIR", directory.path.c_str(), 1) == 0);
+        CHECK(setenv("WAYLAND_DISPLAY", "wayland-test", 1) == 0);
+        if (dmaFeedback) {
+            engine.server().offerDmabufs(dma);
+        }
+        CHECK(engine.start());
+        CHECK(quit);
+        int pair[2];
+        CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, pair) == 0);
+        CHECK(engine.server().adopt(kdp::UniqueFd(pair[0]), 2));
+        worker = std::thread([this, socket = kdp::UniqueFd(pair[1])]() mutable {
+            auto display = kdp::Display::use(std::move(socket), "bridge-test");
+            CHECK(display);
+            bridge::Bridge bridge(std::move(display));
+            CHECK(bridge.start("wayland-test"));
+            auto *stop = wl_event_loop_add_fd(bridge.loop(), quit.get(), WL_EVENT_READABLE,
+                [](int, uint32_t, void *data) {
+                    static_cast<bridge::Bridge *>(data)->stop(0);
+                    return 0;
+                }, &bridge);
+            CHECK(stop);
+            ready = true;
+            CHECK(bridge.run() == 0);
+            wl_event_source_remove(stop);
+        });
+        until([&] { return ready.load(); });
+        aim(4, 4);
+    }
+    ~World()
+    {
+        CHECK(eventfd_write(quit.get(), 1) == 0);
+        worker.join();
+    }
+    void turn(bool present = true)
+    {
+        loop.turn(0);
+        if (present && screen.waiting()) {
+            now += interval;
+            screen.show(now);
+            loop.turn(0);
+        }
+    }
+    void until(const std::function<bool()> &condition, bool present = true,
+               std::chrono::milliseconds timeout = 1000ms,
+               const std::source_location &location = std::source_location::current())
+    {
+        const auto end = std::chrono::steady_clock::now() + timeout;
+        while (!condition()) {
+            check(std::chrono::steady_clock::now() < end, "condition timed out", location);
+            turn(present);
+            std::this_thread::sleep_for(1ms);
+        }
+    }
+    void aim(float x, float y)
+    {
+        screen.input().pointerPlaced(now, x / width, y / height);
+    }
+    void click(float x, float y)
+    {
+        aim(x, y);
+        screen.input().pointerButton(now, BTN_LEFT, true);
+        screen.input().pointerButton(now, BTN_LEFT, false);
+    }
+    kdengine::Rect focused()
+    {
+        const auto area = engine.desktop().place(engine.desktop().focused());
+        CHECK(area);
+        return *area;
+    }
+    void clean(size_t clients = 1)
+    {
+        until([&] { return engine.server().clients() == clients; });
+        if (clients == 1) {
+            CHECK(engine.desktop().focused() == 0);
+            const auto frame = engine.desktop().scene().frame({{0, 0, width, height}, 1}, now);
+            CHECK(std::ranges::none_of(frame.items, [](const kdengine::Item &item) { return item.buffer && (item.layer >> 32) != 0; }));
+            for (kdengine::LayerId client = 2; client <= connections; ++client) {
+                for (kdengine::LayerId layer = 2; layer != 128; ++layer) {
+                    CHECK(!engine.desktop().scene().exists((client << 32) | layer));
+                }
+            }
+        }
+    }
+
+    Directory directory;
+    Nanoseconds now = 5000000000;
+    kdengine::Loop loop;
+    kdengine::Headless screen{{width, height, 60000}, kdengine::Headless::Clock::Stepped};
+    DmaFeedback dma;
+    kdengine::Engine engine;
+    kdp::UniqueFd quit{eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)};
+    std::atomic<bool> ready{false};
+    std::thread worker;
+    size_t connections = 1;
+};
+
+struct Client {
+    explicit Client(World *testWorld = nullptr)
+        : world(testWorld)
+        , display(wl_display_connect(testWorld ? "wayland-test" : nullptr))
+    {
+        CHECK(display);
+        if (world) {
+            ++world->connections;
+        }
+        auto *registry = keep(wl_display_get_registry(display));
+        static const wl_registry_listener listener{
+            [](void *data, wl_registry *reg, uint32_t name, const char *interface, uint32_t version) {
+                auto &self = *static_cast<Client *>(data);
+                self.bind(reg, name, interface, version, wl_compositor_interface, self.compositor);
+                self.bind(reg, name, interface, version, wl_subcompositor_interface, self.subcompositor);
+                self.bind(reg, name, interface, version, wl_shm_interface, self.shm);
+                self.bind(reg, name, interface, version, wl_seat_interface, self.seat);
+                self.bind(reg, name, interface, version, wl_data_device_manager_interface, self.dataManager);
+                self.bind(reg, name, interface, version, xdg_wm_base_interface, self.shell);
+                self.bind(reg, name, interface, version, wp_viewporter_interface, self.viewporter);
+                self.bind(reg, name, interface, version, wp_fractional_scale_manager_v1_interface, self.fractional);
+                self.bind(reg, name, interface, version, zwp_primary_selection_device_manager_v1_interface, self.primary);
+                self.bind(reg, name, interface, version, zxdg_decoration_manager_v1_interface, self.decorations);
+                self.bind(reg, name, interface, version, zwp_linux_dmabuf_v1_interface, self.dmabuf);
+            },
+            [](void *, wl_registry *, uint32_t) {},
+        };
+        wl_registry_add_listener(registry, &listener, this);
+        sync();
+        CHECK(compositor && subcompositor && shm && shell && viewporter && fractional && seat && dataManager && primary && decorations);
+        static const xdg_wm_base_listener shellListener{
+            [](void *, xdg_wm_base *base, uint32_t serial) { xdg_wm_base_pong(base, serial); },
+        };
+        xdg_wm_base_add_listener(shell, &shellListener, nullptr);
+    }
+    ~Client()
+    {
+        for (auto *proxy : proxies) {
+            wl_proxy_destroy(proxy);
+        }
+        wl_display_disconnect(display);
+    }
+    template<class T>
+    T *keep(T *object)
+    {
+        CHECK(object);
+        proxies.push_back(reinterpret_cast<wl_proxy *>(object));
+        return object;
+    }
+    template<class T>
+    void forget(T *object)
+    {
+        CHECK(std::erase(proxies, reinterpret_cast<wl_proxy *>(object)) == 1);
+    }
+    template<class T>
+    void bind(wl_registry *registry, uint32_t name, std::string_view type, uint32_t version, const wl_interface &interface, T *&object)
+    {
+        if (type == interface.name) {
+            object = keep(static_cast<T *>(wl_registry_bind(registry, name, &interface, std::min(version, static_cast<uint32_t>(interface.version)))));
+        }
+    }
+    wl_surface *surface()
+    {
+        return keep(wl_compositor_create_surface(compositor));
+    }
+    int dispatch()
+    {
+        if (wl_display_dispatch_pending(display) < 0) {
+            return -1;
+        }
+        if (wl_display_flush(display) < 0 && errno != EAGAIN) {
+            return -1;
+        }
+        pollfd fd{wl_display_get_fd(display), POLLIN, 0};
+        const int available = poll(&fd, 1, world ? 0 : 10);
+        CHECK(available >= 0);
+        return available > 0 ? wl_display_dispatch(display) : 0;
+    }
+    void wait(const std::function<bool()> &condition, bool present = true,
+              const std::source_location &location = std::source_location::current())
+    {
+        const auto dispatchUntil = [&] {
+            const int result = dispatch();
+            check(result >= 0, "Wayland disconnected", location);
+            return condition();
+        };
+        if (world) {
+            world->until(dispatchUntil, present, 1500ms, location);
+            return;
+        }
+        const auto end = std::chrono::steady_clock::now() + 1500ms;
+        while (!dispatchUntil()) {
+            check(std::chrono::steady_clock::now() < end, "Wayland event timed out", location);
+        }
+    }
+    void sync(bool present = true)
+    {
+        bool done = false;
+        auto *callback = wl_display_sync(display);
+        const wl_callback_listener listener{
+            [](void *data, wl_callback *, uint32_t) { *static_cast<bool *>(data) = true; },
+        };
+        wl_callback_add_listener(callback, &listener, &done);
+        wait([&] { return done; }, present);
+        wl_callback_destroy(callback);
+    }
+
+    World *world;
+    wl_display *display;
+    std::vector<wl_proxy *> proxies;
+    wl_compositor *compositor = nullptr;
+    wl_subcompositor *subcompositor = nullptr;
+    wl_shm *shm = nullptr;
+    wl_seat *seat = nullptr;
+    wl_data_device_manager *dataManager = nullptr;
+    xdg_wm_base *shell = nullptr;
+    wp_viewporter *viewporter = nullptr;
+    wp_fractional_scale_manager_v1 *fractional = nullptr;
+    zwp_primary_selection_device_manager_v1 *primary = nullptr;
+    zxdg_decoration_manager_v1 *decorations = nullptr;
+    zwp_linux_dmabuf_v1 *dmabuf = nullptr;
+};
+
+struct Window {
+    explicit Window(Client &client, bool top = true)
+        : surface(client.surface())
+        , shell(client.keep(xdg_wm_base_get_xdg_surface(client.shell, surface)))
+        , toplevel(top ? client.keep(xdg_surface_get_toplevel(shell)) : nullptr)
+    {
+        static const xdg_surface_listener shellListener{
+            [](void *data, xdg_surface *shellSurface, uint32_t configureSerial) {
+                auto &self = *static_cast<Window *>(data);
+                self.serial = configureSerial;
+                ++self.configures;
+                if (self.acknowledge) {
+                    xdg_surface_ack_configure(shellSurface, configureSerial);
+                }
+            },
+        };
+        xdg_surface_add_listener(shell, &shellListener, this);
+        if (toplevel) {
+            static const xdg_toplevel_listener listener{
+                [](void *data, xdg_toplevel *, int32_t requestedWidth, int32_t requestedHeight, wl_array *flags) {
+                    auto &self = *static_cast<Window *>(data);
+                    self.w = requestedWidth;
+                    self.h = requestedHeight;
+                    const auto *words = static_cast<const uint32_t *>(flags->data);
+                    self.states.clear();
+                    if (flags->size) {
+                        self.states.assign(words, words + flags->size / sizeof(uint32_t));
+                    }
+                },
+                [](void *, xdg_toplevel *) {},
+                [](void *, xdg_toplevel *, int32_t, int32_t) {},
+                [](void *, xdg_toplevel *, wl_array *) {},
+            };
+            xdg_toplevel_add_listener(toplevel, &listener, this);
+        }
+    }
+    bool state(uint32_t value) const
+    {
+        return std::ranges::find(states, value) != states.end();
+    }
+    void configure(Client &client)
+    {
+        const int previous = configures;
+        wl_surface_commit(surface);
+        client.wait([&] { return configures > previous; });
+        CHECK(serial != 0);
+    }
+
+    wl_surface *surface;
+    xdg_surface *shell;
+    xdg_toplevel *toplevel;
+    bool acknowledge = true;
+    uint32_t serial = 0;
+    int configures = 0;
+    int32_t w = 0;
+    int32_t h = 0;
+    std::vector<uint32_t> states;
+};
+
+struct Buffer {
+    Buffer(Client &client, int columns, int rows, uint32_t color, bool sealed = true, int extra = 0)
+        : w(columns)
+        , h(rows)
+        , bytes(columns * rows * 4)
+    {
+        if (sealed) {
+            file = kdp::UniqueFd(memfd_create("wayland-test", MFD_CLOEXEC | MFD_ALLOW_SEALING));
+        } else {
+            char path[] = "/tmp/kdp-bridge-shm-XXXXXX";
+            file = kdp::UniqueFd(mkstemp(path));
+            CHECK(unlink(path) == 0);
+        }
+        CHECK(file);
+        CHECK(ftruncate(file.get(), bytes + extra) == 0);
+        if (sealed) {
+            CHECK(fcntl(file.get(), F_ADD_SEALS, F_SEAL_SHRINK) == 0);
+        }
+        for (int y = 0; y < h; ++y) {
+            row(y, color);
+        }
+        auto *pool = wl_shm_create_pool(client.shm, file.get(), bytes + extra);
+        proxy = client.keep(wl_shm_pool_create_buffer(pool, 0, w, h, w * 4, WL_SHM_FORMAT_XRGB8888));
+        wl_shm_pool_destroy(pool);
+        static const wl_buffer_listener listener{
+            [](void *data, wl_buffer *) { ++*static_cast<int *>(data); },
+        };
+        wl_buffer_add_listener(proxy, &listener, &releases);
+    }
+    void row(int y, uint32_t color)
+    {
+        const std::vector<uint32_t> pixels(static_cast<size_t>(w), color);
+        CHECK(pwrite(file.get(), pixels.data(), w * 4, y * w * 4) == w * 4);
+    }
+    void attach(wl_surface *surface)
+    {
+        wl_surface_attach(surface, proxy, 0, 0);
+        wl_surface_damage_buffer(surface, 0, 0, w, h);
+    }
+    void commit(wl_surface *surface)
+    {
+        attach(surface);
+        wl_surface_commit(surface);
+    }
+
+    int w;
+    int h;
+    int bytes;
+    kdp::UniqueFd file;
+    wl_buffer *proxy;
+    int releases = 0;
+};
+
+struct Frame {
+    Frame(Client &client, wl_surface *surface)
+        : callback(client.keep(wl_surface_frame(surface)))
+    {
+        static const wl_callback_listener listener{
+            [](void *data, wl_callback *, uint32_t stamp) {
+                auto &self = *static_cast<Frame *>(data);
+                ++self.count;
+                self.time = stamp;
+            },
+        };
+        wl_callback_add_listener(callback, &listener, this);
+    }
+    void wait(Client &client)
+    {
+        client.wait([&] { return count == 1; });
+        client.forget(callback);
+        wl_callback_destroy(callback);
+    }
+    wl_callback *callback;
+    int count = 0;
+    uint32_t time = 0;
+};
+
+void pictureClient(const char *ready)
+{
+    CHECK(!getenv("KDP_SOCKET"));
+    CHECK(bridge::cleaned("window\xff") == "window\xef\xbf\xbd");
+    CHECK(bridge::cleaned("test\xc0") == "test\xef\xbf\xbd");
+    Client client;
+    Window window(client);
+    uint32_t scale = 0;
+    auto *fraction = client.keep(wp_fractional_scale_manager_v1_get_fractional_scale(client.fractional, window.surface));
+    const wp_fractional_scale_v1_listener listener{
+        [](void *data, wp_fractional_scale_v1 *, uint32_t preferred) { *static_cast<uint32_t *>(data) = preferred; },
+    };
+    wp_fractional_scale_v1_add_listener(fraction, &listener, &scale);
+    xdg_toplevel_set_title(window.toplevel, "window\xff");
+    xdg_toplevel_set_app_id(window.toplevel, "test\xc0");
+    client.sync();
+    CHECK(window.configures == 0);
+    window.configure(client);
+    CHECK(scale == 180);
+    Buffer buffer(client, 60, 48, blueWord);
+    const std::vector<uint32_t> middle(40, redWord);
+    for (int y = 8; y < 40; ++y) {
+        CHECK(pwrite(buffer.file.get(), middle.data(), 160, (y * 60 + 10) * 4) == 160);
+    }
+    xdg_surface_set_window_geometry(window.shell, 10, 8, 40, 32);
+    Frame frame(client, window.surface);
+    buffer.commit(window.surface);
+    frame.wait(client);
+    CHECK(bool(std::ofstream(ready)));
+    for (;;) {
+        pause();
+    }
+}
+
+void executable(const char *self, const char *engine, const char *bridge)
+{
+    Directory directory;
+    const std::string picture = directory.path + "/picture.pam";
+    const std::string ready = directory.path + "/presented";
+    const pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (!pid) {
+        CHECK(setenv("XDG_RUNTIME_DIR", directory.path.c_str(), 1) == 0);
+        execl(engine, engine, "--headless", "144x120", "--scale", "1.5", "--picture", picture.c_str(), "--",
+              bridge, "--", self, "picture-client", ready.c_str(), static_cast<const char *>(nullptr));
+        _exit(127);
+    }
+    int status = 0;
+    const auto end = std::chrono::steady_clock::now() + 3s;
+    while (!std::filesystem::exists(ready)) {
+        CHECK(waitpid(pid, &status, WNOHANG) == 0);
+        CHECK(std::chrono::steady_clock::now() < end);
+        std::this_thread::sleep_for(2ms);
+    }
+    CHECK(kill(pid, SIGTERM) == 0);
+    CHECK(waitpid(pid, &status, 0) == pid);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    std::ifstream image(picture, std::ios::binary);
+    std::string header;
+    constexpr std::string_view expected = "P7\nWIDTH 144\nHEIGHT 120\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n";
+    header.resize(expected.size());
+    CHECK(image.read(header.data(), header.size()) && header == expected);
+    std::vector<Pixel> pixels(width * height);
+    CHECK(image.read(reinterpret_cast<char *>(pixels.data()), pixels.size() * sizeof(Pixel)));
+    const auto at = [&](int x, int y) { return pixels[y * width + x]; };
+    CHECK(at(43, 37) == red && at(100, 82) == red);
+    CHECK(at(39, 54) == blue && at(104, 54) == blue);
+    CHECK(at(65, 32) == blue && at(65, 87) == blue);
+    CHECK(at(26, 54) == black && at(118, 54) == black);
+}
+
+#include "surfaces.inc"
+#include "input.inc"
+#include "selection.inc"
+#include "errors.inc"
+#include "lifecycle.inc"
+}
+
+int main(int argc, char **argv)
+{
+    CHECK(argc >= 2);
+    const std::string_view mode = argv[1];
+    if (mode == "picture-client") {
+        CHECK(argc == 3);
+        pictureClient(argv[2]);
+    } else if (mode == "executable") {
+        CHECK(argc == 4);
+        executable(argv[0], argv[2], argv[3]);
+    } else if (mode == "surfaces") {
+        surfaces();
+    } else if (mode == "input") {
+        World world;
+        inputAndPopups(world);
+        world.clean();
+        clipboard(world);
+        world.clean();
+    } else if (mode == "errors") {
+        errors();
+    } else if (mode == "interruptions") {
+        interruptions(argv[0]);
+    } else if (mode == "interrupted-client") {
+        CHECK(argc == 4);
+        interruptedClient(argv[2], argv[3]);
+    } else if (mode == "random") {
+        randomRequests();
+    } else {
+        CHECK(false);
+    }
+}
