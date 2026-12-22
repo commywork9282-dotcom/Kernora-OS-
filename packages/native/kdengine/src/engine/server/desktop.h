@@ -157,6 +157,7 @@ private:
     void drag(Point to);
     void endGrab();
     void makeCursor();
+    void dropCursor();
     void placeCursor();
 
     std::function<void()> m_changed;

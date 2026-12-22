@@ -1,0 +1,859 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "check.h"
+#include "engine.h"
+#include "headless.h"
+#include "loop.h"
+
+#include <algorithm>
+#include <cstring>
+#include <fcntl.h>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <random>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+using namespace kdengine;
+
+namespace
+{
+constexpr uint32_t home = 1;
+constexpr uint32_t argb = 0x34325241;
+constexpr uint32_t xrgb = 0x34325258;
+constexpr Nanoseconds interval = 1000000000000 / 60000;
+
+struct Directory {
+    Directory()
+    {
+        std::string pattern = (std::filesystem::temp_directory_path() / "kdp-test-XXXXXX").string();
+        path = mkdtemp(pattern.data());
+    }
+    ~Directory()
+    {
+        std::filesystem::remove_all(path);
+    }
+    std::string path;
+};
+
+struct World {
+    explicit World(const Headless::Shape &shape = {400, 300, 60000}, std::optional<float> scale = 1.0f)
+        : screen(shape, Headless::Clock::Stepped)
+        , engine(loop, screen, {directory.path, {"evdev", "pc105", "us", "", ""}, scale, {0, 0, 0, 1}, [this] { return now; }})
+    {
+        CHECK(engine.start());
+        rest();
+    }
+    void settle()
+    {
+        for (int i = 0; i < 6; ++i) {
+            loop.turn(0);
+        }
+    }
+    void rest()
+    {
+        for (int i = 0; i < 10 && step(); ++i) { }
+    }
+    bool step()
+    {
+        settle();
+        now += interval;
+        const bool waited = screen.waiting();
+        screen.show(now);
+        settle();
+        return waited;
+    }
+
+    Nanoseconds now = 5000000000;
+    Directory directory;
+    Loop loop;
+    Headless screen;
+    Engine engine;
+};
+
+struct Heard {
+    std::string what;
+    uint32_t object = 0;
+    uint32_t a = 0;
+    uint32_t b = 0;
+    float x = 0;
+    float y = 0;
+    uint64_t time = 0;
+};
+
+struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEvents, kdp::WindowEvents, kdp::SeatEvents {
+    enum class Kind {
+        Buffer,
+        Transaction,
+        Window,
+        Seat,
+    };
+
+    Peer(World &where, kdp::UniqueFd socket)
+        : world(where)
+        , channel(std::move(socket))
+    {
+    }
+    static kdp::UniqueFd dial(const std::string &path)
+    {
+        kdp::UniqueFd socket(::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0));
+        sockaddr_un address{};
+        address.sun_family = AF_UNIX;
+        std::strncpy(address.sun_path, path.c_str(), sizeof(address.sun_path) - 1);
+        return connect(socket.get(), reinterpret_cast<const sockaddr *>(&address), sizeof(address)) == 0 ? std::move(socket) : kdp::UniqueFd();
+    }
+    explicit Peer(World &where)
+        : Peer(where, dial(where.directory.path + "/kdp-0"))
+    {
+        kdp::connection::hello(channel, home, kdp::kdp_version, "test");
+        talk();
+    }
+
+    void talk()
+    {
+        channel.flush();
+        world.settle();
+        open = channel.receive() && open;
+        while (std::optional<kdp::Reader> message = channel.next()) {
+            current = message->object();
+            const auto kind = kinds.find(current);
+            bool good = false;
+            if (current == home) {
+                good = kdp::dispatch(static_cast<kdp::ConnectionEvents &>(*this), *message);
+            } else if (kind != kinds.end()) {
+                switch (kind->second) {
+                case Kind::Buffer:
+                    good = kdp::dispatch(static_cast<kdp::BufferEvents &>(*this), *message);
+                    break;
+                case Kind::Transaction:
+                    good = kdp::dispatch(static_cast<kdp::TransactionEvents &>(*this), *message);
+                    break;
+                case Kind::Window:
+                    good = kdp::dispatch(static_cast<kdp::WindowEvents &>(*this), *message);
+                    break;
+                case Kind::Seat:
+                    good = kdp::dispatch(static_cast<kdp::SeatEvents &>(*this), *message);
+                    break;
+                }
+            }
+            CHECK(good);
+        }
+    }
+    void note(Heard one)
+    {
+        one.object = current;
+        heard.push_back(std::move(one));
+    }
+    size_t count(const std::string &what) const
+    {
+        return static_cast<size_t>(std::ranges::count(heard, what, &Heard::what));
+    }
+    Heard last(const std::string &what) const
+    {
+        for (auto one = heard.rbegin(); one != heard.rend(); ++one) {
+            if (one->what == what) {
+                return *one;
+            }
+        }
+        return {};
+    }
+
+    uint32_t transaction()
+    {
+        const uint32_t id = ++ids;
+        kinds.emplace(id, Kind::Transaction);
+        kdp::connection::create_transaction(channel, home, id);
+        return id;
+    }
+    uint32_t layer()
+    {
+        const uint32_t id = ++ids;
+        kdp::connection::create_layer(channel, home, id);
+        return id;
+    }
+    uint32_t buffer(uint32_t width, uint32_t height, uint32_t color, uint32_t format = xrgb)
+    {
+        const uint32_t id = ++ids;
+        kinds.emplace(id, Kind::Buffer);
+        kdp::connection::create_shm_buffer(channel, home, id, memory(width, height, color, F_SEAL_SHRINK), 0, width, height, width * 4, format);
+        return id;
+    }
+    static kdp::UniqueFd memory(uint32_t width, uint32_t height, uint32_t color, int seals)
+    {
+        kdp::UniqueFd file(memfd_create("test", MFD_CLOEXEC | MFD_ALLOW_SEALING));
+        const std::vector<uint32_t> pixels(size_t(width) * height, color);
+        CHECK(write(file.get(), pixels.data(), pixels.size() * 4) == static_cast<ssize_t>(pixels.size() * 4));
+        if (seals) {
+            fcntl(file.get(), F_ADD_SEALS, seals);
+        }
+        return file;
+    }
+    uint32_t window(uint32_t root, uint32_t kind = 1)
+    {
+        const uint32_t id = ++ids;
+        kinds.emplace(id, Kind::Window);
+        kdp::connection::create_window(channel, home, id, root, kind);
+        return id;
+    }
+    uint32_t seat()
+    {
+        const uint32_t id = ++ids;
+        kinds.emplace(id, Kind::Seat);
+        kdp::connection::get_seat(channel, home, id);
+        return id;
+    }
+    void colored(uint32_t change, uint32_t layer_id, float width, float height, Color color)
+    {
+        kdp::transaction::set_size(channel, change, layer_id, width, height);
+        kdp::transaction::set_color(channel, change, layer_id, color.red, color.green, color.blue, color.alpha);
+    }
+    void answer(uint32_t window_id)
+    {
+        kdp::window::ack_configure(channel, window_id, last("configure").a);
+    }
+
+    void welcome(uint32_t version, uint32_t roles, uint32_t) override
+    {
+        note({.what = "welcome", .a = version, .b = roles});
+    }
+    void done(uint32_t serial) override
+    {
+        note({.what = "done", .a = serial});
+    }
+    void error(uint32_t object, uint32_t code, std::string_view why) override
+    {
+        reason = why;
+        note({.what = "error", .a = code, .b = object});
+    }
+    void deleted(uint32_t id) override
+    {
+        note({.what = "deleted", .a = id});
+    }
+    void output(uint32_t name, float, float, float width, float height, float, uint32_t) override
+    {
+        note({.what = "output", .a = name, .x = width, .y = height});
+    }
+    void output_gone(uint32_t name) override
+    {
+        note({.what = "output gone", .a = name});
+    }
+    void released() override
+    {
+        note({.what = "released"});
+    }
+    void presented(uint32_t serial, uint64_t time, uint32_t) override
+    {
+        note({.what = "presented", .a = serial, .time = time});
+    }
+    void finished(uint32_t layer_id, uint32_t property, float value) override
+    {
+        note({.what = "finished", .a = layer_id, .b = property, .x = value});
+    }
+    void configure(uint32_t serial, float width, float height, uint32_t states, float) override
+    {
+        note({.what = "configure", .a = serial, .b = states, .x = width, .y = height});
+    }
+    void close() override
+    {
+        note({.what = "close"});
+    }
+    void capabilities(uint32_t mask) override
+    {
+        note({.what = "capabilities", .a = mask});
+    }
+    void keymap(uint32_t format, kdp::UniqueFd file, uint32_t size) override
+    {
+        note({.what = "keymap", .a = format, .b = size});
+        keys = std::move(file);
+    }
+    void repeat(uint32_t delay, uint32_t between) override
+    {
+        note({.what = "repeat", .a = delay, .b = between});
+    }
+    void pointer_enter(uint32_t serial, uint32_t layer_id, float x, float y) override
+    {
+        note({.what = "enter", .a = serial, .b = layer_id, .x = x, .y = y});
+    }
+    void pointer_leave(uint32_t serial, uint32_t layer_id) override
+    {
+        note({.what = "leave", .a = serial, .b = layer_id});
+    }
+    void pointer_motion(uint64_t time, float x, float y) override
+    {
+        note({.what = "motion", .x = x, .y = y, .time = time});
+    }
+    void pointer_button(uint32_t serial, uint64_t, uint32_t, uint32_t pressed) override
+    {
+        note({.what = pressed ? "press" : "release", .a = serial});
+    }
+    void pointer_axis(uint64_t, uint32_t, float value, int32_t, uint32_t) override
+    {
+        note({.what = "axis", .x = value});
+    }
+    void keyboard_enter(uint32_t serial, uint32_t window_id, std::span<const std::byte>) override
+    {
+        note({.what = "focus", .a = serial, .b = window_id});
+    }
+    void keyboard_leave(uint32_t serial, uint32_t window_id) override
+    {
+        note({.what = "blur", .a = serial, .b = window_id});
+    }
+    void key(uint32_t, uint64_t, uint32_t code, uint32_t pressed) override
+    {
+        note({.what = pressed ? "key down" : "key up", .a = code});
+    }
+    void modifiers(uint32_t, uint32_t depressed, uint32_t, uint32_t, uint32_t) override
+    {
+        note({.what = "modifiers", .a = depressed});
+    }
+    void touch_down(uint32_t serial, uint64_t, uint32_t layer_id, int32_t, float x, float y) override
+    {
+        note({.what = "touch", .a = serial, .b = layer_id, .x = x, .y = y});
+    }
+    void touch_motion(uint64_t, int32_t, float x, float y) override
+    {
+        note({.what = "slide", .x = x, .y = y});
+    }
+    void touch_up(uint32_t serial, uint64_t, int32_t) override
+    {
+        note({.what = "lift", .a = serial});
+    }
+    void touch_cancel() override
+    {
+        note({.what = "cancel"});
+    }
+
+    World &world;
+    kdp::Channel channel;
+    std::map<uint32_t, Kind> kinds;
+    std::vector<Heard> heard;
+    kdp::UniqueFd keys;
+    std::string reason;
+    uint32_t ids = 1;
+    uint32_t current = 0;
+    bool open = true;
+};
+
+struct Shown {
+    explicit Shown(World &world, float width = 200, float height = 100, Color color = {1, 0, 0, 1})
+        : peer(world)
+        , root(peer.layer())
+        , window(peer.window(root))
+        , change(peer.transaction())
+    {
+        peer.talk();
+        peer.answer(window);
+        peer.colored(change, root, width, height, color);
+        kdp::transaction::commit(peer.channel, change, 1);
+        peer.talk();
+        world.step();
+        peer.talk();
+    }
+    Peer peer;
+    uint32_t root;
+    uint32_t window;
+    uint32_t change;
+};
+
+bool is(World &world, int x, int y, std::array<int, 3> wanted, int allowed = 1)
+{
+    const std::array<uint8_t, 4> pixel = world.screen.pixel(x, y);
+    const bool same = std::abs(pixel[0] - wanted[0]) <= allowed && std::abs(pixel[1] - wanted[1]) <= allowed && std::abs(pixel[2] - wanted[2]) <= allowed;
+    if (!same) {
+        std::cerr << x << ',' << y << " is " << int(pixel[0]) << ' ' << int(pixel[1]) << ' ' << int(pixel[2]) << '\n';
+    }
+    return same;
+}
+}
+
+CASE("a client is greeted, told about the screen and answered")
+{
+    World world({400, 300, 60000}, 2.0f);
+    CHECK(world.engine.server().display() == "kdp-0");
+    Peer peer(world);
+    CHECK(peer.heard.size() == 2);
+    CHECK(peer.last("welcome").a == 1 && peer.last("welcome").b == 0);
+    CHECK(peer.last("output").x == 200 && peer.last("output").y == 150);
+    kdp::connection::sync(peer.channel, home, 77);
+    peer.talk();
+    CHECK(peer.last("done").a == 77);
+
+    int pair[2];
+    CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, pair) == 0);
+    world.engine.server().adopt(kdp::UniqueFd(pair[0]), 5);
+    Peer trusted(world, kdp::UniqueFd(pair[1]));
+    kdp::connection::hello(trusted.channel, home, 1, "shell");
+    trusted.talk();
+    CHECK(trusted.last("welcome").b == 5);
+}
+
+CASE("the socket is private, is not shared and goes away")
+{
+    Directory directory;
+    const std::string path = directory.path + "/kdp-0";
+    Loop loop;
+    Desktop desktop([] { }, [] { return Nanoseconds{0}; });
+    const SeatInfo seat;
+    {
+        Server one(loop, desktop, seat);
+        Server two(loop, desktop, seat);
+        CHECK(one.listen(directory.path) && two.listen(directory.path));
+        CHECK(one.display() == "kdp-0" && two.display() == "kdp-1");
+        CHECK((std::filesystem::status(path).permissions() & std::filesystem::perms::all) == (std::filesystem::perms::owner_read | std::filesystem::perms::owner_write));
+    }
+    CHECK(!std::filesystem::exists(path));
+    std::ofstream(path) << "left by a crash";
+    Server again(loop, desktop, seat);
+    CHECK(again.listen(directory.path) && again.display() == "kdp-0");
+}
+
+CASE("a picture reaches the screen and the buffer comes back")
+{
+    World world;
+    Peer peer(world);
+    const uint32_t root = peer.layer();
+    const uint32_t window = peer.window(root);
+    const uint32_t change = peer.transaction();
+    const uint32_t red = peer.buffer(200, 100, 0xffff0000);
+    const uint32_t blue = peer.buffer(200, 100, 0xff0000ff);
+    peer.talk();
+    CHECK(peer.last("configure").x == 0);
+    peer.answer(window);
+    kdp::transaction::set_buffer(peer.channel, change, root, red, 1);
+    kdp::transaction::commit(peer.channel, change, 10);
+    peer.talk();
+    CHECK(peer.count("presented") == 0);
+    CHECK(world.step());
+    peer.talk();
+    CHECK(peer.last("presented").a == 10 && peer.last("presented").object == change);
+    CHECK(peer.last("presented").time == static_cast<uint64_t>(world.now));
+    CHECK(is(world, 110, 105, {255, 0, 0}));
+    CHECK(is(world, 90, 105, {0, 0, 0}));
+    CHECK(is(world, 110, 95, {0, 0, 0}));
+    CHECK(is(world, 295, 195, {255, 0, 0}));
+    CHECK(peer.count("released") == 0);
+
+    kdp::transaction::set_buffer(peer.channel, change, root, blue, 1);
+    kdp::transaction::commit(peer.channel, change, 11);
+    peer.talk();
+    world.step();
+    peer.talk();
+    CHECK(is(world, 110, 105, {0, 0, 255}));
+    CHECK(peer.count("released") == 1 && peer.last("released").object == red);
+
+    kdp::transaction::set_buffer(peer.channel, change, root, blue, 1);
+    kdp::transaction::commit(peer.channel, change, 12);
+    peer.talk();
+    CHECK(peer.count("released") == 1);
+    kdp::buffer::destroy(peer.channel, blue);
+    peer.talk();
+    CHECK(peer.last("deleted").a == blue);
+    world.step();
+    world.step();
+    CHECK(is(world, 110, 105, {0, 0, 255}));
+    CHECK(peer.open);
+}
+
+CASE("frames are drawn while something moves and stop when it rests")
+{
+    World world;
+    Shown shown(world);
+    Peer &peer = shown.peer;
+    const uint32_t dot = peer.layer();
+    peer.colored(shown.change, dot, 20, 20, {0, 1, 0, 1});
+    kdp::transaction::set_parent(peer.channel, shown.change, dot, shown.root);
+    kdp::transaction::commit(peer.channel, shown.change, 2);
+    peer.talk();
+    world.step();
+    CHECK(is(world, 105, 105, {0, 255, 0}));
+    world.step();
+    CHECK(!world.step());
+    world.now += 7000000000;
+
+    kdp::transaction::animate_curve(peer.channel, shown.change, dot, 1, 100, 100000, 0, 0, 1, 1, 0);
+    kdp::transaction::commit(peer.channel, shown.change, 3);
+    peer.talk();
+    world.step();
+    CHECK(is(world, 105, 105, {0, 255, 0}));
+    CHECK(is(world, 125, 105, {255, 0, 0}));
+    world.step();
+    world.step();
+    world.step();
+    CHECK(is(world, 105, 105, {255, 0, 0}));
+    CHECK(is(world, 160, 105, {0, 255, 0}));
+    int frames = 0;
+    while (world.step() && frames < 60) {
+        ++frames;
+    }
+    peer.talk();
+    CHECK(frames >= 2 && frames <= 6);
+    CHECK(is(world, 205, 105, {0, 255, 0}));
+    CHECK(peer.count("finished") == 1);
+    CHECK(peer.last("finished").a == dot && peer.last("finished").b == 1 && peer.last("finished").x == 100);
+
+    kdp::transaction::animate_spring(peer.channel, shown.change, dot, 1, 0, 800, 1, 0, 0, 0);
+    kdp::transaction::commit(peer.channel, shown.change, 4);
+    peer.talk();
+    frames = 0;
+    while (world.step() && frames < 200) {
+        ++frames;
+    }
+    peer.talk();
+    CHECK(frames > 10 && frames < 60);
+    CHECK(peer.count("finished") == 2);
+    CHECK(is(world, 105, 105, {0, 255, 0}));
+}
+
+CASE("input reaches the client with a keymap it can trust")
+{
+    World world;
+    Shown shown(world);
+    Peer &peer = shown.peer;
+    const uint32_t seat = peer.seat();
+    peer.talk();
+    CHECK(peer.last("capabilities").a == 3 && peer.last("capabilities").object == seat);
+    CHECK(peer.last("keymap").a == 1 && peer.last("keymap").b > 1000);
+    CHECK(fcntl(peer.keys.get(), F_GET_SEALS) == (F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE | F_SEAL_SEAL));
+    CHECK(peer.last("focus").b == shown.window);
+    CHECK(peer.last("enter").b == shown.root);
+
+    BackendEvents &input = world.screen.input();
+    input.pointerPlaced(world.now, 0.3f, 0.4f);
+    peer.talk();
+    NEAR(peer.last("motion").x, 20, 0.01);
+    NEAR(peer.last("motion").y, 20, 0.01);
+    input.pointerButton(world.now, 0x110, true);
+    input.keyChanged(world.now, 42, true);
+    input.keyChanged(world.now, 30, true);
+    input.pointerAxis(world.now, false, 15, 120, AxisSource::Wheel);
+    peer.talk();
+    CHECK(peer.count("press") == 1 && peer.count("axis") == 1);
+    CHECK(peer.count("key down") == 2 && peer.last("modifiers").a == 1);
+    kdp::window::begin_move(peer.channel, shown.window, peer.last("press").a);
+    peer.talk();
+    CHECK(peer.count("leave") == 1);
+    input.pointerMoved(world.now, 50, 20);
+    world.rest();
+    CHECK(is(world, 155, 125, {255, 0, 0}));
+    CHECK(is(world, 145, 125, {0, 0, 0}));
+    CHECK(is(world, 345, 215, {255, 0, 0}));
+    input.pointerButton(world.now, 0x110, false);
+    peer.talk();
+    CHECK(peer.count("enter") == 2);
+    input.touchDown(world.now, 0, 0.5f, 0.5f);
+    peer.talk();
+    CHECK(peer.last("capabilities").a == 7);
+    CHECK(peer.last("touch").x == 50 && peer.last("touch").y == 30);
+}
+
+CASE("a mistake ends only the client that made it")
+{
+    World world;
+    Shown good(world);
+    struct Mistake {
+        const char *name;
+        uint32_t code;
+        std::function<void(Peer &)> make;
+    };
+    const float bad = 1e30f;
+    const std::vector<Mistake> mistakes = {
+        {"an id twice", 4, [](Peer &p) { kdp::connection::create_layer(p.channel, home, p.layer()); }},
+        {"the id of the connection", 4, [](Peer &p) { kdp::connection::create_layer(p.channel, home, 1); }},
+        {"a huge id", 4, [](Peer &p) { kdp::connection::create_layer(p.channel, home, 0x80000000); }},
+        {"no such object", 2, [](Peer &p) { kdp::layer::destroy(p.channel, 99); }},
+        {"a layer of nobody", 2, [](Peer &p) { kdp::transaction::set_order(p.channel, p.transaction(), 99, 1); }},
+        {"a wrong request", 1, [](Peer &p) { p.channel.end(p.channel.begin(p.layer(), 9)); }},
+        {"hello again", 8, [](Peer &p) { kdp::connection::hello(p.channel, home, 1, "again"); }},
+        {"a buffer that can shrink", 5, [](Peer &p) { kdp::connection::create_shm_buffer(p.channel, home, 50, Peer::memory(4, 4, 0, 0), 0, 4, 4, 16, argb); }},
+        {"a buffer that is too small", 5, [](Peer &p) { kdp::connection::create_shm_buffer(p.channel, home, 50, Peer::memory(4, 4, 0, F_SEAL_SHRINK), 0, 4, 5, 16, argb); }},
+        {"an offset past the end", 5, [](Peer &p) { kdp::connection::create_shm_buffer(p.channel, home, 50, Peer::memory(4, 4, 0, F_SEAL_SHRINK), 0xfffffff0, 4, 4, 16, argb); }},
+        {"a short stride", 5, [](Peer &p) { kdp::connection::create_shm_buffer(p.channel, home, 50, Peer::memory(4, 4, 0, F_SEAL_SHRINK), 0, 4, 4, 12, argb); }},
+        {"an unknown format", 5, [](Peer &p) { kdp::connection::create_shm_buffer(p.channel, home, 50, Peer::memory(4, 4, 0, F_SEAL_SHRINK), 0, 4, 4, 16, 7); }},
+        {"a pipe as memory", 5, [](Peer &p) {
+             int ends[2];
+             CHECK(pipe2(ends, O_CLOEXEC) == 0);
+             const kdp::UniqueFd other(ends[1]);
+             kdp::connection::create_shm_buffer(p.channel, home, 50, kdp::UniqueFd(ends[0]), 0, 4, 4, 16, argb);
+         }},
+        {"a panel without the role", 6, [](Peer &p) { p.window(p.layer(), 17); }},
+        {"an unknown window", 5, [](Peer &p) { p.window(p.layer(), 3); }},
+        {"two windows in one layer", 5, [](Peer &p) {
+             const uint32_t layer = p.layer();
+             p.window(layer);
+             p.window(layer);
+         }},
+        {"a window layer without its window", 8, [](Peer &p) {
+             const uint32_t layer = p.layer();
+             p.window(layer);
+             kdp::layer::destroy(p.channel, layer);
+         }},
+        {"placing its own window", 5, [](Peer &p) {
+             const uint32_t layer = p.layer();
+             p.window(layer);
+             kdp::transaction::set_property(p.channel, p.transaction(), layer, 1, 40);
+         }},
+        {"a parent for a window", 5, [](Peer &p) {
+             const uint32_t layer = p.layer();
+             p.window(layer);
+             kdp::transaction::set_parent(p.channel, p.transaction(), layer, p.layer());
+         }},
+        {"an answer to nothing", 5, [](Peer &p) { kdp::window::ack_configure(p.channel, p.window(p.layer()), 123456); }},
+        {"an unknown property", 5, [](Peer &p) { kdp::transaction::set_property(p.channel, p.transaction(), p.layer(), 11, 1); }},
+        {"a size out of the world", 5, [&](Peer &p) { kdp::transaction::set_size(p.channel, p.transaction(), p.layer(), bad, 1); }},
+        {"a spring without stiffness", 5, [](Peer &p) { kdp::transaction::animate_spring(p.channel, p.transaction(), p.layer(), 1, 1, 0, 1, 0, 0, 0); }},
+        {"a curve of a day", 5, [](Peer &p) { kdp::transaction::animate_curve(p.channel, p.transaction(), p.layer(), 1, 1, 0xffffffff, 0, 0, 1, 1, 0); }},
+        {"a colour brighter than white", 5, [](Peer &p) { kdp::transaction::set_color(p.channel, p.transaction(), p.layer(), 2, 0, 0, 1); }},
+        {"edges on both sides", 5, [](Peer &p) { kdp::window::begin_resize(p.channel, p.window(p.layer()), 1, 5); }},
+        {"two seats", 8, [](Peer &p) {
+             p.seat();
+             p.seat();
+         }},
+        {"too many layers", 7, [](Peer &p) {
+             for (int i = 0; i < 4097; ++i) {
+                 p.layer();
+                 if (i % 500 == 0) {
+                     p.talk();
+                 }
+             }
+         }},
+        {"too much memory", 7, [](Peer &p) {
+             kdp::UniqueFd file(memfd_create("test", MFD_CLOEXEC | MFD_ALLOW_SEALING));
+             CHECK(ftruncate(file.get(), 200 << 20) == 0);
+             fcntl(file.get(), F_ADD_SEALS, F_SEAL_SHRINK);
+             for (uint32_t i = 0; i < 3; ++i) {
+                 kdp::connection::create_shm_buffer(p.channel, home, 50 + i, kdp::UniqueFd(dup(file.get())), 0, 7000, 7000, 28000, argb);
+                 p.talk();
+             }
+         }},
+    };
+    for (const Mistake &mistake : mistakes) {
+        Peer peer(world);
+        CHECK(peer.open);
+        mistake.make(peer);
+        for (int i = 0; i < 40 && peer.open; ++i) {
+            peer.talk();
+        }
+        if (peer.last("error").a != mistake.code || peer.open) {
+            check::fail(__FILE__, __LINE__, std::string(mistake.name) + ": error " + std::to_string(peer.last("error").a) + ", wanted " + std::to_string(mistake.code));
+        }
+        CHECK(world.engine.server().clients() == 1);
+    }
+    kdp::connection::sync(good.peer.channel, home, 5);
+    good.peer.talk();
+    CHECK(good.peer.open && good.peer.last("done").a == 5);
+    world.step();
+    CHECK(is(world, 150, 120, {255, 0, 0}));
+}
+
+CASE("the windows of a client that is gone leave the screen")
+{
+    World world;
+    {
+        Shown shown(world);
+        CHECK(is(world, 150, 120, {255, 0, 0}));
+    }
+    world.step();
+    world.step();
+    CHECK(world.engine.server().clients() == 0);
+    CHECK(is(world, 150, 120, {0, 0, 0}));
+}
+
+CASE("a client that does not listen is dropped and holds up nobody")
+{
+    World world;
+    Peer deaf(world);
+    Peer good(world);
+    for (uint32_t i = 0; i < 400000 && world.engine.server().clients() == 2; ++i) {
+        kdp::connection::sync(deaf.channel, home, i);
+        if (i % 64 == 0) {
+            deaf.channel.flush();
+            world.loop.turn(0);
+        }
+    }
+    CHECK(world.engine.server().clients() == 1);
+    kdp::connection::sync(good.channel, home, 9);
+    good.talk();
+    CHECK(good.last("done").a == 9);
+}
+
+CASE("a screen can go and come back while a client waits for its frame")
+{
+    World world;
+    Shown shown(world);
+    kdp::transaction::commit(shown.peer.channel, shown.change, 8);
+    shown.peer.talk();
+    CHECK(world.screen.waiting());
+    world.screen.unplug();
+    shown.peer.talk();
+    CHECK(shown.peer.last("output gone").a == 1);
+    CHECK(shown.peer.last("presented").a == 8);
+    kdp::transaction::commit(shown.peer.channel, shown.change, 9);
+    shown.peer.talk();
+    CHECK(shown.peer.last("presented").a == 8);
+    world.screen.plug({500, 400, 120000});
+    shown.peer.talk();
+    CHECK(shown.peer.last("output").x == 500);
+    world.step();
+    shown.peer.talk();
+    CHECK(shown.peer.last("presented").a == 9);
+    CHECK(is(world, 150, 120, {255, 0, 0}));
+}
+
+CASE("a console switch stops drawing and everything is drawn after it")
+{
+    World world;
+    Shown shown(world);
+    world.step();
+    BackendEvents &events = world.screen.input();
+    events.activeChanged(false);
+    kdp::transaction::commit(shown.peer.channel, shown.change, 8);
+    shown.peer.talk();
+    CHECK(!world.step());
+    events.activeChanged(true);
+    CHECK(world.step());
+    shown.peer.talk();
+    CHECK(shown.peer.last("presented").a == 8);
+}
+
+CASE("random requests never bring the engine down")
+{
+    World world({160, 120, 60000});
+    std::mt19937 random(20261221);
+    const auto below = [&](uint32_t limit) {
+        return random() % limit;
+    };
+    const auto number = [&]() -> float {
+        static constexpr float some[] = {0, 1, -1, 0.5f, 20, 100, 1e6f, -300, 1e-9f, 3000};
+        return some[below(10)];
+    };
+    size_t errors = 0;
+    std::map<std::string, int> reasons;
+    BackendEvents &input = world.screen.input();
+    for (int round = 0; round < 400; ++round) {
+        Peer peer(world);
+        const uint32_t change = peer.transaction();
+        std::vector<uint32_t> layers;
+        std::vector<uint32_t> windows;
+        std::vector<uint32_t> buffers;
+        for (int i = 0; i < 4; ++i) {
+            layers.push_back(peer.layer());
+            buffers.push_back(peer.buffer(8, 8, 0xff00ff00 + random() % 255, argb));
+        }
+        std::vector<uint32_t> inner(layers.begin() + 1, layers.end());
+        windows.push_back(peer.window(layers[0]));
+        peer.seat();
+        const auto one = [&](const std::vector<uint32_t> &from) {
+            return below(400) == 0 ? below(12) : from[below(static_cast<uint32_t>(from.size()))];
+        };
+        for (int step = 0; step < 60; ++step) {
+            switch (below(26)) {
+            case 0:
+                kdp::transaction::set_parent(peer.channel, change, below(40) ? one(inner) : one(layers), one(layers));
+                break;
+            case 1:
+                kdp::transaction::set_order(peer.channel, change, one(layers), static_cast<int32_t>(random()));
+                break;
+            case 2:
+            case 3:
+                kdp::transaction::set_buffer(peer.channel, change, one(layers), below(4) ? one(buffers) : 0, 1 + below(3));
+                break;
+            case 4:
+            case 5:
+                kdp::transaction::set_size(peer.channel, change, one(layers), std::abs(number()) / 10, std::abs(number()) / 10);
+                break;
+            case 6:
+                kdp::transaction::set_property(peer.channel, change, one(layers), 3 + below(8), below(30) ? 0.5f + below(2) / 2.0f : number());
+                break;
+            case 7:
+            case 8:
+                kdp::transaction::animate_spring(peer.channel, change, one(layers), 3 + below(2), 0.5f, 1 + below(3000), 0.1f + below(20) / 10.0f, number(), below(2), below(90000));
+                break;
+            case 9:
+                kdp::transaction::animate_curve(peer.channel, change, one(layers), 5 + below(4), below(40), below(300000), 0.2f, 0, 0, 1, below(90000));
+                break;
+            case 10:
+            case 11:
+            case 12:
+                kdp::transaction::commit(peer.channel, change, random());
+                break;
+            case 13:
+                layers.push_back(peer.layer());
+                windows.push_back(peer.window(layers.back(), 1 + below(2)));
+                break;
+            case 14:
+                peer.talk();
+                if (peer.count("configure")) {
+                    kdp::window::ack_configure(peer.channel, peer.last("configure").object, peer.last("configure").a);
+                }
+                break;
+            case 15:
+                kdp::window::set_state(peer.channel, one(windows), below(2) ? 2 : below(2) ? 4 : 16, below(2));
+                break;
+            case 16:
+                kdp::window::set_popup(peer.channel, one(windows), one(windows), number(), number(), below(2));
+                break;
+            case 17:
+                kdp::window::set_parent(peer.channel, one(windows), one(windows));
+                break;
+            case 18:
+                kdp::window::begin_resize(peer.channel, one(windows), peer.last("press").a, 1 + below(2));
+                break;
+            case 19:
+                kdp::window::begin_move(peer.channel, one(windows), peer.last("press").a);
+                break;
+            case 20:
+                if (below(4) == 0) {
+                    kdp::window::destroy(peer.channel, one(windows));
+                } else {
+                    layers.push_back(peer.layer());
+                }
+                break;
+            case 21:
+                if (below(4) == 0) {
+                    kdp::layer::destroy(peer.channel, inner.back());
+                    std::erase(layers, inner.back());
+                    inner.pop_back();
+                    inner.push_back(peer.layer());
+                    layers.push_back(inner.back());
+                } else {
+                    kdp::transaction::set_clip(peer.channel, change, one(layers), below(2));
+                }
+                break;
+            case 22:
+                input.pointerPlaced(world.now, below(100) / 100.0f, below(100) / 100.0f);
+                input.pointerButton(world.now, 0x110 + below(2), below(2));
+                break;
+            case 23:
+                input.touchDown(world.now, static_cast<int32_t>(below(3)), below(100) / 100.0f, 0.5f);
+                input.touchMoved(world.now, static_cast<int32_t>(below(3)), below(100) / 100.0f, 0.5f);
+                input.touchUp(world.now, static_cast<int32_t>(below(3)));
+                break;
+            case 24:
+                kdp::transaction::set_corners(peer.channel, change, one(layers), below(30), below(30), below(30), below(30));
+                break;
+            default:
+                peer.talk();
+                world.step();
+                break;
+            }
+        }
+        peer.talk();
+        world.step();
+        errors += peer.count("error");
+        ++reasons[peer.reason];
+    }
+    for (const auto &[reason, times] : reasons) {
+        std::cerr << times << " times: " << (reason.empty() ? "no mistake" : reason) << '\n';
+    }
+    CHECK(errors < 200);
+    world.step();
+    world.step();
+    CHECK(world.engine.server().clients() == 0);
+    Shown shown(world, 40, 40);
+    CHECK(is(world, 80, 60, {255, 0, 0}));
+}
+
+CHECK_MAIN

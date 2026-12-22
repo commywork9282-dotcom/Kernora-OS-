@@ -5,9 +5,8 @@
 #include "loop.h"
 
 #include <cstdio>
-#include <cstdlib>
 #include <fstream>
-#include <iterator>
+#include <utility>
 
 namespace kdengine
 {
@@ -18,7 +17,8 @@ public:
         : m_headless(headless)
         , m_id(id)
         , m_shape(shape)
-        , m_picture(shape.width, shape.height, GL_RGBA8)
+        , m_front(shape.width, shape.height, GL_RGBA8)
+        , m_back(shape.width, shape.height, GL_RGBA8)
     {
     }
     ~Panel() override
@@ -54,7 +54,7 @@ public:
     }
     uint32_t beginFrame() override
     {
-        return m_waiting ? 0 : m_picture.framebuffer();
+        return m_waiting ? 0 : m_back.framebuffer();
     }
     bool present() override
     {
@@ -74,6 +74,7 @@ public:
     {
         m_waiting = false;
         m_last = time;
+        std::swap(m_front, m_back);
         m_headless.m_events->framePresented(*this, time);
     }
     bool waiting() const
@@ -82,14 +83,15 @@ public:
     }
     const Texture &picture() const
     {
-        return m_picture;
+        return m_front;
     }
 
 private:
     Headless &m_headless;
     uint32_t m_id;
     Shape m_shape;
-    Texture m_picture;
+    Texture m_front;
+    Texture m_back;
     bool m_waiting = false;
     Nanoseconds m_last = 0;
     uint64_t m_timer = 0;

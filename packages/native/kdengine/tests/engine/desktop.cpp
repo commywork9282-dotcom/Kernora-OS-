@@ -1,0 +1,510 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "check.h"
+#include "server/desktop.h"
+
+#include <algorithm>
+#include <sstream>
+
+using namespace kdengine;
+
+namespace
+{
+constexpr uint32_t leftButton = 0x110;
+
+struct Told {
+    std::string what;
+    uint32_t serial = 0;
+    uint64_t target = 0;
+    Point at;
+    Size size;
+    uint32_t states = 0;
+    uint32_t code = 0;
+    std::vector<uint32_t> keys;
+};
+
+class Owner final : public WindowOwner
+{
+public:
+    void configure(uint32_t window, uint32_t serial, Size size, uint32_t states, float) override
+    {
+        told.push_back({.what = "configure", .serial = serial, .target = window, .size = size, .states = states});
+    }
+    void close(uint32_t window) override
+    {
+        told.push_back({.what = "close", .target = window});
+    }
+    void pointerEnter(uint32_t serial, LayerId layer, Point at) override
+    {
+        told.push_back({.what = "enter", .serial = serial, .target = layer, .at = at});
+    }
+    void pointerLeave(uint32_t serial, LayerId layer) override
+    {
+        told.push_back({.what = "leave", .serial = serial, .target = layer});
+    }
+    void pointerMotion(Nanoseconds, Point at) override
+    {
+        told.push_back({.what = "motion", .at = at});
+    }
+    void pointerButton(uint32_t serial, Nanoseconds, uint32_t button, bool pressed) override
+    {
+        told.push_back({.what = pressed ? "press" : "release", .serial = serial, .code = button});
+    }
+    void pointerAxis(Nanoseconds, bool, float, int32_t steps, uint32_t) override
+    {
+        told.push_back({.what = "axis", .code = static_cast<uint32_t>(steps)});
+    }
+    void keyboardEnter(uint32_t serial, uint32_t window, const std::vector<uint32_t> &keys) override
+    {
+        told.push_back({.what = "focus", .serial = serial, .target = window, .keys = keys});
+    }
+    void keyboardLeave(uint32_t serial, uint32_t window) override
+    {
+        told.push_back({.what = "blur", .serial = serial, .target = window});
+    }
+    void key(uint32_t serial, Nanoseconds, uint32_t code, bool pressed) override
+    {
+        told.push_back({.what = pressed ? "key down" : "key up", .serial = serial, .code = code});
+    }
+    void modifiers(uint32_t, const Modifiers &modifiers) override
+    {
+        told.push_back({.what = "modifiers", .code = modifiers.depressed});
+    }
+    void touchDown(uint32_t serial, Nanoseconds, LayerId layer, int32_t finger, Point at) override
+    {
+        told.push_back({.what = "touch", .serial = serial, .target = layer, .at = at, .code = static_cast<uint32_t>(finger)});
+    }
+    void touchMotion(Nanoseconds, int32_t finger, Point at) override
+    {
+        told.push_back({.what = "slide", .at = at, .code = static_cast<uint32_t>(finger)});
+    }
+    void touchUp(uint32_t serial, Nanoseconds, int32_t finger) override
+    {
+        told.push_back({.what = "lift", .serial = serial, .code = static_cast<uint32_t>(finger)});
+    }
+    void touchCancel() override
+    {
+        told.push_back({.what = "cancel"});
+    }
+
+    std::string list() const
+    {
+        std::ostringstream text;
+        for (const Told &one : told) {
+            if (one.what != "modifiers") {
+                text << (text.tellp() > 0 ? ", " : "") << one.what;
+            }
+        }
+        return text.str();
+    }
+    size_t count(const std::string &what) const
+    {
+        return static_cast<size_t>(std::ranges::count(told, what, &Told::what));
+    }
+    const Told &last(const std::string &what) const
+    {
+        static const Told none;
+        for (auto one = told.rbegin(); one != told.rend(); ++one) {
+            if (one->what == what) {
+                return *one;
+            }
+        }
+        return none;
+    }
+
+    std::vector<Told> told;
+};
+
+struct Room {
+    Room()
+        : desktop([] { }, [this] { return now; })
+    {
+        desktop.addScreen({1, {0, 0, 1000, 800}, 1, 60000});
+    }
+
+    LayerId layer(float x, float y, float width, float height, std::optional<LayerId> parent = std::nullopt)
+    {
+        const LayerId id = LayerId{7} << 32 | ++layers;
+        desktop.scene().create(id);
+        desktop.scene().apply({SetProperty{id, Property::X, x}, SetProperty{id, Property::Y, y}, SetProperty{id, Property::Width, width},
+                               SetProperty{id, Property::Height, height}, SetColor{id, {1, 1, 1, 1}}, SetParent{id, parent}},
+                              now);
+        return id;
+    }
+    void size(LayerId id, float width, float height)
+    {
+        desktop.scene().apply({SetProperty{id, Property::Width, width}, SetProperty{id, Property::Height, height}}, now);
+    }
+    void obey(Owner &owner, WindowId window)
+    {
+        desktop.acknowledge(window, owner.last("configure").serial);
+        desktop.committed(owner);
+    }
+    WindowId window(Owner &owner, LayerId root, uint32_t object = 1)
+    {
+        const WindowId id = desktop.open(owner, object, root, false);
+        obey(owner, id);
+        return id;
+    }
+    void point(float x, float y)
+    {
+        desktop.pointerPlaced(now, x / 1000, y / 800);
+    }
+    void press()
+    {
+        desktop.pointerButton(now, leftButton, true);
+    }
+    void release()
+    {
+        desktop.pointerButton(now, leftButton, false);
+    }
+    bool at(WindowId window, float x, float y, float width, float height) const
+    {
+        const std::optional<Rect> place = desktop.place(window);
+        if (!place) {
+            return false;
+        }
+        const bool same = std::abs(place->x - x) < 0.01f && std::abs(place->y - y) < 0.01f && std::abs(place->width - width) < 0.01f && std::abs(place->height - height) < 0.01f;
+        if (!same) {
+            std::cerr << "the window is at " << place->x << ' ' << place->y << ' ' << place->width << ' ' << place->height << '\n';
+        }
+        return same;
+    }
+
+    Nanoseconds now = 1000000000;
+    uint32_t layers = 0;
+    Desktop desktop;
+};
+}
+
+CASE("a window appears after its first answer and its first commit")
+{
+    Room room;
+    Owner owner;
+    const LayerId root = room.layer(0, 0, 400, 300);
+    const WindowId window = room.desktop.open(owner, 5, root, false);
+    CHECK(owner.list() == "configure");
+    CHECK(owner.told.front().size.width == 0 && owner.told.front().target == 5);
+    room.desktop.committed(owner);
+    CHECK(!room.desktop.place(window));
+    CHECK(!room.desktop.acknowledge(window, 0));
+    CHECK(!room.desktop.acknowledge(window, owner.told.front().serial + 1));
+    CHECK(room.desktop.acknowledge(window, owner.told.front().serial));
+    CHECK(!room.desktop.place(window));
+    room.desktop.committed(owner);
+    CHECK(room.at(window, 300, 250, 400, 300));
+    CHECK(room.desktop.focused() == window);
+    CHECK(owner.last("focus").target == 5);
+    CHECK(owner.last("configure").states == Focused);
+    CHECK(owner.last("enter").target == root);
+    NEAR(owner.last("enter").at.x, 200, 0.01);
+}
+
+CASE("a click raises and focuses the window below it")
+{
+    Room room;
+    Owner one;
+    Owner two;
+    const WindowId first = room.window(one, room.layer(0, 0, 600, 600));
+    const WindowId second = room.window(two, room.layer(0, 0, 300, 300));
+    CHECK(room.desktop.focused() == second);
+    one.told.clear();
+    two.told.clear();
+    room.point(500, 400);
+    CHECK(two.last("enter").what == "enter" || two.told.empty());
+    room.point(250, 150);
+    CHECK(one.count("enter") == 1 && two.count("leave") == 1);
+    room.press();
+    CHECK(room.desktop.focused() == first);
+    CHECK(two.count("blur") == 1 && one.count("focus") == 1);
+    CHECK(one.told.back().what == "press");
+    room.release();
+    room.point(500, 400);
+    CHECK(one.last("motion").at.x == 300);
+    CHECK(two.count("enter") == 0);
+}
+
+CASE("the pointer enters the topmost layer and the place is inside that layer")
+{
+    Room room;
+    Owner owner;
+    const LayerId root = room.layer(0, 0, 400, 400);
+    const LayerId button = room.layer(50, 60, 100, 40, root);
+    room.window(owner, root);
+    owner.told.clear();
+    room.point(310, 210);
+    CHECK(owner.told.back().what == "motion");
+    room.point(360, 270);
+    CHECK(owner.list() == "motion, leave, enter");
+    CHECK(owner.last("enter").target == button);
+    NEAR(owner.last("enter").at.x, 10, 0.01);
+    NEAR(owner.last("enter").at.y, 10, 0.01);
+}
+
+CASE("a pressed button keeps the pointer in its layer")
+{
+    Room room;
+    Owner owner;
+    const LayerId root = room.layer(0, 0, 200, 200);
+    room.window(owner, root);
+    room.point(500, 400);
+    owner.told.clear();
+    room.press();
+    room.point(10, 20);
+    CHECK(owner.list() == "press, motion");
+    NEAR(owner.last("motion").at.x, 10 - 400, 0.01);
+    room.release();
+    CHECK(owner.list() == "press, motion, release, leave");
+}
+
+CASE("a window follows the pointer after begin_move")
+{
+    Room room;
+    Owner owner;
+    const WindowId window = room.window(owner, room.layer(0, 0, 200, 200));
+    room.point(500, 400);
+    CHECK(!room.desktop.beginMove(window, 12345));
+    room.press();
+    const uint32_t serial = owner.last("press").serial;
+    CHECK(!room.desktop.beginMove(window, serial + 1));
+    owner.told.clear();
+    CHECK(room.desktop.beginMove(window, serial));
+    CHECK(owner.list() == "leave");
+    room.point(530, 380);
+    CHECK(room.at(window, 430, 280, 200, 200));
+    room.release();
+    CHECK(owner.list() == "leave, enter");
+    CHECK(!room.desktop.beginMove(window, serial));
+    room.point(540, 380);
+    CHECK(room.at(window, 430, 280, 200, 200));
+}
+
+CASE("pulling the left edge keeps the right edge in place")
+{
+    Room room;
+    Owner owner;
+    const LayerId root = room.layer(0, 0, 200, 200);
+    const WindowId window = room.window(owner, root);
+    room.desktop.setLimits(window, {100, 100}, {260, 0});
+    room.point(405, 400);
+    room.press();
+    CHECK(room.desktop.beginResize(window, owner.last("press").serial, LeftEdge));
+    CHECK(owner.last("configure").states == (Focused | Resizing));
+    room.obey(owner, window);
+    room.point(385, 400);
+    CHECK(owner.last("configure").size.width == 220);
+    CHECK(room.at(window, 400, 300, 200, 200));
+    room.size(root, 220, 200);
+    room.obey(owner, window);
+    CHECK(room.at(window, 380, 300, 220, 200));
+
+    owner.told.clear();
+    room.point(300, 400);
+    room.point(290, 400);
+    room.point(280, 400);
+    CHECK(owner.count("configure") == 1);
+    CHECK(owner.last("configure").size.width == 260);
+    room.point(450, 400);
+    room.size(root, 260, 200);
+    room.obey(owner, window);
+    CHECK(room.at(window, 340, 300, 260, 200));
+    CHECK(owner.last("configure").size.width == 155);
+    room.release();
+    CHECK(!(owner.last("configure").states & Resizing));
+    CHECK(owner.last("configure").size.width == 155);
+    room.size(root, 155, 200);
+    room.obey(owner, window);
+    CHECK(room.at(window, 445, 300, 155, 200));
+}
+
+CASE("maximise fills the screen and restore brings the old place back")
+{
+    Room room;
+    Owner owner;
+    const LayerId root = room.layer(0, 0, 200, 200);
+    const WindowId window = room.window(owner, root);
+    room.desktop.setState(window, Maximised, true);
+    CHECK(owner.last("configure").size.width == 1000 && owner.last("configure").size.height == 800);
+    CHECK(room.at(window, 400, 300, 200, 200));
+    room.size(root, 1000, 800);
+    room.obey(owner, window);
+    CHECK(room.at(window, 0, 0, 1000, 800));
+    room.desktop.setState(window, FullScreen, true);
+    CHECK(owner.last("configure").states == (Focused | Maximised | FullScreen));
+    room.obey(owner, window);
+    room.desktop.setState(window, FullScreen, false);
+    CHECK(owner.last("configure").size.width == 1000);
+    room.obey(owner, window);
+    room.desktop.setState(window, Maximised, false);
+    CHECK(owner.last("configure").size.width == 200);
+    room.size(root, 200, 200);
+    room.obey(owner, window);
+    CHECK(room.at(window, 400, 300, 200, 200));
+}
+
+CASE("a minimised window hides, gives the focus on and comes back")
+{
+    Room room;
+    Owner one;
+    Owner two;
+    const WindowId first = room.window(one, room.layer(0, 0, 200, 200));
+    const WindowId second = room.window(two, room.layer(0, 0, 300, 300));
+    room.desktop.setState(second, Minimised, true);
+    CHECK(!room.desktop.place(second));
+    CHECK(room.desktop.focused() == first);
+    CHECK(two.last("configure").states == Minimised);
+    room.desktop.committed(two);
+    CHECK(!room.desktop.place(second));
+    room.desktop.setState(second, Minimised, false);
+    CHECK(room.at(second, 350, 250, 300, 300));
+    CHECK(room.desktop.focused() == second);
+    CHECK(two.last("configure").states == Focused);
+}
+
+CASE("a click outside closes menus and does not go through")
+{
+    Room room;
+    Owner owner;
+    Owner other;
+    const WindowId behind = room.window(other, room.layer(0, 0, 900, 700), 9);
+    const WindowId window = room.window(owner, room.layer(0, 0, 400, 400), 1);
+    const LayerId menuLayer = room.layer(0, 0, 150, 200);
+    const WindowId menu = room.desktop.open(owner, 2, menuLayer, true);
+    room.obey(owner, menu);
+    CHECK(!room.desktop.place(menu));
+    CHECK(room.desktop.setPopup(menu, window, {30, 40}, true));
+    room.obey(owner, menu);
+    CHECK(room.at(menu, 330, 240, 150, 200));
+    CHECK(room.desktop.focused() == menu);
+    CHECK(owner.last("focus").target == 2);
+    const LayerId deeperLayer = room.layer(0, 0, 100, 100);
+    const WindowId deeper = room.desktop.open(owner, 3, deeperLayer, true);
+    CHECK(room.desktop.setPopup(deeper, menu, {150, 10}, true));
+    room.obey(owner, deeper);
+    CHECK(room.at(deeper, 480, 250, 100, 100));
+
+    room.point(340, 400);
+    owner.told.clear();
+    room.press();
+    CHECK(!room.desktop.place(deeper));
+    CHECK(room.desktop.place(menu));
+    CHECK(owner.count("close") == 1 && owner.last("close").target == 3);
+    CHECK(owner.count("press") == 1);
+    room.release();
+
+    room.point(100, 100);
+    owner.told.clear();
+    other.told.clear();
+    room.press();
+    room.release();
+    CHECK(!room.desktop.place(menu));
+    CHECK(owner.last("close").target == 2);
+    CHECK(other.count("press") == 0);
+    CHECK(room.desktop.focused() == window);
+    room.press();
+    CHECK(room.desktop.focused() == behind);
+}
+
+CASE("a client that is gone takes its windows along and hears nothing")
+{
+    Room room;
+    Owner one;
+    Owner two;
+    const WindowId first = room.window(one, room.layer(0, 0, 500, 500));
+    const WindowId second = room.window(two, room.layer(0, 0, 300, 300));
+    room.point(500, 400);
+    room.press();
+    CHECK(room.desktop.beginMove(second, two.last("press").serial));
+    two.told.clear();
+    one.told.clear();
+    room.desktop.ownerGone(two);
+    CHECK(two.told.empty());
+    CHECK(!room.desktop.place(second));
+    CHECK(room.desktop.focused() == first);
+    CHECK(one.count("focus") == 1);
+    room.point(510, 400);
+    room.release();
+    CHECK(one.count("enter") == 1);
+    CHECK(two.told.empty());
+}
+
+CASE("each finger stays with the window it touched")
+{
+    Room room;
+    Owner one;
+    Owner two;
+    const WindowId first = room.window(one, room.layer(0, 0, 600, 600));
+    room.window(two, room.layer(0, 0, 200, 200));
+    room.desktop.touchDown(room.now, 0, 0.5f, 0.5f);
+    room.desktop.touchDown(room.now, 1, 0.25f, 0.5f);
+    CHECK(two.count("touch") == 1 && one.count("touch") == 1);
+    CHECK(room.desktop.focused() == first);
+    room.desktop.touchMoved(room.now, 0, 0.1f, 0.1f);
+    CHECK(two.last("slide").at.x == 100 - 400);
+    CHECK(one.count("slide") == 0);
+    CHECK(room.desktop.beginMove(first, one.last("touch").serial));
+    CHECK(one.count("cancel") == 1);
+    room.desktop.touchMoved(room.now, 1, 0.35f, 0.5f);
+    CHECK(room.at(first, 300, 100, 600, 600));
+    room.desktop.touchUp(room.now, 1);
+    room.desktop.touchUp(room.now, 0);
+    CHECK(one.count("lift") == 0 && two.count("lift") == 1);
+}
+
+CASE("the cursor of a client is used only with the serial of its enter")
+{
+    Room room;
+    Owner owner;
+    const LayerId root = room.layer(0, 0, 200, 200);
+    room.window(owner, root);
+    const LayerId picture = room.layer(0, 0, 24, 24);
+    room.point(500, 400);
+    CHECK(!room.desktop.setCursor(owner, owner.last("enter").serial + 100, picture, {4, 4}));
+    CHECK(room.desktop.setCursor(owner, owner.last("enter").serial, picture, {4, 4}));
+    std::optional<Rect> place = room.desktop.scene().bounds(picture, room.now);
+    CHECK(place && place->x == 496 && place->y == 396);
+    room.point(20, 20);
+    const std::vector<Item> items = room.desktop.scene().frame({{0, 0, 1000, 800}, 1}, room.now).items;
+    CHECK(std::ranges::none_of(items, [&](const Item &item) {
+        return item.layer == picture;
+    }));
+    CHECK(!items.empty() && items.back().buffer);
+}
+
+CASE("windows of a lost screen move to the one that is left")
+{
+    Room room;
+    Owner owner;
+    room.desktop.addScreen({2, {1000, 0, 500, 500}, 2, 60000});
+    room.desktop.pointerMoved(room.now, 800, 0);
+    CHECK(room.desktop.pointer().x == 1300);
+    const WindowId window = room.window(owner, room.layer(0, 0, 200, 200));
+    CHECK(room.at(window, 1150, 150, 200, 200));
+    room.desktop.removeScreen(2);
+    const std::optional<Rect> place = room.desktop.place(window);
+    CHECK(place && place->right() <= 1000);
+    CHECK(room.desktop.pointer().x < 1000);
+}
+
+CASE("keys that are held are told to the next window and doubles are dropped")
+{
+    Room room;
+    Owner one;
+    Owner two;
+    const WindowId first = room.window(one, room.layer(0, 0, 600, 600));
+    CHECK(first);
+    room.desktop.key(room.now, 29, true);
+    room.desktop.key(room.now, 29, true);
+    room.desktop.setModifiers({4, 0, 0, 0});
+    room.desktop.setModifiers({4, 0, 0, 0});
+    CHECK(one.count("key down") == 1);
+    CHECK(one.last("modifiers").code == 4);
+    room.window(two, room.layer(0, 0, 200, 200));
+    CHECK(two.last("focus").keys == std::vector<uint32_t>{29});
+    CHECK(two.last("modifiers").code == 4);
+    room.desktop.key(room.now, 29, false);
+    room.desktop.key(room.now, 29, false);
+    CHECK(two.count("key up") == 1 && one.count("key up") == 0);
+}
+
+CHECK_MAIN
