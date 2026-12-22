@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "buffer.h"
 #include "geometry.h"
 #include "motion.h"
 
@@ -24,19 +25,12 @@ enum class Property : uint32_t {
     Width,
     Height,
     Dim,
+    Zoom,
 };
-inline constexpr size_t propertyCount = 9;
+inline constexpr size_t propertyCount = 10;
 
 std::optional<Property> propertyFrom(uint32_t number);
 bool acceptable(Property property, float value);
-
-class Buffer
-{
-public:
-    virtual ~Buffer() = default;
-    virtual uint32_t width() const = 0;
-    virtual uint32_t height() const = 0;
-};
 
 using LayerId = uint64_t;
 
@@ -101,6 +95,7 @@ struct Item {
     std::shared_ptr<Buffer> buffer;
     float alpha = 1;
     float blur = 0;
+    float zoom = 1;
     float dim = 0;
     int clip = -1;
 };

@@ -9,8 +9,8 @@ namespace kdengine
 {
 namespace
 {
-constexpr std::array<double, propertyCount> restingValues = {0, 0, 1, 1, 0, 0, 0, 0, 0};
-constexpr std::array<double, propertyCount> thresholds = {0.1, 0.1, 0.0005, 0.002, 0.1, 0.1, 0.1, 0.1, 0.002};
+constexpr std::array<double, propertyCount> restingValues = {0, 0, 1, 1, 0, 0, 0, 0, 0, 1};
+constexpr std::array<double, propertyCount> thresholds = {0.1, 0.1, 0.0005, 0.002, 0.1, 0.1, 0.1, 0.1, 0.002, 0.0005};
 constexpr float largest = 1 << 20;
 
 size_t slot(Property property)
@@ -55,6 +55,8 @@ bool acceptable(Property property, float value)
         return value >= 0 && value <= 64;
     case Property::Blur:
         return value >= 0 && value <= 256;
+    case Property::Zoom:
+        return value >= 0.5f && value <= 1;
     case Property::Corner:
     case Property::Width:
     case Property::Height:
@@ -84,6 +86,8 @@ struct Scene::Layer {
         case Property::Alpha:
         case Property::Dim:
             return static_cast<float>(std::clamp(at, 0.0, 1.0));
+        case Property::Zoom:
+            return static_cast<float>(std::clamp(at, 0.5, 1.0));
         case Property::X:
         case Property::Y:
             return static_cast<float>(at);
@@ -333,7 +337,7 @@ void Scene::collect(Layer &layer, const Place &place, Nanoseconds now, Frame &fr
     const float blur = layer.value(Property::Blur, now) * inside.scale;
     const float dim = layer.value(Property::Dim, now);
     if (!rect.empty() && (layer.buffer || layer.color.alpha > 0 || blur > 0 || dim > 0)) {
-        frame.items.push_back({layer.id, rect, corners, layer.color, layer.buffer, alpha, blur, dim, place.clip});
+        frame.items.push_back({layer.id, rect, corners, layer.color, layer.buffer, alpha, blur, layer.value(Property::Zoom, now), dim, place.clip});
     }
     if (layer.clip) {
         frame.clips.push_back({rect, corners, place.clip});

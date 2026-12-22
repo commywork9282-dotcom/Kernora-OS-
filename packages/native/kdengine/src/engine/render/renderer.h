@@ -1,0 +1,115 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "../scene.h"
+
+#include <GLES3/gl3.h>
+
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+namespace kdengine
+{
+class Gpu;
+
+class Texture
+{
+public:
+    Texture() = default;
+    Texture(int width, int height, GLenum format);
+    ~Texture();
+    Texture(Texture &&other) noexcept;
+    Texture &operator=(Texture &&other) noexcept;
+
+    bool valid() const
+    {
+        return m_framebuffer != 0;
+    }
+    GLuint texture() const
+    {
+        return m_texture;
+    }
+    GLuint framebuffer() const
+    {
+        return m_framebuffer;
+    }
+    int width() const
+    {
+        return m_width;
+    }
+    int height() const
+    {
+        return m_height;
+    }
+
+private:
+    GLuint m_texture = 0;
+    GLuint m_framebuffer = 0;
+    int m_width = 0;
+    int m_height = 0;
+};
+
+class Renderer
+{
+public:
+    explicit Renderer(const Gpu &gpu);
+    ~Renderer();
+    Renderer(const Renderer &) = delete;
+    Renderer &operator=(const Renderer &) = delete;
+
+    bool valid() const;
+    void draw(const Frame &frame, GLuint framebuffer, int width, int height, const Color &background);
+
+private:
+    static constexpr int maxClips = 4;
+
+    struct Program {
+        GLuint id = 0;
+        int place(const char *name) const
+        {
+            return glGetUniformLocation(id, name);
+        }
+    };
+    struct FillPlaces {
+        int area, box, corners, tint, hasImage, opacity, clipCount, clipBox, clipCorners;
+    };
+    struct GlassPlaces {
+        int area, box, corners, sourceSize, origin, extent, zoom, strength, clipCount, clipBox, clipCorners;
+    };
+    struct Kept {
+        std::weak_ptr<Buffer> buffer;
+        GLuint texture = 0;
+        uint64_t revision = 0;
+    };
+    struct ClipList {
+        int count = 0;
+        float boxes[maxClips * 4] = {};
+        float corners[maxClips * 4] = {};
+        Rect bounds;
+        bool empty = false;
+    };
+
+    static Program build(const std::string &vertex, const std::string &fragment);
+    ClipList clipsFor(const Frame &frame, const Item &item, int width, int height) const;
+    void fill(const Item &item, const ClipList &clips, const Color &tint, GLuint image);
+    void glass(const Item &item, const ClipList &clips, GLuint framebuffer, int width, int height);
+    bool prepare(int width, int height, int levels);
+    void pass(const Program &program, const Texture &from, const Texture &to, float step, float alpha);
+    GLuint textureFor(const std::shared_ptr<Buffer> &buffer);
+    void upload(Kept &kept, const Buffer &buffer);
+    void forgetOld();
+
+    Program m_fill;
+    Program m_shrink;
+    Program m_down;
+    Program m_up;
+    Program m_glass;
+    FillPlaces m_fillAt{};
+    GlassPlaces m_glassAt{};
+    GLuint m_vertices = 0;
+    std::vector<Texture> m_levels;
+    std::unordered_map<const Buffer *, Kept> m_textures;
+};
+}

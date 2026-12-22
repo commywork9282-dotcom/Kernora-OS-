@@ -197,7 +197,7 @@ CASE("bounds match what is drawn")
 
 CASE("bad values are refused")
 {
-    CHECK(!propertyFrom(0) && !propertyFrom(10) && propertyFrom(9) == Property::Dim);
+    CHECK(!propertyFrom(0) && !propertyFrom(11) && propertyFrom(10) == Property::Zoom);
     CHECK(!acceptable(Property::Alpha, 1.5f) && !acceptable(Property::Scale, -1) && !acceptable(Property::Blur, 5000));
     CHECK(!acceptable(Property::X, std::numeric_limits<float>::infinity()) && !acceptable(Property::X, std::nanf("")));
     CHECK(acceptable(Property::X, -5000) && acceptable(Property::Alpha, 0));

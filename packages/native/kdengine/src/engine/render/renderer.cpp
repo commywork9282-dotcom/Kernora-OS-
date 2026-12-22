@@ -1,0 +1,442 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "renderer.h"
+
+#include "gpu.h"
+#include "kawase.h"
+
+#include <iostream>
+#include <string>
+#include <utility>
+
+namespace kdengine
+{
+namespace
+{
+constexpr double fullStrengthRadius = 10;
+
+constexpr char wholeVertex[] = R"(#version 300 es
+void main()
+{
+    vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+    gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+}
+)";
+
+constexpr char areaVertex[] = R"(#version 300 es
+uniform vec4 area;
+void main()
+{
+    vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+    gl_Position = vec4(mix(area.xy, area.zw, corner), 0.0, 1.0);
+}
+)";
+
+constexpr char coverage[] = R"(
+uniform vec4 box;
+uniform vec4 corners;
+uniform int clipCount;
+uniform vec4 clipBox[4];
+uniform vec4 clipCorners[4];
+out vec4 result;
+
+float cover(vec2 p, vec4 shape, vec4 rounding)
+{
+    vec2 middle = shape.zw * 0.5;
+    vec2 q = p - shape.xy - middle;
+    float radius = q.x < 0.0 ? (q.y < 0.0 ? rounding.x : rounding.w) : (q.y < 0.0 ? rounding.y : rounding.z);
+    vec2 d = abs(q) - middle + radius;
+    return clamp(0.5 + radius - min(max(d.x, d.y), 0.0) - length(max(d, 0.0)), 0.0, 1.0);
+}
+
+float covered(vec2 p)
+{
+    float amount = cover(p, box, corners);
+    for (int i = 0; i < clipCount; ++i) {
+        amount *= cover(p, clipBox[i], clipCorners[i]);
+    }
+    return amount;
+}
+)";
+
+constexpr char fillFragment[] = R"(
+uniform vec4 tint;
+uniform sampler2D image;
+uniform bool hasImage;
+uniform float opacity;
+
+void main()
+{
+    vec2 p = gl_FragCoord.xy;
+    vec4 color = tint;
+    if (hasImage) {
+        vec4 picture = texture(image, (p - box.xy) / box.zw);
+        color = picture + tint * (1.0 - picture.a);
+    }
+    result = color * opacity * covered(p);
+}
+)";
+
+constexpr char glassFragment[] = R"(
+uniform sampler2D source;
+uniform vec2 sourceSize;
+uniform vec2 origin;
+uniform vec2 extent;
+uniform float zoom;
+uniform float strength;
+
+void main()
+{
+    vec2 p = gl_FragCoord.xy;
+    vec2 middle = box.xy + box.zw * 0.5;
+    vec2 q = (p - middle) * zoom + middle - origin;
+    q = extent - abs(extent - abs(q));
+    result = vec4(texture(source, q * 0.25 / sourceSize).rgb, 1.0) * covered(p) * strength;
+}
+)";
+
+GLuint compile(GLenum kind, const std::string &text)
+{
+    const GLuint shader = glCreateShader(kind);
+    const char *source = text.c_str();
+    glShaderSource(shader, 1, &source, nullptr);
+    glCompileShader(shader);
+    GLint good = 0;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &good);
+    if (!good) {
+        char log[2048] = {};
+        glGetShaderInfoLog(shader, sizeof log, nullptr, log);
+        std::cerr << "kdengine: shader: " << log << '\n';
+        glDeleteShader(shader);
+        return 0;
+    }
+    return shader;
+}
+
+Color premultiplied(const Color &color)
+{
+    return {color.red * color.alpha, color.green * color.alpha, color.blue * color.alpha, color.alpha};
+}
+
+void setUpSampling(GLenum wrap)
+{
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, static_cast<GLint>(wrap));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, static_cast<GLint>(wrap));
+}
+}
+
+Texture::Texture(int width, int height, GLenum format)
+    : m_width(width)
+    , m_height(height)
+{
+    glGenTextures(1, &m_texture);
+    glBindTexture(GL_TEXTURE_2D, m_texture);
+    glTexStorage2D(GL_TEXTURE_2D, 1, format, width, height);
+    setUpSampling(GL_CLAMP_TO_EDGE);
+    glGenFramebuffers(1, &m_framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_texture, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        glDeleteFramebuffers(1, &m_framebuffer);
+        m_framebuffer = 0;
+    }
+}
+
+Texture::~Texture()
+{
+    glDeleteFramebuffers(1, &m_framebuffer);
+    glDeleteTextures(1, &m_texture);
+}
+
+Texture::Texture(Texture &&other) noexcept
+{
+    *this = std::move(other);
+}
+
+Texture &Texture::operator=(Texture &&other) noexcept
+{
+    std::swap(m_texture, other.m_texture);
+    std::swap(m_framebuffer, other.m_framebuffer);
+    std::swap(m_width, other.m_width);
+    std::swap(m_height, other.m_height);
+    return *this;
+}
+
+Renderer::Program Renderer::build(const std::string &vertex, const std::string &fragment)
+{
+    const GLuint first = compile(GL_VERTEX_SHADER, vertex);
+    const GLuint second = compile(GL_FRAGMENT_SHADER, fragment);
+    Program program;
+    if (first && second) {
+        program.id = glCreateProgram();
+        glAttachShader(program.id, first);
+        glAttachShader(program.id, second);
+        glLinkProgram(program.id);
+        GLint good = 0;
+        glGetProgramiv(program.id, GL_LINK_STATUS, &good);
+        if (!good) {
+            glDeleteProgram(program.id);
+            program.id = 0;
+        }
+    }
+    glDeleteShader(first);
+    glDeleteShader(second);
+    return program;
+}
+
+Renderer::Renderer(const Gpu &)
+{
+    const std::string shapes = std::string("#version 300 es\nprecision highp float;\n") + coverage;
+    m_fill = build(areaVertex, shapes + fillFragment);
+    m_glass = build(areaVertex, shapes + glassFragment);
+    m_shrink = build(wholeVertex, std::string(shaders::filterHead) + shaders::shrink);
+    m_down = build(wholeVertex, std::string(shaders::filterHead) + shaders::down);
+    m_up = build(wholeVertex, std::string(shaders::filterHead) + shaders::up);
+    glGenVertexArrays(1, &m_vertices);
+    if (valid()) {
+        m_fillAt = {m_fill.place("area"),    m_fill.place("box"),       m_fill.place("corners"), m_fill.place("tint"),       m_fill.place("hasImage"),
+                    m_fill.place("opacity"), m_fill.place("clipCount"), m_fill.place("clipBox"), m_fill.place("clipCorners")};
+        m_glassAt = {m_glass.place("area"),   m_glass.place("box"),  m_glass.place("corners"),  m_glass.place("sourceSize"), m_glass.place("origin"),
+                     m_glass.place("extent"), m_glass.place("zoom"), m_glass.place("strength"), m_glass.place("clipCount"),  m_glass.place("clipBox"),
+                     m_glass.place("clipCorners")};
+    }
+}
+
+Renderer::~Renderer()
+{
+    for (const auto &[buffer, kept] : m_textures) {
+        glDeleteTextures(1, &kept.texture);
+    }
+    for (const Program &program : {m_fill, m_shrink, m_down, m_up, m_glass}) {
+        glDeleteProgram(program.id);
+    }
+    glDeleteVertexArrays(1, &m_vertices);
+}
+
+bool Renderer::valid() const
+{
+    return m_fill.id && m_glass.id && m_shrink.id && m_down.id && m_up.id;
+}
+
+Renderer::ClipList Renderer::clipsFor(const Frame &frame, const Item &item, int width, int height) const
+{
+    ClipList list;
+    list.bounds = Rect{std::floor(item.rect.x) - 1, std::floor(item.rect.y) - 1, std::ceil(item.rect.width) + 3, std::ceil(item.rect.height) + 3}
+                      .intersected({0, 0, float(width), float(height)});
+    for (int at = item.clip; at >= 0; at = frame.clips[at].outer) {
+        const Clip &clip = frame.clips[at];
+        list.bounds = list.bounds.intersected({std::floor(clip.rect.x), std::floor(clip.rect.y), std::ceil(clip.rect.width) + 1, std::ceil(clip.rect.height) + 1});
+        if (list.count == maxClips) {
+            continue;
+        }
+        const float box[] = {clip.rect.x, clip.rect.y, clip.rect.width, clip.rect.height};
+        std::ranges::copy(box, list.boxes + list.count * 4);
+        std::ranges::copy(clip.corners, list.corners + list.count * 4);
+        ++list.count;
+    }
+    list.empty = list.bounds.empty();
+    return list;
+}
+
+void Renderer::fill(const Item &item, const ClipList &clips, const Color &tint, GLuint image)
+{
+    GLint view[4];
+    glGetIntegerv(GL_VIEWPORT, view);
+    const auto across = [&](float x) {
+        return x / view[2] * 2 - 1;
+    };
+    const auto along = [&](float y) {
+        return y / view[3] * 2 - 1;
+    };
+    const Color color = premultiplied(tint);
+    glUseProgram(m_fill.id);
+    glUniform4f(m_fillAt.area, across(clips.bounds.x), along(clips.bounds.y), across(clips.bounds.right()), along(clips.bounds.bottom()));
+    glUniform4f(m_fillAt.box, item.rect.x, item.rect.y, item.rect.width, item.rect.height);
+    glUniform4fv(m_fillAt.corners, 1, item.corners.data());
+    glUniform4f(m_fillAt.tint, color.red, color.green, color.blue, color.alpha);
+    glUniform1i(m_fillAt.hasImage, image != 0);
+    glUniform1f(m_fillAt.opacity, item.alpha);
+    glUniform1i(m_fillAt.clipCount, clips.count);
+    glUniform4fv(m_fillAt.clipBox, maxClips, clips.boxes);
+    glUniform4fv(m_fillAt.clipCorners, maxClips, clips.corners);
+    glBindTexture(GL_TEXTURE_2D, image);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+bool Renderer::prepare(int width, int height, int levels)
+{
+    if (!m_levels.empty() && (m_levels[0].width() != width || m_levels[0].height() != height)) {
+        m_levels.clear();
+    }
+    while (static_cast<int>(m_levels.size()) <= levels) {
+        const int scale = m_levels.empty() ? 1 : Kawase::inputScale << (m_levels.size() - 1);
+        const int across = (width + scale - 1) / scale;
+        const int along = (height + scale - 1) / scale;
+        Texture level(across, along, GL_RGB10_A2);
+        if (!level.valid()) {
+            level = Texture(across, along, GL_RGBA8);
+        }
+        if (!level.valid()) {
+            m_levels.clear();
+            return false;
+        }
+        m_levels.push_back(std::move(level));
+    }
+    return true;
+}
+
+void Renderer::pass(const Program &program, const Texture &from, const Texture &to, float step, float alpha)
+{
+    glUseProgram(program.id);
+    glUniform2f(program.place("sourceSize"), float(from.width()), float(from.height()));
+    glUniform1f(program.place("blurStep"), step);
+    glBindFramebuffer(GL_FRAMEBUFFER, to.framebuffer());
+    glViewport(0, 0, to.width(), to.height());
+    glBindTexture(GL_TEXTURE_2D, from.texture());
+    if (alpha < 1) {
+        glEnable(GL_BLEND);
+        glBlendColor(0, 0, 0, alpha);
+        glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
+    } else {
+        glDisable(GL_BLEND);
+    }
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+void Renderer::glass(const Item &item, const ClipList &clips, GLuint framebuffer, int width, int height)
+{
+    const Kawase kawase(item.blur);
+    if (kawase.passes < 1) {
+        return;
+    }
+    const float reach = static_cast<float>(kawase.reach());
+    const Rect wide = Rect{std::floor(item.rect.x - reach), std::floor(item.rect.y - reach), std::ceil(item.rect.width + 2 * reach) + 1,
+                           std::ceil(item.rect.height + 2 * reach) + 1}
+                          .intersected({0, 0, float(width), float(height)});
+    const int across = static_cast<int>(wide.width);
+    const int along = static_cast<int>(wide.height);
+    if (across <= 0 || along <= 0 || !prepare(across, along, kawase.passes + 1)) {
+        return;
+    }
+    const int left = static_cast<int>(wide.x);
+    const int top = static_cast<int>(wide.y);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_levels[0].framebuffer());
+    glBlitFramebuffer(left, top, left + across, top + along, 0, 0, across, along, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+
+    const float step = static_cast<float>(kawase.step);
+    pass(m_shrink, m_levels[0], m_levels[1], 0, 1);
+    for (int i = 0; i < kawase.passes; ++i) {
+        pass(m_down, m_levels[i + 1], m_levels[i + 2], 0, 1);
+    }
+    for (int i = kawase.passes - 1; i >= 0; --i) {
+        pass(m_up, m_levels[i + 2], m_levels[i + 1], step, static_cast<float>(kawase.alpha[i]));
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glViewport(0, 0, width, height);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    const float strength = static_cast<float>((1 - (1 - item.alpha) * (1 - item.alpha)) * std::min(1.0, item.blur / fullStrengthRadius));
+    glUseProgram(m_glass.id);
+    glUniform4f(m_glassAt.area, clips.bounds.x / width * 2 - 1, clips.bounds.y / height * 2 - 1, clips.bounds.right() / width * 2 - 1,
+                clips.bounds.bottom() / height * 2 - 1);
+    glUniform4f(m_glassAt.box, item.rect.x, item.rect.y, item.rect.width, item.rect.height);
+    glUniform4fv(m_glassAt.corners, 1, item.corners.data());
+    glUniform2f(m_glassAt.sourceSize, float(m_levels[1].width()), float(m_levels[1].height()));
+    glUniform2f(m_glassAt.origin, wide.x, wide.y);
+    glUniform2f(m_glassAt.extent, wide.width, wide.height);
+    glUniform1f(m_glassAt.zoom, item.zoom);
+    glUniform1f(m_glassAt.strength, strength);
+    glUniform1i(m_glassAt.clipCount, clips.count);
+    glUniform4fv(m_glassAt.clipBox, maxClips, clips.boxes);
+    glUniform4fv(m_glassAt.clipCorners, maxClips, clips.corners);
+    glBindTexture(GL_TEXTURE_2D, m_levels[1].texture());
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+void Renderer::upload(Kept &kept, const Buffer &buffer)
+{
+    const Pixels &pixels = *buffer.pixels();
+    glBindTexture(GL_TEXTURE_2D, kept.texture);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, static_cast<GLint>(pixels.stride / 4));
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, static_cast<GLsizei>(buffer.width()), static_cast<GLsizei>(buffer.height()), GL_RGBA, GL_UNSIGNED_BYTE,
+                    pixels.data.data());
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    kept.revision = buffer.revision();
+}
+
+GLuint Renderer::textureFor(const std::shared_ptr<Buffer> &buffer)
+{
+    if (!buffer || !buffer->pixels()) {
+        return 0;
+    }
+    Kept &kept = m_textures[buffer.get()];
+    if (kept.texture && kept.buffer.lock() != buffer) {
+        glDeleteTextures(1, &kept.texture);
+        kept = {};
+    }
+    if (!kept.texture) {
+        kept.buffer = buffer;
+        glGenTextures(1, &kept.texture);
+        glBindTexture(GL_TEXTURE_2D, kept.texture);
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, static_cast<GLsizei>(buffer->width()), static_cast<GLsizei>(buffer->height()));
+        setUpSampling(GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_BLUE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, buffer->pixels()->opaque ? GL_ONE : GL_ALPHA);
+        upload(kept, *buffer);
+    } else if (kept.revision != buffer->revision()) {
+        upload(kept, *buffer);
+    }
+    return kept.texture;
+}
+
+void Renderer::forgetOld()
+{
+    std::erase_if(m_textures, [](const auto &entry) {
+        if (!entry.second.buffer.expired()) {
+            return false;
+        }
+        glDeleteTextures(1, &entry.second.texture);
+        return true;
+    });
+}
+
+void Renderer::draw(const Frame &frame, GLuint framebuffer, int width, int height, const Color &background)
+{
+    forgetOld();
+    glBindVertexArray(m_vertices);
+    glActiveTexture(GL_TEXTURE0);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glViewport(0, 0, width, height);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_DITHER);
+    glClearColor(background.red * background.alpha, background.green * background.alpha, background.blue * background.alpha, background.alpha);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+
+    for (const Item &item : frame.items) {
+        const ClipList clips = clipsFor(frame, item, width, height);
+        if (clips.empty) {
+            continue;
+        }
+        if (item.blur > 0) {
+            glass(item, clips, framebuffer, width, height);
+        }
+        if (item.dim > 0) {
+            fill(item, clips, {0, 0, 0, item.dim}, 0);
+        }
+        const GLuint image = textureFor(item.buffer);
+        if (image || item.color.alpha > 0) {
+            fill(item, clips, item.color, image);
+        }
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glUseProgram(0);
+}
+}
