@@ -799,6 +799,9 @@ void Desktop::closeWindow(WindowId id)
     dropKept(*window);
     m_theatre.forget(id);
     m_windows.erase(id);
+    if (m_turned.erase(id)) {
+        m_scene.setNegative(m_cursorSpace, turnsEach());
+    }
     std::erase(m_used, id);
     if (m_grip && m_grip->window == id) {
         m_grip.reset();
@@ -2009,7 +2012,7 @@ bool Desktop::takeArea(std::shared_ptr<SharedCanvas> canvas, const View &view, b
     if (cursor) {
         layers.push_back(m_cursorSpace);
     }
-    m_camera({std::move(canvas), std::move(layers), view, std::move(done)});
+    m_camera({std::move(canvas), std::move(layers), view, std::move(done), true});
     return true;
 }
 
@@ -2037,7 +2040,43 @@ void Desktop::unwatchContent(ContentWatcher &watcher)
 void Desktop::setOrnament(Ornament ornament)
 {
     m_ornament = std::move(ornament);
+    for (const auto &[id, window] : m_windows) {
+        window->suits.reset();
+    }
     changed();
+}
+
+void Desktop::setCursorTheme(std::string theme, uint32_t size)
+{
+    if (!m_cursorTheme.is(theme, size)) {
+        m_cursorTheme = CursorTheme(std::move(theme), size);
+        placeCursor();
+        changed();
+    }
+}
+
+void Desktop::setBlurs(bool on)
+{
+    if (std::exchange(m_blurs, on) == on) {
+        return;
+    }
+    m_scene.setBlurs(on);
+    for (DeskWatcher *watcher : m_watchers) {
+        watcher->blursChanged(on);
+    }
+    changed();
+}
+
+void Desktop::setReader(std::function<void()> reader)
+{
+    m_reader = std::move(reader);
+}
+
+void Desktop::reconfigure()
+{
+    if (m_reader) {
+        m_reader();
+    }
 }
 
 void Desktop::dress()
@@ -2518,6 +2557,9 @@ WindowInfo Desktop::infoOf(const Window &window) const
 
 void Desktop::watch(DeskWatcher &watcher)
 {
+    if (!m_blurs) {
+        watcher.blursChanged(false);
+    }
     if (m_watchers.empty()) {
         m_published.clear();
         m_publishedStack.clear();
@@ -3330,6 +3372,81 @@ void Desktop::dropCursor()
     }
     m_clientCursor.reset();
     placeCursor();
+}
+
+void Desktop::setTone(const Tone &tone)
+{
+    m_tone = tone;
+    m_scene.setNegative(m_cursorSpace, turnsEach());
+    changed();
+}
+
+void Desktop::turnWindow(WindowId id, bool on)
+{
+    if (const Window *window = find(id)) {
+        m_scene.setNegative(window->frame, on);
+        if (on) {
+            m_turned.insert(id);
+        } else {
+            m_turned.erase(id);
+        }
+        m_scene.setNegative(m_cursorSpace, turnsEach());
+        changed();
+    }
+}
+
+bool Desktop::turnsEach() const
+{
+    return m_tone.negative && !m_turned.empty();
+}
+
+std::vector<Rect> Desktop::screenAreas() const
+{
+    std::vector<Rect> areas;
+    for (const auto &[name, screen] : m_screens) {
+        areas.push_back(screen.area);
+    }
+    return areas;
+}
+
+void Desktop::magnify(const effects::Magnification &wish)
+{
+    m_magnifier.set(wish, m_pointer, frameTime());
+    changed();
+}
+
+void Desktop::pan(Point share)
+{
+    m_magnifier.pan(share, screenAreas(), frameTime());
+    changed();
+}
+
+bool Desktop::advanceLens(Nanoseconds time)
+{
+    if (!m_magnifier.on()) {
+        return false;
+    }
+    m_magnifier.cursorMoved(m_pointer);
+    const bool moving = m_magnifier.step(time, screenAreas());
+    m_scene.setLoose(m_cursorSpace, m_magnifier.zoom() != 1);
+    return moving;
+}
+
+View Desktop::roomFor(const View &view, bool lens) const
+{
+    View room = lens ? m_magnifier.room(view, screenAreas()) : view;
+    room.negative = turnsEach();
+    return room;
+}
+
+void Desktop::lookThrough(Frame &frame, const View &view, const View &room, bool lens) const
+{
+    frame.cursorAt = cursorStart(frame);
+    frame.tone = m_tone;
+    frame.tone.negative = m_tone.negative && !room.negative;
+    if (lens) {
+        frame.lens = m_magnifier.through(view, room);
+    }
 }
 
 void Desktop::makeCursor()

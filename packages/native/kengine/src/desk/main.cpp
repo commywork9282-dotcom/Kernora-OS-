@@ -6,6 +6,7 @@
 #include "charging.h"
 #include "decorations.h"
 #include "desk.h"
+#include "effects.h"
 #include "input_settings.h"
 #include "keyboard_layouts.h"
 #include "keys.h"
@@ -89,7 +90,8 @@ int main(int count, char **words)
     QQmlEngine engine;
     KLocalization::setupLocalizedContext(&engine);
     KWin::TabBox tabBox(stage, engine);
-    desk::Actions actions(stage, nightLight, tabBox);
+    desk::Effects effects(desk, engine);
+    desk::Actions actions(stage, nightLight, tabBox, effects, *platform);
     platform->publish();
     desk.display().flush();
     desk::Places places;
@@ -100,7 +102,7 @@ int main(int count, char **words)
     desk::Launch launch(desk);
     desk::Outline outline(desk);
     desk::Charging charging(desk);
-    desk::Effects effects(engine);
+    effects.showScenes();
     desk::Screenshot screenshot(desk, camera);
     QDBusConnection bus = QDBusConnection::sessionBus();
     desk::KeyboardLayouts keyboardLayouts(desk);
@@ -110,6 +112,7 @@ int main(int count, char **words)
         qWarning("kdp-desk: could not publish input settings");
     }
     bus.registerObject(QStringLiteral("/KWin"), &actions, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals);
+    bus.registerObject(desk::Effects::path(), &effects, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
     bus.registerObject(QStringLiteral("/org/kde/KWin/ScreenShot2"), &screenshot, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
     bus.registerObject(desk::NightLight::path(), &nightLight, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
     bus.registerObject(desk::Launch::path(), &launch, QDBusConnection::ExportAllSlots);

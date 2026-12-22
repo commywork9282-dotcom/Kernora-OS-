@@ -197,9 +197,14 @@ Theatre::Surface Theatre::surfaceOf(const Player &player)
     return Surface::Window;
 }
 
+double Theatre::corner() const
+{
+    return m_props.corner ? m_props.corner() : usualCorner;
+}
+
 double Theatre::radiusOf(const Player &player) const
 {
-    return player.fullScreen || player.maximised || player.tiled ? 0 : m_props.corner;
+    return player.fullScreen || player.maximised || player.tiled ? 0 : corner();
 }
 
 bool Theatre::alone(const Player &player, const std::string &key) const
@@ -1062,7 +1067,7 @@ bool Theatre::step(Nanoseconds now)
         }
         const Box room = m_stage.home();
         const bool whole = room.x() == act.frame.x() && room.y() == act.frame.y() && room.width() == act.frame.width() && room.height() == act.frame.height();
-        effects::step(act, act.frame, whole ? 0 : m_props.corner, false);
+        effects::step(act, act.frame, whole ? 0 : corner(), false);
         act.windowAlpha = 0;
         show(launch.ghost->layer, act, act.frame);
     }

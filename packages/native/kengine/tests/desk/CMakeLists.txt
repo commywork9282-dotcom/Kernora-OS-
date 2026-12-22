@@ -37,6 +37,12 @@ target_include_directories(test-desk-night PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/.
 target_link_libraries(test-desk-night PRIVATE kengine_engine KF6::ConfigCore KF6::GlobalAccel Qt6::Core Qt6::DBus Qt6::Gui)
 add_test(NAME desk-night COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-night>
          $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins)
+add_executable(test-desk-effects effects.cpp)
+target_include_directories(test-desk-effects PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../support)
+target_link_libraries(test-desk-effects PRIVATE kengine_engine KF6::ConfigCore Qt6::Core Qt6::DBus Qt6::Gui)
+add_test(NAME desk-effects COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-effects>
+         $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins)
+set_tests_properties(desk-effects PROPERTIES TIMEOUT 40 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=halt_on_error=1" PROCESSORS 2)
 add_executable(test-desk-outline outline.cpp)
 target_include_directories(test-desk-outline PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../support)
 target_link_libraries(test-desk-outline PRIVATE kengine_engine Qt6::Core Qt6::DBus Qt6::Gui)

@@ -50,6 +50,8 @@ constexpr uint32_t mostStreams = 512;
 constexpr size_t mostShots = 64;
 constexpr size_t mostPanels = 64;
 constexpr uint32_t longestGlow = 3600000;
+constexpr uint32_t longestZoom = 60000;
+constexpr float mostTone = 100;
 constexpr uint32_t coolest = 25000;
 constexpr float farthest = 1 << 20;
 constexpr size_t mostChanges = 16384;
@@ -1269,6 +1271,82 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         }
     }
 
+    void set_tone(std::span<const std::byte> filter, uint32_t negative) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        Tone tone;
+        tone.negative = negative;
+        if (!filter.empty()) {
+            std::array<float, 9> &values = tone.filter.emplace();
+            if (filter.size() == sizeof values) {
+                std::memcpy(values.data(), filter.data(), sizeof values);
+            }
+            if (filter.size() != sizeof values || !std::ranges::all_of(values, [](float value) { return between(value, -mostTone, mostTone); })) {
+                client.fail(id, BadValue, "bad colour filter");
+                return;
+            }
+        }
+        if (negative > 1) {
+            client.fail(id, BadValue, "bad negative");
+            return;
+        }
+        client.m_desktop.setTone(tone);
+    }
+    void turn_window(uint32_t window, uint32_t on) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (on > 1) {
+            client.fail(id, BadValue, "bad negative");
+            return;
+        }
+        client.m_desktop.turnWindow(window, on);
+    }
+    void magnify(float zoom, uint32_t duration, uint32_t follow, uint32_t pointer, float grid) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (!between(zoom, 1, effects::mostZoom) || duration > longestZoom || follow > static_cast<uint32_t>(effects::Follow::Nothing)
+            || pointer > static_cast<uint32_t>(LensPointer::Hidden) || !between(grid, 1, 2 * effects::mostZoom)) {
+            client.fail(id, BadValue, "bad magnification");
+            return;
+        }
+        client.m_desktop.magnify({zoom, Nanoseconds{duration} * 1000000, static_cast<effects::Follow>(follow), static_cast<LensPointer>(pointer), grid});
+    }
+    void pan(float x, float y) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (!between(x, -10, 10) || !between(y, -10, 10)) {
+            client.fail(id, BadValue, "bad pan");
+            return;
+        }
+        client.m_desktop.pan({x, y});
+    }
+
+    void set_blurring(uint32_t on) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (on > 1) {
+            client.fail(id, BadValue, "bad blurring");
+            return;
+        }
+        client.m_desktop.setBlurs(on);
+    }
+    void reconfigure() override
+    {
+        if (client.allowed(shellRole, id)) {
+            client.m_desktop.reconfigure();
+        }
+    }
+
     void set_shortcuts(std::span<const std::byte> table) override
     {
         if (!client.allowed(shellRole, id)) {
@@ -1288,6 +1366,11 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     void pointerPressed(uint32_t button) override
     {
         kdp::desk_event::pressed(client.m_channel, id, button);
+        client.send();
+    }
+    void blursChanged(bool on) override
+    {
+        kdp::desk_event::blurring(client.m_channel, id, on);
         client.send();
     }
     void pointerTurned(float value, int32_t steps) override

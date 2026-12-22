@@ -89,13 +89,15 @@ public:
     virtual void rearrange() = 0;
 };
 
+inline constexpr double usualCorner = 12;
+
 struct Props {
     std::function<double()> speed;
     std::function<Color(bool header)> colour;
     std::function<bool(const std::vector<std::string> &names)> pinned;
     std::function<void(std::string)> keepFrames;
     std::string frames;
-    double corner = 12;
+    std::function<double()> corner;
 };
 
 class Theatre
@@ -199,6 +201,7 @@ private:
     static bool authAgent(const Player &player);
     static bool overlay(const Player &player);
     static Surface surfaceOf(const Player &player);
+    double corner() const;
     double radiusOf(const Player &player) const;
     bool alone(const Player &player, const std::string &key) const;
     bool running(const std::string &app) const;

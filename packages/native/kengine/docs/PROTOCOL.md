@@ -192,6 +192,36 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
   previous screen. Command 7 moves the pointer to the window center, and
   command 8 moves it to the center of the screen under the pointer. Command 8
   ignores the window argument.
+* `room` gives the part of a screen that docked windows leave free, for every screen and again when
+  it changes. `outline` gives the window that is being dragged and the place it would tile into;
+  window 0 says that there is none.
+* `set_tile` takes the edges a window is tiled to, 0 frees it. Both of two opposite edges or an
+  unknown bit are error 5. Windows in full screen and windows that cannot be resized ignore it.
+
+### Effects
+
+These need the role shell (error 6). A value out of range is error 5.
+
+* `set_icon_place` says where the task button of a window is, relative to the window `panel`; an empty
+  place forgets it. `set_art` gives the picture of its app for the start and the end, `side` 1 to 512,
+  0 takes it back; the file is sealed like one for `set_icon_picture`.
+* `launch` announces an app that is being started from a place on the screen. It belongs to the next new
+  window of that app within 10 s. Up to 16 are kept.
+* `ripple` plays the wave of the charger in a colour, 0 to 1 each. One at a time.
+* `hold_keys` gives the keys to this connection: 0 no longer, 1 those that are no shortcuts, 2 all.
+  `hold_pointer` does the same for buttons and the vertical wheel: they come as `pressed` and `turned`,
+  except above windows of the same process. The cursor and the focus stay as they are. Both end with the connection.
+* `set_tone` changes the colours of everything below the cursor: first `filter`, nine f32 that are
+  the rows of a matrix for linear light, or nothing, then `negative`. `turn_window` turns one window
+  into its negative; in a negative picture it is shown as it is.
+* `magnify` enlarges the picture and the cursor to `zoom`, 1 to 10000, evenly in `duration` ms. `follow` is what the
+  lens does with the cursor: 0 the place under it stays under it, 1 it is in the middle, 2 it pushes the
+  edges, 3 nothing. `pointer` is 0 enlarged, 1 as it is, 2 hidden. From the zoom `grid` on lines show between the
+  pixels. `pan` moves the lens by a share of what it shows. Input is not changed.
+* `set_blurring` turns all blur off or on; `blurring` tells every desk when it changes, and first if it is off.
+* `reconfigure` makes the engine read the settings of the user again: cursor, borders, corners, snapping.
+
+Pictures of the screen show tone and lens like the screen, pictures of a window only the tone, streams neither.
 
 ## Input
 

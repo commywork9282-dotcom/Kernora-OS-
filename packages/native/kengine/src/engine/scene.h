@@ -5,11 +5,13 @@
 #include "buffer.h"
 #include "geometry.h"
 #include "motion.h"
+#include "optics.h"
 #include "pose.h"
 #include "wave.h"
 
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -162,6 +164,7 @@ struct Item {
     std::vector<Rect> panes;
     float light = 1;
     int group = -1;
+    bool negative = false;
 
     bool operator==(const Item &) const = default;
 };
@@ -193,7 +196,9 @@ struct Frame {
     std::vector<Finished> finished;
     std::vector<std::pair<LayerId, size_t>> tops;
     std::optional<Wave> wave;
-    size_t waveAt = 0;
+    size_t cursorAt = std::numeric_limits<size_t>::max();
+    Tone tone;
+    Lens lens;
     Size room;
     float scale = 1;
     bool moving = false;
@@ -202,6 +207,7 @@ struct Frame {
 struct View {
     Rect area;
     float scale = 1;
+    bool negative = false;
 };
 
 enum class Sight {
@@ -226,6 +232,9 @@ public:
     void destroyCopy(LayerId id);
     void setPose(LayerId id, std::shared_ptr<const Pose> pose);
     void setLight(LayerId id, float light);
+    void setNegative(LayerId id, bool on);
+    void setLoose(LayerId id, bool on);
+    void setBlurs(bool on);
     Frame frame(const View &view, Nanoseconds now, const Guard &guard = {});
     Frame picture(const std::vector<LayerId> &layers, const View &view, Nanoseconds now, bool bare = false) const;
     std::optional<Rect> bounds(LayerId id, Nanoseconds now) const;
@@ -254,5 +263,6 @@ private:
     std::unordered_map<LayerId, std::unique_ptr<Layer>> m_layers;
     std::unique_ptr<Layer> m_top;
     LayerId m_lastCopy = LayerId{1} << 63;
+    bool m_blurs = true;
 };
 }

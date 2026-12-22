@@ -31,6 +31,7 @@
 namespace
 {
 constexpr int badUse = 64;
+constexpr uint32_t usualCursor = 24;
 constexpr int cannotStart = 69;
 constexpr uint32_t sessionRoles = 1 | 2 | 4 | 8;
 const std::string displaysFile = "kwinoutputconfig.json";
@@ -143,6 +144,21 @@ kengine::Snapping readSnapping(const kengine::Settings &settings)
             number("WindowSnapZone", usual.windowZone, 1000)};
 }
 
+void refresh(kengine::Engine::Options &options)
+{
+    const auto pointer = kengine::Settings::read(kengine::Settings::places("kcminputrc"));
+    const std::string theme = from("XCURSOR_THEME");
+    options.cursorTheme = pointer.text("Mouse", "cursorTheme", theme.empty() ? "breeze_cursors" : theme);
+    uint32_t size = 0;
+    if (!parse(from("XCURSOR_SIZE"), size) || !size || size > 1024) {
+        size = usualCursor;
+    }
+    options.cursorSize = static_cast<uint32_t>(std::clamp(pointer.number("Mouse", "cursorSize", size), 1.0, 1024.0));
+    const auto windows = kengine::Settings::read(kengine::Settings::places("kwinrc"));
+    options.snapping = readSnapping(windows);
+    options.ornament = kengine::Ornament::read(windows);
+}
+
 std::string readDisplays()
 {
     const std::vector<std::string> places = kengine::Settings::places(displaysFile);
@@ -210,19 +226,11 @@ int main(int count, char **words)
     kengine::Engine::Options options;
     options.directory = directory;
     options.scale = arguments->scale;
-    const auto pointer = kengine::Settings::read(kengine::Settings::places("kcminputrc"));
-    const std::string theme = from("XCURSOR_THEME");
-    options.cursorTheme = pointer.text("Mouse", "cursorTheme", theme.empty() ? "breeze_cursors" : theme);
-    if (uint32_t size = 0; (parse(from("XCURSOR_SIZE"), size) || pointer.text("Mouse", "cursorSize")) && size <= 1024) {
-        size = static_cast<uint32_t>(std::clamp(pointer.number("Mouse", "cursorSize", size ? size : 24), 1.0, 1024.0));
-        options.cursorSize = size;
-    }
+    options.refresh = refresh;
+    refresh(options);
     options.layout = {from("XKB_DEFAULT_RULES"), from("XKB_DEFAULT_MODEL"), from("XKB_DEFAULT_LAYOUT"), from("XKB_DEFAULT_VARIANT"), from("XKB_DEFAULT_OPTIONS")};
     options.displays = readDisplays();
     options.keepDisplays = keepDisplays;
-    const auto windows = kengine::Settings::read(kengine::Settings::places("kwinrc"));
-    options.snapping = readSnapping(windows);
-    options.ornament = kengine::Ornament::read(windows);
     options.props = kengine::effects::taste();
     int code = 0;
     {

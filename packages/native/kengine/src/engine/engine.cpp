@@ -91,6 +91,9 @@ Engine::Engine(Loop &loop, Backend &backend, Options options)
     m_desktop.setSnapping(m_options.snapping);
     m_desktop.setOrnament(m_options.ornament);
     m_desktop.theatre().furnish(std::move(m_options.props));
+    m_desktop.setReader([this] {
+        refresh();
+    });
     m_desktop.setCamera([this](Shot shot) {
         shoot(std::move(shot));
     });
@@ -588,6 +591,17 @@ Nanoseconds Engine::nextFrame() const
     return std::max(m_newest, m_heads.empty() ? m_options.clock() : aim(m_heads.begin()->second));
 }
 
+void Engine::refresh()
+{
+    if (!m_options.refresh) {
+        return;
+    }
+    m_options.refresh(m_options);
+    m_desktop.setCursorTheme(m_options.cursorTheme, m_options.cursorSize);
+    m_desktop.setSnapping(m_options.snapping);
+    m_desktop.setOrnament(m_options.ornament);
+}
+
 void Engine::changed()
 {
     if (!m_lockMarker.empty() && m_recordedLock != m_desktop.locked()) {
@@ -664,14 +678,17 @@ void Engine::draw(uint32_t id)
     m_newest = head.aimed;
     m_desktop.publish();
     const bool cursorMoving = m_desktop.advanceCursor(head.aimed);
+    const bool zooming = m_desktop.advanceLens(head.aimed);
     const bool acting = m_desktop.theatre().step(head.aimed);
     const auto epoch = m_desktop.lockEpoch();
-    Frame frame = m_desktop.scene().frame({head.screen.area, head.screen.scale}, head.aimed, [this](LayerId layer) {
+    const View view{head.screen.area, head.screen.scale};
+    const View room = m_desktop.roomFor(view, true);
+    Frame frame = m_desktop.scene().frame(room, head.aimed, [this](LayerId layer) {
         return m_desktop.sight(layer);
     });
     frame.wave = m_desktop.theatre().wave();
-    frame.waveAt = m_desktop.cursorStart(frame);
-    head.dirty = frame.moving || cursorMoving || acting;
+    m_desktop.lookThrough(frame, view, room, true);
+    head.dirty = frame.moving || cursorMoving || acting || zooming;
     if (m_desktop.theatre().sweep()) {
         changed();
     }
@@ -780,7 +797,10 @@ void Engine::shoot(Shot shot)
     Exposure exposure;
     exposure.time = time;
     exposure.lockSequence = m_desktop.lockSequence();
-    exposure.buffers = m_renderer->draw(m_desktop.scene().picture(shot.layers, shot.view, time), target.framebuffer(), width, height, {});
+    const View room = m_desktop.roomFor(shot.view, shot.screen);
+    Frame frame = m_desktop.scene().picture(shot.layers, room, time);
+    m_desktop.lookThrough(frame, shot.view, room, shot.screen);
+    exposure.buffers = m_renderer->draw(frame, target.framebuffer(), width, height, {});
     glGenBuffers(1, &exposure.pixels);
     glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer());
     glBindBuffer(GL_PIXEL_PACK_BUFFER, exposure.pixels);

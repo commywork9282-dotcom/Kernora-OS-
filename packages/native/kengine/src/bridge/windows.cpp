@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "windows.h"
 
+#include "blur.h"
 #include "connection.h"
 #include "surface.h"
 #include "plasma-window-management-server.h"
@@ -189,10 +190,12 @@ bool Windows::Entry::shown() const
     return told && !(hints & docked);
 }
 
-Windows::Windows(wl_display *display, kdp::Display &engine, Programs &programs, Spaces &spaces)
+Windows::Windows(wl_display *display, kdp::Display &engine, Programs &programs, Spaces &spaces, BlurManager &blur)
     : m_engine(engine)
     , m_programs(programs)
     , m_spaces(spaces)
+    , m_wayland(display)
+    , m_blur(blur)
     , m_desk(engine.allocate_id(kdp::ObjectType::desk))
 {
     kdp::connection::get_desk(engine.channel(), Client::home, m_desk);
@@ -494,6 +497,15 @@ void Windows::room(uint32_t, float, float, float, float)
 
 void Windows::outline(uint32_t, float, float, float, float)
 {
+}
+
+void Windows::blurring(uint32_t on)
+{
+    if (on) {
+        m_blur.announce(m_wayland);
+    } else {
+        m_blur.retire();
+    }
 }
 
 void Windows::desktop_shown(uint32_t on)

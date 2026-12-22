@@ -4,6 +4,7 @@
 
 #include "region.h"
 #include "resource.h"
+#include "retired.h"
 
 #include <optional>
 #include <vector>
@@ -12,8 +13,6 @@ namespace bridge
 {
 class Blur;
 class Surface;
-
-void announceBlur(wl_display *display);
 
 struct Pane {
     std::vector<Box> boxes;
@@ -61,5 +60,17 @@ private:
     float m_depth = 0;
     uint32_t m_hull = 0;
     uint32_t m_glass = 0;
+};
+
+class BlurManager
+{
+public:
+    void announce(wl_display *display);
+    void retire();
+    void clear();
+
+private:
+    wl_global *m_global = nullptr;
+    Retired m_retired;
 };
 }

@@ -20,6 +20,7 @@ namespace desk
 namespace
 {
 constexpr uint32_t maximised = 2, fullscreen = 4, minimised = 16, demandsAttention = 8192;
+constexpr uint32_t wheelUp = 1, wheelDown = 2, control = 2, meta = 8;
 constexpr uint32_t raise = 1, lower = 2, above = 3, below = 4, nextScreen = 5, previousScreen = 6, focusPointer = 7, centerPointer = 8;
 struct Action {
     const char *name;
@@ -138,22 +139,26 @@ constexpr Action actions[] = {
 struct Owner {
     std::string_view prefix;
     const char *effect;
-    bool enabled;
+    bool live;
 };
 
 constexpr Owner owners[] = {
-    {"Cycle Overview", "overview", true}, {"Grid View", "overview", true}, {"Overview", "overview", true},
-    {"Expose", "windowview", true},       {"Invert", "invert", false},     {"Edit Tiles", "tileseditor", true},
-    {"MoveMouse", "zoom", true},          {"MoveZoom", "zoom", true},      {"view_", "zoom", true},
+    {"Cycle Overview", "overview", false}, {"Grid View", "overview", false}, {"Overview", "overview", false},
+    {"Expose", "windowview", false},       {"Invert", "invert", true},       {"Edit Tiles", "tileseditor", false},
+    {"MoveMouse", "zoom", true},           {"MoveZoom", "zoom", true},       {"view_", "zoom", true},
 };
 
-bool offered(const Action &action)
+const Owner *ownerOf(const Action &action)
 {
     const auto owner = std::ranges::find_if(owners, [&](const Owner &each) {
         return std::string_view(action.name).starts_with(each.prefix);
     });
-    return owner == std::end(owners)
-        || KConfigGroup(KSharedConfig::openConfig(QStringLiteral("kwinrc")), QStringLiteral("Plugins")).readEntry(QString::fromLatin1(owner->effect) + QStringLiteral("Enabled"), owner->enabled);
+    return owner == std::end(owners) ? nullptr : &*owner;
+}
+
+bool enabled(const char *effect)
+{
+    return KConfigGroup(KSharedConfig::openConfig(QStringLiteral("kwinrc")), QStringLiteral("Plugins")).readEntry(QString::fromLatin1(effect) + QStringLiteral("Enabled"), true);
 }
 
 QString textOf(const Action &action)
@@ -162,8 +167,10 @@ QString textOf(const Action &action)
 }
 }
 
-Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBox)
+Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBox, Effects &effects, Accelerator &accelerator)
     : m_desk(stage.desk())
+    , m_effects(effects)
+    , m_accelerator(accelerator)
     , m_tabBox(tabBox)
     , m_workspace(stage)
 {
@@ -181,7 +188,7 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
             m_desk.setState(window, flag, !(window.states() & flag));
         });
     };
-    const std::map<QByteArray, std::function<void()>> runs{
+    m_runs = {
         {"Window Close", active([this](KWin::Window &window) { m_desk.close(window); })},
         {"Window Maximize", state(maximised)},
         {"Window Minimize", state(minimised)},
@@ -210,6 +217,20 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
         {"Activate Window Demanding Attention", [this] { attention(); }},
         {"Kill Window", [this] { killWindow(); }},
         {"Toggle Night Color", [&nightLight] { nightLight.toggle(); }},
+        {"Invert", [&effects] { effects.invert(); }},
+        {"Invert Screen Colors", [&effects] { effects.invert(); }},
+        {"InvertWindow", [this, &effects] {
+             if (const auto *window = m_workspace.activeWindow()) {
+                 effects.invert(*window);
+             }
+         }},
+        {"view_zoom_in", [&effects] { effects.zoomIn(); }},
+        {"view_zoom_out", [&effects] { effects.zoomOut(); }},
+        {"view_actual_size", [&effects] { effects.actualSize(); }},
+        {"MoveZoomLeft", [&effects] { effects.moveZoom(-1, 0); }},
+        {"MoveZoomRight", [&effects] { effects.moveZoom(1, 0); }},
+        {"MoveZoomUp", [&effects] { effects.moveZoom(0, -1); }},
+        {"MoveZoomDown", [&effects] { effects.moveZoom(0, 1); }},
     };
     const std::map<QByteArray, KWin::TabBox::Mode> walks{
         {"Walk Through Windows", KWin::TabBox::Windows},
@@ -218,11 +239,11 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
         {"Walk Through Windows of Current Application Alternative", KWin::TabBox::ApplicationAlternative},
     };
     for (const Action &entry : actions) {
-        if (!offered(entry)) {
+        if (const Owner *owner = ownerOf(entry); owner && (owner->live || !enabled(owner->effect))) {
             continue;
         }
-        const auto run = runs.find(entry.name);
-        QAction *action = add(QString::fromLatin1(entry.name), QString::fromLatin1(entry.keys), textOf(entry), run == runs.end() ? std::function<void()>() : run->second);
+        const auto run = m_runs.find(entry.name);
+        QAction *action = add(QString::fromLatin1(entry.name), QString::fromLatin1(entry.keys), textOf(entry), run == m_runs.end() ? std::function<void()>() : run->second);
         QByteArray name(entry.name);
         const bool back = name.endsWith(" (Reverse)");
         name.chop(back ? 10 : 0);
@@ -240,6 +261,33 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
         const QString to = QStringLiteral("Switch to Screen %1").arg(number);
         add(to, {}, to);
         add(QStringLiteral("Window to Screen %1").arg(number), {}, QStringLiteral("Move Window to Screen %1").arg(number));
+    }
+    connect(&effects, &Effects::loaded, this, &Actions::offer);
+    for (const QString &effect : effects.loadedEffects()) {
+        offer(effect, true);
+    }
+}
+
+void Actions::offer(const QString &effect, bool on)
+{
+    if (effect == QStringLiteral("zoom")) {
+        if (on) {
+            m_accelerator.grabWheel(wheelUp, control | meta, m_runs.at("view_zoom_in"));
+            m_accelerator.grabWheel(wheelDown, control | meta, m_runs.at("view_zoom_out"));
+        } else {
+            m_accelerator.dropWheel(wheelUp, control | meta);
+            m_accelerator.dropWheel(wheelDown, control | meta);
+        }
+    }
+    if (!on) {
+        m_offered.erase(effect);
+        return;
+    }
+    for (const Action &entry : actions) {
+        const Owner *owner = ownerOf(entry);
+        if (owner && owner->live && effect == QLatin1String(owner->effect)) {
+            m_offered.emplace(effect, add(QString::fromLatin1(entry.name), QString::fromLatin1(entry.keys), textOf(entry), m_runs.at(entry.name)));
+        }
     }
 }
 
@@ -259,7 +307,7 @@ QAction *Actions::add(const QString &name, const QString &defaults, const QStrin
 
 void Actions::reconfigure()
 {
-    KSharedConfig::openConfig(QStringLiteral("kwinrc"))->reparseConfiguration();
+    m_effects.reconfigure();
     m_tabBox.reconfigure();
 }
 

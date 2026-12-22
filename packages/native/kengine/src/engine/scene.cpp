@@ -221,6 +221,8 @@ struct Scene::Layer {
     std::optional<Looks> looks;
     std::shared_ptr<const Pose> pose;
     float light = 1;
+    bool negative = false;
+    bool loose = false;
     std::array<Motion, propertyCount> properties;
 };
 
@@ -238,6 +240,8 @@ struct Scene::Place {
     int group = -1;
     bool still = true;
     bool bare = false;
+    bool negative = false;
+    bool blurs = true;
     const Guard *guard = nullptr;
 };
 
@@ -320,6 +324,25 @@ void Scene::setLight(LayerId id, float light)
     if (Layer *layer = find(id)) {
         layer->light = light;
     }
+}
+
+void Scene::setNegative(LayerId id, bool on)
+{
+    if (Layer *layer = find(id)) {
+        layer->negative = on;
+    }
+}
+
+void Scene::setLoose(LayerId id, bool on)
+{
+    if (Layer *layer = find(id)) {
+        layer->loose = on;
+    }
+}
+
+void Scene::setBlurs(bool on)
+{
+    m_blurs = on;
 }
 
 bool Scene::exists(LayerId id) const
@@ -478,6 +501,7 @@ Frame Scene::frame(const View &view, Nanoseconds now, const Guard &guard)
 
     Place place = placeOf(view);
     place.guard = guard ? &guard : nullptr;
+    place.blurs = m_blurs;
     for (const Layer *child : m_top->children) {
         frame.tops.emplace_back(child->id, frame.items.size());
         collect(*child, place, now, frame);
@@ -492,8 +516,10 @@ Frame Scene::picture(const std::vector<LayerId> &layers, const View &view, Nanos
     frame.room = {view.area.width * view.scale, view.area.height * view.scale};
     Place place = placeOf(view);
     place.bare = bare;
+    place.blurs = m_blurs && !bare;
     for (const LayerId id : layers) {
         if (const Layer *layer = find(id)) {
+            frame.tops.emplace_back(id, frame.items.size());
             collectPlain(*layer, place, now, frame);
         }
     }
@@ -506,6 +532,7 @@ Scene::Place Scene::placeOf(const View &view)
     place.x = -view.area.x * view.scale;
     place.y = -view.area.y * view.scale;
     place.scale = view.scale;
+    place.negative = view.negative;
     return place;
 }
 
@@ -576,6 +603,7 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
     Place inside;
     inside.guard = sight == Sight::Open ? nullptr : place.guard;
     inside.bare = place.bare;
+    inside.blurs = place.blurs;
     inside.size = {box.width, box.height};
     inside.scale = place.scale * own;
     inside.x = place.x + place.scale * (box.x + box.width * (1 - own) / 2);
@@ -585,7 +613,8 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
     inside.group = place.group;
     inside.clip = place.clip;
     inside.body = place.body;
-    inside.still = place.still && own == 1 && !layer.moving(Property::X) && !layer.moving(Property::Y) && !layer.moving(Property::Scale)
+    inside.negative = place.negative != layer.negative;
+    inside.still = place.still && !layer.loose && own == 1 && !layer.moving(Property::X) && !layer.moving(Property::Y) && !layer.moving(Property::Scale)
         && !layer.moving(Property::Width) && !layer.moving(Property::Height);
 
     Rect rect{inside.x, inside.y, box.width * inside.scale, box.height * inside.scale};
@@ -615,7 +644,7 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
         corner = std::clamp(corner * inside.scale, 0.0f, std::max(limit, 0.0f));
     }
 
-    const float blur = place.bare ? 0 : layer.value(Property::Blur, now) * inside.scale;
+    const float blur = place.blurs ? layer.value(Property::Blur, now) * inside.scale : 0;
     const float dim = layer.value(Property::Dim, now);
     if (sight != Sight::Hidden && !rect.empty() && (layer.buffer || layer.color.alpha > 0 || blur > 0 || dim > 0)) {
         std::vector<Rect> panes;
@@ -626,7 +655,7 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
             }
         }
         frame.items.push_back({layer.id, rect, corners, layer.color, layer.buffer, alpha, blur, layer.value(Property::Zoom, now), dim, place.clip, layer.part(), place.body,
-                               Paint::Whole, std::move(panes), inside.light, inside.group});
+                               Paint::Whole, std::move(panes), inside.light, inside.group, inside.negative});
     }
     if (layer.clip) {
         frame.clips.push_back({rect, corners, place.clip});
@@ -688,6 +717,7 @@ void Scene::finish(const Layer &layer, const Place &inside, size_t first, Frame 
     corners.body = inside.body;
     corners.paint = Paint::Cut;
     corners.group = inside.group;
+    corners.negative = inside.negative;
     frame.items.insert(frame.items.begin() + static_cast<std::ptrdiff_t>(first), std::move(corners));
 }
 

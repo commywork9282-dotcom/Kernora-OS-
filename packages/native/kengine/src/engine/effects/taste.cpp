@@ -155,7 +155,9 @@ Props taste()
     props.pinned = [applets](const std::vector<std::string> &names) {
         return pinnedIn(applets->now(), names);
     };
-    props.corner = std::clamp(settings->now().number("Round-Corners", "Size", 12), 0.0, 1000.0);
+    props.corner = [settings] {
+        return std::clamp(settings->now().number("Round-Corners", "Size", usualCorner), 0.0, 1000.0);
+    };
     if (const std::string place = framesFile(); !place.empty()) {
         props.frames = remembered(place);
         props.keepFrames = [place](const std::string &text) {

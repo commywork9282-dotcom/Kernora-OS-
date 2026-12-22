@@ -7,6 +7,7 @@
 #include "render/gpu.h"
 #include "render/kawase.h"
 #include "render/renderer.h"
+#include "vision.h"
 
 #include <algorithm>
 #include <array>
@@ -581,7 +582,7 @@ CASE("the charging wave rises from the bottom, below the cursor, and is gone at 
     const auto at = [&](double time) {
         Frame frame = of({box({0, 0, 400, 300}, {0, 0, 0.4f, 1}), box({190, 280, 20, 20}, {0, 1, 0, 1})});
         frame.wave = effects::waveAt(time, {1, 0, 0, 1});
-        frame.waveAt = 1;
+        frame.cursorAt = 1;
         return shoot(renderer, frame, 400, 300);
     };
     const Shot early = at(400);
@@ -604,6 +605,89 @@ CASE("the charging wave rises from the bottom, below the cursor, and is gone at 
             CHECK(over.at(x, y)[0] == 0);
         }
     }
+}
+
+CASE("the negative and the colour filters look like in KWin, and leave the cursor alone")
+{
+    struct Sample {
+        std::array<int, 3> color;
+        std::array<int, 3> red;
+        std::array<int, 3> green;
+        std::array<int, 3> blue;
+        std::array<int, 3> negative;
+    };
+    Renderer renderer(gpu());
+    const auto shown = [&](const std::array<int, 3> &color, const Tone &tone) {
+        Frame frame = of({box({0, 0, 8, 8}, {color[0] / 255.0f, color[1] / 255.0f, color[2] / 255.0f, 1}), box({6, 6, 2, 2}, {0, 1, 0, 1})});
+        frame.cursorAt = 1;
+        frame.tone = tone;
+        const Shot shot = shoot(renderer, frame, 8, 8);
+        CHECK(shot.at(7, 7)[0] == 0 && shot.at(7, 7)[1] == 255 && shot.at(7, 7)[2] == 0);
+        return shot.at(2, 2);
+    };
+    const auto same = [](const std::array<int, 4> &got, const std::array<int, 3> &wanted) {
+        const bool good = std::abs(got[0] - wanted[0]) <= 2 && std::abs(got[1] - wanted[1]) <= 2 && std::abs(got[2] - wanted[2]) <= 2;
+        if (!good) {
+            std::cerr << got[0] << ' ' << got[1] << ' ' << got[2] << " is not " << wanted[0] << ' ' << wanted[1] << ' ' << wanted[2] << '\n';
+        }
+        return good;
+    };
+    for (const Sample &sample : {Sample{{53, 86, 111}, {53, 71, 98}, {53, 81, 101}, {53, 89, 0}, {202, 169, 143}},
+                                 Sample{{185, 212, 237}, {185, 199, 223}, {185, 206, 225}, {185, 216, 140}, {70, 43, 18}},
+                                 Sample{{145, 168, 182}, {145, 157, 170}, {145, 163, 172}, {145, 171, 91}, {110, 87, 73}},
+                                 Sample{{204, 230, 255}, {204, 217, 241}, {204, 225, 243}, {204, 234, 163}, {51, 25, 0}}}) {
+        CHECK(same(shown(sample.color, {helpFor(Weakness::Red, 1), false}), sample.red));
+        CHECK(same(shown(sample.color, {helpFor(Weakness::Green, 1), false}), sample.green));
+        CHECK(same(shown(sample.color, {helpFor(Weakness::Blue, 1), false}), sample.blue));
+        CHECK(same(shown(sample.color, {helpFor(Weakness::Red, 0), false}), sample.color));
+        CHECK(same(shown(sample.color, {std::nullopt, true}), sample.negative));
+    }
+    for (const auto &[before, after] : {std::pair{0, 251}, std::pair{5, 249}, std::pair{16, 239}, std::pair{255, 0}}) {
+        NEAR(shown({before, before, before}, {std::nullopt, true})[1], after, 1);
+    }
+}
+
+CASE("one window can be turned into its negative")
+{
+    Renderer renderer(gpu());
+    Item turned = box({0, 0, 4, 8}, {53 / 255.0f, 86 / 255.0f, 111 / 255.0f, 1});
+    turned.negative = true;
+    Frame frame = of({turned, box({4, 0, 4, 8}, {53 / 255.0f, 86 / 255.0f, 111 / 255.0f, 1})});
+    const Shot shot = shoot(renderer, frame, 8, 8);
+    NEAR(shot.at(1, 1)[0], 202, 1);
+    CHECK(shot.at(6, 1)[0] == 53);
+    frame.tone.negative = true;
+    const Shot both = shoot(renderer, frame, 8, 8);
+    NEAR(both.at(1, 1)[0], 53, 2);
+    NEAR(both.at(6, 1)[0], 202, 1);
+}
+
+CASE("the lens enlarges the picture smoothly and the cursor with it")
+{
+    Renderer renderer(gpu());
+    Frame frame = of({box({0, 0, 4, 8}, {1, 0, 0, 1}), box({4, 0, 4, 8}, {0, 0, 1, 1}), box({5, 2, 1, 1}, {0, 1, 0, 1})});
+    frame.cursorAt = 2;
+    frame.room = {8, 8};
+    frame.lens.zoom = 4;
+    frame.lens.shift = {-12, -4};
+    const Shot shot = shoot(renderer, frame, 8, 8);
+    CHECK(shot.at(0, 0)[0] == 255 && shot.at(1, 0)[0] == 255);
+    NEAR(shot.at(2, 0)[0], 223, 2);
+    NEAR(shot.at(3, 0)[0], 159, 2);
+    NEAR(shot.at(4, 0)[2], 159, 2);
+    CHECK(shot.at(7, 0)[2] == 255 && shot.at(7, 0)[1] == 0);
+    frame.lens.shift = {-16, -4};
+    const Shot moved = shoot(renderer, frame, 8, 8);
+    CHECK(moved.at(3, 4)[1] == 0 && moved.at(4, 4)[1] == 255 && moved.at(7, 7)[1] == 255 && moved.at(4, 3)[1] == 0);
+    frame.lens.pointer = LensPointer::Kept;
+    const Shot kept = shoot(renderer, frame, 8, 8);
+    CHECK(kept.at(4, 4)[1] == 255 && kept.at(5, 4)[1] == 0);
+    frame.lens.pointer = LensPointer::Hidden;
+    CHECK(shoot(renderer, frame, 8, 8).at(4, 4)[1] == 0);
+    frame.lens = {4, {4, 0}, true};
+    const Shot grid = shoot(renderer, frame, 8, 8);
+    CHECK(grid.at(1, 1)[0] == 0 && grid.at(1, 1)[3] == 255);
+    CHECK(grid.at(5, 1)[0] == 255 && grid.at(6, 2)[0] == 255 && grid.at(4, 1)[0] == 255);
 }
 
 CASE("see-through colours lose the black point like in KWin")

@@ -22,6 +22,7 @@ namespace desk
 namespace
 {
 constexpr uint32_t lockAllowed = 1u << 31;
+constexpr uint32_t wheelToken = 1u << 31;
 
 uint32_t tapSymbol(int key)
 {
@@ -96,9 +97,28 @@ bool Accelerator::allowedWhileLocked(int key) const
     });
 }
 
+void Accelerator::grabWheel(uint32_t direction, uint32_t modifiers, std::function<void()> run)
+{
+    m_wheels[wheelToken | direction << 8 | modifiers] = std::move(run);
+    changed();
+}
+
+void Accelerator::dropWheel(uint32_t direction, uint32_t modifiers)
+{
+    m_wheels.erase(wheelToken | direction << 8 | modifiers);
+    changed();
+}
+
 void Accelerator::input(uint32_t token, uint32_t phase)
 {
     if (!m_enabled) {
+        return;
+    }
+    if (const auto wheel = m_wheels.find(token); wheel != m_wheels.end()) {
+        if (phase & ~lockAllowed) {
+            const auto run = wheel->second;
+            run();
+        }
         return;
     }
     const int key = static_cast<int>(token);
@@ -166,6 +186,11 @@ void Accelerator::publish()
                 const auto normalized = xkb_keysym_to_upper(unicode ? xkb_utf32_to_keysym(unicode) : sym);
                 chords.try_emplace({kind, normalized, modifiers(key)}, token);
             }
+        }
+    }
+    if (m_enabled) {
+        for (const auto &[token, run] : m_wheels) {
+            chords.try_emplace({4, token >> 8 & 0xff, token & 0xff}, token);
         }
     }
     std::vector<uint32_t> table;

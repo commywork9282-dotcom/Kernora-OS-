@@ -143,19 +143,3 @@ private:
 };
 }
 QML_DECLARE_TYPEINFO(KWin::SceneView, QML_HAS_ATTACHED_PROPERTIES)
-
-namespace desk
-{
-class Effects final : public QObject
-{
-public:
-    explicit Effects(QQmlEngine &engine);
-    ~Effects() override;
-
-private:
-    void load(const QString &folder);
-
-    QQmlEngine &m_engine;
-    std::vector<std::unique_ptr<QObject>> m_effects;
-};
-}

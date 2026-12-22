@@ -63,6 +63,7 @@ Bridge::~Bridge()
     m_panels.reset();
     m_dmabuf.reset();
     m_screens.clear();
+    m_blur.clear();
     wl_list_remove(&m_watcher.listener.link);
     wl_display_destroy(m_wayland);
 }
@@ -95,7 +96,7 @@ bool Bridge::start(const std::string &display)
     announceIcons(m_wayland);
     announceShadow(m_wayland);
     if (kengine::Settings::read(kengine::Settings::places("kwinrc")).flag("Plugins", "kernorablurEnabled", true)) {
-        announceBlur(m_wayland);
+        m_blur.announce(m_wayland);
     }
     m_outputOrder.announce(m_wayland);
     announceDialog(m_wayland);
@@ -108,7 +109,7 @@ bool Bridge::start(const std::string &display)
         m_panels = std::make_unique<Panels>(m_wayland, *m_engine);
         announceDpms(m_wayland, *m_engine);
         m_spaces = std::make_unique<Spaces>(m_wayland);
-        m_windows = std::make_unique<Windows>(m_wayland, *m_engine, m_programs, *m_spaces);
+        m_windows = std::make_unique<Windows>(m_wayland, *m_engine, m_programs, *m_spaces, m_blur);
     }
     if (m_dmabuf) {
         m_dmabuf->announce(m_wayland);

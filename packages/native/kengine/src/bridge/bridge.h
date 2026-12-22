@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "blur.h"
 #include "connection.h"
 #include "dmabuf.h"
 #include "output_order.h"
@@ -80,6 +81,7 @@ private:
     Programs m_programs;
     std::unique_ptr<Panels> m_panels;
     std::unique_ptr<Spaces> m_spaces;
+    BlurManager m_blur;
     std::unique_ptr<Windows> m_windows;
     std::unique_ptr<x11::Server> m_xwayland;
     std::vector<Client *> m_clients;

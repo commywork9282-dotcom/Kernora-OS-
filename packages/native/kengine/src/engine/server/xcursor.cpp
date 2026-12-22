@@ -278,6 +278,11 @@ CursorTheme::CursorTheme(std::string theme, uint32_t size)
     m_paths.emplace_back("/usr/share/pixmaps");
 }
 
+bool CursorTheme::is(const std::string &theme, uint32_t size) const
+{
+    return m_theme == theme && m_size == size;
+}
+
 const CursorFrame *CursorTheme::at(uint32_t shape, float scale, Nanoseconds time)
 {
     if (m_shape != shape || m_scale != scale) {

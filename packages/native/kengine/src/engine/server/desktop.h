@@ -8,6 +8,7 @@
 #include "activation.h"
 #include "drag.h"
 
+#include "../effects/magnifier.h"
 #include "../effects/theatre.h"
 #include "../scene.h"
 #include "../shot.h"
@@ -203,6 +204,7 @@ public:
     virtual void shortcut(uint32_t, uint32_t) {}
     virtual void pointerPressed(uint32_t) {}
     virtual void pointerTurned(float, int32_t) {}
+    virtual void blursChanged(bool) {}
 };
 
 class ContentWatcher
@@ -278,6 +280,10 @@ public:
     void setTile(WindowId window, uint32_t edges);
     void setSnapping(const Snapping &snapping);
     void setOrnament(Ornament ornament);
+    void setCursorTheme(std::string theme, uint32_t size);
+    void setBlurs(bool on);
+    void setReader(std::function<void()> reader);
+    void reconfigure();
     void setCamera(std::function<void(Shot)> camera);
     void setProjector(StreamKeeper *projector);
     StreamKeeper *projector() const;
@@ -307,6 +313,15 @@ public:
     void unwatch(DeskWatcher &watcher);
     void publish();
     effects::Theatre &theatre() { return m_theatre; }
+    void setTone(const Tone &tone);
+    void turnWindow(WindowId window, bool on);
+    void magnify(const effects::Magnification &wish);
+    void pan(Point share);
+    bool advanceLens(Nanoseconds time);
+    float lens() const { return m_magnifier.zoom(); }
+    bool blurs() const { return m_blurs; }
+    View roomFor(const View &view, bool lens) const;
+    void lookThrough(Frame &frame, const View &view, const View &room, bool lens) const;
     bool advanceCursor(Nanoseconds time);
     void setCursorShape(const WindowOwner &owner, uint32_t serial, uint32_t shape);
     bool setCursor(const WindowOwner &owner, uint32_t serial, std::optional<LayerId> layer, Point hot);
@@ -489,6 +504,13 @@ private:
     DeskWatcher *m_pointerHolder = nullptr;
     uint32_t m_pointerProcess = 0;
     std::vector<ContentWatcher *> m_contentWatchers;
+    std::vector<Rect> screenAreas() const;
+    bool turnsEach() const;
+    Tone m_tone;
+    std::set<WindowId> m_turned;
+    effects::Magnifier m_magnifier;
+    bool m_blurs = true;
+    std::function<void()> m_reader;
     bool m_desktopShown = false;
     std::vector<DeskWatcher *> m_watchers;
     std::map<WindowId, WindowInfo> m_published;

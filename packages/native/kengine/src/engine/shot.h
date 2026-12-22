@@ -39,5 +39,6 @@ struct Shot {
     std::vector<LayerId> layers;
     View view;
     std::function<void(bool good, Nanoseconds time)> done;
+    bool screen = false;
 };
 }

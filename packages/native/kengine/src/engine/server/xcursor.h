@@ -23,6 +23,7 @@ class CursorTheme
 {
 public:
     CursorTheme(std::string theme, uint32_t size);
+    bool is(const std::string &theme, uint32_t size) const;
     const CursorFrame *at(uint32_t shape, float scale, Nanoseconds time);
     bool animated() const;
 

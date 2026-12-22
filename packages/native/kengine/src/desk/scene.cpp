@@ -2,20 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "scene.h"
 
-#include <KConfigGroup>
 #include <KGlobalAccel>
-#include <KSharedConfig>
 
 #include <QAction>
-#include <QDir>
-#include <QFile>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlIncubator>
-#include <QSet>
-#include <QStandardPaths>
 
 #include <algorithm>
 #include <chrono>
@@ -419,49 +411,5 @@ void ShortcutHandler::setSequence(const QVariant &sequence)
         m_sequence = sequence;
         Q_EMIT sequenceChanged();
     }
-}
-}
-
-namespace desk
-{
-Effects::Effects(QQmlEngine &engine)
-    : m_engine(engine)
-{
-    QSet<QString> met;
-    for (const QString &root : QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, QStringLiteral("kwin/effects"), QStandardPaths::LocateDirectory)) {
-        for (const QString &name : QDir(root).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
-            if (!met.contains(name)) {
-                met.insert(name);
-                load(root + QLatin1Char('/') + name);
-            }
-        }
-    }
-}
-
-Effects::~Effects() = default;
-
-void Effects::load(const QString &folder)
-{
-    QFile file(folder + QStringLiteral("/metadata.json"));
-    if (!file.open(QIODevice::ReadOnly)) {
-        return;
-    }
-    const QJsonObject all = QJsonDocument::fromJson(file.readAll()).object();
-    const QJsonObject about = all.value(QStringLiteral("KPlugin")).toObject();
-    const QString id = about.value(QStringLiteral("Id")).toString();
-    if (id.isEmpty() || all.value(QStringLiteral("X-Plasma-API")).toString() != QLatin1String("declarativescript")) {
-        return;
-    }
-    const KConfigGroup plugins(KSharedConfig::openConfig(QStringLiteral("kwinrc")), QStringLiteral("Plugins"));
-    if (!plugins.readEntry(id + QStringLiteral("Enabled"), about.value(QStringLiteral("EnabledByDefault")).toBool())) {
-        return;
-    }
-    QQmlComponent component(&m_engine, QUrl::fromLocalFile(folder + QStringLiteral("/contents/ui/main.qml")));
-    std::unique_ptr<QObject> effect(component.create());
-    if (!effect) {
-        qWarning() << "kdp-desk: the effect" << id << "is broken:" << component.errors();
-        return;
-    }
-    m_effects.push_back(std::move(effect));
 }
 }

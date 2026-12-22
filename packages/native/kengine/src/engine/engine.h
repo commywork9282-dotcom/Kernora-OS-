@@ -38,6 +38,7 @@ public:
         effects::Props props{};
         std::string displays{};
         std::function<void(const std::string &)> keepDisplays{};
+        std::function<void(Options &)> refresh{};
     };
 
     Engine(Loop &loop, Backend &backend, Options options);
@@ -109,6 +110,7 @@ private:
     Nanoseconds nextFrame() const;
     Nanoseconds fastest() const;
     void changed();
+    void refresh();
     void checkLockCoverage();
     void plan(uint32_t id);
     void draw(uint32_t id);

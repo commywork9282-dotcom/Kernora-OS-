@@ -80,7 +80,7 @@ private:
         }
     };
     struct FillPlaces {
-        int area, box, corners, tint, hasImage, part, opacity, clipCount, clipBox, clipCorners, paint, body, radius, line, lineColor, reach, shade, light;
+        int area, box, corners, tint, hasImage, part, opacity, clipCount, clipBox, clipCorners, paint, body, radius, line, lineColor, reach, shade, light, negative;
     };
     struct GlassPlaces {
         int area, box, corners, sourceSize, origin, extent, zoom, strength, clipCount, clipBox, clipCorners;
@@ -92,6 +92,9 @@ private:
     };
     struct WavePlaces {
         int area, center, diameter, time, radial, across, fadeSparkle, fadeFill, fadeRing, blurring, density, tint, strength;
+    };
+    struct LensPlaces {
+        int area, extent, place, bent, grid, filtered, tone, negative;
     };
     struct Icon {
         std::weak_ptr<Buffer> buffer;
@@ -130,7 +133,9 @@ private:
     void paint(const Frame &frame, size_t first, size_t count, GLuint framebuffer, int width, int height, Nanoseconds now, std::vector<std::shared_ptr<Buffer>> &sampled);
     void perform(const Frame &frame, const Group &group, GLuint framebuffer, int width, int height, Nanoseconds now, std::vector<std::shared_ptr<Buffer>> &sampled);
     void ripple(const Wave &wave, float scale, int width, int height);
-    const Texture *stage(int width, int height, Nanoseconds now);
+    void develop(const Frame &frame, const Texture &picture, GLuint framebuffer, int width, int height);
+    static Frame pointerThrough(const Frame &frame, size_t first);
+    static const Texture *stage(Canvas &kept, int width, int height, Nanoseconds now);
     GLuint iconFor(const std::shared_ptr<Buffer> &buffer);
     void fill(const Item &item, const ClipList &clips, const Color &tint, GLuint image, const Body *body);
     void glass(const Item &item, const ClipList &clips, float scale, GLuint framebuffer, int width, int height);
@@ -159,7 +164,10 @@ private:
     PosePlaces m_poseAt{};
     Program m_wave;
     WavePlaces m_waveAt{};
+    Program m_lens;
+    LensPlaces m_lensAt{};
     Canvas m_stage;
+    Canvas m_picture;
     std::unordered_map<const Buffer *, Icon> m_icons;
     FillPlaces m_fillAt{};
     GlassPlaces m_glassAt{};

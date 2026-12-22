@@ -115,6 +115,7 @@ private:
     void shortcut(uint32_t token, uint32_t phase) override;
     void pressed(uint32_t button) override;
     void turned(float value, int32_t steps) override;
+    void blurring(uint32_t) override {}
     void room(uint32_t output, float x, float y, float width, float height) override;
     void outline(uint32_t window, float x, float y, float width, float height) override;
     void icon(uint32_t number, std::string_view name) override;

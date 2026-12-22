@@ -4,6 +4,7 @@
 #include "engine.h"
 #include "headless.h"
 #include "loop.h"
+#include "vision.h"
 
 #include <algorithm>
 #include <cstring>
@@ -294,6 +295,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     void pressed(uint32_t button) override
     {
         note({.what = "pressed", .a = button});
+    }
+    void blurring(uint32_t on) override
+    {
+        note({.what = "blurring", .a = on});
     }
     void turned(float value, int32_t steps) override
     {
@@ -2035,6 +2040,87 @@ CASE("the desk can hold the pointer, and windows neither lose it nor hear from i
     CHECK(shown.peer.count("press") == clicks + 2);
 }
 
+CASE("the desk can filter, turn and magnify the picture, and pictures of the screen show it")
+{
+    World world;
+    Shown shown(world, 100, 60, {1, 1, 1, 1});
+    const auto place = *world.engine.desktop().place(newest(world));
+    const int x = static_cast<int>(place.x);
+    const int y = static_cast<int>(place.y);
+    Trusted trusted(world);
+    Peer &peer = trusted.peer;
+    const uint32_t desk = peer.desk();
+    const auto settled = [&] {
+        peer.talk();
+        for (int i = 0; i < 60 && world.step(); ++i) {
+        }
+    };
+    world.screen.input().pointerPlaced(world.now, 0, 0);
+    settled();
+    CHECK(is(world, x + 20, y + 20, {255, 255, 255}));
+
+    kdp::desk::set_tone(peer.channel, desk, {}, 1);
+    settled();
+    CHECK(is(world, x + 20, y + 20, {0, 0, 0}));
+    kdp::desk::turn_window(peer.channel, desk, static_cast<uint32_t>(newest(world)), 1);
+    settled();
+    CHECK(is(world, x + 20, y + 20, {255, 255, 255}));
+    const std::array<float, 9> filter{0, 0, 0, 0, 1, 0, 0, 0, 0};
+    kdp::desk::turn_window(peer.channel, desk, static_cast<uint32_t>(newest(world)), 0);
+    kdp::desk::set_tone(peer.channel, desk, std::as_bytes(std::span(filter)), 0);
+    settled();
+    CHECK(is(world, x + 20, y + 20, {0, 255, 0}));
+
+    kdp::desk::set_tone(peer.channel, desk, {}, 0);
+    world.screen.input().pointerPlaced(world.now, float(x) / 400, float(y) / 300);
+    settled();
+    CHECK(is(world, x + 110, y + 20, {0, 0, 0}));
+    kdp::desk::magnify(peer.channel, desk, 1.2f, 100, 0, 2, 15);
+    settled();
+    CHECK(is(world, x + 110, y + 20, {255, 255, 255}));
+    CHECK(is(world, x + 125, y + 20, {0, 0, 0}));
+
+    const size_t bytes = 8 * 8 * 4;
+    kdp::UniqueFd memory(memfd_create("shot", MFD_CLOEXEC | MFD_ALLOW_SEALING));
+    CHECK(ftruncate(memory.get(), static_cast<off_t>(bytes)) == 0);
+    fcntl(memory.get(), F_ADD_SEALS, F_SEAL_SHRINK);
+    kdp::capture::area(peer.channel, peer.capture(), 1, kdp::UniqueFd(fcntl(memory.get(), F_DUPFD_CLOEXEC, 0)), 8, 8, 32, place.x + 106, place.y + 16, 1, 0);
+    peer.channel.flush();
+    std::array<uint8_t, 4> taken{};
+    for (int i = 0; i < 200 && taken[3] == 0; ++i) {
+        world.loop.turn(5);
+        CHECK(pread(memory.get(), taken.data(), 4, 4 * (8 * 4 + 4)) == 4);
+    }
+    CHECK(taken[0] == 255 && taken[1] == 255 && taken[2] == 255);
+
+    kdp::desk::magnify(peer.channel, desk, 1, 0, 0, 0, 15);
+    settled();
+    CHECK(is(world, x + 110, y + 20, {0, 0, 0}));
+    CHECK(peer.count("error") == 0);
+}
+
+CASE("bad filters and magnifications are refused")
+{
+    const auto refused = [](auto ask) {
+        World world;
+        Trusted trusted(world);
+        ask(trusted.peer.channel, trusted.peer.desk());
+        trusted.peer.talk();
+        return trusted.peer.count("error") == 1 && trusted.peer.last("error").a == 5;
+    };
+    std::array<float, 9> filter{1, 0, 0, 0, 1, 0, 0, 0, 1};
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::set_tone(channel, desk, std::as_bytes(std::span(filter)).first(32), 0); }));
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::set_tone(channel, desk, {}, 2); }));
+    filter[4] = std::numeric_limits<float>::quiet_NaN();
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::set_tone(channel, desk, std::as_bytes(std::span(filter)), 0); }));
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::turn_window(channel, desk, 1, 2); }));
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::magnify(channel, desk, 0.5f, 0, 0, 0, 15); }));
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::magnify(channel, desk, 1e9f, 0, 0, 0, 15); }));
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::magnify(channel, desk, 2, 0, 4, 0, 15); }));
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::magnify(channel, desk, 2, 0, 0, 3, 15); }));
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::pan(channel, desk, 100, 0); }));
+}
+
 CASE("the keys go back to the active window when the desk dies")
 {
     World world;
@@ -2351,7 +2437,7 @@ CASE("random requests never bring the engine down")
             return below(400) == 0 ? below(12) : from[below(static_cast<uint32_t>(from.size()))];
         };
         for (int step = 0; step < 60; ++step) {
-            switch (below(31)) {
+            switch (below(34)) {
             case 0:
                 kdp::transaction::set_parent(peer.channel, change, below(40) ? one(inner) : one(layers), one(layers));
                 break;
@@ -2456,6 +2542,15 @@ CASE("random requests never bring the engine down")
             case 29:
                 world.engine.desktop().theatre().ripple({1, 0, 0, 1});
                 break;
+            case 30:
+                world.engine.desktop().magnify({1 + float(below(40)) / 4, static_cast<Nanoseconds>(below(200)) * 1000000, static_cast<effects::Follow>(below(4)), static_cast<LensPointer>(below(3)), 5});
+                break;
+            case 31:
+                world.engine.desktop().setTone({below(2) ? std::optional(helpFor(static_cast<Weakness>(below(3)), 1)) : std::nullopt, below(2) == 1});
+                break;
+            case 32:
+                world.engine.desktop().turnWindow(below(20), below(2));
+                break;
             default:
                 peer.talk();
                 world.step();
@@ -2476,6 +2571,8 @@ CASE("random requests never bring the engine down")
     CHECK(world.engine.server().clients() == 0);
     acting.speed = 0;
     world.engine.desktop().showDesktop(false);
+    world.engine.desktop().magnify({});
+    world.engine.desktop().setTone({});
     input.pointerPlaced(world.now, 0.99f, 0.99f);
     Shown shown(world, 40, 40);
     world.step();
