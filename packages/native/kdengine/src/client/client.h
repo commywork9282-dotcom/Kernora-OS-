@@ -11,12 +11,13 @@
 
 namespace kdp {
 
-enum class ObjectType { layer, buffer, transaction, window, seat };
+enum class ObjectType { layer, buffer, transaction, window, seat, source };
 
 class Display final : private ConnectionEvents {
 public:
     using EventListener = std::variant<ConnectionEvents *, LayerEvents *, BufferEvents *,
-                                       TransactionEvents *, WindowEvents *, SeatEvents *>;
+                                       TransactionEvents *, WindowEvents *, SeatEvents *,
+                                       SourceEvents *>;
 
     static std::unique_ptr<Display> connect(std::string_view name = "kdp-client");
 
@@ -46,6 +47,7 @@ private:
     void output(uint32_t name, float x, float y, float width, float height,
                 float scale, uint32_t refresh) override;
     void output_gone(uint32_t name) override;
+    void dmabuf(uint64_t device, UniqueFd table, uint32_t count) override;
 
     Channel channel_;
     std::unordered_map<uint32_t, Object> objects_;

@@ -146,6 +146,7 @@ struct SeatListener : SeatEvents {
     void touch_motion(uint64_t, int32_t, float, float) override { ++calls; }
     void touch_up(uint32_t, uint64_t, int32_t) override { ++calls; }
     void touch_cancel() override { ++calls; }
+    void selection(uint32_t, uint32_t, std::string_view) override { ++calls; }
 };
 
 struct WindowListener : WindowRequests {
@@ -159,7 +160,7 @@ struct WindowListener : WindowRequests {
     void set_app(std::string_view) override { ++calls; }
     void set_parent(uint32_t value) override { ++calls; parent = value; }
     void set_limits(float, float, float, float) override { ++calls; }
-    void set_popup(uint32_t id, float, float, uint32_t) override { ++calls; popup = id; }
+    void set_popup(uint32_t id, uint32_t, float, float, float, float, uint32_t, uint32_t, float, float, uint32_t, float, float) override { ++calls; popup = id; }
     void ack_configure(uint32_t) override { ++calls; }
     void set_state(uint32_t, uint32_t) override { ++calls; }
     void begin_move(uint32_t) override { ++calls; }
@@ -183,10 +184,10 @@ struct ConnectionRequestsLog : ConnectionRequests {
     void create_layer(uint32_t) override { ++calls; }
     void create_transaction(uint32_t) override { ++calls; }
     void create_shm_buffer(uint32_t, UniqueFd, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) override { ++calls; }
-    void create_dmabuf_buffer(uint32_t, UniqueFd, uint32_t, uint32_t, uint32_t,
-                              uint32_t, uint32_t, uint64_t) override { ++calls; }
+    void create_dmabuf_buffer(uint32_t, uint32_t, uint32_t, uint32_t, uint64_t, uint32_t) override { ++calls; }
     void create_window(uint32_t, uint32_t, uint32_t) override { ++calls; }
     void get_seat(uint32_t id) override { ++calls; seat_id = id; }
+    void create_source(uint32_t) override { ++calls; }
 };
 
 struct SeatRequestsLog : SeatRequests {
@@ -194,6 +195,8 @@ struct SeatRequestsLog : SeatRequests {
 
     void destroy() override { ++destroyed; }
     void set_cursor(uint32_t, uint32_t, float, float) override {}
+    void set_selection(uint32_t, uint32_t, uint32_t) override {}
+    void receive(uint32_t, uint32_t, std::string_view, UniqueFd) override {}
 };
 
 template <typename Listener>
@@ -219,7 +222,7 @@ void types()
         window::set_title(sender, 3, title);
         window::set_parent(sender, 3, 0);
         window::set_parent(sender, 3, 6);
-        window::set_popup(sender, 3, 7, 1.0f, 2.0f, 0);
+        window::set_popup(sender, 3, 7, 0, 1.0f, 2.0f, 3.0f, 4.0f, 0, 0, 0, 0, 0, 0, 0);
         seat_event::pointer_axis(sender, 2, time, 5, -1.25f, -31, 4);
         seat_event::keyboard_enter(sender, 2, serial, 7, keys);
         seat_event::keymap(sender, 2, 4, dummy_fd(), 99);
@@ -582,6 +585,7 @@ struct ConnectionEventsLog : ConnectionEvents {
     void deleted(uint32_t id) override { deleted_id = id; }
     void output(uint32_t, float, float, float, float, float, uint32_t) override {}
     void output_gone(uint32_t) override {}
+    void dmabuf(uint64_t, UniqueFd, uint32_t) override {}
 };
 
 void client_paths()

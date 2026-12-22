@@ -9,9 +9,10 @@ interface connection {
   request create_layer(id: new layer);
   request create_transaction(id: new transaction);
   request create_shm_buffer(id: new buffer, memory: fd, offset: u32, width: u32, height: u32, stride: u32, format: u32);
-  request create_dmabuf_buffer(id: new buffer, memory: fd, offset: u32, width: u32, height: u32, stride: u32, format: u32, modifier: u64);
+  request create_dmabuf_buffer(id: new buffer, width: u32, height: u32, format: u32, modifier: u64, planes: u32);
   request create_window(id: new window, layer: object layer, kind: u32);
   request get_seat(id: new seat);
+  request create_source(id: new source);
 
   event welcome(version: u32, roles: u32, capabilities: u32);
   event done(serial: u32);
@@ -19,6 +20,7 @@ interface connection {
   event deleted(id: u32);
   event output(name: u32, x: f32, y: f32, width: f32, height: f32, scale: f32, refresh: u32);
   event output_gone(name: u32);
+  event dmabuf(device: u64, table: fd, count: u32);
 }
 
 interface layer {
@@ -27,7 +29,9 @@ interface layer {
 
 interface buffer {
   request destroy();
+  request plane(memory: fd, offset: u32, stride: u32);
   event released();
+  event failed();
 }
 
 interface transaction {
@@ -39,6 +43,7 @@ interface transaction {
   request set_size(layer: object layer, width: f32, height: f32);
   request set_corners(layer: object layer, top_left: f32, top_right: f32, bottom_right: f32, bottom_left: f32);
   request set_clip(layer: object layer, clip: u32);
+  request set_input(layer: object layer, mode: u32, x: f32, y: f32, width: f32, height: f32);
   request set_property(layer: object layer, property: u32, value: f32);
   request animate_spring(layer: object layer, property: u32, target: f32, stiffness: f32, damping_ratio: f32, velocity: f32, flags: u32, delay: u32);
   request animate_curve(layer: object layer, property: u32, target: f32, duration: u32, x1: f32, y1: f32, x2: f32, y2: f32, delay: u32);
@@ -54,7 +59,7 @@ interface window {
   request set_app(app: string);
   request set_parent(parent: object? window);
   request set_limits(min_width: f32, min_height: f32, max_width: f32, max_height: f32);
-  request set_popup(parent: object window, x: f32, y: f32, grab: u32);
+  request set_popup(parent: object window, grab: u32, x: f32, y: f32, width: f32, height: f32, anchor: u32, gravity: u32, offset_x: f32, offset_y: f32, adjust: u32, popup_width: f32, popup_height: f32);
   request ack_configure(serial: u32);
   request set_state(state: u32, on: u32);
   request begin_move(serial: u32);
@@ -62,11 +67,14 @@ interface window {
 
   event configure(serial: u32, width: f32, height: f32, states: u32, scale: f32);
   event close();
+  event placed(x: f32, y: f32);
 }
 
 interface seat {
   request destroy();
   request set_cursor(serial: u32, layer: object? layer, hot_x: f32, hot_y: f32);
+  request set_selection(kind: u32, serial: u32, source: object? source);
+  request receive(kind: u32, number: u32, type: string, to: fd);
 
   event capabilities(mask: u32);
   event keymap(format: u32, memory: fd, size: u32);
@@ -84,4 +92,12 @@ interface seat {
   event touch_motion(time: u64, id: i32, x: f32, y: f32);
   event touch_up(serial: u32, time: u64, id: i32);
   event touch_cancel();
+  event selection(kind: u32, number: u32, types: string);
+}
+
+interface source {
+  request destroy();
+  request add_type(type: string);
+  event send(type: string, to: fd);
+  event cancelled();
 }

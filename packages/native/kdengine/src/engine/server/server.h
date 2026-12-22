@@ -38,6 +38,7 @@ private:
 
     Loop &m_loop;
     Desktop &m_desktop;
+    Clipboard m_clipboard;
     const SeatInfo &m_seat;
     kdp::UniqueFd m_lock;
     kdp::UniqueFd m_socket;

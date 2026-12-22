@@ -3,6 +3,7 @@
 #pragma once
 
 #include "../scene.h"
+#include "popup.h"
 
 #include <cstdint>
 #include <functional>
@@ -21,13 +22,6 @@ enum WindowState : uint32_t {
     FullScreen = 4,
     Resizing = 8,
     Minimised = 16,
-};
-
-enum Edge : uint32_t {
-    LeftEdge = 1,
-    TopEdge = 2,
-    RightEdge = 4,
-    BottomEdge = 8,
 };
 
 struct Modifiers {
@@ -51,6 +45,7 @@ public:
     virtual ~WindowOwner() = default;
     virtual void configure(uint32_t window, uint32_t serial, Size size, uint32_t states, float scale) = 0;
     virtual void close(uint32_t window) = 0;
+    virtual void placed(uint32_t window, Point at) = 0;
     virtual void pointerEnter(uint32_t serial, LayerId layer, Point at) = 0;
     virtual void pointerLeave(uint32_t serial, LayerId layer) = 0;
     virtual void pointerMotion(Nanoseconds time, Point at) = 0;
@@ -93,7 +88,7 @@ public:
     void setApp(WindowId window, std::string app);
     void setParent(WindowId window, WindowId parent);
     void setLimits(WindowId window, Size least, Size most);
-    bool setPopup(WindowId window, WindowId parent, Point at, bool grab);
+    bool setPopup(WindowId window, WindowId parent, const Placement &placement, bool grab);
     bool acknowledge(WindowId window, uint32_t serial);
     void committed(WindowOwner &owner);
     void setState(WindowId window, uint32_t state, bool on);
@@ -114,6 +109,7 @@ public:
 
     Point pointer() const;
     WindowId focused() const;
+    const WindowOwner *focusedOwner() const;
     std::optional<Rect> place(WindowId window) const;
 
 private:
@@ -140,6 +136,8 @@ private:
     WindowOwner *ownerOf(WindowId window) const;
     WindowId baseOf(WindowId window) const;
     bool within(WindowId window, WindowId above) const;
+    Rect roomFor(const Window &parent) const;
+    void put(Window &popup, Size size);
     void show(Window &window);
     void hide(Window &window);
     void move(Window &window, Point to);

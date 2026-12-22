@@ -34,6 +34,10 @@ public:
     {
         told.push_back({.what = "close", .target = window});
     }
+    void placed(uint32_t window, Point at) override
+    {
+        told.push_back({.what = "placed", .target = window, .at = at});
+    }
     void pointerEnter(uint32_t serial, LayerId layer, Point at) override
     {
         told.push_back({.what = "enter", .serial = serial, .target = layer, .at = at});
@@ -370,16 +374,19 @@ CASE("a click outside closes menus and does not go through")
     const WindowId window = room.window(owner, room.layer(0, 0, 400, 400), 1);
     const LayerId menuLayer = room.layer(0, 0, 150, 200);
     const WindowId menu = room.desktop.open(owner, 2, menuLayer, true);
-    room.obey(owner, menu);
+    room.desktop.committed(owner);
     CHECK(!room.desktop.place(menu));
-    CHECK(room.desktop.setPopup(menu, window, {30, 40}, true));
+    CHECK(room.desktop.setPopup(menu, window, {{30, 40, 0, 0}, 0, RightEdge | BottomEdge, {}, 0, {150, 200}}, true));
+    CHECK(owner.last("placed").at.x == 30 && owner.last("placed").at.y == 40);
+    CHECK(owner.last("configure").target == 2 && owner.last("configure").size.width == 150);
     room.obey(owner, menu);
     CHECK(room.at(menu, 330, 240, 150, 200));
     CHECK(room.desktop.focused() == menu);
     CHECK(owner.last("focus").target == 2);
     const LayerId deeperLayer = room.layer(0, 0, 100, 100);
     const WindowId deeper = room.desktop.open(owner, 3, deeperLayer, true);
-    CHECK(room.desktop.setPopup(deeper, menu, {150, 10}, true));
+    CHECK(!room.desktop.setPopup(deeper, deeper, {}, true));
+    CHECK(room.desktop.setPopup(deeper, menu, {{150, 10, 0, 0}, 0, RightEdge | BottomEdge, {}, 0, {}}, true));
     room.obey(owner, deeper);
     CHECK(room.at(deeper, 480, 250, 100, 100));
 
@@ -403,6 +410,69 @@ CASE("a click outside closes menus and does not go through")
     CHECK(room.desktop.focused() == window);
     room.press();
     CHECK(room.desktop.focused() == behind);
+}
+
+CASE("a menu near the edge of the screen turns to the other side")
+{
+    Room room;
+    Owner owner;
+    const WindowId window = room.window(owner, room.layer(0, 0, 1000, 800));
+    const WindowId menu = room.desktop.open(owner, 2, room.layer(0, 0, 200, 300), true);
+    const Placement below{{900, 700, 80, 30}, LeftEdge | BottomEdge, RightEdge | BottomEdge, {0, 4}, FlipY | SlideX, {200, 300}};
+    CHECK(room.desktop.setPopup(menu, window, below, true));
+    room.obey(owner, menu);
+    CHECK(room.at(menu, 800, 396, 200, 300));
+    Placement again = below;
+    again.beside = {100, 100, 80, 30};
+    CHECK(room.desktop.setPopup(menu, window, again, true));
+    CHECK(room.at(menu, 100, 134, 200, 300));
+    CHECK(owner.last("placed").at.y == 134);
+}
+
+CASE("popups are placed like the rules say")
+{
+    const Rect room{0, 0, 1000, 800};
+    const auto place = [&](Rect beside, uint32_t anchor, uint32_t gravity, uint32_t adjust, Size size, Point offset = {}) {
+        return placePopup({beside, anchor, gravity, offset, adjust, size}, room);
+    };
+    const auto same = [](const Rect &a, const Rect &b) {
+        const bool equal = a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
+        if (!equal) {
+            std::cerr << "placed at " << a.x << ' ' << a.y << ' ' << a.width << ' ' << a.height << '\n';
+        }
+        return equal;
+    };
+    CHECK(same(place({100, 100, 40, 20}, 0, 0, 0, {60, 60}), {90, 80, 60, 60}));
+    CHECK(same(place({100, 100, 40, 20}, RightEdge, RightEdge, 0, {60, 60}), {140, 80, 60, 60}));
+    CHECK(same(place({100, 100, 40, 20}, LeftEdge | TopEdge, LeftEdge | TopEdge, 0, {60, 60}, {-3, 5}), {37, 45, 60, 60}));
+    CHECK(same(place({970, 100, 20, 20}, RightEdge | TopEdge, RightEdge | BottomEdge, 0, {60, 60}), {990, 100, 60, 60}));
+    CHECK(same(place({970, 100, 20, 20}, RightEdge | TopEdge, RightEdge | BottomEdge, FlipX, {60, 60}, {5, 0}), {905, 100, 60, 60}));
+    CHECK(same(place({970, 100, 20, 20}, RightEdge | TopEdge, RightEdge | BottomEdge, SlideX, {60, 60}), {940, 100, 60, 60}));
+    CHECK(same(place({30, 100, 960, 20}, RightEdge, RightEdge, FlipX | SlideX, {60, 60}), {940, 80, 60, 60}));
+    CHECK(same(place({10, 700, 20, 20}, BottomEdge | LeftEdge, BottomEdge | RightEdge, ResizeY, {60, 200}), {10, 720, 60, 80}));
+    CHECK(same(place({10, 700, 20, 20}, BottomEdge | LeftEdge, BottomEdge | RightEdge, SlideY | ResizeY, {60, 2000}), {10, 0, 60, 800}));
+    CHECK(same(place({-50, 100, 20, 20}, LeftEdge, LeftEdge, SlideX, {60, 60}), {0, 80, 60, 60}));
+    CHECK(same(place({-500, -500, 20, 20}, 0, 0, ResizeX | ResizeY, {60, 60}), {0, 0, 1, 1}));
+}
+
+CASE("an input area takes the pointer where nothing is drawn and leaves it where it is empty")
+{
+    Room room;
+    Owner owner;
+    const LayerId root = room.layer(0, 0, 200, 200);
+    const LayerId shadow = room.layer(-50, -50, 300, 300, root);
+    room.window(owner, root);
+    room.desktop.scene().apply({SetInput{shadow, Rect{50, 50, 200, 200}}}, room.now);
+    room.point(380, 280);
+    CHECK(owner.last("leave").target == shadow || owner.count("enter") == owner.count("leave"));
+    room.point(410, 310);
+    CHECK(owner.last("enter").target == shadow && owner.last("enter").at.x == 60);
+    room.desktop.scene().apply({SetInput{shadow, Rect{}}}, room.now);
+    room.point(411, 310);
+    CHECK(owner.last("enter").target == root);
+    room.desktop.scene().apply({SetInput{shadow, std::nullopt}}, room.now);
+    room.point(380, 280);
+    CHECK(owner.last("enter").target == shadow);
 }
 
 CASE("a client that is gone takes its windows along and hears nothing")

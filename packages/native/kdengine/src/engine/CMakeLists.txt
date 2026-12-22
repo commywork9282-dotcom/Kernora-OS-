@@ -11,7 +11,7 @@ target_include_directories(kdengine_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 add_library(kdengine_render STATIC render/gpu.cpp render/renderer.cpp)
 target_link_libraries(kdengine_render PUBLIC kdengine_core PkgConfig::EGL)
 
-add_library(kdengine_server STATIC server/client.cpp server/cursor.cpp server/desktop.cpp server/server.cpp server/shared_image.cpp)
+add_library(kdengine_server STATIC server/client.cpp server/clipboard.cpp server/cursor.cpp server/desktop.cpp server/popup.cpp server/server.cpp server/shared_image.cpp)
 target_link_libraries(kdengine_server PUBLIC kdengine_core kdp_wire PRIVATE PkgConfig::DRM)
 
 add_library(kdengine_engine STATIC engine.cpp headless.cpp keyboard.cpp)

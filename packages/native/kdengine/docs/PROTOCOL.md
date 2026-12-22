@@ -21,12 +21,25 @@ in nanoseconds of the monotonic clock.
 * `finished` is sent to the transaction that started the animation, once, when the
   property rests at its target. An animation that is replaced sends nothing.
 
+* `set_input` says which part of a layer takes the pointer and the fingers. Mode 0, the
+  default: the layer itself where it has a colour or a buffer. Mode 1: the given
+  rectangle in the coordinates of the layer, which may be empty or larger than the
+  layer. A clip of a layer above still cuts it.
+
 ## Buffers
 
 * Formats are DRM fourcc codes. ARGB8888 (premultiplied) and XRGB8888 always work.
 * Shared memory must be a memfd sealed with `F_SEAL_SHRINK`. Anything else is error 5.
 * The content belongs to the engine from the `commit` that uses the buffer until
   `released`. Setting the buffer again, also the same one, means its content changed.
+* When the graphics driver can use dma-bufs of clients, `dmabuf` follows `welcome`.
+  `device` is the `dev_t` of the render device. `table` is a sealed memfd with
+  `count` entries of 16 bytes: u32 format, u32 zero, u64 modifier, the same as in
+  the feedback of linux-dmabuf. Only these pairs may be used.
+* `create_dmabuf_buffer` is followed by exactly `planes` (1 to 4) `plane` requests in
+  the order of the planes. When the driver refuses the buffer the engine sends
+  `failed`; the buffer then shows nothing and can only be destroyed. The engine waits
+  for the implicit fences of the dma-buf before it shows it.
 
 ## Windows
 
@@ -36,9 +49,19 @@ in nanoseconds of the monotonic clock.
   around the window.
 * Kinds: 1 normal, 2 popup. Kinds from 16 need the role shell (error 6): 16
   background, 17 panel, 18 overlay.
-* The engine sends `configure` right after `create_window`. Width or height 0 means:
-  choose yourself. The window appears with the first commit after its first
-  `ack_configure`. A popup needs `set_popup` first; its parent must be shown.
+* The engine sends `configure` right after `create_window`, for a popup after its first
+  `set_popup`. Width or height 0 means: choose yourself. The window appears with the
+  first commit after its first `ack_configure`.
+* `set_popup` places a popup next to a rectangle (`x`, `y`, `width`, `height`) of its
+  parent, which must be shown. `anchor` is the edge or corner of the rectangle where the
+  popup starts, `gravity` the direction in which it grows, both with the bits of the
+  edges below, 0 is the middle. `offset` is added. `adjust` says what may be done when
+  the popup would leave the screen: 1 slide x, 2 slide y, 4 flip x, 8 flip y, 16 resize
+  x, 32 resize y; flipping is tried first, then sliding, then resizing. `popup_width`
+  and `popup_height` are the wanted size. The answer is `placed`, the position in the
+  parent, and `configure` with the size. A shown popup can be placed again.
+* With `grab` a click outside closes the popup and does not go through, and the popup
+  gets the keys.
 * States are bits: 1 focused, 2 maximised, 4 full screen, 8 being resized,
   16 minimised. `set_state` asks for 2, 4 or 16; the answer is a `configure`.
 * `begin_move` and `begin_resize` need the serial of a button press or touch that is
@@ -57,6 +80,21 @@ in nanoseconds of the monotonic clock.
   repeat and the time between repeats, in microseconds; an interval of 0 means none.
 * The keymap is a text in XKB format, format 1, read-only shared memory.
 * `set_cursor` needs the serial of the last `pointer_enter`.
+
+## Clipboard
+
+* Kind 1 is the clipboard, kind 2 the selection that the middle button inserts.
+* A `source` offers types, named like MIME types: up to 256, 255 bytes each, 32768 bytes
+  together. All `add_type` come before `set_selection`, which needs the serial of a key,
+  button or touch of this client while one of its windows has the focus. Source 0
+  empties the clipboard. A request that comes too late is ignored and the source gets
+  `cancelled`.
+* `selection` tells the client with the focus what is there: `types` has one type per
+  line, `number` 0 means nothing. It comes before `keyboard_enter` and when it changes.
+* `receive` with that number asks for the content. The engine passes the descriptor on
+  with `send`; the source writes and closes it. An old number closes it at once.
+* `cancelled`: the source is not used any more and can be destroyed. When its client
+  is gone, the selection is empty.
 
 ## Roles
 

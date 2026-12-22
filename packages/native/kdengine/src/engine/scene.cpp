@@ -121,6 +121,11 @@ struct Scene::Layer {
                      (point.y - value(Property::Y, now) - around.height * (1 - own) / 2) / own};
     }
 
+    bool takes(Point point, bool covered) const
+    {
+        return input ? input->contains(point) : covered && (buffer || color.alpha > 0);
+    }
+
     bool covers(Point point, Nanoseconds now) const
     {
         const Size around = size(now);
@@ -146,6 +151,7 @@ struct Scene::Layer {
     Color color;
     std::shared_ptr<Buffer> buffer;
     float bufferScale = 1;
+    std::optional<Rect> input;
     std::array<Motion, propertyCount> properties;
 };
 
@@ -274,6 +280,11 @@ void Scene::apply(const std::vector<Change> &changes, Nanoseconds now)
                        [&](const SetClip &set) {
                            if (Layer *layer = find(set.layer)) {
                                layer->clip = set.clip;
+                           }
+                       },
+                       [&](const SetInput &set) {
+                           if (Layer *layer = find(set.layer)) {
+                               layer->input = set.area;
                            }
                        },
                        [&](const SetProperty &set) {
@@ -460,6 +471,6 @@ LayerId Scene::hit(const Layer &layer, Point point, Nanoseconds now)
             return found;
         }
     }
-    return covered && (layer.buffer || layer.color.alpha > 0) ? layer.id : 0;
+    return layer.takes(*here, covered) ? layer.id : 0;
 }
 }

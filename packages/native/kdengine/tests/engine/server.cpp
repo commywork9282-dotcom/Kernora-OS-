@@ -84,12 +84,13 @@ struct Heard {
     uint64_t time = 0;
 };
 
-struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEvents, kdp::WindowEvents, kdp::SeatEvents {
+struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEvents, kdp::WindowEvents, kdp::SeatEvents, kdp::SourceEvents {
     enum class Kind {
         Buffer,
         Transaction,
         Window,
         Seat,
+        Source,
     };
 
     Peer(World &where, kdp::UniqueFd socket)
@@ -136,6 +137,9 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
                     break;
                 case Kind::Seat:
                     good = kdp::dispatch(static_cast<kdp::SeatEvents &>(*this), *message);
+                    break;
+                case Kind::Source:
+                    good = kdp::dispatch(static_cast<kdp::SourceEvents &>(*this), *message);
                     break;
                 }
             }
@@ -205,6 +209,16 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
         kdp::connection::get_seat(channel, home, id);
         return id;
     }
+    uint32_t source(const std::vector<std::string> &types)
+    {
+        const uint32_t id = ++ids;
+        kinds.emplace(id, Kind::Source);
+        kdp::connection::create_source(channel, home, id);
+        for (const std::string &type : types) {
+            kdp::source::add_type(channel, id, type);
+        }
+        return id;
+    }
     void colored(uint32_t change, uint32_t layer_id, float width, float height, Color color)
     {
         kdp::transaction::set_size(channel, change, layer_id, width, height);
@@ -239,6 +253,32 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     void output_gone(uint32_t name) override
     {
         note({.what = "output gone", .a = name});
+    }
+    void dmabuf(uint64_t, kdp::UniqueFd, uint32_t count_of_pairs) override
+    {
+        note({.what = "dmabuf", .a = count_of_pairs});
+    }
+    void failed() override
+    {
+        note({.what = "failed"});
+    }
+    void placed(float x, float y) override
+    {
+        note({.what = "placed", .x = x, .y = y});
+    }
+    void selection(uint32_t kind, uint32_t number, std::string_view types) override
+    {
+        note({.what = "selection", .a = kind, .b = number});
+        offered = types;
+    }
+    void send(std::string_view type, kdp::UniqueFd to) override
+    {
+        note({.what = "send " + std::string(type)});
+        CHECK(write(to.get(), "hello", 5) == 5);
+    }
+    void cancelled() override
+    {
+        note({.what = "cancelled"});
     }
     void released() override
     {
@@ -332,6 +372,7 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     std::vector<Heard> heard;
     kdp::UniqueFd keys;
     std::string reason;
+    std::string offered;
     uint32_t ids = 1;
     uint32_t current = 0;
     bool open = true;
@@ -607,6 +648,14 @@ CASE("a mistake ends only the client that made it")
         {"a curve of a day", 5, [](Peer &p) { kdp::transaction::animate_curve(p.channel, p.transaction(), p.layer(), 1, 1, 0xffffffff, 0, 0, 1, 1, 0); }},
         {"a colour brighter than white", 5, [](Peer &p) { kdp::transaction::set_color(p.channel, p.transaction(), p.layer(), 2, 0, 0, 1); }},
         {"edges on both sides", 5, [](Peer &p) { kdp::window::begin_resize(p.channel, p.window(p.layer()), 1, 5); }},
+        {"an endless popup", 5, [](Peer &p) {
+             const uint32_t parent = p.window(p.layer());
+             kdp::window::set_popup(p.channel, p.window(p.layer(), 2), parent, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 10, 10);
+         }},
+        {"a type of two lines", 5, [](Peer &p) { p.source({"text/plain\ntext/html"}); }},
+        {"a thousand types", 7, [](Peer &p) { p.source(std::vector<std::string>(1000, "text/plain")); }},
+        {"a source without a seat", 2, [](Peer &p) { kdp::seat::set_selection(p.channel, p.seat(), 1, 0, 99); }},
+        {"a third clipboard", 5, [](Peer &p) { kdp::seat::set_selection(p.channel, p.seat(), 3, 0, 0); }},
         {"two seats", 8, [](Peer &p) {
              p.seat();
              p.seat();
@@ -646,6 +695,63 @@ CASE("a mistake ends only the client that made it")
     CHECK(good.peer.open && good.peer.last("done").a == 5);
     world.step();
     CHECK(is(world, 150, 120, {255, 0, 0}));
+}
+
+CASE("copied text goes from one client to another")
+{
+    World world;
+    Shown from(world);
+    const uint32_t fromSeat = from.peer.seat();
+    from.peer.talk();
+    CHECK(from.peer.last("selection").b == 0);
+    const uint32_t early = from.peer.source({"text/plain"});
+    kdp::seat::set_selection(from.peer.channel, fromSeat, 1, 4711, early);
+    from.peer.talk();
+    CHECK(from.peer.count("cancelled") == 1);
+
+    BackendEvents &input = world.screen.input();
+    input.pointerPlaced(world.now, 0.5f, 0.5f);
+    input.pointerButton(world.now, 0x110, true);
+    input.pointerButton(world.now, 0x110, false);
+    from.peer.talk();
+    const uint32_t source = from.peer.source({"text/plain", "text/html"});
+    kdp::seat::set_selection(from.peer.channel, fromSeat, 1, from.peer.last("press").a, source);
+    from.peer.talk();
+    CHECK(from.peer.last("selection").a == 1 && from.peer.last("selection").b != 0);
+
+    Shown to(world);
+    const uint32_t toSeat = to.peer.seat();
+    to.peer.talk();
+    const auto offers = [&] {
+        std::vector<Heard> found;
+        std::ranges::copy_if(to.peer.heard, std::back_inserter(found), [](const Heard &one) {
+            return one.what == "selection";
+        });
+        return found;
+    };
+    CHECK(offers().size() == 2 && offers()[0].a == 1 && offers()[0].b != 0 && offers()[1].b == 0);
+    const uint32_t number = offers()[0].b;
+    const auto ask = [&](uint32_t which, const char *type) {
+        int ends[2];
+        CHECK(pipe2(ends, O_CLOEXEC | O_NONBLOCK) == 0);
+        const kdp::UniqueFd out(ends[0]);
+        kdp::seat::receive(to.peer.channel, toSeat, 1, which, type, kdp::UniqueFd(ends[1]));
+        to.peer.talk();
+        from.peer.talk();
+        char text[16];
+        const ssize_t size = read(out.get(), text, sizeof(text));
+        return size < 0 ? std::string("open") : std::string(text, static_cast<size_t>(size));
+    };
+    CHECK(ask(number, "text/html") == "hello");
+    CHECK(from.peer.count("send text/html") == 1);
+    CHECK(ask(number, "image/png").empty());
+    CHECK(ask(number + 1, "text/html").empty());
+
+    kdp::source::destroy(from.peer.channel, source);
+    from.peer.talk();
+    to.peer.talk();
+    CHECK(to.peer.last("selection").a == 1 && to.peer.last("selection").b == 0);
+    CHECK(ask(number, "text/html").empty());
 }
 
 CASE("the windows of a client that is gone leave the screen")
@@ -793,7 +899,7 @@ CASE("random requests never bring the engine down")
                 kdp::window::set_state(peer.channel, one(windows), below(2) ? 2 : below(2) ? 4 : 16, below(2));
                 break;
             case 16:
-                kdp::window::set_popup(peer.channel, one(windows), one(windows), number(), number(), below(2));
+                kdp::window::set_popup(peer.channel, one(windows), one(windows), below(2), number(), number(), 20, 20, 1 + below(3), 8, 0, 0, below(64), std::abs(number()), std::abs(number()));
                 break;
             case 17:
                 kdp::window::set_parent(peer.channel, one(windows), one(windows));

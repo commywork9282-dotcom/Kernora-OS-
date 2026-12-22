@@ -22,6 +22,12 @@ constexpr size_t mostLayers = 4096;
 constexpr size_t mostBuffers = 1024;
 constexpr size_t mostWindows = 1024;
 constexpr size_t mostTransactions = 256;
+constexpr size_t mostSources = 64;
+constexpr size_t mostTypes = 256;
+constexpr size_t longestType = 255;
+constexpr size_t mostTypeBytes = 32768;
+constexpr uint32_t bridgeRole = 2;
+constexpr float farthest = 1 << 20;
 constexpr size_t mostChanges = 16384;
 constexpr size_t mostWaiting = 4096;
 constexpr size_t mostSharedBytes = size_t{512} << 20;
@@ -61,7 +67,7 @@ struct Client::Object {
     Object(Client &made, uint32_t number, Kind what)
         : client(made)
         , id(number)
-        , kind(what)
+        , sort(what)
     {
     }
     virtual ~Object() = default;
@@ -71,14 +77,14 @@ struct Client::Object {
 
     Client &client;
     const uint32_t id;
-    const Kind kind;
+    const Kind sort;
 };
 
 struct Client::LayerObject final : Object, kdp::LayerRequests {
-    static constexpr Kind type = Kind::Layer;
+    static constexpr Kind own = Kind::Layer;
 
     LayerObject(Client &made, uint32_t number)
-        : Object(made, number, type)
+        : Object(made, number, own)
     {
         client.m_desktop.scene().create(client.global(id));
     }
@@ -106,10 +112,10 @@ struct Client::LayerObject final : Object, kdp::LayerRequests {
 };
 
 struct Client::BufferObject final : Object, kdp::BufferRequests {
-    static constexpr Kind type = Kind::Buffer;
+    static constexpr Kind own = Kind::Buffer;
 
     BufferObject(Client &made, uint32_t number, std::shared_ptr<SharedImage> picture)
-        : Object(made, number, type)
+        : Object(made, number, own)
         , image(std::move(picture))
     {
         client.m_sharedBytes += image->bytes();
@@ -125,6 +131,10 @@ struct Client::BufferObject final : Object, kdp::BufferRequests {
     void destroy() override
     {
         client.remove(id);
+    }
+    void plane(kdp::UniqueFd, uint32_t, uint32_t) override
+    {
+        client.fail(id, WrongOrder, "the buffer has all its planes");
     }
 
     std::shared_ptr<SharedImage> image;
@@ -169,10 +179,10 @@ private:
 };
 
 struct Client::TransactionObject final : Object, kdp::TransactionRequests {
-    static constexpr Kind type = Kind::Transaction;
+    static constexpr Kind own = Kind::Transaction;
 
     TransactionObject(Client &made, uint32_t number)
-        : Object(made, number, type)
+        : Object(made, number, own)
     {
     }
     bool take(kdp::Reader &message) override
@@ -268,7 +278,7 @@ struct Client::TransactionObject final : Object, kdp::TransactionRequests {
             return;
         }
         if (!std::ranges::all_of(corners, [](float corner) {
-                return between(corner, 0, largestSide);
+                return between(corner, 0, farthest);
             })) {
             client.fail(id, BadValue, "bad corner");
             return;
@@ -280,6 +290,17 @@ struct Client::TransactionObject final : Object, kdp::TransactionRequests {
         if (known(layer)) {
             add(SetClip{client.global(layer), clip != 0});
         }
+    }
+    void set_input(uint32_t layer, uint32_t mode, float x, float y, float width, float height) override
+    {
+        if (!known(layer)) {
+            return;
+        }
+        if (mode > 1 || !between(x, -farthest, farthest) || !between(y, -farthest, farthest) || !between(width, 0, 2 * farthest) || !between(height, 0, 2 * farthest)) {
+            client.fail(id, BadValue, "bad input area");
+            return;
+        }
+        add(SetInput{client.global(layer), mode ? std::optional(Rect{x, y, width, height}) : std::nullopt});
     }
     void set_property(uint32_t layer, uint32_t number, float value) override
     {
@@ -327,7 +348,6 @@ struct Client::TransactionObject final : Object, kdp::TransactionRequests {
         client.commit(id, changes, serial);
     }
 
-    static constexpr float largestSide = 1 << 20;
     std::vector<Change> changes;
 
 private:
@@ -350,10 +370,10 @@ private:
 };
 
 struct Client::WindowObject final : Object, kdp::WindowRequests {
-    static constexpr Kind type = Kind::Window;
+    static constexpr Kind own = Kind::Window;
 
     WindowObject(Client &made, uint32_t number, uint32_t root)
-        : Object(made, number, type)
+        : Object(made, number, own)
         , layer(root)
     {
     }
@@ -405,25 +425,39 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
     void set_limits(float min_width, float min_height, float max_width, float max_height) override
     {
         for (const float limit : {min_width, min_height, max_width, max_height}) {
-            if (!between(limit, 0, 1 << 20)) {
+            if (!between(limit, 0, farthest)) {
                 client.fail(id, BadValue, "bad limit");
                 return;
             }
         }
         client.m_desktop.setLimits(window, {min_width, min_height}, {max_width, max_height});
     }
-    void set_popup(uint32_t parent, float x, float y, uint32_t grab) override
+    void set_popup(uint32_t parent, uint32_t grab, float x, float y, float width, float height, uint32_t anchor, uint32_t gravity, float offset_x, float offset_y,
+                   uint32_t adjust, float popup_width, float popup_height) override
     {
         const WindowObject *above = client.find<WindowObject>(parent);
         if (!above) {
             client.fail(parent, UnknownObject, "no such window");
             return;
         }
-        if (!between(x, -(1 << 20), 1 << 20) || !between(y, -(1 << 20), 1 << 20)) {
-            client.fail(id, BadValue, "bad position");
+        for (const float place : {x, y, offset_x, offset_y}) {
+            if (!between(place, -farthest, farthest)) {
+                client.fail(id, BadValue, "bad position");
+                return;
+            }
+        }
+        for (const float side : {width, height, popup_width, popup_height}) {
+            if (!between(side, 0, farthest)) {
+                client.fail(id, BadValue, "bad size");
+                return;
+            }
+        }
+        if (anchor > allEdges || gravity > allEdges || opposite(anchor) || opposite(gravity) || adjust > allAdjusts) {
+            client.fail(id, BadValue, "bad edges");
             return;
         }
-        if (!client.m_desktop.setPopup(window, above->window, {x, y}, grab != 0)) {
+        const Placement placement{{x, y, width, height}, anchor, gravity, {offset_x, offset_y}, adjust, {popup_width, popup_height}};
+        if (!client.m_desktop.setPopup(window, above->window, placement, grab != 0)) {
             kdp::window_event::close(client.m_channel, id);
         }
     }
@@ -447,8 +481,7 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
     }
     void begin_resize(uint32_t serial, uint32_t edges) override
     {
-        const bool opposite = (edges & LeftEdge && edges & RightEdge) || (edges & TopEdge && edges & BottomEdge);
-        if (edges == 0 || edges > 15 || opposite) {
+        if (edges == 0 || edges > allEdges || opposite(edges)) {
             client.fail(id, BadValue, "bad edges");
             return;
         }
@@ -460,10 +493,10 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
 };
 
 struct Client::SeatObject final : Object, kdp::SeatRequests {
-    static constexpr Kind type = Kind::Seat;
+    static constexpr Kind own = Kind::Seat;
 
     SeatObject(Client &made, uint32_t number)
-        : Object(made, number, type)
+        : Object(made, number, own)
     {
     }
     bool take(kdp::Reader &message) override
@@ -488,7 +521,80 @@ struct Client::SeatObject final : Object, kdp::SeatRequests {
         }
         client.m_desktop.setCursor(client, serial, layer ? std::optional(client.global(layer)) : std::nullopt, {hot_x, hot_y});
     }
+    void set_selection(uint32_t kind, uint32_t serial, uint32_t source) override;
+    void receive(uint32_t kind, uint32_t number, std::string_view type, kdp::UniqueFd to) override
+    {
+        if (!Clipboard::known(kind)) {
+            client.fail(id, BadValue, "bad kind of selection");
+            return;
+        }
+        client.m_clipboard.receive(static_cast<Clipboard::Kind>(kind), number, type, std::move(to));
+    }
 };
+
+struct Client::SourceObject final : Object, kdp::SourceRequests {
+    static constexpr Kind own = Kind::Source;
+
+    SourceObject(Client &made, uint32_t number)
+        : Object(made, number, own)
+    {
+    }
+    ~SourceObject() override
+    {
+        client.m_clipboard.forget(client, id);
+    }
+    bool take(kdp::Reader &message) override
+    {
+        return kdp::dispatch(static_cast<kdp::SourceRequests &>(*this), message);
+    }
+    void destroy() override
+    {
+        client.remove(id);
+    }
+    void add_type(std::string_view name) override
+    {
+        bytes += name.size() + 1;
+        if (used) {
+            client.fail(id, WrongOrder, "the source is in use");
+        } else if (name.empty() || name.size() > longestType || name.find('\n') != std::string_view::npos) {
+            client.fail(id, BadValue, "bad type");
+        } else if (types.size() >= mostTypes || bytes > mostTypeBytes) {
+            client.fail(id, TooMuch, "too many types");
+        } else {
+            types.emplace_back(name);
+        }
+    }
+
+    std::vector<std::string> types;
+    size_t bytes = 0;
+    bool used = false;
+};
+
+void Client::SeatObject::set_selection(uint32_t kind, uint32_t serial, uint32_t source)
+{
+    SourceObject *from = client.find<SourceObject>(source);
+    if (source && !from) {
+        client.fail(source, UnknownObject, "no such source");
+        return;
+    }
+    if (!Clipboard::known(kind) || (from && from->used)) {
+        client.fail(id, BadValue, "bad kind of selection or a used source");
+        return;
+    }
+    const bool allowed = client.m_roles & bridgeRole || (client.m_desktop.focusedOwner() == &client && client.remembers(serial));
+    if (from) {
+        from->used = true;
+    }
+    if (!allowed) {
+        if (from) {
+            client.selectionCancelled(source);
+        }
+    } else if (from) {
+        client.m_clipboard.set(static_cast<Clipboard::Kind>(kind), client, source, from->types);
+    } else {
+        client.m_clipboard.clear(static_cast<Clipboard::Kind>(kind));
+    }
+}
 
 template<typename Made, typename... Arguments>
 Made *Client::make(uint32_t id, Arguments &&...arguments)
@@ -500,7 +606,7 @@ Made *Client::make(uint32_t id, Arguments &&...arguments)
     auto object = std::make_unique<Made>(*this, id, std::forward<Arguments>(arguments)...);
     Made *made = object.get();
     m_objects.emplace(id, std::move(object));
-    ++m_counts[Made::type];
+    ++m_counts[Made::own];
     return made;
 }
 
@@ -508,7 +614,7 @@ template<typename Wanted>
 Wanted *Client::find(uint32_t id)
 {
     const auto at = m_objects.find(id);
-    return at != m_objects.end() && at->second->kind == Wanted::type ? static_cast<Wanted *>(at->second.get()) : nullptr;
+    return at != m_objects.end() && at->second->sort == Wanted::own ? static_cast<Wanted *>(at->second.get()) : nullptr;
 }
 
 void Client::remove(uint32_t id)
@@ -517,7 +623,7 @@ void Client::remove(uint32_t id)
     if (at == m_objects.end()) {
         return;
     }
-    --m_counts[at->second->kind];
+    --m_counts[at->second->sort];
     const std::unique_ptr<Object> object = std::move(at->second);
     m_objects.erase(at);
     std::erase_if(m_waiting, [id](const Shown &shown) {
@@ -538,12 +644,13 @@ size_t Client::count(Kind kind) const
     return at == m_counts.end() ? 0 : at->second;
 }
 
-Client::Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, Loop &loop, Desktop &desktop, const SeatInfo &seat)
+Client::Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, Loop &loop, Desktop &desktop, Clipboard &clipboard, const SeatInfo &seat)
     : m_number(number)
     , m_channel(std::move(socket))
     , m_roles(roles)
     , m_loop(loop)
     , m_desktop(desktop)
+    , m_clipboard(clipboard)
     , m_seatInfo(seat)
 {
 }
@@ -555,10 +662,11 @@ Client::~Client()
         m_loop.forget(m_watched);
     }
     m_desktop.ownerGone(*this);
+    m_clipboard.forget(*this);
     m_seat = 0;
     std::vector<uint32_t> windows;
     for (const auto &[id, object] : m_objects) {
-        if (object->kind == Kind::Window) {
+        if (object->sort == Kind::Window) {
             windows.push_back(id);
         }
     }
@@ -749,7 +857,7 @@ void Client::create_shm_buffer(uint32_t id, kdp::UniqueFd memory, uint32_t offse
     make<BufferObject>(id, std::move(image));
 }
 
-void Client::create_dmabuf_buffer(uint32_t id, kdp::UniqueFd, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint64_t)
+void Client::create_dmabuf_buffer(uint32_t id, uint32_t, uint32_t, uint32_t, uint64_t, uint32_t)
 {
     fail(id, NotAllowed, "this engine does not take dmabuf");
 }
@@ -799,6 +907,49 @@ void Client::get_seat(uint32_t id)
         kdp::seat_event::keymap(m_channel, id, 1, kdp::UniqueFd(fcntl(m_seatInfo.keymap, F_DUPFD_CLOEXEC, 3)), m_seatInfo.keymapSize);
     }
     m_desktop.greet(*this);
+}
+
+void Client::create_source(uint32_t id)
+{
+    if (count(Kind::Source) >= mostSources) {
+        fail(id, TooMuch, "too many sources");
+        return;
+    }
+    make<SourceObject>(id);
+}
+
+void Client::selectionWanted(uint32_t source, std::string_view type, kdp::UniqueFd to)
+{
+    if (!m_channel.pending()) {
+        kdp::source_event::send(m_channel, source, type, std::move(to));
+        m_channel.flush();
+        send();
+    }
+}
+
+void Client::selectionCancelled(uint32_t source)
+{
+    kdp::source_event::cancelled(m_channel, source);
+    send();
+}
+
+void Client::showSelection(Clipboard::Kind kind)
+{
+    if (m_seat) {
+        const Clipboard::Offer &offer = m_clipboard.offer(kind);
+        kdp::seat_event::selection(m_channel, m_seat, kind, offer.number, offer.types);
+        send();
+    }
+}
+
+void Client::remember(uint32_t serial)
+{
+    m_inputs[m_nextInput++ % m_inputs.size()] = serial;
+}
+
+bool Client::remembers(uint32_t serial) const
+{
+    return serial && std::ranges::find(m_inputs, serial) != m_inputs.end();
 }
 
 void Client::commit(uint32_t transaction, std::vector<Change> &changes, uint32_t serial)
@@ -893,6 +1044,12 @@ void Client::close(uint32_t window)
     send();
 }
 
+void Client::placed(uint32_t window, Point at)
+{
+    kdp::window_event::placed(m_channel, window, at.x, at.y);
+    send();
+}
+
 void Client::pointerEnter(uint32_t serial, LayerId layer, Point at)
 {
     if (m_seat) {
@@ -919,6 +1076,7 @@ void Client::pointerMotion(Nanoseconds time, Point at)
 
 void Client::pointerButton(uint32_t serial, Nanoseconds time, uint32_t button, bool pressed)
 {
+    remember(serial);
     if (m_seat) {
         kdp::seat_event::pointer_button(m_channel, m_seat, serial, static_cast<uint64_t>(time), button, pressed);
         send();
@@ -935,6 +1093,9 @@ void Client::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t
 
 void Client::keyboardEnter(uint32_t serial, uint32_t window, const std::vector<uint32_t> &keys)
 {
+    for (const Clipboard::Kind kind : Clipboard::kinds) {
+        showSelection(kind);
+    }
     if (m_seat) {
         kdp::seat_event::keyboard_enter(m_channel, m_seat, serial, window, std::as_bytes(std::span(keys)));
         send();
@@ -951,6 +1112,7 @@ void Client::keyboardLeave(uint32_t serial, uint32_t window)
 
 void Client::key(uint32_t serial, Nanoseconds time, uint32_t code, bool pressed)
 {
+    remember(serial);
     if (m_seat) {
         kdp::seat_event::key(m_channel, m_seat, serial, static_cast<uint64_t>(time), code, pressed);
         send();
@@ -967,6 +1129,7 @@ void Client::modifiers(uint32_t serial, const Modifiers &modifiers)
 
 void Client::touchDown(uint32_t serial, Nanoseconds time, LayerId layer, int32_t finger, Point at)
 {
+    remember(serial);
     if (m_seat) {
         kdp::seat_event::touch_down(m_channel, m_seat, serial, static_cast<uint64_t>(time), local(layer), finger, at.x, at.y);
         send();

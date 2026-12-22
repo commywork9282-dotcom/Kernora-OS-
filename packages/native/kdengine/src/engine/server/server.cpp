@@ -32,6 +32,13 @@ bool sameUser(int socket)
 Server::Server(Loop &loop, Desktop &desktop, const SeatInfo &seat)
     : m_loop(loop)
     , m_desktop(desktop)
+    , m_clipboard([this](Clipboard::Kind kind) {
+        for (const auto &[number, client] : m_clients) {
+            if (m_desktop.focusedOwner() == client.get()) {
+                client->showSelection(kind);
+            }
+        }
+    })
     , m_seat(seat)
 {
 }
@@ -117,7 +124,7 @@ bool Server::adopt(kdp::UniqueFd socket, uint32_t roles)
         return false;
     }
     const uint32_t number = ++m_lastClient;
-    auto client = std::make_unique<Client>(number, std::move(socket), roles, m_loop, m_desktop, m_seat);
+    auto client = std::make_unique<Client>(number, std::move(socket), roles, m_loop, m_desktop, m_clipboard, m_seat);
     if (!client->start([this] {
             planSweep();
         })) {

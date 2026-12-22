@@ -43,7 +43,7 @@ struct Desktop::Window {
     LayerId root = 0;
     LayerId frame = 0;
     bool popup = false;
-    bool placed = false;
+    std::optional<Placement> placement;
     bool grabs = false;
     bool shown = false;
     WindowId parent = 0;
@@ -213,7 +213,9 @@ WindowId Desktop::open(WindowOwner &owner, uint32_t object, LayerId root, bool p
     m_windows.emplace(window.id, std::move(made));
     m_roots.emplace(root, window.id);
     m_scene.apply({SetParent{root, window.frame}, SetOrder{window.frame, popup ? popupOrder : windowOrder}}, frameTime());
-    configure(window, {});
+    if (!popup) {
+        configure(window, {});
+    }
     return window.id;
 }
 
@@ -325,18 +327,53 @@ void Desktop::setLimits(WindowId id, Size least, Size most)
     }
 }
 
-bool Desktop::setPopup(WindowId id, WindowId parent, Point at, bool grab)
+bool Desktop::setPopup(WindowId id, WindowId parent, const Placement &placement, bool grab)
 {
     Window *window = find(id);
     const Window *above = find(parent);
-    if (!window || !window->popup || window->shown || !above || !above->shown || within(parent, id)) {
+    if (!window || !window->popup || !above || !above->shown || within(parent, id) || (window->shown && window->parent != parent)) {
         return false;
     }
     window->parent = parent;
-    window->at = at;
     window->grabs = grab;
-    window->placed = true;
+    window->placement = placement;
+    if (placement.size.width > 0 && placement.size.height > 0) {
+        put(*window, placement.size);
+    } else if (window->shown) {
+        put(*window, sizeOf(*window));
+    } else {
+        configure(*window, {});
+    }
     return true;
+}
+
+Rect Desktop::roomFor(const Window &parent) const
+{
+    const Rect place = m_scene.bounds(parent.frame, frameTime()).value_or(Rect{});
+    const Screen *screen = screenAt({place.x, place.y});
+    if (const Window *base = find(baseOf(parent.id)); base && !screen) {
+        screen = screenOf(*base);
+    }
+    if (!screen) {
+        return {-unlimited, -unlimited, 2 * unlimited, 2 * unlimited};
+    }
+    return {screen->area.x - place.x, screen->area.y - place.y, screen->area.width, screen->area.height};
+}
+
+void Desktop::put(Window &popup, Size size)
+{
+    const Window *parent = find(popup.parent);
+    if (!parent) {
+        return;
+    }
+    Placement placement = *popup.placement;
+    placement.size = size;
+    const Rect rect = placePopup(placement, roomFor(*parent));
+    move(popup, {std::round(rect.x), std::round(rect.y)});
+    if (popup.owner) {
+        popup.owner->placed(popup.object, popup.at);
+    }
+    configure(popup, {rect.width, rect.height});
 }
 
 void Desktop::configure(Window &window, Size size)
@@ -391,12 +428,15 @@ void Desktop::committed(WindowOwner &owner)
         if (window->wanted && window->seen >= window->sent) {
             configure(*window, *std::exchange(window->wanted, std::nullopt));
         }
-        if (!window->shown && visible && window->seen && !(window->states & Minimised) && (!window->popup || window->placed)) {
+        if (!window->shown && visible && window->seen && !(window->states & Minimised) && (!window->popup || window->placement)) {
             show(*window);
         } else if (window->shown && !visible) {
             hide(*window);
             window->seen = 0;
-            configure(*window, {});
+            window->placement.reset();
+            if (!window->popup) {
+                configure(*window, {});
+            }
         }
     }
     refreshPointer(frameTime());
@@ -412,8 +452,10 @@ void Desktop::show(Window &window)
             window.shown = false;
             return;
         }
-        m_scene.apply({SetParent{window.frame, parent->frame}, SetProperty{window.frame, Property::X, window.at.x}, SetProperty{window.frame, Property::Y, window.at.y}},
-                      frameTime());
+        m_scene.apply({SetParent{window.frame, parent->frame}}, frameTime());
+        if (!(window.placement->size.width > 0 && window.placement->size.height > 0)) {
+            put(window, sizeOf(window));
+        }
         if (window.grabs) {
             focus(window.id);
         }
@@ -996,6 +1038,11 @@ Point Desktop::pointer() const
 WindowId Desktop::focused() const
 {
     return m_focused;
+}
+
+const WindowOwner *Desktop::focusedOwner() const
+{
+    return ownerOf(m_focused);
 }
 
 std::optional<Rect> Desktop::place(WindowId id) const

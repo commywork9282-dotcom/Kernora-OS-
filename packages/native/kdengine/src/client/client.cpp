@@ -79,6 +79,7 @@ Display::EventListener empty_listener(ObjectType type)
     case ObjectType::transaction: return static_cast<TransactionEvents *>(nullptr);
     case ObjectType::window: return static_cast<WindowEvents *>(nullptr);
     case ObjectType::seat: return static_cast<SeatEvents *>(nullptr);
+    case ObjectType::source: return static_cast<SourceEvents *>(nullptr);
     }
     return static_cast<ConnectionEvents *>(nullptr);
 }
@@ -235,6 +236,7 @@ bool Display::destroy(uint32_t id)
     case ObjectType::transaction: transaction::destroy(channel_, id); break;
     case ObjectType::window: window::destroy(channel_, id); break;
     case ObjectType::seat: seat::destroy(channel_, id); break;
+    case ObjectType::source: source::destroy(channel_, id); break;
     }
     object->second.retired = true;
     object->second.listener = empty_listener(object->second.type);
@@ -291,6 +293,12 @@ void Display::output_gone(uint32_t name)
 {
     if (connection_listener_)
         connection_listener_->output_gone(name);
+}
+
+void Display::dmabuf(uint64_t device, UniqueFd table, uint32_t count)
+{
+    if (connection_listener_)
+        connection_listener_->dmabuf(device, std::move(table), count);
 }
 
 ShmBuffer::ShmBuffer(UniqueFd fd, std::span<std::byte> data) : fd_(std::move(fd)), data_(data) {}

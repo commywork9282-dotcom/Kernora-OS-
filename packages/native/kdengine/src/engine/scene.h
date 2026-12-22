@@ -59,6 +59,10 @@ struct SetClip {
     LayerId layer;
     bool clip;
 };
+struct SetInput {
+    LayerId layer;
+    std::optional<Rect> area;
+};
 struct SetProperty {
     LayerId layer;
     Property property;
@@ -79,7 +83,7 @@ struct AnimateCurve {
     Curve curve;
     Nanoseconds delay;
 };
-using Change = std::variant<SetParent, SetOrder, SetBuffer, SetColor, SetCorners, SetClip, SetProperty, AnimateSpring, AnimateCurve>;
+using Change = std::variant<SetParent, SetOrder, SetBuffer, SetColor, SetCorners, SetClip, SetInput, SetProperty, AnimateSpring, AnimateCurve>;
 
 struct Clip {
     Rect rect;

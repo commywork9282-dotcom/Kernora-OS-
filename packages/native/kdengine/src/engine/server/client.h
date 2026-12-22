@@ -3,9 +3,11 @@
 #pragma once
 
 #include "../scene.h"
+#include "clipboard.h"
 #include "desktop.h"
 #include "kdp-protocol.h"
 
+#include <array>
 #include <functional>
 #include <map>
 #include <memory>
@@ -32,10 +34,10 @@ struct SeatInfo {
     uint32_t repeatInterval = 40000;
 };
 
-class Client final : private kdp::ConnectionRequests, public WindowOwner
+class Client final : private kdp::ConnectionRequests, public WindowOwner, private SelectionOwner
 {
 public:
-    Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, Loop &loop, Desktop &desktop, const SeatInfo &seat);
+    Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, Loop &loop, Desktop &desktop, Clipboard &clipboard, const SeatInfo &seat);
     ~Client() override;
     Client(const Client &) = delete;
     Client &operator=(const Client &) = delete;
@@ -50,9 +52,11 @@ public:
     void framePresented(uint32_t output, Nanoseconds time, uint32_t refresh);
     void animationFinished(const Finished &finished);
     void seatChanged();
+    void showSelection(Clipboard::Kind kind);
 
     void configure(uint32_t window, uint32_t serial, Size size, uint32_t states, float scale) override;
     void close(uint32_t window) override;
+    void placed(uint32_t window, Point at) override;
     void pointerEnter(uint32_t serial, LayerId layer, Point at) override;
     void pointerLeave(uint32_t serial, LayerId layer) override;
     void pointerMotion(Nanoseconds time, Point at) override;
@@ -74,6 +78,7 @@ private:
         Transaction,
         Window,
         Seat,
+        Source,
     };
     struct Object;
     struct LayerObject;
@@ -81,6 +86,7 @@ private:
     struct TransactionObject;
     struct WindowObject;
     struct SeatObject;
+    struct SourceObject;
     class Attached;
     struct Shown {
         uint32_t transaction;
@@ -93,10 +99,12 @@ private:
     void create_layer(uint32_t id) override;
     void create_transaction(uint32_t id) override;
     void create_shm_buffer(uint32_t id, kdp::UniqueFd memory, uint32_t offset, uint32_t width, uint32_t height, uint32_t stride, uint32_t format) override;
-    void create_dmabuf_buffer(uint32_t id, kdp::UniqueFd memory, uint32_t offset, uint32_t width, uint32_t height, uint32_t stride, uint32_t format,
-                              uint64_t modifier) override;
+    void create_dmabuf_buffer(uint32_t id, uint32_t width, uint32_t height, uint32_t format, uint64_t modifier, uint32_t planes) override;
     void create_window(uint32_t id, uint32_t layer, uint32_t kind) override;
     void get_seat(uint32_t id) override;
+    void create_source(uint32_t id) override;
+    void selectionWanted(uint32_t source, std::string_view type, kdp::UniqueFd to) override;
+    void selectionCancelled(uint32_t source) override;
 
     void ready();
     void handle(kdp::Reader &message);
@@ -110,6 +118,8 @@ private:
     void remove(uint32_t id);
     size_t count(Kind kind) const;
     void commit(uint32_t transaction, std::vector<Change> &changes, uint32_t serial);
+    void remember(uint32_t serial);
+    bool remembers(uint32_t serial) const;
     LayerId global(uint32_t layer) const;
     uint32_t local(LayerId layer) const;
 
@@ -118,6 +128,7 @@ private:
     uint32_t m_roles;
     Loop &m_loop;
     Desktop &m_desktop;
+    Clipboard &m_clipboard;
     std::function<void()> m_gone;
     int m_watched = -1;
     bool m_greeted = false;
@@ -131,6 +142,8 @@ private:
     std::map<Kind, size_t> m_counts;
     const SeatInfo &m_seatInfo;
     uint32_t m_seat = 0;
+    std::array<uint32_t, 64> m_inputs{};
+    size_t m_nextInput = 0;
     std::vector<Shown> m_waiting;
     std::vector<Shown> m_drawn;
     std::map<std::pair<LayerId, Property>, uint32_t> m_animations;
