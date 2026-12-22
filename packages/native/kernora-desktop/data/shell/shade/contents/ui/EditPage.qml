@@ -121,7 +121,7 @@ Item {
             legacyCategory: "GooglebookTiles"
             googlebook: true
             gap: 6
-            editing: page.active
+            editing: page.active || page.visible
             idle: !page.visible
             dragLayer: layer
         }
@@ -136,6 +136,12 @@ Item {
         id: layer
         anchors.fill: parent
         z: 25
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        z: 40
+        enabled: !page.active
     }
 
     Item {

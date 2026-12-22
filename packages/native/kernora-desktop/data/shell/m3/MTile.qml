@@ -60,7 +60,7 @@ Item {
     readonly property real shapeRadius: container.radius
     property color shapeColor: bodyColor
     property bool bare: false
-    Behavior on shapeColor { Fade {} }
+    Behavior on shapeColor { enabled: !root.calm; Fade {} }
 
     function activateLong(): void {
         if (hasDetails && compact && available) {
@@ -101,6 +101,7 @@ Item {
     }
 
     property bool editLook: false
+    property bool calm: false
     readonly property bool on: checked && available && !editLook
 
     readonly property color containerColor: on ? M3.primary : M3.surfaceContainerHighest
@@ -175,7 +176,20 @@ Item {
         }
     }
 
-    MMorph { id: onMorph; active: root.on; dampingRatio: 1; response: 2 * Math.PI / Math.sqrt(1500) }
+    MSpring {
+        id: onMorph
+        readonly property bool active: root.on
+        dampingRatio: 1
+        response: 2 * Math.PI / Math.sqrt(1500)
+        onActiveChanged: {
+            if (root.calm) {
+                jumpTo(active ? 1 : 0);
+            } else {
+                animateTo(active ? 1 : 0);
+            }
+        }
+        Component.onCompleted: jumpTo(active ? 1 : 0)
+    }
 
     readonly property bool split: hasDetails && !compact && available
     readonly property bool filled: on && !split
@@ -214,7 +228,7 @@ Item {
             height: 56 * root.squish
             radius: Math.min(height / 2, 50 - 34 * onMorph.value)
             color: root.iconBoxColor
-            Behavior on color { Fade {} }
+            Behavior on color { enabled: !root.calm; Fade {} }
 
             MStateLayer {
                 radius: iconBox.radius
@@ -234,7 +248,7 @@ Item {
             scale: root.iconBounce
 
             property color ink: root.iconColor
-            Behavior on ink { Fade {} }
+            Behavior on ink { enabled: !root.calm; Fade {} }
 
             MAnimatedSymbol {
                 id: animatedIcon
@@ -260,7 +274,7 @@ Item {
                 source: root.icon
                 color: iconSlot.ink
                 opacity: root.on && root.iconOn.length > 0 ? 0 : 1
-                Behavior on opacity { NumberAnimation { duration: M3.durationShort4 } }
+                Behavior on opacity { enabled: !root.calm; NumberAnimation { duration: M3.durationShort4 } }
             }
             MIcon {
                 anchors.fill: parent
@@ -270,7 +284,7 @@ Item {
                 visible: root.iconOn.length > 0 && !animatedIcon.available
                 opacity: root.on ? 1 : 0
                 scale: 0.7 + 0.3 * Math.min(1, onMorph.value)
-                Behavior on opacity { NumberAnimation { duration: M3.durationShort4 } }
+                Behavior on opacity { enabled: !root.calm; NumberAnimation { duration: M3.durationShort4 } }
             }
         }
 

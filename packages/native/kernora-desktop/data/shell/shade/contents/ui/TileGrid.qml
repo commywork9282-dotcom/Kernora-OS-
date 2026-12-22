@@ -603,8 +603,15 @@ Item {
                     active: !grid.idle
                     sourceComponent: grid.tiles[slot.tileId]
                     onLoaded: {
-                        item.compact = Qt.binding(() => slot.span === 1);
-                        item.editLook = Qt.binding(() => grid.editing);
+                        const fresh = item;
+                        fresh.calm = true;
+                        fresh.compact = Qt.binding(() => slot.span === 1);
+                        fresh.editLook = Qt.binding(() => grid.editing);
+                        Qt.callLater(() => {
+                            if (tile.item === fresh) {
+                                fresh.calm = false;
+                            }
+                        });
                     }
                 }
 
