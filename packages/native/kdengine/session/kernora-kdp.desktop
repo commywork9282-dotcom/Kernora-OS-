@@ -4,4 +4,5 @@
 Type=Application
 Name=Kernora (experimental)
 TryExec=/var/lib/kernora/kdp/enabled
-Exec=/usr/bin/kdp-session
+Exec=/usr/lib/x86_64-linux-gnu/libexec/plasma-dbus-run-session-if-needed /usr/bin/kdp-session
+DesktopNames=KDE

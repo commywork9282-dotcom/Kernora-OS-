@@ -6,8 +6,6 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
 rm -f "$state/enabled"
 "$session_dir/kdp-session" || fail "kdp-session failed"
-grep -Fxq plasma "$events" || fail "plasma did not start"
-if grep -Fxq engine "$events"; then
-  fail "engine started while mode is off"
-fi
+happened 'plasma\nkwin --xwayland'
+clean
 exit 0

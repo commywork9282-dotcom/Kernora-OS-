@@ -60,6 +60,7 @@ Depends:
  ${shlibs:Depends},
  kwin-decoration-kernora,
  pkexec,
+ plasma-workspace,
  polkitd,
  qt6-wayland,
  systemd,

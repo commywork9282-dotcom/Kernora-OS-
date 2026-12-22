@@ -6,24 +6,23 @@ set -u
 if [ -n "${KDP_TEST_ROOT:-}" ] && [ "$(id -u)" -ne 0 ]; then
   prefix=$KDP_TEST_ROOT
   startplasma=startplasma-wayland
-  kdengine=kdengine
-  kdp_start=kdp-start
+  systemctl=systemctl
   pkexec=pkexec
   kdp_mode=kdp-mode
-  journal=
 else
   prefix=
   startplasma=/usr/bin/startplasma-wayland
-  kdengine=/usr/libexec/kernora/kdengine
-  kdp_start=/usr/libexec/kernora/kdp-start
+  systemctl=/usr/bin/systemctl
   pkexec=/usr/bin/pkexec
   kdp_mode=/usr/libexec/kernora/kdp-mode
-  journal='/usr/bin/systemd-cat -t kdengine'
 fi
 
 state=$prefix/var/lib/kernora/kdp
+runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+unit=plasma-kwin_wayland.service
+place=$runtime/systemd/user/$unit.d
 healthy_seconds=${KDP_HEALTHY_SECONDS:-60}
-engine=
+plasma=
 timer=
 
 mode() {
@@ -39,14 +38,46 @@ attempts() {
   esac
 }
 
+take_place() {
+  mkdir -p "$place" &&
+    printf '%s\n' "${XDG_SESSION_ID:-}" > "$runtime/kdp-session" &&
+    printf '[Service]\nExecStart=\nExecStart=/usr/libexec/kernora/kdp-start\nSyslogIdentifier=kdengine\n' > "$place/kdp.conf" &&
+    "$systemctl" --user daemon-reload
+}
+
+leave_place() {
+  rm -f "$place/kdp.conf" "$runtime/kdp-session"
+  rmdir "$place" 2>/dev/null
+  "$systemctl" --user daemon-reload
+}
+
+unit_state() {
+  "$systemctl" --user is-active "$unit" 2>/dev/null
+}
+
+failed() {
+  n=0
+  while [ "$n" -lt 50 ]; do
+    case "$(unit_state)" in
+      failed) return 0 ;;
+      inactive|unknown|'') return 1 ;;
+    esac
+    n=$((n + 1))
+    sleep 0.1
+  done
+  return 1
+}
+
 end() {
   trap - TERM INT HUP
   [ -z "$timer" ] || kill "$timer" 2>/dev/null
-  [ -z "$engine" ] || kill "$engine" 2>/dev/null
-  [ -z "$engine" ] || wait "$engine"
+  [ -z "$plasma" ] || kill "$plasma" 2>/dev/null
+  [ -z "$plasma" ] || wait "$plasma"
+  leave_place
   exit 0
 }
 
+export DESKTOP_SESSION=plasma
 [ -e "$state/enabled" ] || exec "$startplasma"
 if [ "$(attempts)" -ge 2 ]; then
   mode off crash
@@ -54,19 +85,27 @@ if [ "$(attempts)" -ge 2 ]; then
 fi
 
 mode attempt
+if ! take_place; then
+  leave_place
+  exec "$startplasma"
+fi
 trap end TERM INT HUP
-$journal "$kdengine" -- "$kdp_start" &
-engine=$!
+"$startplasma" &
+plasma=$!
 (
-  trap '[ "$!" = "$engine" ] || kill "$!" 2>/dev/null; exit' TERM
+  trap '[ "$!" = "$plasma" ] || kill "$!" 2>/dev/null; exit' TERM
   sleep "$healthy_seconds" &
   wait "$!"
-  kill -0 "$engine" 2>/dev/null && mode healthy
+  [ "$(unit_state)" != active ] || mode healthy
 ) &
 timer=$!
 
-wait "$engine"
-code=$?
+wait "$plasma"
 kill "$timer" 2>/dev/null
 trap - TERM INT HUP
-[ "$code" -eq 0 ] || exec "$startplasma"
+if failed; then
+  leave_place
+  exec "$startplasma"
+fi
+leave_place
+exit 0

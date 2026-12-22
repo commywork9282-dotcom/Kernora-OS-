@@ -18,7 +18,8 @@ fi
 umask 022
 state=${prefix}/var/lib/kernora/kdp
 login_state=${prefix}/var/lib/sddm/state.conf
-login_override=${prefix}/etc/sddm.conf.d/60-kernora-kdp.conf
+login_override=${prefix}/etc/sddm.conf.d/zz-kernora-kdp.conf
+login_main=${prefix}/etc/sddm.conf
 
 write_state() {
   target=$1
@@ -55,6 +56,41 @@ $content" ;;
   esac
   content=$(printf '%s\n' "$content" | sed "s|^\\[Last\\]\$|&\\nSession=/usr/share/wayland-sessions/$1|")
   write_state "$login_state"
+}
+
+main_session() {
+  [ -f "$login_main" ] || return 0
+  sed -n '/^\[Autologin\][[:space:]]*$/,/^\[[^A]/s/^[[:space:]]*Session[[:space:]]*=[[:space:]]*//p' "$login_main" | tail -n 1
+}
+
+set_main_session() {
+  access=$(stat -c %a "$login_main") || return 1
+  content=$(sed "/^\\[Autologin\\][[:space:]]*\$/,/^\\[[^A]/s|^[[:space:]]*Session[[:space:]]*=.*|Session=$1|" "$login_main"; echo .) || return 1
+  content=${content%.}
+  write_state "$login_main" "$access"
+}
+
+automatic_login_on() {
+  old=$(main_session)
+  case "$old" in
+    ''|kernora-kdp|kernora-kdp.desktop) return 0 ;;
+    *[!A-Za-z0-9._/-]*) old=plasma ;;
+  esac
+  content="$old
+"
+  write_state "$state/login-session" && set_main_session kernora-kdp
+}
+
+automatic_login_off() {
+  case "$(main_session)" in
+    kernora-kdp|kernora-kdp.desktop) ;;
+    *) rm -f "$state/login-session"; return 0 ;;
+  esac
+  old=$(cat "$state/login-session" 2>/dev/null)
+  case "$old" in
+    ''|*[!A-Za-z0-9._/-]*) old=plasma ;;
+  esac
+  set_main_session "$old" && rm -f "$state/login-session"
 }
 
 read_attempts() {
@@ -102,6 +138,7 @@ case "$command" in
 Session=kernora-kdp
 "
     write_state "$login_override" || exit 1
+    automatic_login_on || exit 1
     login_starts kernora-kdp.desktop || exit 1
     ;;
   off)
@@ -112,6 +149,7 @@ Session=kernora-kdp
     fi
     rm -f "$state/enabled" || exit 1
     rm -f "$login_override"
+    automatic_login_off
     login_starts plasma.desktop
     "$systemctl_cmd" disable kernora-rescue.service 2>/dev/null || :
     content="$(date -u +%Y-%m-%dT%H:%M:%SZ) $reason

@@ -23,8 +23,6 @@ while [ "$i" -lt 30 ]; do
 done
 [ "$(cat "$state/attempts")" = 0 ] || fail "attempts not reset after healthy time"
 wait "$spid" || fail "kdp-session failed"
-grep -Fxq engine "$events" || fail "engine did not start"
-if grep -Fxq plasma "$events"; then
-  fail "plasma started after a healthy run"
-fi
+happened 'plasma\nengine'
+clean
 exit 0

@@ -7,7 +7,10 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 export KDP_TEST_ROOT="$work/root with spaces"
 state="$KDP_TEST_ROOT/var/lib/kernora/kdp"
 logdir="$KDP_TEST_ROOT/var/log/kernora/kdp"
-mkdir -p "$state" "$logdir" "$KDP_TEST_ROOT/var/log/kernora"
+export XDG_RUNTIME_DIR="$work/run with spaces"
+unit="$XDG_RUNTIME_DIR/systemd/user/plasma-kwin_wayland.service.d/kdp.conf"
+mark="$XDG_RUNTIME_DIR/kdp-session"
+mkdir -p "$state" "$logdir" "$KDP_TEST_ROOT/var/log/kernora" "$XDG_RUNTIME_DIR"
 
 rm -f "$state/enabled"
 : > "$events"
@@ -18,7 +21,8 @@ grep -Fxq plasma "$events" || fail "plasma did not start with spaces"
 printf '0\n' > "$state/attempts"
 : > "$events"
 KDP_FAKE_ENGINE=crash "$session_dir/kdp-session" || fail "session failed with spaces on crash"
-grep -Fxq plasma "$events" || fail "plasma did not start after crash with spaces"
+happened 'plasma\nengine\nplasma\nkwin --xwayland'
+clean
 [ "$(cat "$state/attempts")" = 1 ] || fail "attempt not counted with spaces"
 
 "$session_dir/kdp-collect-logs" keys || fail "collect failed with spaces"

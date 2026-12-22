@@ -14,7 +14,10 @@ logdir="$KDP_TEST_ROOT/var/log/kernora/kdp"
 events="$work/events"
 export KDP_TEST_EVENTS="$events"
 export KDP_TEST_RESCUE_ACTIVE="$work/rescue.active"
-mkdir -p "$state" "$logdir"
+export XDG_RUNTIME_DIR="$work/run" XDG_SESSION_ID=5
+unit="$XDG_RUNTIME_DIR/systemd/user/plasma-kwin_wayland.service.d/kdp.conf"
+mark="$XDG_RUNTIME_DIR/kdp-session"
+mkdir -p "$state" "$logdir" "$XDG_RUNTIME_DIR"
 : > "$events"
 export PATH="$session_dir:$fakebin:$PATH"
 
@@ -31,6 +34,23 @@ fail() {
 cat > "$fakebin/startplasma-wayland" <<'EOF'
 #!/bin/sh
 printf 'plasma\n' >> "$KDP_TEST_EVENTS"
+rm -f "$XDG_RUNTIME_DIR/unit.failed"
+line='kwin_wayland_wrapper --xwayland'
+unit="$XDG_RUNTIME_DIR/systemd/user/plasma-kwin_wayland.service.d/kdp.conf"
+if [ -f "$XDG_RUNTIME_DIR/unit.loaded" ] && [ -f "$unit" ]; then
+  line=$(sed -n 's|^ExecStart=/usr/libexec/kernora/||p' "$unit")
+fi
+$line &
+child=$!
+echo "$child" > "$XDG_RUNTIME_DIR/unit.pid"
+trap 'kill "$child"; wait "$child"; rm -f "$XDG_RUNTIME_DIR/unit.pid"; exit 0' TERM
+wait "$child" || : > "$XDG_RUNTIME_DIR/unit.failed"
+rm -f "$XDG_RUNTIME_DIR/unit.pid"
+EOF
+
+cat > "$fakebin/kwin_wayland_wrapper" <<'EOF'
+#!/bin/sh
+printf 'kwin %s\n' "$*" >> "$KDP_TEST_EVENTS"
 EOF
 
 cat > "$fakebin/pkexec" <<'EOF'
@@ -58,6 +78,29 @@ EOF
 
 cat > "$fakebin/systemctl" <<'EOF'
 #!/bin/sh
+if [ "$1" = --user ]; then
+  case "$2" in
+    daemon-reload)
+      [ "${KDP_FAKE_SYSTEMCTL:-ok}" = nouser ] && exit 1
+      if [ -f "$XDG_RUNTIME_DIR/systemd/user/plasma-kwin_wayland.service.d/kdp.conf" ]; then
+        : > "$XDG_RUNTIME_DIR/unit.loaded"
+      else
+        rm -f "$XDG_RUNTIME_DIR/unit.loaded"
+      fi
+      ;;
+    is-active)
+      [ "$3" = plasma-kwin_wayland.service ] || exit 4
+      if [ -f "$XDG_RUNTIME_DIR/unit.pid" ]; then
+        echo active
+      elif [ -f "$XDG_RUNTIME_DIR/unit.failed" ]; then
+        echo failed; exit 3
+      else
+        echo inactive; exit 3
+      fi
+      ;;
+  esac
+  exit 0
+fi
 action=$1
 shift
 case "$action" in
@@ -111,3 +154,13 @@ exit "$status"
 EOF
 
 chmod +x "$fakebin"/*
+
+clean() {
+  [ ! -e "$unit" ] || fail "the service of KWin is still replaced"
+  [ ! -e "$mark" ] || fail "the mark of the session is still there"
+  [ ! -e "$XDG_RUNTIME_DIR/unit.loaded" ] || fail "the services were not read again"
+}
+
+happened() {
+  [ "$(cat "$events")" = "$(printf "$1")" ] || fail "expected '$1', got: $(cat "$events")"
+}

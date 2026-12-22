@@ -13,6 +13,8 @@ foreach(test
   test_collect_logs
   test_bad_reason
   test_path_spaces
+  test_other_session
+  test_no_services
 )
   add_test(NAME session.${test}
     COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/${test}.sh")

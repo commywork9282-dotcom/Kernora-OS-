@@ -20,9 +20,11 @@ while [ ! -s "$events.pid" ] && [ "$i" -lt 50 ]; do
   i=$((i + 1))
 done
 engine=$(cat "$events.pid")
-[ "$(cat "$events")" = '-- kdp-start' ] || fail "the engine got the wrong arguments"
+[ "$(cat "$events")" = '-- kdp-bridge --desk kdp-desk -- kdp-announce' ] || fail "the engine got the wrong arguments: $(cat "$events")"
+[ -f "$unit" ] && [ "$(cat "$mark")" = 5 ] || fail "the place of KWin is not taken"
 kill "$session"
 wait "$session" || fail "the session did not end cleanly"
 kill -0 "$engine" 2>/dev/null && fail "the engine is still running"
-grep -Fxq plasma "$events" && fail "plasma started after the end of the session"
+grep -q -E '^(plasma|kwin)' "$events" && fail "plasma started after the end of the session"
+clean
 exit 0

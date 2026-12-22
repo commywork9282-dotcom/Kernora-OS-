@@ -5,7 +5,7 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 . "$here/common.sh"
 
 login="$KDP_TEST_ROOT/var/lib/sddm"
-override="$KDP_TEST_ROOT/etc/sddm.conf.d/60-kernora-kdp.conf"
+override="$KDP_TEST_ROOT/etc/sddm.conf.d/zz-kernora-kdp.conf"
 
 "$session_dir/kdp-mode" on || fail "on failed without a login screen"
 "$session_dir/kdp-mode" off || fail "off failed without a login screen"
@@ -36,4 +36,41 @@ rm "$login/state.conf"
 "$session_dir/kdp-mode" on || fail "on failed without the state of the login screen"
 [ "$(cat "$login/state.conf")" = '[Last]
 Session=/usr/share/wayland-sessions/kernora-kdp.desktop' ] || fail "the new state is wrong"
+
+main="$KDP_TEST_ROOT/etc/sddm.conf"
+settings='[Theme]
+Current=kernora
+Session=not-this
+
+[Autologin]
+User=somebody
+Session = plasmax11
+Relogin=false
+
+[Users]
+Session=nor-this'
+printf '%s\n\n' "$settings" > "$main"
+chmod 600 "$main"
+cp "$main" "$work/before"
+for round in 1 2; do
+  rm -f "$state/enabled"
+  "$session_dir/kdp-mode" on || fail "on failed with an automatic login"
+done
+[ "$(grep Session "$main")" = 'Session=not-this
+Session=kernora-kdp
+Session=nor-this' ] || fail "the automatic login is wrong: $(cat "$main")"
+[ "$(stat -c %a "$main")" = 600 ] || fail "others can read the settings of the login screen"
+"$session_dir/kdp-mode" off keys || fail "off failed with an automatic login"
+sed 's/^Session = /Session=/' "$work/before" | cmp - "$main" || fail "the old settings are not back"
+[ ! -e "$state/login-session" ] || fail "the old session is still kept"
+
+"$session_dir/kdp-mode" on || fail "on failed"
+rm "$state/login-session"
+"$session_dir/kdp-mode" off || fail "off failed without the old session"
+grep -Fxq 'Session=plasma' "$main" || fail "the automatic login would start the engine again"
+
+"$session_dir/kdp-mode" on || fail "on failed"
+sed -i 's/^Session=kernora-kdp/Session=other/' "$main"
+"$session_dir/kdp-mode" off || fail "off failed"
+grep -Fxq 'Session=other' "$main" || fail "a newer choice was thrown away"
 exit 0

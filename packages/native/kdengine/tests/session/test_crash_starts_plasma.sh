@@ -4,13 +4,14 @@
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 . "$here/common.sh"
 
-: > "$state/enabled"
-printf '0\n' > "$state/attempts"
-KDP_FAKE_ENGINE=crash /usr/bin/timeout 10 "$session_dir/kdp-session" || fail "kdp-session failed"
-first=$(sed -n '1p' "$events")
-second=$(sed -n '2p' "$events")
-[ "$first" = engine ] || fail "engine did not start first: $first"
-[ "$second" = plasma ] || fail "plasma did not start after crash: $second"
-[ "$(cat "$state/attempts")" = 1 ] || fail "attempt not counted"
-[ -e "$state/enabled" ] || fail "enabled removed on a single crash"
+for how in crash sleep; do
+  : > "$state/enabled"
+  printf '0\n' > "$state/attempts"
+  : > "$events"
+  KDP_FAKE_ENGINE=$how KDP_FAKE_ENGINE_SECONDS=0.5 KDP_FAKE_ENGINE_STATUS=139 /usr/bin/timeout 10 "$session_dir/kdp-session" || fail "kdp-session failed"
+  happened 'plasma\nengine\nplasma\nkwin --xwayland'
+  [ "$(cat "$state/attempts")" = 1 ] || fail "attempt not counted"
+  [ -e "$state/enabled" ] || fail "enabled removed on a single crash"
+  clean
+done
 exit 0
