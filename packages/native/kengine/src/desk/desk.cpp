@@ -17,6 +17,7 @@ namespace
 constexpr std::chrono::seconds patience(5);
 constexpr uint32_t shellRole = 1;
 constexpr uint32_t largestIcon = 512;
+constexpr float turnsPerPixel = 8;
 
 QList<uint32_t> numbers(std::span<const std::byte> bytes)
 {
@@ -164,6 +165,12 @@ QList<KWin::Window *> Desk::windows() const
 void Desk::holdKeys(uint32_t mode)
 {
     kdp::desk::hold_keys(channel(), m_desk, mode);
+    flushLater();
+}
+
+void Desk::holdPointer(bool on)
+{
+    kdp::desk::hold_pointer(channel(), m_desk, on ? 1 : 0);
     flushLater();
 }
 
@@ -403,6 +410,16 @@ void Desk::desktop_shown(uint32_t on)
 void Desk::shortcut(uint32_t token, uint32_t phase)
 {
     Q_EMIT shortcutEvent(token, phase);
+}
+
+void Desk::pressed(uint32_t button)
+{
+    Q_EMIT pointerPressed(button);
+}
+
+void Desk::turned(float value, int32_t steps)
+{
+    Q_EMIT pointerTurned(steps ? steps : qRound(value * turnsPerPixel));
 }
 
 void Desk::room(uint32_t output, float x, float y, float width, float height)

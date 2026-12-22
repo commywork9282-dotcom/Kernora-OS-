@@ -291,6 +291,14 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "shortcut", .a = token, .b = phase});
     }
+    void pressed(uint32_t button) override
+    {
+        note({.what = "pressed", .a = button});
+    }
+    void turned(float value, int32_t steps) override
+    {
+        note({.what = "turned", .a = static_cast<uint32_t>(value), .b = static_cast<uint32_t>(steps)});
+    }
 
     uint32_t source(const std::vector<std::string> &types)
     {
@@ -1975,6 +1983,56 @@ CASE("the desk holds the keys while the window under it stays the active one")
     kdp::desk::hold_keys(peer.channel, desk, 2);
     peer.talk();
     CHECK(peer.count("blur") == 3 && peer.count("focus") == 2);
+}
+
+CASE("the desk can hold the pointer, and windows neither lose it nor hear from it")
+{
+    World world;
+    Shown shown(world, 100, 60, {1, 0, 0, 1});
+    shown.peer.seat();
+    shown.peer.talk();
+    auto &input = world.screen.input();
+    const auto at = [&](float x, float y) {
+        input.pointerPlaced(world.now, x / 400, y / 300);
+        shown.peer.talk();
+    };
+    const auto click = [&] {
+        input.pointerButton(world.now, BTN_LEFT, true);
+        input.pointerButton(world.now, BTN_LEFT, false);
+        shown.peer.talk();
+    };
+    const auto place = *world.engine.desktop().place(newest(world));
+    at(place.x + 10, place.y + 10);
+    CHECK(shown.peer.count("enter") == 1);
+    const size_t moves = shown.peer.count("motion");
+    const size_t clicks = shown.peer.count("press");
+    const size_t turns = shown.peer.count("axis");
+    {
+        Trusted shell(world, 1);
+        Peer &peer = shell.peer;
+        const uint32_t desk = peer.desk();
+        kdp::desk::hold_pointer(peer.channel, desk, 1);
+        peer.talk();
+        at(place.x + 20, place.y + 20);
+        click();
+        input.pointerAxis(world.now, false, 15, 120, AxisSource::Wheel);
+        peer.talk();
+        shown.peer.talk();
+        CHECK(shown.peer.count("leave") == 0 && shown.peer.count("motion") == moves && shown.peer.count("press") == clicks && shown.peer.count("axis") == turns);
+        CHECK(peer.count("pressed") == 1 && peer.last("pressed").a == BTN_LEFT);
+        CHECK(peer.count("turned") == 1 && peer.last("turned").a == 15 && peer.last("turned").b == 120);
+
+        kdp::desk::hold_pointer(peer.channel, desk, 0);
+        peer.talk();
+        at(place.x + 30, place.y + 30);
+        click();
+        CHECK(shown.peer.count("motion") == moves + 1 && shown.peer.count("press") == clicks + 1 && peer.count("pressed") == 1);
+        kdp::desk::hold_pointer(peer.channel, desk, 1);
+        peer.talk();
+    }
+    world.settle();
+    click();
+    CHECK(shown.peer.count("press") == clicks + 2);
 }
 
 CASE("the keys go back to the active window when the desk dies")

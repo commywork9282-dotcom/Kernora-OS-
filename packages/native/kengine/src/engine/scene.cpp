@@ -26,17 +26,16 @@ struct Overloaded : Kinds... {
     using Kinds::operator()...;
 };
 
-float wholePixel(float at)
+float onGrid(float start, float distance)
 {
-    constexpr float doubt = 1.0f / 256;
-    return std::floor(at + 0.5f + doubt);
+    return std::round(start) + std::round(distance);
 }
 
 Rect snapped(const Rect &rect)
 {
-    const float left = wholePixel(rect.x);
-    const float top = wholePixel(rect.y);
-    return {left, top, wholePixel(rect.right()) - left, wholePixel(rect.bottom()) - top};
+    const float left = std::round(rect.x);
+    const float top = std::round(rect.y);
+    return {left, top, std::round(rect.right()) - left, std::round(rect.bottom()) - top};
 }
 
 bool paints(const Item &item)
@@ -542,7 +541,7 @@ void Scene::collectPosed(const Layer &layer, const Place &place, Nanoseconds now
     group.light = place.light * layer.light;
     group.alpha = place.alpha;
     group.clip = place.clip;
-    group.frame = snapped({place.x + place.scale * box.x, place.y + place.scale * box.y, pose.frame.width * place.scale, pose.frame.height * place.scale});
+    group.frame = {onGrid(place.x, place.scale * box.x), onGrid(place.y, place.scale * box.y), std::round(pose.frame.width * place.scale), std::round(pose.frame.height * place.scale)};
     group.origin = {group.frame.x + (pose.origin.x - box.x) * place.scale, group.frame.y + (pose.origin.y - box.y) * place.scale};
     Rect bounds = group.frame;
     for (const Item &item : std::span(frame.items).subspan(first)) {
@@ -591,15 +590,15 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
 
     Rect rect{inside.x, inside.y, box.width * inside.scale, box.height * inside.scale};
     if (inside.still) {
+        rect = {onGrid(place.x, place.scale * box.x), onGrid(place.y, place.scale * box.y), std::round(rect.width), std::round(rect.height)};
         if (layer.hold & RightEdge) {
-            const float right = place.right - place.scale * (place.size.width - box.right());
+            const float right = onGrid(place.right, -place.scale * (place.size.width - box.right()));
             (layer.hold & LeftEdge ? rect.width : rect.x) = right - (layer.hold & LeftEdge ? rect.x : rect.width);
         }
         if (layer.hold & BottomEdge) {
-            const float bottom = place.bottom - place.scale * (place.size.height - box.bottom());
+            const float bottom = onGrid(place.bottom, -place.scale * (place.size.height - box.bottom()));
             (layer.hold & TopEdge ? rect.height : rect.y) = bottom - (layer.hold & TopEdge ? rect.y : rect.height);
         }
-        rect = snapped(rect);
         inside.x = rect.x;
         inside.y = rect.y;
     }

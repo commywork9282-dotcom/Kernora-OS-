@@ -7,11 +7,9 @@
 #include <KSharedConfig>
 
 #include <QAction>
-#include <QPainter>
 #include <QQmlComponent>
 #include <QQuickItem>
 #include <QQuickWindow>
-#include <QRasterWindow>
 #include <QStandardPaths>
 
 #include <algorithm>
@@ -257,40 +255,6 @@ void Switcher::setItem(QObject *item)
     }
 }
 
-class TabBox::Fence final : public QRasterWindow
-{
-public:
-    Fence(TabBox &box, const QRect &place)
-        : m_box(box)
-    {
-        QSurfaceFormat format;
-        format.setAlphaBufferSize(8);
-        setFormat(format);
-        setFlags(Qt::FramelessWindowHint);
-        setProperty("kdpScope", QStringLiteral("kwin-fence"));
-        setGeometry(place);
-    }
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter painter(this);
-        painter.setCompositionMode(QPainter::CompositionMode_Clear);
-        painter.fillRect(QRect(QPoint(), size()), Qt::transparent);
-    }
-    void mousePressEvent(QMouseEvent *) override
-    {
-        QMetaObject::invokeMethod(&m_box, &TabBox::close, Qt::QueuedConnection);
-    }
-    void wheelEvent(QWheelEvent *event) override
-    {
-        m_box.turnWheel(event->angleDelta().y());
-    }
-
-private:
-    TabBox &m_box;
-};
-
 TabBox::TabBox(Stage &stage, QQmlEngine &engine)
     : m_stage(stage)
     , m_engine(engine)
@@ -316,6 +280,12 @@ TabBox::TabBox(Stage &stage, QQmlEngine &engine)
             reset(true);
         }
     });
+    connect(&desk, &desk::Desk::pointerPressed, this, &TabBox::close);
+    connect(&desk, &desk::Desk::pointerTurned, this, [this](int distance) {
+        if (m_held) {
+            turnWheel(distance);
+        }
+    });
     connect(&desk, &desk::Desk::activeChanged, this, [this] {
         if (Window *window = m_stage.activeWindow()) {
             learn(window, true);
@@ -326,7 +296,6 @@ TabBox::TabBox(Stage &stage, QQmlEngine &engine)
 
 TabBox::~TabBox()
 {
-    m_fences.clear();
     qDeleteAll(m_loaded);
     theBox = nullptr;
 }
@@ -542,6 +511,8 @@ void TabBox::walk(Mode mode, bool forward)
         accept(false);
         return;
     }
+    m_stage.desk().holdPointer(true);
+    m_wheel = 0;
     m_held = true;
     m_waiting = true;
 }
@@ -613,7 +584,6 @@ void TabBox::show()
     if (!how.shown) {
         return;
     }
-    raiseFences();
     m_item = m_loaded.value(how.layout);
     if (!m_item) {
         m_item = load(how.layout);
@@ -640,8 +610,6 @@ void TabBox::show()
         item->setVisible(true);
     }
     if (QQuickWindow *view = window()) {
-        m_wheel = 0;
-        view->installEventFilter(this);
         desk::tellFocus(*view, QEvent::FocusIn, Qt::TabFocusReason);
     }
 }
@@ -649,7 +617,6 @@ void TabBox::show()
 void TabBox::hide()
 {
     m_delay.stop();
-    m_fences.clear();
     if (std::exchange(m_shown, false)) {
         if (Switcher *item = switcher()) {
             Q_EMIT item->aboutToHide();
@@ -664,6 +631,7 @@ void TabBox::close()
 {
     if (std::exchange(m_held, false)) {
         m_waiting = false;
+        m_stage.desk().holdPointer(false);
         if (desk::Keys *keys = desk::Keys::get()) {
             keys->drop(*this);
         }
@@ -686,32 +654,13 @@ void TabBox::accept(bool closing)
     }
 }
 
-void TabBox::raiseFences()
-{
-    m_fences.clear();
-    for (const Output *output : m_stage.outputs()) {
-        m_fences.push_back(std::make_unique<Fence>(*this, output->geometry().toRect()));
-        m_fences.back()->show();
-    }
-}
-
 void TabBox::turnWheel(int delta)
 {
     m_wheel += delta;
     while (std::abs(m_wheel) >= notch) {
-        step(m_wheel < 0);
-        m_wheel += m_wheel < 0 ? notch : -notch;
+        step(m_wheel > 0);
+        m_wheel -= m_wheel > 0 ? notch : -notch;
     }
-}
-
-bool TabBox::eventFilter(QObject *watched, QEvent *event)
-{
-    if (event->type() == QEvent::Wheel && m_shown && watched == window()) {
-        const QPoint turned = static_cast<QWheelEvent *>(event)->angleDelta();
-        turnWheel(std::abs(turned.x()) > std::abs(turned.y()) ? turned.x() : turned.y());
-        return true;
-    }
-    return QObject::eventFilter(watched, event);
 }
 
 TabBox::Direction TabBox::match(const QKeyEvent &event, const QKeySequence &forward, const QKeySequence &backward)

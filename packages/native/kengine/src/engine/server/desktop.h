@@ -201,6 +201,8 @@ public:
     virtual void roomChanged(uint32_t screen, const Rect &room) = 0;
     virtual void outlineChanged(WindowId window, const Rect &place) = 0;
     virtual void shortcut(uint32_t, uint32_t) {}
+    virtual void pointerPressed(uint32_t) {}
+    virtual void pointerTurned(float, int32_t) {}
 };
 
 class ContentWatcher
@@ -287,6 +289,8 @@ public:
     void unwatchContent(ContentWatcher &watcher);
     bool beginMove(WindowId window, uint32_t serial);
     void holdKeys(WindowOwner &owner, KeyHold hold);
+    void holdPointer(DeskWatcher &holder, uint32_t process);
+    void freePointer(const DeskWatcher &holder);
     bool beginResize(WindowId window, uint32_t serial, uint32_t edges);
     void activate(WindowId window);
     void activate(WindowId window, bool authorized);
@@ -431,6 +435,7 @@ private:
     WindowOwner *keyOwner() const;
     void noteUse();
     void outliveActivation(const Window &window);
+    bool pointerHeld() const;
     void tellFocus(bool on);
     void closePopups(WindowId above);
     WindowId topPopup() const;
@@ -481,6 +486,8 @@ private:
     StreamKeeper *m_projector = nullptr;
     WindowOwner *m_keyHolder = nullptr;
     KeyHold m_keyHold = KeyHold::None;
+    DeskWatcher *m_pointerHolder = nullptr;
+    uint32_t m_pointerProcess = 0;
     std::vector<ContentWatcher *> m_contentWatchers;
     bool m_desktopShown = false;
     std::vector<DeskWatcher *> m_watchers;

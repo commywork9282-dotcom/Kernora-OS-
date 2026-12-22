@@ -12,7 +12,7 @@ KWin.TabBoxSwitcher {
         delegate: Window {
             flags: Qt.FramelessWindowHint | Qt.X11BypassWindowManagerHint
             x: tabBox.screenGeometry.x
-            y: tabBox.screenGeometry.y
+            y: tabBox.screenGeometry.y + 10
             width: 150
             height: 50
             visible: true

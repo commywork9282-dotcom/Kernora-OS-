@@ -1089,6 +1089,7 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     ~DeskObject() override
     {
         client.m_desktop.holdKeys(client, KeyHold::None);
+        client.m_desktop.freePointer(*this);
         client.m_desktop.shortcuts().remove(*this);
         client.m_desktop.withdrawFrames(client);
         client.m_desktop.unwatch(*this);
@@ -1254,6 +1255,19 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         }
         client.m_desktop.holdKeys(client, static_cast<KeyHold>(mode));
     }
+    void hold_pointer(uint32_t on) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (on > 1) {
+            client.fail(id, BadValue, "bad way to hold the pointer");
+        } else if (on) {
+            client.m_desktop.holdPointer(*this, client.m_process);
+        } else {
+            client.m_desktop.freePointer(*this);
+        }
+    }
 
     void set_shortcuts(std::span<const std::byte> table) override
     {
@@ -1269,6 +1283,16 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     void shortcut(uint32_t token, uint32_t phase) override
     {
         kdp::desk_event::shortcut(client.m_channel, id, token, phase);
+        client.send();
+    }
+    void pointerPressed(uint32_t button) override
+    {
+        kdp::desk_event::pressed(client.m_channel, id, button);
+        client.send();
+    }
+    void pointerTurned(float value, int32_t steps) override
+    {
+        kdp::desk_event::turned(client.m_channel, id, value, steps);
         client.send();
     }
 

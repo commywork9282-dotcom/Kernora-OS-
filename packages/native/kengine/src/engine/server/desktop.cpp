@@ -301,6 +301,7 @@ void Desktop::resetLockInput()
     if (m_keyHolder) {
         holdKeys(*m_keyHolder, KeyHold::None);
     }
+    m_pointerHolder = nullptr;
     m_drag.cancel();
     if (m_grab) {
         cancelGrab();
@@ -1675,6 +1676,30 @@ void Desktop::holdKeys(WindowOwner &owner, KeyHold hold)
     }
 }
 
+void Desktop::holdPointer(DeskWatcher &holder, uint32_t process)
+{
+    if (!locked() && !m_pointerHolder) {
+        m_pointerHolder = &holder;
+        m_pointerProcess = process;
+    }
+}
+
+void Desktop::freePointer(const DeskWatcher &holder)
+{
+    if (m_pointerHolder == &holder) {
+        m_pointerHolder = nullptr;
+    }
+}
+
+bool Desktop::pointerHeld() const
+{
+    if (!m_pointerHolder) {
+        return false;
+    }
+    const WindowOwner *owner = m_under ? ownerOf(*m_under) : nullptr;
+    return !owner || !m_pointerProcess || owner->process() != m_pointerProcess;
+}
+
 void Desktop::focusNext()
 {
     const auto usable = [&](WindowId id) {
@@ -2902,7 +2927,7 @@ void Desktop::refreshPointer(Nanoseconds time)
         updatePointerConstraint();
         if (m_under->at.x != now->at.x || m_under->at.y != now->at.y) {
             m_under = now;
-            if (WindowOwner *owner = ownerOf(*now)) {
+            if (WindowOwner *owner = pointerHeld() ? nullptr : ownerOf(*now)) {
                 owner->pointerMotion(time, now->at);
             }
         }
@@ -2950,7 +2975,7 @@ void Desktop::movePointer(Nanoseconds time, Point to)
     } else if (m_grab && !m_grab->finger) {
         drag(m_pointer);
     } else if (!m_buttons.empty()) {
-        if (m_under) {
+        if (m_under && !pointerHeld()) {
             if (WindowOwner *owner = ownerOf(*m_under)) {
                 m_under->at = inside(m_under->layer, m_pointer);
                 owner->pointerMotion(time, m_under->at);
@@ -2965,7 +2990,7 @@ void Desktop::movePointer(Nanoseconds time, Point to)
 void Desktop::pointerMoved(Nanoseconds time, float dx, float dy, std::optional<Point> raw)
 {
     movePointer(time, {m_pointer.x + dx, m_pointer.y + dy});
-    if (m_pointerSessionActive && !m_grab && !m_drag.active() && m_under) {
+    if (m_pointerSessionActive && !m_grab && !m_drag.active() && m_under && !pointerHeld()) {
         if (WindowOwner *owner = ownerOf(*m_under)) {
             const Point delta{dx, dy};
             owner->relativePointer(time, delta, raw.value_or(delta));
@@ -2997,6 +3022,10 @@ void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
 {
     if (pressed) {
         noteUse();
+        if (pointerHeld()) {
+            m_pointerHolder->pointerPressed(button);
+            return;
+        }
     }
     if (m_shortcuts.button(button, pressed, m_modifiers, shortcutsBlocked() || m_drag.active() || m_grab.has_value())) {
         return;
@@ -3075,6 +3104,10 @@ void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
 
 void Desktop::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source)
 {
+    if (m_pointerHolder && !horizontal) {
+        m_pointerHolder->pointerTurned(value, steps);
+        return;
+    }
     if (m_shortcuts.axis(horizontal, value, m_modifiers, shortcutsBlocked() || m_drag.active() || m_grab.has_value())) {
         return;
     }

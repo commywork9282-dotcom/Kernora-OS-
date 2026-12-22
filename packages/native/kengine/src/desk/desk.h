@@ -52,6 +52,7 @@ public:
     QList<KWin::Window *> stack() const;
     QList<KWin::Window *> windows() const;
     void holdKeys(uint32_t mode);
+    void holdPointer(bool on);
     void catchUp();
     const std::map<uint32_t, Screen> &screens() const;
     const Screen &screenOf(const QRectF &place) const;
@@ -79,6 +80,8 @@ Q_SIGNALS:
     void outlineChanged(KWin::Window *window, const QRectF &place);
     void lost();
     void shortcutEvent(uint32_t token, uint32_t phase);
+    void pointerPressed(uint32_t button);
+    void pointerTurned(int distance);
     void desktopShownChanged(bool on);
     void keymapGiven(int memory, uint32_t size);
     void repeatGiven(uint32_t delay, uint32_t interval);
@@ -110,6 +113,8 @@ private:
     void stack(std::span<const std::byte> windows) override;
     void desktop_shown(uint32_t on) override;
     void shortcut(uint32_t token, uint32_t phase) override;
+    void pressed(uint32_t button) override;
+    void turned(float value, int32_t steps) override;
     void room(uint32_t output, float x, float y, float width, float height) override;
     void outline(uint32_t window, float x, float y, float width, float height) override;
     void icon(uint32_t number, std::string_view name) override;

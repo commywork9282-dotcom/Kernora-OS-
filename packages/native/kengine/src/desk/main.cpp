@@ -56,8 +56,11 @@ int main(int count, char **words)
         return cannotStart;
     }
     qputenv("QT_QPA_PLATFORM", "wayland");
+    qputenv("QT_WAYLAND_DISABLE_FIXED_POSITIONS", "1");
     QGuiApplication::setQuitOnLastWindowClosed(false);
     QGuiApplication application(count, words);
+    qunsetenv("QT_QPA_PLATFORM");
+    qunsetenv("QT_WAYLAND_DISABLE_FIXED_POSITIONS");
     QGuiApplication::setApplicationName(QStringLiteral("kwin"));
     QGuiApplication::setDesktopFileName(QStringLiteral("org.kde.kwin"));
 

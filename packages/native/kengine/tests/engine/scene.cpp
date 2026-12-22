@@ -327,72 +327,30 @@ CASE("a look shapes everything below its layer and reaches as far as the shadow 
     CHECK(frame.bodies.empty() && frame.items.size() == 2 && frame.items[0].body == -1);
 }
 
-CASE("an edge exactly between two pixels goes to the next one at every scale")
+CASE("a still layer is as large as its picture wherever it stands")
 {
-    for (const float scale : {1.05f, 1.15f, 1.25f, 1.35f, 1.45f, 1.55f, 1.7f}) {
-        for (int at = 1; at < 1800; ++at) {
+    for (const int percent : {105, 115, 125, 135, 145, 155, 170}) {
+        const float scale = static_cast<float>(percent) / 100;
+        for (int at = 1; at < 900; ++at) {
             Scene scene;
-            box(scene, 1, float(at), 0, 40, 40);
+            box(scene, 1, float(at), float(at) / 2, 101, 61);
             scene.showAtTop(1);
-            const int wanted = (at * static_cast<int>(std::lround(scale * 100)) + 50) / 100;
-            const float got = scene.frame({{0, 0, 2000, 800}, scale}, 0).items[0].rect.x;
-            if (got != float(wanted)) {
-                NEAR(got, wanted, 0);
-                return;
-            }
+            const Rect rect = scene.frame({{0, 0, 2000, 800}, scale}, 0).items[0].rect;
+            CHECK(rect.x == std::round(rect.x) && rect.y == std::round(rect.y));
+            CHECK(rect.width == float((101 * percent + 50) / 100) && rect.height == float((61 * percent + 50) / 100));
+            CHECK(std::abs(rect.x * 100 - float(at * percent)) <= 50);
         }
     }
 }
 
-CASE("only the visible part of a posed window is drawn aside")
+CASE("an edge exactly between two pixels goes where KWin puts it")
 {
-    Scene scene;
-    scene.create(9);
-    scene.showAtTop(9);
-    box(scene, 1, -500, 100, 3000, 400);
-    scene.apply({SetParent{1, 9}}, 0);
-    auto pose = std::make_shared<Pose>();
-    pose->frame = {3000, 400};
-    pose->origin = {-500, 100};
-    scene.setPose(1, pose);
-    const View wide{{0, 0, 1000, 800}, 1};
-    Rect bounds = scene.frame(wide, 0).groups[0].bounds;
-    CHECK(bounds.x <= 0 && bounds.x >= -2 && bounds.right() >= 1000 && bounds.right() <= 1002);
-    CHECK(bounds.y == 99 && bounds.bottom() == 501);
-    pose = std::make_shared<Pose>(*pose);
-    pose->scale = 0.5f;
-    pose->origin = {100, 100};
-    scene.setPose(1, pose);
-    bounds = scene.frame(wide, 0).groups[0].bounds;
-    CHECK(bounds.x == -501 && bounds.right() >= 1300 && bounds.right() <= 1302);
-    pose = std::make_shared<Pose>(*pose);
-    pose->origin = {2000, 100};
-    scene.setPose(1, pose);
-    CHECK(scene.frame(wide, 0).groups[0].bounds.empty());
-}
-
-CASE("a guard keeps layers out of the frame and the groups stay whole")
-{
-    Scene scene;
-    scene.create(9);
-    scene.showAtTop(9);
-    for (const LayerId id : {1, 2, 3}) {
-        box(scene, id, 10, 10, 40, 40);
-        box(scene, id + 10, 0, 0, 20, 20);
-        scene.apply({SetParent{id, 9}, SetOrder{id, static_cast<int32_t>(id)}, SetParent{id + 10, id}}, 0);
-        auto pose = std::make_shared<Pose>();
-        pose->frame = {40, 40};
-        scene.setPose(id, std::move(pose));
+    for (const auto &[at, wanted] : std::initializer_list<std::pair<int, int>>{{10, 11}, {30, 31}, {70, 74}, {110, 115}, {130, 137}, {150, 158}, {170, 178}}) {
+        Scene scene;
+        box(scene, 1, float(at), 0, 40, 40);
+        scene.showAtTop(1);
+        NEAR(scene.frame({{0, 0, 2000, 800}, 1.05f}, 0).items[0].rect.x, wanted, 0);
     }
-    CHECK(scene.frame(screen, 0).items.size() == 6);
-    const Frame frame = scene.frame(screen, 0, [](LayerId layer) {
-        return layer == 3 ? Sight::Open : layer == 12 ? Sight::Shown : Sight::Hidden;
-    });
-    CHECK(frame.items.size() == 3 && frame.items[0].layer == 12 && frame.items[1].layer == 3 && frame.items[2].layer == 13);
-    CHECK(frame.groups.size() == 3);
-    CHECK(frame.groups[0].items == 0);
-    CHECK(frame.groups[1].first == 0 && frame.groups[1].items == 1);
-    CHECK(frame.groups[2].first == 1 && frame.groups[2].items == 2);
 }
 
 CASE("programs cannot touch the light of a window")

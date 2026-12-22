@@ -84,7 +84,13 @@ void checkSwitcher(DeskSession &session, Fingers &fingers, Becomes becomes)
     CHECK(becomes(75, 25, blue));
     CHECK(becomes(25, 25, grey));
     CHECK(becomes(125, 25, white));
+    CHECK(becomes(125, 5, black));
+    CHECK(becomes(125, 55, white));
     CHECK(desktop.focused() == first);
+    session.backend.input().pointerAxis(kengine::monotonicNow(), false, 15, 120, kengine::AxisSource::Wheel);
+    CHECK(becomes(25, 25, blue));
+    session.backend.input().pointerAxis(kengine::monotonicNow(), false, -15, -120, kengine::AxisSource::Wheel);
+    CHECK(becomes(75, 25, blue));
     fingers.tap(KEY_TAB);
     CHECK(becomes(25, 25, blue));
     fingers.key(KEY_LEFTSHIFT, true);

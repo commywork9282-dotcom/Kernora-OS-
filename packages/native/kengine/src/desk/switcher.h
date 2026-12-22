@@ -22,7 +22,6 @@
 
 class QAction;
 class QQuickWindow;
-class QRasterWindow;
 
 namespace KWin
 {
@@ -146,7 +145,6 @@ Q_SIGNALS:
     void indexChanged();
 
 protected:
-    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     enum class Direction {
@@ -179,7 +177,6 @@ private:
         bool shown = true;
         QString layout;
     };
-    class Fence;
 
     static bool same(const Window &one, const Window &other);
     static bool wantsFocus(const Window &window);
@@ -199,7 +196,6 @@ private:
     QObject *load(const QString &layout);
     QQuickWindow *window() const;
     Switcher *switcher() const;
-    void raiseFences();
     void turnWheel(int delta);
 
     void key(QKeyEvent &event) override;
@@ -226,6 +222,5 @@ private:
     Qt::KeyboardModifiers m_needed;
     QMap<QString, QObject *> m_loaded;
     QPointer<QObject> m_item;
-    std::vector<std::unique_ptr<Fence>> m_fences;
 };
 }
