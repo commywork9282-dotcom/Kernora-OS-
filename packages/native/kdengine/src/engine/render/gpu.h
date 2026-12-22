@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "wire.h"
+
 #include <EGL/egl.h>
+#include <sys/types.h>
 
 #include <memory>
 #include <string>
@@ -15,7 +18,7 @@ class Gpu
 {
 public:
     static std::unique_ptr<Gpu> headless();
-    static std::unique_ptr<Gpu> on(gbm_device *device);
+    static std::unique_ptr<Gpu> on(gbm_device *device, int drmFd);
     ~Gpu();
     Gpu(const Gpu &) = delete;
     Gpu &operator=(const Gpu &) = delete;
@@ -24,6 +27,10 @@ public:
     {
         return m_display;
     }
+    bool makeCurrent() const;
+    dev_t renderDevice() const;
+    bool hasNativeFence() const { return m_nativeFence; }
+    kdp::UniqueFd frameFence() const;
     bool has(const char *extension) const;
     std::string name() const;
 
@@ -33,5 +40,7 @@ private:
 
     EGLDisplay m_display;
     EGLContext m_context;
+    int m_drmFd = -1;
+    bool m_nativeFence = false;
 };
 }

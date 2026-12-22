@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "wire.h"
+
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -15,11 +18,24 @@ struct Pixels {
 };
 
 struct DmaPlane {
-    int fd = -1;
+    kdp::UniqueFd fd;
     uint32_t offset = 0;
     uint32_t stride = 0;
-    uint32_t format = 0;
-    uint64_t modifier = 0;
+};
+
+struct DmaBuffer {
+    uint32_t width;
+    uint32_t height;
+    uint32_t format;
+    uint64_t modifier;
+    uint32_t count;
+    std::array<DmaPlane, 4> planes{};
+};
+
+class DmaTexture
+{
+public:
+    virtual ~DmaTexture() = default;
 };
 
 class Buffer
@@ -36,7 +52,11 @@ public:
     {
         return nullptr;
     }
-    virtual const DmaPlane *dma() const
+    virtual const DmaBuffer *dma() const
+    {
+        return nullptr;
+    }
+    virtual const DmaTexture *dmaTexture() const
     {
         return nullptr;
     }

@@ -8,10 +8,12 @@ pkg_check_modules(DRM REQUIRED IMPORTED_TARGET libdrm)
 add_library(kdengine_core STATIC loop.cpp motion.cpp scene.cpp)
 target_include_directories(kdengine_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-add_library(kdengine_render STATIC render/gpu.cpp render/renderer.cpp)
-target_link_libraries(kdengine_render PUBLIC kdengine_core PkgConfig::EGL)
+target_link_libraries(kdengine_core PUBLIC kdp_wire)
 
-add_library(kdengine_server STATIC server/client.cpp server/clipboard.cpp server/cursor.cpp server/desktop.cpp server/popup.cpp server/server.cpp server/shared_image.cpp)
+add_library(kdengine_render STATIC render/gpu.cpp render/dmabuf.cpp render/renderer.cpp)
+target_link_libraries(kdengine_render PUBLIC kdengine_core PkgConfig::EGL PRIVATE PkgConfig::DRM)
+
+add_library(kdengine_server STATIC server/client.cpp server/clipboard.cpp server/cursor.cpp server/desktop.cpp server/popup.cpp server/server.cpp server/shared_image.cpp server/dmabuf_image.cpp)
 target_link_libraries(kdengine_server PUBLIC kdengine_core kdp_wire PRIVATE PkgConfig::DRM)
 
 add_library(kdengine_engine STATIC engine.cpp headless.cpp keyboard.cpp)

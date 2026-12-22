@@ -24,7 +24,11 @@ public:
     virtual int millimetresWide() const = 0;
     virtual uint32_t refreshMillihertz() const = 0;
     virtual uint32_t beginFrame() = 0;
-    virtual bool present() = 0;
+    virtual bool needsFrameFence() const
+    {
+        return false;
+    }
+    virtual bool present(int fence = -1) = 0;
 };
 
 enum class AxisSource : uint32_t {

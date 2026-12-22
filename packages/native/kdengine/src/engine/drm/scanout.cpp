@@ -350,7 +350,11 @@ public:
         int millimetresWide() const override { return millimetres; }
         uint32_t refreshMillihertz() const override { return drm::refreshMillihertz(mode); }
         uint32_t beginFrame() override;
-        bool present() override;
+        bool needsFrameFence() const override
+        {
+            return fenceProperty && card.gpu->hasNativeFence();
+        }
+        bool present(int fence) override;
         bool allocate(std::vector<uint64_t> modifiers);
         bool matches(const Connection &connection, uint32_t wantedCrtc, uint32_t wantedPlane) const;
         void failedFlip();
@@ -364,6 +368,7 @@ public:
         int millimetres;
         uint32_t modeBlob = 0;
         uint32_t fbProperty = 0;
+        uint32_t fenceProperty = 0;
         std::array<std::unique_ptr<Buffer>, 3> buffers;
         int front = 0;
         int drawing = -1;
@@ -442,22 +447,27 @@ uint32_t Scanout::Card::Screen::beginFrame()
     return buffers[drawing]->fbo;
 }
 
-bool Scanout::Card::Screen::present()
+bool Scanout::Card::Screen::present(int fence)
 {
     if (!card.active || card.dirty || removed || drawing < 0 || queued >= 0) {
         return false;
     }
     const int next = std::exchange(drawing, -1);
-    if (!card.makeCurrent()) {
+    if (!card.makeCurrent() || (needsFrameFence() && fence < 0)) {
         failedFlip();
         return false;
     }
-    glFlush();
+    if (!needsFrameFence()) {
+        glFlush();
+    }
     const uint32_t fb = buffers[next]->fb;
     bool submitted = false;
     if (card.atomic) {
         Transaction request(card.fd);
         request.add(plane, fbProperty, fb);
+        if (needsFrameFence()) {
+            request.add(plane, fenceProperty, static_cast<uint64_t>(fence));
+        }
         submitted = request.commit(DRM_MODE_ATOMIC_NONBLOCK | DRM_MODE_PAGE_FLIP_EVENT, this);
     } else {
         submitted = drmModePageFlip(card.fd, crtc, fb, DRM_MODE_PAGE_FLIP_EVENT, this) == 0;
@@ -502,7 +512,7 @@ bool Scanout::Card::start()
     if (!gbm) {
         return false;
     }
-    gpu = Gpu::on(gbm.get());
+    gpu = Gpu::on(gbm.get(), fd);
     if (!gpu) {
         return false;
     }
@@ -659,6 +669,18 @@ bool Scanout::Card::commitAtomic(const Layout &layout, const std::vector<Screen 
     if (!request.commit(DRM_MODE_ATOMIC_ALLOW_MODESET | DRM_MODE_ATOMIC_TEST_ONLY)) {
         return false;
     }
+    kdp::UniqueFd fence;
+    if (std::ranges::any_of(next, [](const Screen *screen) { return screen->needsFrameFence(); })) {
+        fence = gpu->frameFence();
+        if (!fence) {
+            return false;
+        }
+        for (const auto *screen : next) {
+            if (screen->needsFrameFence()) {
+                request.add(screen->plane, screen->fenceProperty, static_cast<uint64_t>(fence.get()));
+            }
+        }
+    }
     if (!request.commit(DRM_MODE_ATOMIC_ALLOW_MODESET)) {
         return false;
     }
@@ -763,6 +785,9 @@ bool Scanout::Card::rebuild(bool force)
                 return false;
             }
             screen->fbProperty = fb->second.id;
+            if (const auto fence = object.properties.find("IN_FENCE_FD"); fence != object.properties.end()) {
+                screen->fenceProperty = fence->second.id;
+            }
             formats = modifiers(object);
         }
         if (!screen->allocate(formats) && !screen->allocate({DRM_FORMAT_MOD_LINEAR})) {

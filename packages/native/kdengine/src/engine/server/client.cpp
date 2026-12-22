@@ -4,6 +4,9 @@
 
 #include "../loop.h"
 #include "shared_image.h"
+#include "dmabuf_image.h"
+
+#include <drm_fourcc.h>
 
 #include <algorithm>
 #include <cmath>
@@ -119,10 +122,19 @@ struct Client::BufferObject final : Object, kdp::BufferRequests {
         , image(std::move(picture))
     {
         client.m_sharedBytes += image->bytes();
+        ++client.m_sharedBuffers;
+    }
+    BufferObject(Client &made, uint32_t number, std::shared_ptr<DmaBufImage> picture)
+        : Object(made, number, own)
+        , dma(std::move(picture))
+    {
     }
     ~BufferObject() override
     {
-        client.m_sharedBytes -= image->bytes();
+        if (image) {
+            client.m_sharedBytes -= image->bytes();
+            --client.m_sharedBuffers;
+        }
     }
     bool take(kdp::Reader &message) override
     {
@@ -132,50 +144,89 @@ struct Client::BufferObject final : Object, kdp::BufferRequests {
     {
         client.remove(id);
     }
-    void plane(kdp::UniqueFd, uint32_t, uint32_t) override
+    void plane(kdp::UniqueFd fd, uint32_t offset, uint32_t stride) override
     {
-        client.fail(id, WrongOrder, "the buffer has all its planes");
+        if (!dma || dma->complete()) {
+            client.fail(id, WrongOrder, "the buffer has all its planes");
+            return;
+        }
+        const auto result = dma->add(client.m_dmabuf->importer, {std::move(fd), offset, stride});
+        if (result == DmaBufImage::Result::BadValue) {
+            client.fail(id, BadValue, "bad dma-buf plane");
+        } else if (result == DmaBufImage::Result::Failed) {
+            kdp::buffer_event::failed(client.m_channel, id);
+        }
     }
 
     std::shared_ptr<SharedImage> image;
+    std::shared_ptr<DmaBufImage> dma;
     size_t uses = 0;
 };
 
 class Client::Attached final : public Buffer
 {
 public:
-    Attached(std::shared_ptr<Client *> client, uint32_t id, std::shared_ptr<SharedImage> image)
-        : m_client(std::move(client))
-        , m_id(id)
-        , m_image(std::move(image))
+    explicit Attached(const BufferObject &buffer)
+        : m_client(buffer.client.m_self)
+        , m_id(buffer.id)
+        , m_image(buffer.image)
+        , m_dma(buffer.dma)
     {
     }
     ~Attached() override
     {
-        if (Client *client = *m_client) {
-            if (BufferObject *buffer = client->find<BufferObject>(m_id); buffer && buffer->image == m_image && --buffer->uses == 0) {
+        Client *client = *m_client;
+        if (client && m_committed) {
+            if (BufferObject *buffer = object(*client); buffer && --buffer->uses == 0) {
                 kdp::buffer_event::released(client->m_channel, m_id);
                 client->send();
             }
         }
     }
+    void commit(Client &client)
+    {
+        if (BufferObject *buffer = object(client)) {
+            ++buffer->uses;
+            m_committed = true;
+        }
+    }
+    bool readyToRead() const
+    {
+        return !m_dma || m_dma->readyToRead();
+    }
     uint32_t width() const override
     {
-        return m_image->shape().width;
+        return m_image ? m_image->shape().width : m_dma->buffer().width;
     }
     uint32_t height() const override
     {
-        return m_image->shape().height;
+        return m_image ? m_image->shape().height : m_dma->buffer().height;
     }
     const Pixels *pixels() const override
     {
-        return &m_image->pixels();
+        return m_image ? &m_image->pixels() : nullptr;
+    }
+    const DmaBuffer *dma() const override
+    {
+        return m_dma ? &m_dma->buffer() : nullptr;
+    }
+    const DmaTexture *dmaTexture() const override
+    {
+        return m_dma ? m_dma->texture() : nullptr;
     }
 
 private:
+    BufferObject *object(Client &client) const
+    {
+        BufferObject *buffer = client.find<BufferObject>(m_id);
+        return buffer && buffer->image == m_image && buffer->dma == m_dma ? buffer : nullptr;
+    }
+
+    bool m_committed = false;
     std::shared_ptr<Client *> m_client;
     uint32_t m_id;
     std::shared_ptr<SharedImage> m_image;
+    std::shared_ptr<DmaBufImage> m_dma;
 };
 
 struct Client::TransactionObject final : Object, kdp::TransactionRequests {
@@ -250,8 +301,11 @@ struct Client::TransactionObject final : Object, kdp::TransactionRequests {
             client.fail(id, BadValue, "bad buffer scale");
             return;
         }
-        ++object->uses;
-        add(SetBuffer{client.global(layer), std::make_shared<Attached>(client.m_self, buffer, object->image), scale});
+        if (object->dma && !object->dma->texture()) {
+            client.fail(buffer, WrongOrder, "the dma-buf is incomplete or failed");
+            return;
+        }
+        add(SetBuffer{client.global(layer), std::make_shared<Attached>(*object), scale});
     }
     void set_color(uint32_t layer, float red, float green, float blue, float alpha) override
     {
@@ -623,6 +677,23 @@ void Client::remove(uint32_t id)
     if (at == m_objects.end()) {
         return;
     }
+    if (at->second->sort == Kind::Transaction) {
+        for (auto &submission : m_submissions) {
+            if (submission.transaction == id) {
+                submission.transaction = 0;
+            }
+        }
+    } else if (at->second->sort == Kind::Layer && !m_submissions.empty()) {
+        const auto layer = global(id);
+        for (auto &submission : m_submissions) {
+            m_pendingChanges -= std::erase_if(submission.changes, [layer](const Change &change) {
+                if (const auto *parent = std::get_if<SetParent>(&change); parent && parent->parent == layer) {
+                    return true;
+                }
+                return std::visit([layer](const auto &entry) { return entry.layer == layer; }, change);
+            });
+        }
+    }
     --m_counts[at->second->sort];
     const std::unique_ptr<Object> object = std::move(at->second);
     m_objects.erase(at);
@@ -644,7 +715,7 @@ size_t Client::count(Kind kind) const
     return at == m_counts.end() ? 0 : at->second;
 }
 
-Client::Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, Loop &loop, Desktop &desktop, Clipboard &clipboard, const SeatInfo &seat)
+Client::Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, Loop &loop, Desktop &desktop, Clipboard &clipboard, const SeatInfo &seat, const DmaBufFeedback *dmabuf)
     : m_number(number)
     , m_channel(std::move(socket))
     , m_roles(roles)
@@ -652,12 +723,16 @@ Client::Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, Loop &loop
     , m_desktop(desktop)
     , m_clipboard(clipboard)
     , m_seatInfo(seat)
+    , m_dmabuf(dmabuf)
 {
 }
 
 Client::~Client()
 {
     *m_self = nullptr;
+    if (m_readTimer) {
+        m_loop.cancel(m_readTimer);
+    }
     if (m_watched >= 0) {
         m_loop.forget(m_watched);
     }
@@ -815,6 +890,15 @@ void Client::hello(uint32_t, std::string_view name)
     m_greeted = true;
     m_name = name;
     kdp::connection_event::welcome(m_channel, connectionId, kdp::kdp_version, m_roles, 0);
+    if (m_dmabuf) {
+        auto table = m_dmabuf->openTable();
+        if (table) {
+            kdp::connection_event::dmabuf(m_channel, connectionId, m_dmabuf->importer.device(), std::move(table),
+                                          static_cast<uint32_t>(m_dmabuf->importer.formats().size()));
+        } else {
+            m_dmabuf = nullptr;
+        }
+    }
     for (const auto &[number, screen] : m_desktop.screens()) {
         showOutput(screen);
     }
@@ -850,16 +934,36 @@ void Client::create_shm_buffer(uint32_t id, kdp::UniqueFd memory, uint32_t offse
         fail(id, BadValue, "bad shared memory or shape");
         return;
     }
-    if (count(Kind::Buffer) >= mostBuffers || m_sharedBytes + image->bytes() > mostSharedBytes) {
+    if (m_sharedBuffers + m_dmaImages >= mostBuffers || m_sharedBytes + image->bytes() > mostSharedBytes) {
         fail(id, TooMuch, "too much shared memory");
         return;
     }
     make<BufferObject>(id, std::move(image));
 }
 
-void Client::create_dmabuf_buffer(uint32_t id, uint32_t, uint32_t, uint32_t, uint64_t, uint32_t)
+void Client::create_dmabuf_buffer(uint32_t id, uint32_t width, uint32_t height, uint32_t format, uint64_t modifier, uint32_t planes)
 {
-    fail(id, NotAllowed, "this engine does not take dmabuf");
+    if (m_sharedBuffers + m_dmaImages >= mostBuffers || planes > 4) {
+        fail(id, TooMuch, "too many buffers or dma-buf planes");
+        return;
+    }
+    if (!width || !height || width > 16384 || height > 16384 || !planes ||
+        (modifier == DRM_FORMAT_MOD_LINEAR && planes != 1) || !m_dmabuf ||
+        !std::ranges::any_of(m_dmabuf->importer.formats(), [&](const DmaFormat &entry) {
+            return entry.format == format && entry.modifier == modifier;
+        })) {
+        fail(id, BadValue, "bad dma-buf size, plane count, format or modifier");
+        return;
+    }
+    auto release = [self = m_self](DmaBufImage *image) {
+        delete image;
+        if (Client *client = *self) {
+            --client->m_dmaImages;
+        }
+    };
+    ++m_dmaImages;
+    auto image = std::shared_ptr<DmaBufImage>(new DmaBufImage({width, height, format, modifier, planes}), std::move(release));
+    make<BufferObject>(id, std::move(image));
 }
 
 void Client::create_window(uint32_t id, uint32_t layer, uint32_t kind)
@@ -954,10 +1058,51 @@ bool Client::remembers(uint32_t serial) const
 
 void Client::commit(uint32_t transaction, std::vector<Change> &changes, uint32_t serial)
 {
-    if (m_waiting.size() >= mostWaiting) {
-        fail(transaction, TooMuch, "too many commits without a frame");
+    if (m_waiting.size() + m_submissions.size() >= mostWaiting || m_pendingChanges + changes.size() > mostChanges) {
+        fail(transaction, TooMuch, "too many changes or commits waiting for a frame");
         return;
     }
+    for (const Change &change : changes) {
+        if (const auto *attachment = std::get_if<SetBuffer>(&change); attachment && attachment->buffer) {
+            static_cast<Attached &>(*attachment->buffer).commit(*this);
+        }
+    }
+    if (m_submissions.empty() && readyToApply(changes)) {
+        apply(transaction, serial, changes);
+        return;
+    }
+    m_pendingChanges += changes.size();
+    m_submissions.push_back({transaction, serial, std::exchange(changes, {})});
+    if (!m_readTimer) {
+        applyReady();
+    }
+}
+
+bool Client::readyToApply(const std::vector<Change> &changes) const
+{
+    return std::ranges::all_of(changes, [](const Change &change) {
+        const auto *set = std::get_if<SetBuffer>(&change);
+        return !set || !set->buffer || static_cast<const Attached &>(*set->buffer).readyToRead();
+    });
+}
+
+void Client::applyReady()
+{
+    m_readTimer = 0;
+    while (!m_dead && !m_submissions.empty()) {
+        if (!readyToApply(m_submissions.front().changes)) {
+            m_readTimer = m_loop.at(monotonicNow() + 16000000, [this] { applyReady(); });
+            return;
+        }
+        Submission next = std::move(m_submissions.front());
+        m_submissions.pop_front();
+        m_pendingChanges -= next.changes.size();
+        apply(next.transaction, next.serial, next.changes);
+    }
+}
+
+void Client::apply(uint32_t transaction, uint32_t serial, std::vector<Change> &changes)
+{
     for (const Change &change : changes) {
         if (const auto *set = std::get_if<SetProperty>(&change)) {
             m_animations.erase({set->layer, set->property});
@@ -969,7 +1114,9 @@ void Client::commit(uint32_t transaction, std::vector<Change> &changes, uint32_t
     }
     m_desktop.scene().apply(changes, m_desktop.frameTime());
     changes.clear();
-    m_waiting.push_back({transaction, serial, 0});
+    if (transaction) {
+        m_waiting.push_back({transaction, serial, 0});
+    }
     m_desktop.committed(*this);
 }
 
@@ -1026,9 +1173,11 @@ void Client::animationFinished(const Finished &finished)
 {
     const auto at = m_animations.find({finished.layer, finished.property});
     if (at != m_animations.end()) {
-        kdp::transaction_event::finished(m_channel, at->second, local(finished.layer), static_cast<uint32_t>(finished.property), finished.value);
+        if (at->second) {
+            kdp::transaction_event::finished(m_channel, at->second, local(finished.layer), static_cast<uint32_t>(finished.property), finished.value);
+            send();
+        }
         m_animations.erase(at);
-        send();
     }
 }
 

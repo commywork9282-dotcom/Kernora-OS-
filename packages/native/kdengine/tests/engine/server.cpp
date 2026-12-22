@@ -10,9 +10,13 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <linux/udmabuf.h>
 #include <map>
 #include <random>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -24,6 +28,9 @@ namespace
 constexpr uint32_t home = 1;
 constexpr uint32_t argb = 0x34325241;
 constexpr uint32_t xrgb = 0x34325258;
+constexpr uint32_t xbgr = 0x34324258;
+constexpr uint64_t linear = 0;
+constexpr uint64_t tiled = 0x0100000000000001;
 constexpr Nanoseconds interval = 1000000000000 / 60000;
 
 struct Directory {
@@ -82,6 +89,17 @@ struct Heard {
     float x = 0;
     float y = 0;
     uint64_t time = 0;
+};
+
+struct TestImporter final : DmaBufImporter {
+    dev_t device() const override { return makedev(226, 128); }
+    std::span<const DmaFormat> formats() const override { return pairs; }
+    std::unique_ptr<DmaTexture> import(const DmaBuffer &) const override
+    {
+        CHECK(false);
+        return {};
+    }
+    const std::array<DmaFormat, 3> pairs{{{xrgb, 0, linear}, {xrgb, 0, tiled}, {argb, 0, linear}}};
 };
 
 struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEvents, kdp::WindowEvents, kdp::SeatEvents, kdp::SourceEvents {
@@ -185,6 +203,13 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
         kdp::connection::create_shm_buffer(channel, home, id, memory(width, height, color, F_SEAL_SHRINK), 0, width, height, width * 4, format);
         return id;
     }
+    uint32_t dmaBuffer(uint32_t width, uint32_t height, uint32_t planes, uint64_t modifier = linear, uint32_t format = xrgb)
+    {
+        const uint32_t id = ++ids;
+        kinds.emplace(id, Kind::Buffer);
+        kdp::connection::create_dmabuf_buffer(channel, home, id, width, height, format, modifier, planes);
+        return id;
+    }
     static kdp::UniqueFd memory(uint32_t width, uint32_t height, uint32_t color, int seals)
     {
         kdp::UniqueFd file(memfd_create("test", MFD_CLOEXEC | MFD_ALLOW_SEALING));
@@ -254,10 +279,22 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "output gone", .a = name});
     }
-    void dmabuf(uint64_t, kdp::UniqueFd, uint32_t count_of_pairs) override
+    void dmabuf(uint64_t device, kdp::UniqueFd table, uint32_t entries) override
     {
-        note({.what = "dmabuf", .a = count_of_pairs});
+        note({.what = "dmabuf", .a = entries, .time = device});
+        struct stat info {};
+        constexpr int seals = F_SEAL_GROW | F_SEAL_SHRINK | F_SEAL_WRITE | F_SEAL_SEAL;
+        const int actualSeals = fcntl(table.get(), F_GET_SEALS);
+        CHECK(table && actualSeals >= 0 && (actualSeals & seals) == seals);
+        CHECK(fstat(table.get(), &info) == 0 && info.st_size == entries * 16);
+        CHECK(entries > 0 && entries <= 4096);
+        if (entries > 0 && entries <= 4096) {
+            dmaFormats.resize(entries);
+            CHECK(read(table.get(), dmaFormats.data(), entries * 16) == static_cast<ssize_t>(entries * 16));
+            CHECK(std::ranges::all_of(dmaFormats, [](const DmaFormat &pair) { return pair.padding == 0; }));
+        }
     }
+    std::vector<DmaFormat> dmaFormats;
     void failed() override
     {
         note({.what = "failed"});
@@ -415,7 +452,10 @@ CASE("a client is greeted, told about the screen and answered")
     World world({400, 300, 60000}, 2.0f);
     CHECK(world.engine.server().display() == "kdp-0");
     Peer peer(world);
-    CHECK(peer.heard.size() == 2);
+    CHECK(peer.heard.size() == 2 + peer.count("dmabuf"));
+    CHECK(peer.count("dmabuf") <= 1);
+    CHECK(peer.heard.front().what == "welcome");
+    CHECK(peer.heard.back().what == "output");
     CHECK(peer.last("welcome").a == 1 && peer.last("welcome").b == 0);
     CHECK(peer.last("output").x == 200 && peer.last("output").y == 150);
     kdp::connection::sync(peer.channel, home, 77);
@@ -429,6 +469,180 @@ CASE("a client is greeted, told about the screen and answered")
     kdp::connection::hello(trusted.channel, home, 1, "shell");
     trusted.talk();
     CHECK(trusted.last("welcome").b == 5);
+}
+
+CASE("dma-buf feedback follows welcome and malformed planes are rejected")
+{
+    World world;
+    const SeatInfo seat;
+    TestImporter importer;
+    Server server(world.loop, world.engine.desktop(), seat);
+    server.offerDmabufs(importer);
+
+    const auto test = [&](auto scenario) {
+        int sockets[2] = {-1, -1};
+        CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, sockets) == 0);
+        CHECK(server.adopt(kdp::UniqueFd(sockets[0]), 0));
+        Peer peer(world, kdp::UniqueFd(sockets[1]));
+        kdp::connection::hello(peer.channel, home, kdp::kdp_version, "dma-buf");
+        peer.talk();
+        CHECK(peer.heard.size() == 3);
+        if (peer.heard.size() != 3) {
+            return;
+        }
+        CHECK(peer.heard[0].what == "welcome" && peer.heard[1].what == "dmabuf" && peer.heard[2].what == "output");
+        CHECK(peer.heard[1].time == importer.device() && peer.dmaFormats.size() == importer.pairs.size());
+        CHECK(std::ranges::equal(peer.dmaFormats, importer.pairs, [](const DmaFormat &a, const DmaFormat &b) {
+            return a.format == b.format && a.modifier == b.modifier;
+        }));
+        scenario(peer);
+    };
+    const auto error = [](Peer &peer, uint32_t buffer, uint32_t code) {
+        peer.talk();
+        const Heard event = peer.last("error");
+        if (peer.open || event.a != code || event.b != buffer) {
+            std::cerr << "expected disconnect for buffer " << buffer << " with error " << code
+                      << ", got buffer " << event.b << " and error " << event.a << ": " << peer.reason << std::endl;
+            CHECK(false);
+        }
+    };
+    test([&](Peer &peer) { error(peer, peer.dmaBuffer(0, 4, 1), 5); });
+    test([&](Peer &peer) { error(peer, peer.dmaBuffer(4, 16385, 1), 5); });
+    test([&](Peer &peer) { error(peer, peer.dmaBuffer(4, 4, 0), 5); });
+    test([&](Peer &peer) { error(peer, peer.dmaBuffer(4, 4, 2), 5); });
+    test([&](Peer &peer) { error(peer, peer.dmaBuffer(4, 4, 5, tiled), 7); });
+    test([&](Peer &peer) { error(peer, peer.dmaBuffer(4, 4, 1, linear, xbgr), 5); });
+    test([&](Peer &peer) {
+        const auto buffer = peer.dmaBuffer(4, 4, 1);
+        kdp::buffer::plane(peer.channel, buffer, Peer::memory(4, 4, 0, F_SEAL_SHRINK), 0, 12);
+        error(peer, buffer, 5);
+    });
+    test([&](Peer &peer) {
+        const auto buffer = peer.dmaBuffer(4, 4, 1, tiled);
+        kdp::buffer::plane(peer.channel, buffer, Peer::memory(4, 4, 0, F_SEAL_SHRINK), UINT32_MAX, 16);
+        error(peer, buffer, 5);
+    });
+    test([&](Peer &peer) {
+        const auto buffer = peer.buffer(4, 4, 0);
+        kdp::buffer::plane(peer.channel, buffer, Peer::memory(4, 4, 0, F_SEAL_SHRINK), 0, 16);
+        error(peer, buffer, 8);
+    });
+    test([&](Peer &peer) {
+        const auto buffer = peer.dmaBuffer(4, 4, 2, tiled);
+        kdp::buffer::plane(peer.channel, buffer, Peer::memory(4, 4, 0, F_SEAL_SHRINK), 0, 16);
+        peer.talk();
+        CHECK(peer.open && peer.count("failed") == 0);
+        const auto tx = peer.transaction();
+        const auto layer = peer.layer();
+        kdp::transaction::set_buffer(peer.channel, tx, layer, buffer, 1);
+        error(peer, buffer, 8);
+    });
+    test([&](Peer &peer) {
+        const auto buffer = peer.dmaBuffer(4, 4, 4, tiled);
+        for (int plane = 0; plane < 3; ++plane) {
+            kdp::buffer::plane(peer.channel, buffer, Peer::memory(4, 4, 0, F_SEAL_SHRINK), 0, 16);
+        }
+        peer.talk();
+        CHECK(peer.open && peer.count("failed") == 0);
+        kdp::buffer::plane(peer.channel, buffer, Peer::memory(4, 4, 0, F_SEAL_SHRINK), 0, 16);
+        kdp::connection::sync(peer.channel, home, 97);
+        peer.talk();
+        CHECK(peer.open && peer.count("failed") == 1 && peer.last("failed").object == buffer && peer.last("done").a == 97);
+        kdp::buffer::plane(peer.channel, buffer, Peer::memory(4, 4, 0, F_SEAL_SHRINK), 0, 16);
+        error(peer, buffer, 8);
+    });
+    test([](Peer &peer) {
+        const auto buffer = peer.dmaBuffer(4, 4, 1);
+        kdp::buffer::plane(peer.channel, buffer, Peer::memory(4, 4, 0, F_SEAL_SHRINK), 0, 16);
+        peer.talk();
+        CHECK(peer.open && peer.last("failed").object == buffer);
+        kdp::buffer::destroy(peer.channel, buffer);
+        peer.talk();
+        CHECK(peer.open && peer.last("deleted").a == buffer);
+    });
+    test([&](Peer &peer) {
+        for (unsigned i = 0; i < 1023; ++i) {
+            peer.dmaBuffer(4, 4, 1);
+            if (i % 64 == 63) {
+                peer.talk();
+            }
+        }
+        peer.buffer(4, 4, 0);
+        kdp::connection::sync(peer.channel, home, 123);
+        peer.talk();
+        CHECK(peer.open && peer.count("error") == 0 && peer.last("done").a == 123);
+        error(peer, peer.dmaBuffer(4, 4, 1), 7);
+    });
+}
+
+CASE("headless feedback describes the EGL device and a real dma-buf is sampled and released")
+{
+    World world;
+    Peer peer(world);
+    DmaBufGraphics graphics(world.screen.gpu());
+    CHECK(peer.count("dmabuf") == (graphics.device() && !graphics.formats().empty() ? 1u : 0u));
+    if (peer.count("dmabuf")) {
+        CHECK(peer.last("dmabuf").time == graphics.device());
+        CHECK(std::ranges::equal(peer.dmaFormats, graphics.formats(), [](const DmaFormat &a, const DmaFormat &b) {
+            return a.format == b.format && a.modifier == b.modifier;
+        }));
+    }
+
+    kdp::UniqueFd udma(open("/dev/udmabuf", O_RDWR | O_CLOEXEC));
+    const bool node = std::filesystem::is_directory("/dev/dri") && world.screen.gpu().renderDevice();
+    if (!udma || !node) {
+        std::cerr << "skip real dma-buf sampling and release:"
+                  << (!udma ? " /dev/udmabuf unavailable" : "")
+                  << (!node ? " EGL render node unavailable" : "") << '\n';
+        return;
+    }
+    if (!std::ranges::any_of(peer.dmaFormats, [](const DmaFormat &pair) { return pair.format == xrgb && pair.modifier == linear; })) {
+        std::cerr << "skip real dma-buf sampling and release: EGL has no linear XRGB8888 for GL_TEXTURE_2D\n";
+        return;
+    }
+
+    constexpr uint32_t size = 128;
+    const uint32_t bytes = size * size * 4;
+    auto backing = Peer::memory(size, size, 0x00ff0000, F_SEAL_SHRINK);
+    udmabuf_create create{static_cast<uint32_t>(backing.get()), UDMABUF_FLAGS_CLOEXEC, 0, bytes};
+    kdp::UniqueFd dma(ioctl(udma.get(), UDMABUF_CREATE, &create));
+    CHECK(dma);
+    if (!dma) {
+        return;
+    }
+    const auto buffer = peer.dmaBuffer(size, size, 1);
+    kdp::buffer::plane(peer.channel, buffer, std::move(dma), 0, size * 4);
+    const auto root = peer.layer();
+    const auto window = peer.window(root);
+    const auto tx = peer.transaction();
+    peer.talk();
+    CHECK(peer.count("failed") == 0);
+    if (peer.count("failed")) {
+        return;
+    }
+    peer.answer(window);
+    kdp::transaction::set_buffer(peer.channel, tx, root, buffer, 1);
+    kdp::transaction::commit(peer.channel, tx, 1);
+    peer.talk();
+    CHECK(world.step());
+    peer.talk();
+    CHECK(is(world, 200, 150, {255, 0, 0}));
+    CHECK(peer.count("released") == 0);
+
+    const auto replacement = peer.buffer(size, size, 0x000000ff);
+    kdp::transaction::set_buffer(peer.channel, tx, root, replacement, 1);
+    kdp::transaction::commit(peer.channel, tx, 2);
+    peer.talk();
+    if (!world.screen.gpu().hasNativeFence()) {
+        CHECK(peer.count("released") == 0);
+    }
+    for (int i = 0; i < 20 && peer.count("released") == 0; ++i) {
+        world.loop.turn(2000000);
+        world.step();
+        peer.talk();
+    }
+    CHECK(is(world, 200, 150, {0, 0, 255}));
+    CHECK(peer.count("released") == 1 && peer.last("released").object == buffer);
 }
 
 CASE("the socket is private, is not shared and goes away")

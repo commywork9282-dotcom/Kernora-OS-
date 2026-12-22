@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "check.h"
+#include "loop.h"
 #include "render/gpu.h"
 #include "render/kawase.h"
 #include "render/renderer.h"
@@ -381,6 +382,58 @@ CASE("textures of dead buffers go away")
         item.buffer = picture;
         CHECK(shoot(renderer, of({item}), 1, 1).at(0, 0)[0] == i * 5);
     }
+}
+
+CASE("shared textures are reused with fresh pixels and idle pool entries expire")
+{
+    Loop loop;
+    Renderer renderer(gpu(), &loop);
+    Item item = box({0, 0, 16, 16}, {});
+    auto picture = std::make_shared<Picture>(16, 16);
+    item.buffer = picture;
+    picture->set(0, 0, 255, 0, 0, 255);
+    CHECK((shoot(renderer, of({item}), 16, 16).at(0, 0) == std::array<int, 4>{255, 0, 0, 255}));
+    picture.reset();
+    item.buffer.reset();
+    shoot(renderer, of({}), 16, 16);
+    CHECK(renderer.freeTextureCount() == 1 && renderer.freeTextureBytes() == 16 * 16 * 4);
+
+    auto replacement = std::make_shared<Picture>(16, 16);
+    replacement->set(0, 0, 0, 0, 255, 255);
+    item.buffer = replacement;
+    CHECK((shoot(renderer, of({item}), 16, 16).at(0, 0) == std::array<int, 4>{0, 0, 255, 255}));
+    CHECK(renderer.freeTextureCount() == 0);
+    replacement.reset();
+    item.buffer.reset();
+    shoot(renderer, of({}), 16, 16);
+    CHECK(renderer.freeTextureCount() == 1);
+    const auto deadline = monotonicNow() + 5500000000;
+    while (renderer.freeTextureCount() && monotonicNow() < deadline) {
+        loop.turn(deadline - monotonicNow());
+    }
+    CHECK(renderer.freeTextureCount() == 0 && renderer.freeTextureBytes() == 0);
+}
+
+CASE("the shared texture pool enforces count and byte limits")
+{
+    const auto fill = [](Renderer &renderer, uint32_t size, int count) {
+        std::vector<Item> pictures;
+        for (int i = 0; i < count; ++i) {
+            Item item = box({0, 0, 4, 4}, {});
+            item.buffer = std::make_shared<Picture>(size, size);
+            pictures.push_back(std::move(item));
+        }
+        shoot(renderer, of(pictures), 4, 4);
+        pictures.clear();
+        shoot(renderer, of({}), 4, 4);
+    };
+    Renderer small(gpu());
+    fill(small, 16, 10);
+    CHECK(small.freeTextureCount() == 8 && small.freeTextureBytes() == 8 * 16 * 16 * 4);
+
+    Renderer large(gpu());
+    fill(large, 2048, 5);
+    CHECK(large.freeTextureCount() == 4 && large.freeTextureBytes() == 64 * 1024 * 1024);
 }
 
 CHECK_MAIN
