@@ -39,3 +39,23 @@ Properties (`set_property`, `animate_*`):
 
 Limits per client: 4096 layers, 1024 buffers, 256 MiB of shm in use. More is
 error 7.
+
+## Backend
+
+`src/engine/backend.h` is the line between the engine and the hardware.
+
+* `outputAdded` is called for each screen, from `start` or later. An `Output` lives
+  until `outputRemoved` returns.
+* `beginFrame` returns a GL framebuffer name with a complete colour buffer of
+  `width` x `height`, row 0 at the top, and leaves the context current. It returns 0
+  when no frame can be drawn now (a flip is still pending, the session is not
+  active).
+* `present` shows what was drawn. Exactly one `framePresented` follows, with the
+  time of the vertical blank on the monotonic clock. `present` returning false means
+  no `framePresented` will come.
+* When the user switches to another console, `activeChanged(false)` comes first. No
+  output is touched until `activeChanged(true)`; then every output must be drawn
+  again in full.
+* Input times are on the monotonic clock. `across` and `along` go from 0 to 1 over
+  the whole device. `steps120` is the wheel in units of 1/120 notch, 0 for fingers.
+  Keys that are down when the session goes inactive are reported as released.

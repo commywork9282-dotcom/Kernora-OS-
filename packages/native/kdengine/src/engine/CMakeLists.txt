@@ -3,7 +3,7 @@
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(EGL REQUIRED IMPORTED_TARGET egl glesv2)
 
-add_library(kdengine_core STATIC motion.cpp scene.cpp)
+add_library(kdengine_core STATIC loop.cpp motion.cpp scene.cpp)
 target_include_directories(kdengine_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 add_library(kdengine_render STATIC render/gpu.cpp render/renderer.cpp)
