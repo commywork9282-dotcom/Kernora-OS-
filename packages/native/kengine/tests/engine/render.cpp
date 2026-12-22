@@ -481,6 +481,16 @@ namespace
 {
 constexpr Rect frameAt{70, 60, 110, 90};
 constexpr float spread = 40;
+constexpr double rounding = 0.5 + 0.5 * 0.8 + 0.5;
+
+double settled(double colour, double alpha)
+{
+    if (alpha <= 0 || alpha >= 1) {
+        return colour;
+    }
+    const double light = std::pow(colour / alpha, 2.2) - 0.0024563 * (1 - alpha) / alpha;
+    return std::pow(std::max(light, 0.0), 1 / 2.2) * alpha;
+}
 
 struct Expected {
     double radius;
@@ -524,7 +534,8 @@ struct Expected {
         const double withLine = plain * (1 - lineAlpha) + lineAlpha;
         const double colour = plain + (withLine - plain) * lined;
         const double solid = alpha + (1 - alpha) * lined;
-        return colour * (1 - outside) + behind * outside + background * (1 - outside) * (1 - solid);
+        const double whole = solid * (1 - outside) + shadeAt(x, y) * outside;
+        return settled(colour * (1 - outside), whole) + background * (1 - whole);
     }
 };
 
@@ -554,11 +565,30 @@ void compare(const Shot &shot, const Expected &expected, double content, double 
             }
         }
     }
-    if (worst > 1.1) {
+    if (worst > rounding) {
         std::cerr << "the worst pixel is " << where[0] << ' ' << where[1] << '\n';
     }
-    NEAR(worst, 0, 1.1);
+    NEAR(worst, 0, rounding);
 }
+}
+
+CASE("see-through colours lose the black point like in KWin")
+{
+    struct Sample {
+        std::array<int, 4> buffer;
+        std::array<int, 3> shown;
+    };
+    Renderer renderer(gpu());
+    for (const Sample &sample : {Sample{{7, 20, 28, 213}, {3, 19, 27}}, Sample{{12, 20, 26, 236}, {11, 20, 26}}, Sample{{7, 9, 12, 255}, {7, 9, 12}}, Sample{{0, 0, 0, 82}, {0, 0, 0}}}) {
+        Scene scene;
+        const auto [red, green, blue, alpha] = sample.buffer;
+        place(scene, 1, std::nullopt, {0, 0, 16, 16}, {float(red) / alpha, float(green) / alpha, float(blue) / alpha, alpha / 255.0f});
+        scene.showAtTop(1);
+        const Shot shot = shoot(renderer, scene.frame({{0, 0, 16, 16}, 1}, 0), 16, 16);
+        for (int channel = 0; channel < 3; ++channel) {
+            NEAR(shot.at(8, 8)[channel], sample.shown[channel], 0.6);
+        }
+    }
 }
 
 CASE("a window gets the corners, the line and the shadow of the effect")

@@ -82,6 +82,17 @@ uniform vec4 lineColor;
 uniform float reach;
 uniform vec4 shade;
 
+const float blackPoint = 0.0024563;
+
+vec4 settled(vec4 color, float whole)
+{
+    if (whole <= 0.0 || whole >= 1.0) {
+        return color;
+    }
+    vec3 light = pow(color.rgb / whole, vec3(2.2)) - blackPoint * (1.0 - whole) / whole;
+    return vec4(pow(max(light, vec3(0.0)), vec3(1.0 / 2.2)) * whole, color.a);
+}
+
 vec4 shadeAt(vec2 q)
 {
     if (reach <= 0.0) {
@@ -117,7 +128,9 @@ vec4 shaped(vec4 color, vec2 p)
         vec4 lined = vec4(mix(color.rgb, lineColor.rgb * whole, lineColor.a), whole);
         color = mix(color, lined, clamp(away + line + 0.5, 0.0, 1.0));
     }
-    return color * clamp(0.5 - away, 0.0, 1.0);
+    float inside = clamp(0.5 - away, 0.0, 1.0);
+    color *= inside;
+    return settled(color, color.a + (inside < 1.0 ? shadeAt(q).a * (1.0 - inside) : 0.0));
 }
 
 void main()
@@ -130,9 +143,7 @@ void main()
         vec4 picture = texture(image, clamp(at, part.xy + inset, part.xy + part.zw - inset));
         color = picture + tint * (1.0 - picture.a);
     }
-    if (paint > 0) {
-        color = shaped(color, p);
-    }
+    color = paint > 0 ? shaped(color, p) : settled(color, color.a);
     result = color * opacity * covered(p);
 }
 )";
