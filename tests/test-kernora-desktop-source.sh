@@ -2756,12 +2756,22 @@ grep -Fq 'readonly property real dim: 0.32 * sheet.progress * (1 - sheet.mirror)
   && grep -Fq 'blur.strength = Qt.binding(() => sheet.progress * (1 - sheet.mirror));' "$package_root/data/shell/shade/contents/ui/PhoneWindow.qml" \
   && grep -Fq 'data/kconf_update/kernora-pixel-blur.upd usr/share/kconf_update' "$package_root/debian/kernora-desktop.install" \
   || fail "the shade panel is denser or blurs differently than the Android 17 shade panel"
-grep -Fq 'y: root.snap(root.progress * root.lerp(root.listTop, root.height, root.expansion))' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
+grep -Fq 'y: root.snap(root.progress * root.lerp(root.listTop, root.height, root.expansion) + root.sag * (1 - root.expansion))' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
   && grep -Fq 'squish: root.lerp(0.37 + 0.63 * root.progress, 1, root.expansion)' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
   && grep -Fq 'guest.stackFraction = Qt.binding(() => 0.5 + 0.5 * root.lerp(root.progress, root.span(root.progress, 0.15, 0.45), root.expansion));' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
   && grep -Fq 'height: pager.tileHeight * pager.squish' "$package_root/data/shell/shade/contents/ui/TilePager.qml" \
   && grep -Fq 'property bool cramped: false' "$package_root/data/notifications/kernora/delegates/DelegateCard.qml" \
   || fail "the shade does not open and close like the Android 17 shade: panel descent, tile growth or card stack"
+grep -Fq 'readonly property real flingResponse: 2 * Math.PI / Math.sqrt(99)' "$package_root/data/shell/shade/contents/ui/ShadeController.qml" \
+  && grep -Fq 'return 0.8 - 0.4 * (1 - Math.exp(-0.3 * haste));' "$package_root/data/shell/shade/contents/ui/ShadeController.qml" \
+  && grep -Fq 'return 48 * Math.tanh(raw / 230.4);' "$package_root/data/shell/shade/contents/ui/ShadeController.qml" \
+  && grep -Fq 'if (Math.abs(forward) >= 125) {' "$package_root/data/shell/shade/contents/ui/ShadeController.qml" \
+  && grep -Fq 'return moved > 0.5 || !committed && moved * length >= 56 ? 1 - from : from;' "$package_root/data/shell/shade/contents/ui/ShadeController.qml" \
+  && grep -Fq 'import org.kernora.shell\nFingerSpeed {}' "$package_root/data/shell/shade/contents/ui/ShadeController.qml" \
+  && grep -Fq 'const dt = Math.min(frameTime, 1 / 30) / Math.max(M3.motionScale, 0.05);' "$package_root/data/shell/m3/MSpring.qml" \
+  && grep -Fq 'const down = centroid.position.y > centroid.pressPosition.y;' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
+  && grep -Fq 'sourceItem: under' "$package_root/data/shell/shade/contents/ui/PhoneShade.qml" \
+  || fail "the shade does not follow the finger like Android 17: fling spring, thresholds, stretch or finger speed"
 grep -Fq 'readonly property color ripple: M3.dark ? Qt.rgba(1, 1, 1, 1) : Qt.rgba(0, 0, 0, 1)' "$package_root/data/shell/m3/MShade.qml" \
   && grep -Fq 'easing.type: root.stateLinear ? Easing.Linear : Easing.Bezier' "$package_root/data/shell/m3/MStateLayer.qml" \
   && grep -Fq 'color: button.compose ? button.content : MShade.ripple' "$package_root/data/shell/shade/contents/ui/DialogButton.qml" \

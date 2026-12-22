@@ -30,7 +30,9 @@ Item {
     readonly property real expansion: Math.max(0, Math.min(1, controller.expansion))
     readonly property real folded: expansion * (1 - progress)
     readonly property real late: span(progress, 0.58, 1)
-    readonly property bool moving: progress < 1 || expansion > 0
+    readonly property real sag: controller.sag
+    readonly property real tileSag: Math.max(0, sag) * 0.5 * (1 - expansion)
+    readonly property bool moving: progress < 1 || expansion > 0 || sag !== 0
     readonly property color ink: M3.dark ? "#ffffff" : "#000000"
     readonly property bool mirrored: brightnessSlider.dragging
     readonly property real mirror: Math.max(0, Math.min(1, mirrorMorph.value))
@@ -173,7 +175,7 @@ Item {
 
     component PullHandler: DragHandler {
         property string mode: ""
-        enabled: !dialog.visible
+        enabled: !dialog.visible && !root.editing
         target: null
         xAxis.enabled: false
         dragThreshold: 8
@@ -182,19 +184,23 @@ Item {
             | PointerHandler.ApprovesTakeOverByAnything
         onActiveChanged: {
             if (active) {
-                const down = translation.y > 0;
-                mode = down === root.controller.expanding ? (down ? "" : "shade") : "spread";
-                if (mode === "spread") {
+                const down = centroid.position.y > centroid.pressPosition.y;
+                mode = down === root.controller.expanding ? (down ? "pull" : "shade") : "spread";
+                if (mode === "pull") {
+                    root.controller.beginPull();
+                } else if (mode === "spread") {
                     root.controller.beginSpread();
                 } else if (mode === "shade") {
                     root.controller.beginDrag();
                 }
                 return;
             }
-            if (mode === "spread") {
-                root.controller.endSpread();
+            if (mode === "pull") {
+                root.controller.endPull(root.controller.fingerSpeed());
+            } else if (mode === "spread") {
+                root.controller.endSpread(root.controller.fingerSpeed());
             } else if (mode === "shade") {
-                root.controller.endDrag();
+                root.controller.endDrag(root.controller.fingerSpeed());
             }
             mode = "";
         }
@@ -202,7 +208,9 @@ Item {
             if (!active) {
                 return;
             }
-            if (mode === "spread") {
+            if (mode === "pull") {
+                root.controller.pullTo(translation.y);
+            } else if (mode === "spread") {
                 root.controller.spreadTo(translation.y);
             } else if (mode === "shade") {
                 root.controller.dragTo(-translation.y);
@@ -213,6 +221,7 @@ Item {
     component NotchHandler: WheelHandler {
         property real turned: 0
         property double lastAt: 0
+        enabled: !root.editing
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         onWheel: event => {
             const raw = event.angleDelta.y !== 0 ? event.angleDelta.y : event.pixelDelta.y * 2;
@@ -338,9 +347,6 @@ Item {
             id: stage
             width: root.width
             height: root.height
-            readonly property bool shown: !root.editing
-            opacity: shown ? 1 : 0
-            visible: opacity > 0
             layer.enabled: dialog.blur > 0
             layer.effect: MultiEffect {
                 blurEnabled: true
@@ -348,14 +354,6 @@ Item {
                 blurMultiplier: 0.1
                 blur: dialog.blur
                 autoPaddingEnabled: false
-            }
-
-            Behavior on opacity {
-                NumberAnimation {
-                    duration: Math.round(M3.durationMedium2 * M3.motionScale)
-                    easing.type: Easing.Bezier
-                    easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
-                }
             }
 
             NotchHandler {}
@@ -369,304 +367,336 @@ Item {
                 PullHandler {}
 
                 Item {
-                    id: body
+                    id: under
                     width: parent.width
                     height: root.height
 
                     Item {
-                        id: controls
+                        id: body
+                        y: root.sag * root.expansion
                         width: parent.width
                         height: root.height
-                        opacity: root.span(root.expansion, 0.43, 1)
+                        opacity: root.editing ? 0 : 1
                         visible: opacity > 0
-                        y: root.tilesTop - root.fullTop - (root.fullTop - 60) * root.folded
 
-                        Rectangle {
-                            x: 6
-                            y: root.sliderTop - 6
-                            width: parent.width - 12
-                            height: brightnessSlider.height + 12
-                            radius: 24
-                            color: MShade.solid
-                            opacity: root.mirror
-                            visible: !root.mirrored && opacity > 0
-                        }
-
-                        Column {
-                            x: 16
-                            y: root.sliderTop + (root.fullTop - 232) * (1 - root.expansion + root.folded)
-                            width: parent.width - 32
-                            spacing: 8
-                            opacity: root.lerp(1, root.late, root.expansion)
-
-                            MSlider {
-                                id: brightnessSlider
-                                width: parent.width
-                                visible: root.backend.brightnessAvailable
-                                springy: true
-                                bubbleEnabled: false
-                                trackColor: MShade.tile
-                                endDot: false
-                                readonly property real level: 100 * shownValue / Math.max(1, root.backend.brightnessMax)
-                                iconAtEnd: true
-                                symbol: level <= 20 ? "brightness_low" : level >= 80 ? "brightness_full" : "brightness_medium"
-                                text: i18n("Brightness")
-                                from: 0
-                                to: root.backend.brightnessMax
-                                stepSize: Math.max(1, root.backend.brightnessMax / 100)
-                                value: root.backend.brightness
-                                onMoved: value => root.backend.setBrightness(value)
-                            }
-                            MSlider {
-                                width: parent.width
-                                visible: root.backend.soundAvailable
-                                springy: true
-                                bubbleEnabled: false
-                                trackColor: MShade.tile
-                                endDot: false
-                                iconAtEnd: true
-                                endIconSize: 24
-                                icon: root.backend.volumeIcon
-                                text: i18n("Volume")
-                                from: 0
-                                to: root.backend.volumeMax
-                                stepSize: root.backend.volumeMax / 100
-                                value: root.backend.soundMuted ? 0 : root.backend.volume
-                                onMoved: value => root.backend.setVolume(value)
+                        Behavior on opacity {
+                            NumberAnimation {
+                                duration: Math.round(M3.durationMedium2 * M3.motionScale)
+                                easing.type: Easing.Bezier
+                                easing.bezierCurve: [0.4, 0, 0.2, 1, 1, 1]
                             }
                         }
 
                         Item {
-                            id: buildRow
-                            x: 16
-                            y: root.fullTop + pager.fullHeight
-                            width: parent.width - 32
-                            height: 48
+                            id: controls
+                            width: parent.width
+                            height: root.height
+                            opacity: root.span(root.expansion, 0.43, 1)
+                            visible: opacity > 0
+                            y: root.tilesTop - root.fullTop - (root.fullTop - 60) * root.folded
 
-                            MText {
-                                anchors.left: parent.left
-                                anchors.right: dots.left
-                                anchors.rightMargin: 8
-                                anchors.verticalCenter: parent.verticalCenter
-                                role: "plainBodySmall"
-                                color: M3.surfaceContent
-                                text: root.versionText
+                            Rectangle {
+                                x: 6
+                                y: root.sliderTop - 6
+                                width: parent.width - 12
+                                height: brightnessSlider.height + 12
+                                radius: 24
+                                color: MShade.solid
+                                opacity: root.mirror
+                                visible: !root.mirrored && opacity > 0
                             }
 
-                            PagerDots {
-                                id: dots
-                                anchors.centerIn: parent
-                                pages: pager.pages
-                                page: pager.page
-                                position: pager.position
-                                onPageRequested: page => pager.goTo(page, true)
+                            Column {
+                                x: 16
+                                y: root.sliderTop + (root.fullTop - 232) * (1 - root.expansion + root.folded)
+                                width: parent.width - 32
+                                spacing: 8
+                                opacity: root.lerp(1, root.late, root.expansion)
+
+                                MSlider {
+                                    id: brightnessSlider
+                                    width: parent.width
+                                    visible: root.backend.brightnessAvailable
+                                    springy: true
+                                    bubbleEnabled: false
+                                    trackColor: MShade.tile
+                                    endDot: false
+                                    readonly property real level: 100 * shownValue / Math.max(1, root.backend.brightnessMax)
+                                    iconAtEnd: true
+                                    symbol: level <= 20 ? "brightness_low" : level >= 80 ? "brightness_full" : "brightness_medium"
+                                    text: i18n("Brightness")
+                                    from: 0
+                                    to: root.backend.brightnessMax
+                                    stepSize: Math.max(1, root.backend.brightnessMax / 100)
+                                    value: root.backend.brightness
+                                    onMoved: value => root.backend.setBrightness(value)
+                                }
+                                MSlider {
+                                    width: parent.width
+                                    visible: root.backend.soundAvailable
+                                    springy: true
+                                    bubbleEnabled: false
+                                    trackColor: MShade.tile
+                                    endDot: false
+                                    iconAtEnd: true
+                                    endIconSize: 24
+                                    icon: root.backend.volumeIcon
+                                    text: i18n("Volume")
+                                    from: 0
+                                    to: root.backend.volumeMax
+                                    stepSize: root.backend.volumeMax / 100
+                                    value: root.backend.soundMuted ? 0 : root.backend.volume
+                                    onMoved: value => root.backend.setVolume(value)
+                                }
                             }
 
                             Item {
-                                id: editButton
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 48
+                                id: buildRow
+                                x: 16
+                                y: root.fullTop + pager.fullHeight
+                                width: parent.width - 32
                                 height: 48
-                                activeFocusOnTab: true
-                                Accessible.role: Accessible.Button
-                                Accessible.name: i18n("Edit tiles")
-                                Keys.onReturnPressed: root.editing = true
-                                Keys.onSpacePressed: root.editing = true
 
-                                MIcon {
+                                MText {
+                                    anchors.left: parent.left
+                                    anchors.right: dots.left
+                                    anchors.rightMargin: 8
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    role: "plainBodySmall"
+                                    color: M3.surfaceContent
+                                    text: root.versionText
+                                }
+
+                                PagerDots {
+                                    id: dots
                                     anchors.centerIn: parent
-                                    size: 24
-                                    source: "kernora-tiles-edit"
-                                    color: M3.surfaceContent
+                                    pages: pager.pages
+                                    page: pager.page
+                                    position: pager.position
+                                    onPageRequested: page => pager.goTo(page, true)
                                 }
-                                MStateLayer {
-                                    anchors.margins: 4
-                                    radius: 20
-                                    color: M3.surfaceContent
-                                    pressedOpacity: 0.08
-                                    hovered: editMouse.containsMouse
-                                    pressed: editMouse.pressed
-                                    focused: editButton.activeFocus
-                                    pressPoint: Qt.point(editMouse.mouseX - 4, editMouse.mouseY - 4)
-                                }
-                                MFocusRing {
-                                    corner: 24
-                                }
-                                MouseArea {
-                                    id: editMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.editing = true
+
+                                Item {
+                                    id: editButton
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 48
+                                    height: 48
+                                    activeFocusOnTab: true
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: i18n("Edit tiles")
+                                    Keys.onReturnPressed: root.editing = true
+                                    Keys.onSpacePressed: root.editing = true
+
+                                    MIcon {
+                                        anchors.centerIn: parent
+                                        size: 24
+                                        source: "kernora-tiles-edit"
+                                        color: M3.surfaceContent
+                                    }
+                                    MStateLayer {
+                                        anchors.margins: 4
+                                        radius: 20
+                                        color: M3.surfaceContent
+                                        pressedOpacity: 0.08
+                                        hovered: editMouse.containsMouse
+                                        pressed: editMouse.pressed
+                                        focused: editButton.activeFocus
+                                        pressPoint: Qt.point(editMouse.mouseX - 4, editMouse.mouseY - 4)
+                                    }
+                                    MFocusRing {
+                                        corner: 24
+                                    }
+                                    MouseArea {
+                                        id: editMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.editing = true
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    TilePager {
-                        id: pager
-                        width: parent.width
-                        y: root.tilesTop - (root.fullTop - 60) * root.folded
-                        height: implicitHeight
-                        squish: root.lerp(0.37 + 0.63 * root.progress, 1, root.expansion)
-                        tiles: tileSet.components
-                        onFlipped: id => root.showFeedback(id)
-                        entries: editPage.entries
-                        expansion: root.expansion
-                        covered: dialog.visible
-                        rows: Math.max(2, Math.min(4, Math.floor((root.height - root.fullTop - 48 - 64 + 8) / 80)))
-                    }
-
-                    MediaCard {
-                        id: mediaCard
-                        readonly property real quickY: root.quickTop + pager.quickHeight + 16 - pager.quickLines * pager.tileHeight * (1 - pager.squish)
-                        readonly property real fullY: root.fullTop + pager.fullHeight + 48 + 8
-                        x: 16
-                        y: root.lerp(quickY, fullY, root.expansion) - (root.fullTop - 60) * root.folded
-                        width: parent.width - 32
-                        backend: root.backend
-                        visible: root.media && opacity > 0
-                        opacity: root.mediaFits ? 1 : 1 - root.span(root.expansion, 0, 0.3)
-                        onRequestClose: root.requestClose()
-                    }
-
-                    Item {
-                        id: header
-                        width: parent.width
-                        height: root.headerHeight
-                        opacity: root.lerp(root.span(root.progress, 0, 0.5), root.late, root.expansion)
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.controller.expanding ? root.controller.collapse() : root.controller.expand()
+                        TilePager {
+                            id: pager
+                            width: parent.width
+                            y: root.tilesTop - (root.fullTop - 60) * root.folded + root.tileSag
+                            height: implicitHeight
+                            squish: root.lerp(0.37 + 0.63 * root.progress, 1, root.expansion)
+                            tiles: tileSet.components
+                            onFlipped: id => root.showFeedback(id)
+                            entries: editPage.entries
+                            expansion: root.expansion
+                            covered: dialog.visible
+                            rows: Math.max(2, Math.min(4, Math.floor((root.height - root.fullTop - 48 - 64 + 8) / 80)))
                         }
 
-                        MText {
-                            id: clock
-                            readonly property real zoom: root.lerp(14 / 36, 1, root.expansion)
-                            readonly property real smallWidth: implicitWidth * 14 / 36
-                            readonly property real box: Math.max(48, smallWidth)
-                            font: Qt.font({ family: M3.displaySmallEmphasized.family, weight: M3.displaySmallEmphasized.weight, pixelSize: Math.round(36 * root.headerFactor), letterSpacing: 0.52 * root.headerFactor, variableAxes: M3.displaySmallEmphasized.variableAxes })
-                            lineHeightMode: Text.ProportionalHeight
-                            lineHeight: 1
-                            renderType: Text.CurveRendering
-                            color: root.ink
-                            text: root.backend.shortTime
-                            transformOrigin: Item.Left
-                            scale: zoom
-                            x: root.lerp(16 + (box - smallWidth) / 2, 16, root.expansion)
-                            y: root.lerp(24, 80.8 - root.headerRow, root.expansion) - 48 * root.folded - height / 2
-                        }
-
-                        MText {
-                            x: 16 + clock.box + 12.6
-                            y: 24 - height / 2 + 48 * root.expansion
-                            role: "bodyMediumEmphasized"
-                            tracking: -0.08
-                            color: root.ink
-                            text: root.backend.shortDate
-                            opacity: 1 - root.span(root.expansion, 0, 0.14)
-                            visible: opacity > 0
-                        }
-
-                        StatusIcons {
-                            anchors.right: parent.right
-                            anchors.rightMargin: 24
-                            y: 24 - height / 2 + 48 * root.expansion
+                        MediaCard {
+                            id: mediaCard
+                            readonly property real quickY: root.quickTop + pager.quickHeight + 16 - pager.quickLines * pager.tileHeight * (1 - pager.squish)
+                            readonly property real fullY: root.fullTop + pager.fullHeight + 48 + 8
+                            x: 16
+                            y: root.lerp(quickY, fullY, root.expansion) - (root.fullTop - 60) * root.folded + root.tileSag
+                            width: parent.width - 32
                             backend: root.backend
-                            ink: root.ink
-                            factor: root.headerFactor
-                            opacity: 1 - root.span(root.expansion, 0, 0.14)
-                            visible: opacity > 0
+                            visible: root.media && opacity > 0
+                            opacity: root.mediaFits ? 1 : 1 - root.span(root.expansion, 0, 0.3)
+                            onRequestClose: root.requestClose()
                         }
 
                         Item {
+                            id: header
                             width: parent.width
-                            height: 18
-                            y: 111 - root.headerRow / 2 - 72 * (1 - root.expansion + root.folded)
-                            opacity: root.span(root.expansion, 0.58, 1)
-                            visible: opacity > 0
+                            height: root.headerHeight
+                            opacity: root.lerp(root.span(root.progress, 0, 0.5), root.late, root.expansion)
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.controller.expanding ? root.controller.collapse() : root.controller.expand()
+                            }
 
                             MText {
-                                x: 16
-                                anchors.verticalCenter: parent.verticalCenter
+                                id: clock
+                                readonly property real zoom: root.lerp(14 / 36, 1, root.expansion)
+                                readonly property real smallWidth: implicitWidth * 14 / 36
+                                readonly property real box: Math.max(48, smallWidth)
+                                font: Qt.font({ family: M3.displaySmallEmphasized.family, weight: M3.displaySmallEmphasized.weight, pixelSize: Math.round(36 * root.headerFactor), letterSpacing: 0.52 * root.headerFactor, variableAxes: M3.displaySmallEmphasized.variableAxes })
+                                lineHeightMode: Text.ProportionalHeight
+                                lineHeight: 1
+                                renderType: Text.CurveRendering
+                                color: root.ink
+                                text: root.backend.shortTime
+                                transformOrigin: Item.Left
+                                scale: zoom
+                                x: root.lerp(16 + (box - smallWidth) / 2, 16, root.expansion)
+                                y: root.lerp(24, 80.8 - root.headerRow, root.expansion) - 48 * root.folded - height / 2
+                            }
+
+                            MText {
+                                x: 16 + clock.box + 12.6
+                                y: 24 - height / 2 + 48 * root.expansion
                                 role: "bodyMediumEmphasized"
                                 tracking: -0.08
                                 color: root.ink
                                 text: root.backend.shortDate
+                                opacity: 1 - root.span(root.expansion, 0, 0.14)
+                                visible: opacity > 0
                             }
+
                             StatusIcons {
                                 anchors.right: parent.right
-                                anchors.rightMargin: 16
-                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.rightMargin: 24
+                                y: 24 - height / 2 + 48 * root.expansion
                                 backend: root.backend
                                 ink: root.ink
                                 factor: root.headerFactor
+                                opacity: 1 - root.span(root.expansion, 0, 0.14)
+                                visible: opacity > 0
+                            }
+
+                            Item {
+                                width: parent.width
+                                height: 18
+                                y: 111 - root.headerRow / 2 - 72 * (1 - root.expansion + root.folded)
+                                opacity: root.span(root.expansion, 0.58, 1)
+                                visible: opacity > 0
+
+                                MText {
+                                    x: 16
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    role: "bodyMediumEmphasized"
+                                    tracking: -0.08
+                                    color: root.ink
+                                    text: root.backend.shortDate
+                                }
+                                StatusIcons {
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 16
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    backend: root.backend
+                                    ink: root.ink
+                                    factor: root.headerFactor
+                                }
+                            }
+                        }
+
+                        Item {
+                            id: strip
+                            x: 16
+                            y: root.height - 16 - height
+                            width: parent.width - 32
+                            height: 40
+                            opacity: Math.min(1, root.expansion / 0.166) * root.lerp(1, root.late, root.expansion)
+                            visible: opacity > 0
+
+                            FooterText {
+                                id: activeApps
+                                anchors.left: parent.left
+                                room: (counter.visible ? counter.x : settingsPill.x) - 8
+                                icon: root.feedback.length > 0 ? tileSet.icons[root.feedback] : "kernora-shade-info"
+                                text: root.feedback.length > 0 ? tileSet.names[root.feedback]
+                                    : root.backend.activeApps > 0 ? i18np("%1 app is active", "%1 apps are active", root.backend.activeApps) : ""
+                                actionable: root.feedback.length === 0
+                                onClicked: root.openDetail("apps", activeApps)
+                            }
+
+                            Pill {
+                                id: counter
+                                readonly property bool wanted: root.feedback.length > 0 && root.backend.activeApps > 0
+                                anchors.right: settingsPill.left
+                                anchors.rightMargin: 8
+                                visible: wanted || opacity > 0
+                                opacity: wanted ? 1 : 0
+                                text: i18np("%1 app is active", "%1 apps are active", root.backend.activeApps)
+                                onClicked: root.openDetail("apps", counter)
+
+                                Behavior on opacity { NumberAnimation { duration: Math.round(180 * M3.motionScale) } }
+
+                                MText {
+                                    anchors.centerIn: parent
+                                    role: "plainBodyLarge"
+                                    size: Math.round(M3.sp(18))
+                                    text: String(root.backend.activeApps)
+                                }
+                            }
+                            Pill {
+                                id: settingsPill
+                                anchors.right: powerPill.left
+                                anchors.rightMargin: 8
+                                icon: "kernora-shade-settings"
+                                text: i18n("Settings")
+                                onClicked: {
+                                    root.backend.openSettings("");
+                                    root.requestClose();
+                                }
+                            }
+                            Pill {
+                                id: powerPill
+                                anchors.right: parent.right
+                                symbol: "power"
+                                text: i18n("Power")
+                                fill: M3.primary
+                                content: M3.primaryContent
+                                onClicked: root.openDetail("power", powerPill)
                             }
                         }
                     }
 
-                    Item {
-                        id: strip
-                        x: 16
-                        y: root.height - 16 - height
-                        width: parent.width - 32
-                        height: 40
-                        opacity: Math.min(1, root.expansion / 0.166) * root.lerp(1, root.late, root.expansion)
-                        visible: opacity > 0
-
-                        FooterText {
-                            id: activeApps
-                            anchors.left: parent.left
-                            room: (counter.visible ? counter.x : settingsPill.x) - 8
-                            icon: root.feedback.length > 0 ? tileSet.icons[root.feedback] : "kernora-shade-info"
-                            text: root.feedback.length > 0 ? tileSet.names[root.feedback]
-                                : root.backend.activeApps > 0 ? i18np("%1 app is active", "%1 apps are active", root.backend.activeApps) : ""
-                            actionable: root.feedback.length === 0
-                            onClicked: root.openDetail("apps", activeApps)
-                        }
-
-                        Pill {
-                            id: counter
-                            readonly property bool wanted: root.feedback.length > 0 && root.backend.activeApps > 0
-                            anchors.right: settingsPill.left
-                            anchors.rightMargin: 8
-                            visible: wanted || opacity > 0
-                            opacity: wanted ? 1 : 0
-                            text: i18np("%1 app is active", "%1 apps are active", root.backend.activeApps)
-                            onClicked: root.openDetail("apps", counter)
-
-                            Behavior on opacity { NumberAnimation { duration: Math.round(180 * M3.motionScale) } }
-
-                            MText {
-                                anchors.centerIn: parent
-                                role: "plainBodyLarge"
-                                size: Math.round(M3.sp(18))
-                                text: String(root.backend.activeApps)
-                            }
-                        }
-                        Pill {
-                            id: settingsPill
-                            anchors.right: powerPill.left
-                            anchors.rightMargin: 8
-                            icon: "kernora-shade-settings"
-                            text: i18n("Settings")
-                            onClicked: {
-                                root.backend.openSettings("");
-                                root.requestClose();
-                            }
-                        }
-                        Pill {
-                            id: powerPill
-                            anchors.right: parent.right
-                            symbol: "power"
-                            text: i18n("Power")
-                            fill: M3.primary
-                            content: M3.primaryContent
-                            onClicked: root.openDetail("power", powerPill)
-                        }
+                    EditPage {
+                        id: editPage
+                        y: -root.height * (1 - root.progress)
+                        width: root.width
+                        height: root.height
+                        active: root.editing
+                        tiles: tileSet.components
+                        names: tileSet.names
+                        icons: tileSet.icons
+                        symbols: tileSet.symbols
+                        categories: tileSet.categories
+                        defaultLayout: tileSet.defaultLayout
+                        onBack: root.editing = false
                     }
                 }
             }
@@ -681,7 +711,7 @@ Item {
                     id: beneath
                     anchors.fill: parent
                     visible: false
-                    sourceItem: body
+                    sourceItem: under
                     sourceRect: Qt.rect(0, listPanel.y, width, height)
                 }
                 Item {
@@ -718,7 +748,7 @@ Item {
                 readonly property real shoulder: 32 * root.span(root.progress, 0, 0.1)
                 width: parent.width
                 height: fullHeight
-                y: root.snap(root.progress * root.lerp(root.listTop, root.height, root.expansion))
+                y: root.snap(root.progress * root.lerp(root.listTop, root.height, root.expansion) + root.sag * (1 - root.expansion))
                 visible: y < root.height
 
                 Item {
@@ -810,9 +840,9 @@ Item {
                             fromStart = false;
                             fromEnd = false;
                             if (mode === "shade") {
-                                root.controller.endDrag();
+                                root.controller.endDrag(root.controller.fingerSpeed());
                             } else if (mode === "spread") {
-                                root.controller.endSpread();
+                                root.controller.endSpread(root.controller.fingerSpeed());
                             }
                             mode = "";
                         }
@@ -843,21 +873,6 @@ Item {
                     }
                 }
             }
-        }
-
-        EditPage {
-            id: editPage
-            y: -root.height * (1 - root.progress)
-            width: root.width
-            height: root.height
-            active: root.editing
-            tiles: tileSet.components
-            names: tileSet.names
-            icons: tileSet.icons
-            symbols: tileSet.symbols
-            categories: tileSet.categories
-            defaultLayout: tileSet.defaultLayout
-            onBack: root.editing = false
         }
     }
 

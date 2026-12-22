@@ -34,19 +34,47 @@ Item {
     property real dragOrigin: 0
     property var samples: []
 
+    readonly property real sag: slack.value
+    property real slideDamping: 0.8
+    property real spreadDamping: 0.8
+    readonly property real flingResponse: 2 * Math.PI / Math.sqrt(99)
+    property real dragFrom: 0
+    property bool dragCommitted: false
+    property real spreadFrom: 0
+    property bool spreadCommitted: false
+    property real pullOrigin: 0
+    property var pullSamples: []
+    property var finger: null
+
     MSpring {
         id: spring
-        dampingRatio: root.phone ? 1 : 0.82
-        response: 0.42
+        dampingRatio: root.phone ? root.slideDamping : 0.82
+        response: root.phone ? root.flingResponse : 0.42
+        walled: root.phone
 
         onValueChanged: root.checkRest()
         onRunningChanged: root.checkRest()
+        onArrived: speed => {
+            if (target > 0.5) {
+                root.overrun(speed * root.travel);
+            } else {
+                slack.jumpTo(0);
+            }
+        }
     }
 
     MSpring {
         id: spread
-        dampingRatio: 1
-        response: 0.42
+        dampingRatio: root.spreadDamping
+        response: root.flingResponse
+        walled: true
+        onArrived: speed => root.overrun(speed * root.spreadTravel)
+    }
+
+    MSpring {
+        id: slack
+        dampingRatio: 0.7
+        response: 2 * Math.PI / Math.sqrt(300)
     }
 
     component Glide: NumberAnimation {
@@ -82,6 +110,69 @@ Item {
         animation.start();
     }
 
+    function stretched(raw: real): real {
+        return 48 * Math.tanh(raw / 230.4);
+    }
+
+    function overrun(speed: real): void {
+        const share = slack.value / 48;
+        slack.animateTo(0, (1 - share * share) * speed / 4.8);
+    }
+
+    function settle(motion: MSpring, to: real, speed: real): real {
+        const left = to - motion.value;
+        const haste = left * speed > 0 ? Math.abs(speed) / Math.max(Math.abs(left), 0.0005) : 0;
+        return 0.8 - 0.4 * (1 - Math.exp(-0.3 * haste));
+    }
+
+    function landing(from: real, value: real, speed: real, length: real, committed: bool): real {
+        const forward = (from > 0.5 ? -speed : speed) * length;
+        if (Math.abs(forward) >= 125) {
+            return forward > 0 ? 1 - from : from;
+        }
+        const moved = Math.abs(value - from);
+        return moved > 0.5 || !committed && moved * length >= 56 ? 1 - from : from;
+    }
+
+    function follow(window: var): void {
+        if (!finger) {
+            try {
+                finger = Qt.createQmlObject("import org.kernora.shell\nFingerSpeed {}", root, "ShadeFinger");
+            } catch (error) {
+                return;
+            }
+        }
+        finger.watch(window);
+    }
+
+    function fingerSpeed(): var {
+        return finger ? finger.downwards() : undefined;
+    }
+
+    function beginPull(): void {
+        slack.stop();
+        pullOrigin = 230.4 * Math.atanh(Math.max(-0.999, Math.min(0.999, slack.value / 48)));
+        pullSamples = [];
+    }
+
+    function pullTo(downwards: real): void {
+        const raw = Math.max(0, pullOrigin + downwards);
+        remember(pullSamples, raw);
+        slack.jumpTo(stretched(raw));
+    }
+
+    function endPull(downwards: var): void {
+        overrun(paceOf(pullSamples, downwards));
+    }
+
+    function remember(list: var, value: real): void {
+        const now = Date.now();
+        list.push({ t: now, v: value });
+        while (list.length > 2 && now - list[0].t > 100) {
+            list.shift();
+        }
+    }
+
     function expand(): void {
         glideTo(stretch, spread, 1, 500);
     }
@@ -93,6 +184,7 @@ Item {
     function resetSpread(to: real): void {
         stretch.stop();
         spread.jumpTo(to);
+        slack.jumpTo(0);
     }
 
     function openTo(quick: bool): void {
@@ -110,8 +202,11 @@ Item {
         if (spreadActive) {
             return;
         }
+        spreadCommitted = spread.running || stretch.running;
+        spreadFrom = spreadCommitted ? 1 - Math.round(spread.target) : Math.round(spread.value);
         stretch.stop();
         spread.stop();
+        slack.stop();
         spreadOrigin = spread.value;
         spreadSamples = [];
         spreadActive = true;
@@ -122,22 +217,25 @@ Item {
             beginSpread();
         }
         const raw = spreadOrigin + downwards / Math.max(1, spreadTravel);
-        const now = Date.now();
-        spreadSamples.push({ t: now, v: raw });
-        while (spreadSamples.length > 2 && now - spreadSamples[0].t > 100) {
-            spreadSamples.shift();
-        }
-        spread.jumpTo(Math.max(0, Math.min(1, raw)));
+        const kept = Math.max(0, Math.min(1, raw));
+        remember(spreadSamples, raw);
+        spread.jumpTo(kept);
+        slack.jumpTo(stretched((raw - kept) * spreadTravel));
     }
 
-    function endSpread(): void {
+    function endSpread(downwards: var): void {
         if (!spreadActive) {
             return;
         }
         spreadActive = false;
-        const velocity = speedOf(spreadSamples);
-        const target = Math.abs(velocity) > 0.8 ? (velocity > 0 ? 1 : 0) : spread.value > 0.5 ? 1 : 0;
-        spread.animateTo(target, Math.max(-8, Math.min(8, velocity)));
+        const velocity = paceOf(spreadSamples, downwards === undefined ? downwards : downwards / Math.max(1, spreadTravel));
+        if (slack.value !== 0) {
+            overrun(velocity * spreadTravel);
+            return;
+        }
+        const to = landing(spreadFrom, spread.value, velocity, spreadTravel, spreadCommitted);
+        spreadDamping = settle(spread, to, velocity);
+        spread.animateTo(to, velocity);
     }
 
     function checkRest(): void {
@@ -181,6 +279,8 @@ Item {
         if (phone && !shown) {
             resetSpread(0);
         }
+        dragCommitted = spring.running || slide.running;
+        dragFrom = dragCommitted ? 1 - Math.round(spring.target) : Math.round(spring.value);
         slide.stop();
         spring.stop();
         rested = false;
@@ -194,19 +294,29 @@ Item {
             beginDrag();
         }
         const raw = dragOrigin + (inverted ? -upwards : upwards) / Math.max(1, travel);
-        const now = Date.now();
-        samples.push({ t: now, v: raw });
-        while (samples.length > 2 && now - samples[0].t > 100) {
-            samples.shift();
-        }
+        remember(samples, raw);
         spring.jumpTo(resist(raw));
+        if (phone) {
+            slack.jumpTo(stretched(Math.max(0, raw - 1) * travel));
+        }
     }
 
-    function endDrag(): void {
+    function endDrag(downwards: var): void {
         if (!dragActive) {
             return;
         }
         dragActive = false;
+        if (phone) {
+            const velocity = paceOf(samples, downwards === undefined ? downwards : (inverted ? downwards : -downwards) / Math.max(1, travel));
+            if (slack.value !== 0) {
+                overrun(velocity * travel);
+                return;
+            }
+            const to = landing(dragFrom, spring.value, velocity, travel, dragCommitted);
+            slideDamping = settle(spring, to, velocity);
+            spring.animateTo(to, velocity);
+            return;
+        }
         const velocity = measuredVelocity();
         let target;
         if (velocity > 1.2) {
@@ -222,6 +332,7 @@ Item {
     function cancelDrag(): void {
         if (dragActive) {
             dragActive = false;
+            slideDamping = 0.8;
             spring.animateTo(spring.value > 0.5 ? 1 : 0, 0);
         }
     }
@@ -244,12 +355,19 @@ Item {
         return speedOf(samples);
     }
 
+    function paceOf(list: var, speed: var): real {
+        return speed === undefined ? speedOf(list) : speed;
+    }
+
     function speedOf(list: var): real {
         if (list.length < 2) {
             return 0;
         }
         const first = list[0];
         const last = list[list.length - 1];
+        if (phone && Date.now() - last.t > 40) {
+            return 0;
+        }
         const dt = (last.t - first.t) / 1000;
         if (dt <= 0) {
             return 0;

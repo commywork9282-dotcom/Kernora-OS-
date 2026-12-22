@@ -369,6 +369,11 @@ grep -Fq 'notificationappicon.cpp notificationappicon.h' "$package_root/src/shel
   && grep -Fq 'if (m_iconName.isEmpty() && (!service || service->noDisplay() || service->icon().isEmpty())) {' "$package_root/src/shell/notificationappicon.cpp" \
   && grep -Fq 'QStringLiteral("original") : QStringLiteral("default");' "$package_root/src/shell/notificationappicon.cpp" \
   || fail "notifications do not show app icons like Android 17"
+grep -Fq 'fingerspeed.cpp fingerspeed.h' "$package_root/src/shell/CMakeLists.txt" \
+  && grep -Fq 'constexpr qint64 kHorizon = 100;' "$package_root/src/shell/fingerspeed.cpp" \
+  && grep -Fq 'constexpr qint64 kStopped = 40;' "$package_root/src/shell/fingerspeed.cpp" \
+  && grep -Fq 'Q_INVOKABLE qreal downwards() const;' "$package_root/src/shell/fingerspeed.h" \
+  || fail "the shell module does not measure the finger speed like Android"
 grep -Fq 'windowinputmask.cpp windowinputmask.h' "$package_root/src/shell/CMakeLists.txt" \
   && grep -Fq 'm_window->setMask(QRegion(rect));' "$package_root/src/shell/windowinputmask.cpp" \
   && grep -Fq 'Q_PROPERTY(QRectF rect READ rect WRITE setRect NOTIFY rectChanged)' "$package_root/src/shell/windowinputmask.h" \

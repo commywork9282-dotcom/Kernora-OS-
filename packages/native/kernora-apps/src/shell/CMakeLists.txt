@@ -5,6 +5,7 @@ ecm_add_qml_module(kernorashell URI "org.kernora.shell" VERSION 1.0 GENERATE_PLU
 
 target_sources(kernorashell PRIVATE
     appletsettings.cpp appletsettings.h
+    fingerspeed.cpp fingerspeed.h
     notificationappicon.cpp notificationappicon.h
     windowblur.cpp windowblur.h
     windowinputmask.cpp windowinputmask.h

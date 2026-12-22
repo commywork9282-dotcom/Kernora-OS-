@@ -73,6 +73,7 @@ PlasmaCore.Dialog {
 
     Component.onCompleted: {
         register();
+        controller.follow(root);
         try {
             blur = Qt.createQmlObject("import org.kernora.shell\nWindowBlur {}", root, "ShadeBlur");
         } catch (error) {

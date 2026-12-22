@@ -26,6 +26,13 @@ Item {
     signal mediaRequested()
 
     readonly property bool covered: controller.phone && controller.opening
+    readonly property var host: Window.window
+
+    onHostChanged: {
+        if (host) {
+            controller.follow(host);
+        }
+    }
     readonly property bool active: controller.opening && !controller.phone
     readonly property bool vertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
     readonly property bool bar: Plasmoid.location === PlasmaCore.Types.TopEdge && !vertical
@@ -551,7 +558,7 @@ Item {
         onReleased: {
             if (draggingShade) {
                 draggingShade = false;
-                root.controller.endDrag();
+                root.controller.endDrag(root.controller.fingerSpeed());
             } else if (root.showMedia && mouseX < nowPlaying.x + nowPlaying.width) {
                 root.mediaRequested();
             } else if (root.controller.phone && !root.controller.opening) {
