@@ -106,6 +106,7 @@ interface seat {
   request receive(kind: u32, number: u32, type: string, to: fd);
   request set_cursor_shape(serial: u32, shape: u32);
   request watch_selection(on: u32);
+  request set_shortcuts_inhibited(layer: object layer, on: u32);
 
   event capabilities(mask: u32);
   event keymap(format: u32, memory: fd, size: u32);
@@ -170,6 +171,8 @@ interface desk {
   request set_frame(window: u32, bar: object? layer);
   request begin_move(window: u32, serial: u32);
   request set_tile(window: u32, edges: u32);
+  request set_shortcuts(table: bytes);
+  request shortcut_window_command(window: u32, command: u32);
 
   event opened(window: u32, process: u32, level: u32, hints: u32);
   event title(window: u32, title: string);
@@ -184,6 +187,7 @@ interface desk {
   event outline(window: u32, x: f32, y: f32, width: f32, height: f32);
   event icon(window: u32, name: string);
   event icon_picture(window: u32, memory: fd, width: u32, height: u32);
+  event shortcut(token: u32, phase: u32);
 }
 
 interface capture {

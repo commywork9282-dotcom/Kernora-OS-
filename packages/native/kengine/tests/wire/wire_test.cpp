@@ -216,6 +216,7 @@ struct SeatRequestsLog : SeatRequests {
     void receive(uint32_t, uint32_t, std::string_view, UniqueFd) override {}
     void set_cursor_shape(uint32_t, uint32_t) override {}
     void watch_selection(uint32_t) override {}
+    void set_shortcuts_inhibited(uint32_t, uint32_t) override {}
 };
 
 template <typename Listener>

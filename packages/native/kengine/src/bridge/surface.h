@@ -149,6 +149,7 @@ public:
     void offset(int32_t x, int32_t y);
 
     wl_resource *resource() const;
+    wl_resource *shortcutInhibitor = nullptr;
     Client &client() const;
     uint32_t node() const;
     uint32_t picture() const;

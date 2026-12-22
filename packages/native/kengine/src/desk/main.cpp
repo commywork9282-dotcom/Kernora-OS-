@@ -1,11 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "accelerator.h"
+#include "actions.h"
 #include "camera.h"
 #include "decorations.h"
 #include "desk.h"
 #include "places.h"
 #include "screenshot.h"
 #include "workspace.h"
+
+#include <kglobalacceld.h>
 
 #include <QDBusConnection>
 #include <QGuiApplication>
@@ -54,6 +58,19 @@ int main(int count, char **words)
     if (!desk.start()) {
         return cannotStart;
     }
+    qputenv("KGLOBALACCELD_PLATFORM", "kdp");
+    auto *platform = desk::Accelerator::find();
+    if (!platform) {
+        return cannotStart;
+    }
+    platform->attach(desk);
+    KGlobalAccelD accelerator;
+    if (!accelerator.init()) {
+        return cannotStart;
+    }
+    desk::Actions actions(desk);
+    platform->publish();
+    desk.display().flush();
     desk::Places places;
     KWin::registerModule(desk);
     desk::Decorations decorations(desk);
@@ -63,6 +80,7 @@ int main(int count, char **words)
     desk::Camera camera(desk);
     desk::Screenshot screenshot(desk, camera);
     QDBusConnection bus = QDBusConnection::sessionBus();
+    bus.registerObject(QStringLiteral("/KWin"), &actions, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals);
     bus.registerObject(QStringLiteral("/org/kde/KWin/ScreenShot2"), &screenshot, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
     for (const QString &name : {QStringLiteral("org.kde.KWin"), QStringLiteral("org.kde.KWin.ScreenShot2")}) {
         if (!bus.registerService(name)) {

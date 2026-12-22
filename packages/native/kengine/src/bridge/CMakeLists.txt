@@ -24,6 +24,7 @@ set(protocols
   staging/xdg-toplevel-drag/xdg-toplevel-drag-v1
   staging/xdg-toplevel-icon/xdg-toplevel-icon-v1
   staging/xwayland-shell/xwayland-shell-v1
+  unstable/keyboard-shortcuts-inhibit/keyboard-shortcuts-inhibit-unstable-v1
   unstable/xdg-foreign/xdg-foreign-unstable-v2
   unstable/primary-selection/primary-selection-unstable-v1
   unstable/xdg-decoration/xdg-decoration-unstable-v1
@@ -71,6 +72,7 @@ add_library(kdp_bridge STATIC
   foreign.cpp
   frames.cpp
   icon.cpp
+  inhibit.cpp
   image.cpp
   layer.cpp
   manner.cpp

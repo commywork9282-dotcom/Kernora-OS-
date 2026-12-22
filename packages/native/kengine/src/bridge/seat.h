@@ -30,6 +30,7 @@ public:
     void finishFrames();
     uint32_t id() const;
     bool focused() const;
+    bool focused(const Surface &surface) const;
     Drag &drag() { return m_drag; }
     void watchSelection();
     Selection &selection(Selection::Kind kind);

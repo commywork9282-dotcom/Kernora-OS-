@@ -82,7 +82,9 @@ Protocol errors of `xdg_wm_base` are sent as its description says.
 * `wl_seat` version 9. Serials of KDP are used as they are, so that `move`, `resize`,
   `set_cursor` and `set_selection` can give them back. One `wl_pointer.frame` after every
   group of events. Wheels send `axis_value120`.
-* The keymap descriptor of KDP is passed on.
+* The keymap descriptor of KDP is passed on. `zwp_keyboard_shortcuts_inhibit_v1`
+  registers one inhibitor per surface on seat0. The engine honors it while the
+  surface has keyboard focus.
 * `wl_pointer.set_cursor` gives the node of the surface to `set_cursor`.
   `wp_cursor_shape_manager_v1` passes the shape and pointer-enter serial to
   `set_cursor_shape`.

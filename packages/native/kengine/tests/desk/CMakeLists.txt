@@ -22,3 +22,12 @@ foreach(case bar crash corners order picture stranger)
   set_tests_properties(desk-${case} PROPERTIES PROCESSORS 2)
 endforeach()
 set_tests_properties(desk-crash PROPERTIES PROCESSORS 6)
+
+find_package(KF6GlobalAccel REQUIRED)
+add_executable(test-desk-shortcuts shortcuts.cpp)
+set_target_properties(test-desk-shortcuts PROPERTIES AUTOMOC ON)
+target_include_directories(test-desk-shortcuts PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../support)
+target_link_libraries(test-desk-shortcuts PRIVATE kengine_engine KF6::GlobalAccel Qt6::Core Qt6::DBus Qt6::Gui)
+add_test(NAME desk-shortcuts COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-shortcuts>
+         $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins)
+set_tests_properties(desk-shortcuts PROPERTIES TIMEOUT 25 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=halt_on_error=1" PROCESSORS 2)
