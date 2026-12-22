@@ -4,6 +4,7 @@
 
 #include "connection.h"
 #include "dmabuf.h"
+#include "output_order.h"
 #include "programs.h"
 #include "screens.h"
 #include "spaces.h"
@@ -16,6 +17,8 @@
 
 namespace bridge
 {
+class Foreign;
+
 class Bridge final : private kdp::ConnectionEvents
 {
 public:
@@ -24,6 +27,7 @@ public:
 
     bool start(const std::string &display);
     const std::string &name() const;
+    bool framesWindows() const;
     int run();
     void stop(int code);
 
@@ -57,6 +61,8 @@ private:
     wl_event_source *m_source = nullptr;
     Watcher m_watcher{};
     Screens m_screens;
+    OutputOrder m_outputOrder;
+    std::unique_ptr<Foreign> m_foreign;
     std::unique_ptr<Dmabuf> m_dmabuf;
     Programs m_programs;
     std::unique_ptr<Spaces> m_spaces;

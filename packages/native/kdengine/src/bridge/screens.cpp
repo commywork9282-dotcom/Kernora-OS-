@@ -273,6 +273,11 @@ const Output *Screens::main() const
     return m_outputs.empty() ? nullptr : m_outputs.front().get();
 }
 
+const std::vector<std::unique_ptr<Output>> &Screens::outputs() const
+{
+    return m_outputs;
+}
+
 float Screens::scale() const
 {
     const Output *output = main();

@@ -28,6 +28,7 @@ enum State : uint32_t {
     FullScreen = 4,
     Minimised = 16,
     Resizable = 32,
+    Unseen = 128,
 };
 
 int32_t whole(float value)
@@ -302,7 +303,7 @@ void Windows::sendStack(wl_resource *manager) const
 
 void Windows::tell(uint32_t window, Entry &entry)
 {
-    if (entry.told) {
+    if (entry.told || !entry.placed || entry.states & Unseen) {
         return;
     }
     entry.told = true;
@@ -383,10 +384,12 @@ void Windows::parent(uint32_t window, uint32_t parent)
 
 void Windows::states(uint32_t window, uint32_t states)
 {
-    m_entries[window].states = states;
+    Entry &entry = m_entries[window];
+    entry.states = states;
     each(window, [](wl_resource *row, const Entry &known) {
         org_kde_plasma_window_send_state_changed(row, known.flags());
     });
+    tell(window, entry);
 }
 
 void Windows::place(uint32_t window, float x, float y, float width, float height)
@@ -404,6 +407,7 @@ void Windows::place(uint32_t window, float x, float y, float width, float height
             org_kde_plasma_window_send_client_geometry(row, known.x, known.y, known.width, known.height);
         }
     });
+    entry.placed = true;
     tell(window, entry);
 }
 
@@ -422,7 +426,7 @@ void Windows::closed(uint32_t window)
 void Windows::stack(std::span<const std::byte> windows)
 {
     std::vector<uint32_t> all(windows.size() / sizeof(uint32_t));
-    std::memcpy(all.data(), windows.data(), all.size() * sizeof(uint32_t));
+    std::ranges::copy(windows.first(all.size() * sizeof(uint32_t)), std::as_writable_bytes(std::span(all)).begin());
     std::erase_if(all, [&](uint32_t window) {
         const auto at = m_entries.find(window);
         return at == m_entries.end() || !at->second.shown();

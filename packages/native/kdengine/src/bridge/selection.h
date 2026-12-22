@@ -25,7 +25,15 @@ public:
 
     void addDevice(wl_resource *device);
     void forgetDevice(wl_resource *device);
-    void offer(wl_resource *device, Source *source, uint32_t serial);
+    using Send = void (*)(wl_resource *, const char *, int32_t);
+    using Cancel = void (*)(wl_resource *);
+    using Changed = void (*)(wl_resource *, Selection &, uint32_t, const std::vector<std::string> &);
+
+    static void makeSource(wl_client *client, const wl_interface &interface, uint32_t id, Send send, Cancel cancel);
+    bool offer(wl_resource *source, uint32_t serial);
+    void awaitSnapshot();
+    void watch(wl_resource *device, Changed changed);
+    void unwatch(wl_resource *device);
     void receive(uint32_t number, const char *type, kdp::UniqueFd to);
     void set(uint32_t number, std::string_view types);
     void show();
@@ -38,6 +46,12 @@ private:
     Seat &m_seat;
     Kind m_kind;
     std::vector<wl_resource *> m_devices;
+    struct Watch {
+        wl_resource *device;
+        Changed changed;
+    };
+    std::vector<Watch> m_watchers;
+    bool m_known = false;
     uint32_t m_number = 0;
     std::vector<std::string> m_types;
 };

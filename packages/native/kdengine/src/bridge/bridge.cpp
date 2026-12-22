@@ -2,11 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "bridge.h"
 
+#include "cursor_shape.h"
+#include "data_control.h"
+#include "dialog.h"
+#include "foreign.h"
+#include "frames.h"
 #include "image.h"
 #include "layer.h"
 #include "manner.h"
 #include "seat.h"
 #include "selection.h"
+#include "shadow.h"
 #include "shell.h"
 #include "surface.h"
 
@@ -27,6 +33,7 @@ Bridge::Bridge(std::unique_ptr<kdp::Display> engine)
     : m_engine(std::move(engine))
     , m_wayland(wl_display_create())
     , m_screens(m_wayland)
+    , m_outputOrder(m_screens)
 {
     m_watcher.listener.notify = clientCreated;
     m_watcher.bridge = this;
@@ -64,9 +71,16 @@ bool Bridge::start(const std::string &display)
     Surface::announce(m_wayland);
     Image::announce(m_wayland);
     Seat::announce(m_wayland);
+    announceCursorShape(m_wayland);
     Selection::announce(m_wayland);
     Shell::announce(m_wayland);
+    announceShadow(m_wayland);
+    m_outputOrder.announce(m_wayland);
+    announceDialog(m_wayland);
+    m_foreign = std::make_unique<Foreign>(m_wayland);
     if (m_roles & shellRole) {
+        announceDataControl(m_wayland);
+        announceFrames(m_wayland);
         LayerSurface::announce(m_wayland);
         Manner::announce(m_wayland);
         m_spaces = std::make_unique<Spaces>(m_wayland);
@@ -87,6 +101,11 @@ bool Bridge::start(const std::string &display)
         return false;
     }
     return true;
+}
+
+bool Bridge::framesWindows() const
+{
+    return m_roles & shellRole;
 }
 
 const std::string &Bridge::name() const
@@ -205,11 +224,13 @@ void Bridge::deleted(uint32_t)
 void Bridge::output(uint32_t name, float x, float y, float width, float height, float scale, uint32_t refresh)
 {
     m_screens.set({name, x, y, width, height, scale, refresh});
+    m_outputOrder.changed();
 }
 
 void Bridge::output_gone(uint32_t name)
 {
     m_screens.remove(name);
+    m_outputOrder.changed();
 }
 
 void Bridge::dmabuf(uint64_t device, kdp::UniqueFd table, uint32_t count)

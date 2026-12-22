@@ -31,7 +31,6 @@ constexpr size_t mostTypes = 256;
 constexpr size_t longestType = 255;
 constexpr size_t mostTypeBytes = 32768;
 constexpr uint32_t shellRole = 1;
-constexpr uint32_t bridgeRole = 2;
 constexpr float farthest = 1 << 20;
 constexpr size_t mostChanges = 16384;
 constexpr size_t mostWaiting = 4096;
@@ -679,13 +678,28 @@ struct Client::SeatObject final : Object, kdp::SeatRequests {
         }
         client.m_clipboard.receive(static_cast<Clipboard::Kind>(kind), number, type, std::move(to));
     }
-    void set_cursor_shape(uint32_t, uint32_t) override
+    void set_cursor_shape(uint32_t serial, uint32_t shape) override
     {
+        if (!shape || shape > lastCursorShape) {
+            client.fail(id, BadValue, "bad cursor shape");
+            return;
+        }
+        client.m_desktop.setCursorShape(client, serial, shape);
     }
     void watch_selection(uint32_t on) override
     {
-        if (client.allowed(shellRole, id)) {
-            client.m_watchesSelection = on != 0;
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (on > 1) {
+            client.fail(id, BadValue, "bad selection watch state");
+            return;
+        }
+        client.m_watchesSelection = on != 0;
+        if (on) {
+            for (const auto kind : Clipboard::kinds) {
+                client.showSelection(kind);
+            }
         }
     }
 };
@@ -848,7 +862,8 @@ void Client::SeatObject::set_selection(uint32_t kind, uint32_t serial, uint32_t 
         client.fail(id, BadValue, "bad kind of selection or a used source");
         return;
     }
-    const bool allowed = client.m_roles & bridgeRole || (client.m_desktop.focusedOwner() == &client && client.remembers(serial));
+    const bool allowed = (serial == 0 && client.m_watchesSelection)
+        || (client.m_desktop.focusedOwner() == &client && client.remembers(serial));
     if (from) {
         from->used = true;
     }

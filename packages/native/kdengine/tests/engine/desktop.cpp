@@ -786,3 +786,230 @@ CASE("the desk hears of windows, their order and their end")
     CHECK(!watcher.known.contains(second));
     room.desktop.unwatch(watcher);
 }
+
+namespace
+{
+struct FramedRoom : Room {
+    FramedRoom()
+    {
+        desktop.offerFrames(framer, {{0, 48, 0, 0}, 8, 20});
+    }
+    WindowId framed(Owner &owner, LayerId root, uint32_t object = 1)
+    {
+        const WindowId id = desktop.open(owner, object, root, WindowKind::Normal);
+        desktop.setFramed(id, true);
+        obey(owner, id);
+        return id;
+    }
+    LayerId bar(WindowId window)
+    {
+        const LayerId id = layer(5, 6, 10, 10);
+        CHECK(desktop.setFrame(framer, window, id));
+        return id;
+    }
+
+    Owner framer;
+};
+}
+
+CASE("a framed window waits for its title bar and stands below it")
+{
+    FramedRoom room;
+    Owner owner;
+    const LayerId root = room.layer(0, 0, 400, 300);
+    const WindowId window = room.framed(owner, root);
+    CHECK(!room.desktop.place(window));
+    CHECK(owner.room.width == 1000 && owner.room.height == 752);
+    const LayerId bar = room.bar(window);
+    CHECK(room.at(window, 300, 274, 400, 300));
+    CHECK((room.desktop.scene().bounds(bar, 0) == Rect{300, 226, 400, 48}));
+    CHECK(room.desktop.focused() == window);
+
+    room.size(root, 500, 200);
+    room.desktop.committed(owner);
+    CHECK((room.desktop.scene().bounds(bar, 0) == Rect{300, 226, 500, 48}));
+}
+
+CASE("a window does not wait for ever when nobody draws its title bar")
+{
+    FramedRoom room;
+    Owner owner;
+    const WindowId window = room.framed(owner, room.layer(0, 0, 400, 300));
+    room.desktop.publish();
+    CHECK(!room.desktop.place(window));
+    room.now += 200000000;
+    room.desktop.publish();
+    CHECK(!room.desktop.place(window));
+    room.now += 60000000;
+    room.desktop.publish();
+    CHECK(room.at(window, 300, 274, 400, 300));
+
+    room.desktop.ownerGone(room.framer);
+    Owner other;
+    CHECK(room.desktop.place(room.framed(other, room.layer(0, 0, 100, 100))));
+}
+
+CASE("a frame is part of the size when a window is maximised, and gone in full screen")
+{
+    FramedRoom room;
+    Owner owner;
+    const LayerId root = room.layer(0, 0, 400, 300);
+    const WindowId window = room.framed(owner, root);
+    const LayerId bar = room.bar(window);
+    room.desktop.setState(window, Maximised, true);
+    CHECK(owner.last("configure").size.width == 1000 && owner.last("configure").size.height == 752);
+    room.size(root, 1000, 752);
+    room.obey(owner, window);
+    CHECK(room.at(window, 0, 48, 1000, 752));
+    room.desktop.setState(window, FullScreen, true);
+    CHECK(owner.last("configure").size.height == 800);
+    CHECK(room.at(window, 0, 48, 1000, 752));
+    room.size(root, 1000, 800);
+    room.obey(owner, window);
+    CHECK(room.at(window, 0, 0, 1000, 800));
+    room.point(500, 10);
+    CHECK(owner.last("enter").target == root && room.framer.count("enter") == 0);
+    room.desktop.setState(window, FullScreen, false);
+    room.desktop.setState(window, Maximised, false);
+    CHECK(owner.last("configure").size.width == 400 && owner.last("configure").size.height == 300);
+    room.size(root, 400, 300);
+    room.obey(owner, window);
+    CHECK(room.at(window, 300, 274, 400, 300));
+    CHECK((room.desktop.scene().bounds(bar, 0) == Rect{300, 226, 400, 48}));
+}
+
+CASE("the title bar belongs to the one who draws it, and can move the window")
+{
+    FramedRoom room;
+    Owner owner;
+    const WindowId below = room.framed(owner, room.layer(0, 0, 400, 300), 1);
+    room.bar(below);
+    const WindowId window = room.framed(owner, room.layer(0, 0, 200, 100), 2);
+    const LayerId bar = room.bar(window);
+    room.desktop.activate(below);
+    room.desktop.setPlace(window, {600, 100});
+    owner.told.clear();
+    room.point(610, 120);
+    CHECK(room.framer.last("enter").target == bar);
+    NEAR(room.framer.last("enter").at.x, 10, 0.01);
+    NEAR(room.framer.last("enter").at.y, 20, 0.01);
+    CHECK(owner.count("enter") == 0);
+    room.press();
+    CHECK(room.desktop.focused() == window);
+    const uint32_t serial = room.framer.last("press").serial;
+    CHECK(!room.desktop.beginMove(window, serial));
+    CHECK(!room.desktop.beginMove(owner, window, serial));
+    CHECK(!room.desktop.beginMove(room.framer, below, serial));
+    room.point(613, 121);
+    CHECK(room.desktop.beginMove(room.framer, window, serial));
+    CHECK(room.framer.last("leave").target == bar);
+    room.point(630, 150);
+    CHECK(room.at(window, 620, 178, 200, 100));
+    room.release();
+}
+
+CASE("a maximised window comes off under the pointer when its title bar is pulled")
+{
+    FramedRoom room;
+    Owner owner;
+    const LayerId root = room.layer(0, 0, 400, 300);
+    const WindowId window = room.framed(owner, root);
+    room.bar(window);
+    room.desktop.setState(window, Maximised, true);
+    room.size(root, 1000, 752);
+    room.obey(owner, window);
+    room.point(750, 20);
+    room.press();
+    CHECK(room.desktop.beginMove(room.framer, window, room.framer.last("press").serial));
+    CHECK(owner.last("configure").size.width == 400 && owner.last("configure").size.height == 300);
+    room.point(760, 40);
+    CHECK(room.at(window, 0, 48, 1000, 752));
+    room.size(root, 400, 300);
+    room.obey(owner, window);
+    CHECK(room.at(window, 460, 68, 400, 300));
+    room.release();
+}
+
+CASE("the strip around a framed window pulls its edges")
+{
+    FramedRoom room;
+    Owner owner;
+    const LayerId root = room.layer(0, 0, 400, 300);
+    const WindowId window = room.framed(owner, root);
+    room.bar(window);
+    owner.told.clear();
+    room.point(295, 400);
+    CHECK(owner.count("enter") == 0 && room.framer.count("enter") == 0);
+    room.press();
+    CHECK(owner.last("configure").states & Resizing);
+    room.point(275, 420);
+    CHECK(owner.last("configure").size.width == 400);
+    room.obey(owner, window);
+    CHECK(owner.last("configure").size.width == 420 && owner.last("configure").size.height == 300);
+    room.size(root, 420, 300);
+    room.obey(owner, window);
+    CHECK(room.at(window, 280, 274, 420, 300));
+    room.release();
+    room.obey(owner, window);
+    CHECK(!(owner.last("configure").states & Resizing));
+
+    room.point(275, 220);
+    room.press();
+    room.point(265, 200);
+    CHECK(owner.last("configure").states & Resizing);
+    room.release();
+    room.obey(owner, window);
+
+    room.point(270, 400);
+    room.press();
+    CHECK(!(owner.last("configure").states & Resizing));
+    room.release();
+
+    room.desktop.setLimits(window, {420, 300}, {420, 300});
+    room.point(275, 400);
+    room.press();
+    CHECK(!(owner.last("configure").states & Resizing));
+    room.release();
+}
+
+CASE("the Meta key lets the pointer move and stretch a window anywhere")
+{
+    Room room;
+    Owner owner;
+    const LayerId root = room.layer(0, 0, 300, 300);
+    const WindowId window = room.window(owner, root);
+    room.desktop.setModifiers({.depressed = 1 << 6});
+    room.point(500, 400);
+    owner.told.clear();
+    room.press();
+    CHECK(owner.count("press") == 0);
+    room.point(520, 410);
+    CHECK(room.at(window, 370, 260, 300, 300));
+    room.release();
+    room.point(660, 550);
+    room.desktop.pointerButton(room.now, 0x111, true);
+    CHECK(owner.last("configure").states & Resizing);
+    room.obey(owner, window);
+    room.point(680, 560);
+    CHECK(owner.last("configure").size.width == 320 && owner.last("configure").size.height == 310);
+    room.desktop.pointerButton(room.now, 0x111, false);
+}
+
+CASE("the frames survive the one who drew them")
+{
+    FramedRoom room;
+    Owner owner;
+    const WindowId window = room.framed(owner, room.layer(0, 0, 400, 300));
+    room.bar(window);
+    Owner second;
+    CHECK(!room.desktop.offerFrames(second, {{0, 30, 0, 0}, 4, 20}));
+    room.desktop.ownerGone(room.framer);
+    CHECK(room.at(window, 300, 274, 400, 300));
+    room.point(500, 240);
+    room.press();
+    room.release();
+    CHECK(room.desktop.offerFrames(second, {{0, 48, 0, 0}, 8, 20}));
+    const LayerId bar = room.layer(0, 0, 10, 10);
+    CHECK(room.desktop.setFrame(second, window, bar));
+    CHECK((room.desktop.scene().bounds(bar, 0) == Rect{300, 226, 400, 48}));
+}

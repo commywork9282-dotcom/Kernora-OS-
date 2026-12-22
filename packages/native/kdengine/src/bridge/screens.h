@@ -28,6 +28,7 @@ public:
     wl_global *retire();
     void set(const Screen &screen);
     const Screen &screen() const;
+    std::string title() const;
     wl_resource *seenBy(wl_client *client) const;
     const std::vector<wl_resource *> &resources() const;
     void describe(wl_resource *resource) const;
@@ -37,7 +38,6 @@ public:
 
 private:
     static void bind(wl_client *client, void *data, uint32_t version, uint32_t id);
-    std::string title() const;
 
     Screen m_screen;
     wl_global *m_global;
@@ -54,6 +54,7 @@ public:
     void remove(uint32_t name);
     void clear();
     const Output *main() const;
+    const std::vector<std::unique_ptr<Output>> &outputs() const;
     float scale() const;
     void sendSyncOutput(wl_client *client, wl_resource *feedback) const;
     void sendEnter(wl_resource *surface) const;

@@ -12,19 +12,28 @@ set(OWN_PROTOCOLS ${PROJECT_SOURCE_DIR}/protocol/wayland)
 set(protocols
   stable/linux-dmabuf/linux-dmabuf-v1
   stable/presentation-time/presentation-time
+  stable/tablet/tablet-v2
   stable/viewporter/viewporter
   stable/xdg-shell/xdg-shell
+  staging/cursor-shape/cursor-shape-v1
+  staging/ext-data-control/ext-data-control-v1
   staging/fractional-scale/fractional-scale-v1
+  staging/xdg-dialog/xdg-dialog-v1
+  unstable/xdg-foreign/xdg-foreign-unstable-v2
   unstable/primary-selection/primary-selection-unstable-v1
   unstable/xdg-decoration/xdg-decoration-unstable-v1
   unstable/xdg-output/xdg-output-unstable-v1
 )
 list(TRANSFORM protocols PREPEND ${WAYLAND_PROTOCOLS}/)
 list(APPEND protocols
+  ${OWN_PROTOCOLS}/wlr-data-control-unstable-v1
   ${OWN_PROTOCOLS}/wlr-layer-shell-unstable-v1
+  ${PLASMA_PROTOCOLS}/kde-output-order-v1
   ${PLASMA_PROTOCOLS}/org-kde-plasma-virtual-desktop
   ${PLASMA_PROTOCOLS}/plasma-shell
   ${PLASMA_PROTOCOLS}/plasma-window-management
+  ${PLASMA_PROTOCOLS}/server-decoration
+  ${PLASMA_PROTOCOLS}/shadow
 )
 set(generated)
 foreach(protocol ${protocols})
@@ -43,15 +52,22 @@ endforeach()
 add_library(kdp_bridge STATIC
   bridge.cpp
   connection.cpp
+  cursor_shape.cpp
+  data_control.cpp
+  dialog.cpp
   dmabuf.cpp
+  foreign.cpp
+  frames.cpp
   image.cpp
   layer.cpp
   manner.cpp
+  output_order.cpp
   programs.cpp
   region.cpp
   screens.cpp
   seat.cpp
   selection.cpp
+  shadow.cpp
   shell.cpp
   spaces.cpp
   surface.cpp

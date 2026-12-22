@@ -5,6 +5,7 @@
 #include "../scene.h"
 #include "dock.h"
 #include "popup.h"
+#include "xcursor.h"
 
 #include <cstdint>
 #include <functional>
@@ -140,7 +141,7 @@ public:
 class Desktop
 {
 public:
-    Desktop(std::function<void()> changed, std::function<Nanoseconds()> clock);
+    Desktop(std::function<void()> changed, std::function<Nanoseconds()> clock, std::string cursorTheme = "default", uint32_t cursorSize = 24);
     ~Desktop();
     Desktop(const Desktop &) = delete;
     Desktop &operator=(const Desktop &) = delete;
@@ -184,6 +185,8 @@ public:
     void watch(DeskWatcher &watcher);
     void unwatch(DeskWatcher &watcher);
     void publish();
+    bool advanceCursor(Nanoseconds time);
+    void setCursorShape(const WindowOwner &owner, uint32_t serial, uint32_t shape);
     bool setCursor(const WindowOwner &owner, uint32_t serial, std::optional<LayerId> layer, Point hot);
 
     void pointerMoved(Nanoseconds time, float dx, float dy);
@@ -236,6 +239,7 @@ private:
     void arrangeFrame(Window &window);
     void setBar(Window &window, LayerId bar);
     bool awaitsBar(Window &window);
+    void showOverdue();
     std::optional<Grip> gripAt(Point point, WindowId below) const;
     bool grab(Window &window, uint32_t edges, Point from, std::optional<int32_t> finger);
     void touchWindow(WindowId window);
@@ -301,6 +305,12 @@ private:
     LayerId m_windowSpace = 0;
     LayerId m_cursorSpace = 0;
     LayerId m_ownCursor = 0;
+    LayerId m_clientCursorSpace = 0;
+    uint32_t m_cursorShape = 1;
+    CursorTheme m_cursorTheme;
+    std::shared_ptr<Buffer> m_arrow;
+    std::shared_ptr<Buffer> m_cursorImage;
+    float m_cursorScale = 0;
     std::optional<LayerId> m_clientCursor;
     Point m_hot;
     Point m_pointer;

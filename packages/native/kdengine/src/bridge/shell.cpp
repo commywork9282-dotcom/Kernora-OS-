@@ -194,6 +194,8 @@ public:
         }
     }
 
+    wl_resource *resource() const { return m_resource; }
+
     void set_parent(wl_resource *parent)
     {
         Toplevel *above = from<Toplevel>(parent);
@@ -501,27 +503,36 @@ public:
         , m_toplevel(toplevel.link())
     {
         toplevel.decorated = true;
-        answer();
+        answer(true);
     }
     ~Decoration()
     {
         if (m_toplevel) {
             m_toplevel->decorated = false;
+            tell(std::nullopt);
         }
     }
-    void set_mode(uint32_t)
+    void set_mode(uint32_t mode)
     {
-        answer();
+        answer(mode != ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
     }
     void unset_mode()
     {
-        answer();
+        answer(true);
     }
 
 private:
-    void answer()
+    void tell(std::optional<bool> wanted)
     {
-        zxdg_toplevel_decoration_v1_send_configure(m_resource, ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
+        if (ShellSurface *owner = m_toplevel ? m_toplevel->owner() : nullptr; owner && owner->surface()) {
+            owner->surface()->setFraming(wanted, &Framing::modern);
+        }
+    }
+    void answer(bool wanted)
+    {
+        const bool framed = wanted && Client::of(m_resource).bridge().framesWindows();
+        tell(framed);
+        zxdg_toplevel_decoration_v1_send_configure(m_resource, framed ? ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE : ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
         if (m_toplevel && m_toplevel->owner()) {
             m_toplevel->owner()->configureAgain();
         }
@@ -786,6 +797,7 @@ void ShellSurface::open()
     kdp::connection::create_window(m_client.channel(), Client::home, m_window, m_surface->node(), m_toplevel ? normalWindow : popupWindow);
     m_client.display().listen(m_window, static_cast<kdp::WindowEvents *>(this));
     if (m_toplevel) {
+        framingChanged();
         if (m_surface->manner) {
             m_surface->manner->tell(m_window);
         }
@@ -869,9 +881,21 @@ uint32_t ShellSurface::window() const
     return m_window;
 }
 
+void ShellSurface::framingChanged()
+{
+    if (m_window && m_toplevel && m_surface) {
+        kdp::window::set_framed(m_client.channel(), m_window, m_surface->framed() ? 1 : 0);
+    }
+}
+
 Link<Surface> ShellSurface::surface() const
 {
     return m_surface;
+}
+
+wl_resource *ShellSurface::toplevelResource() const
+{
+    return m_toplevel ? m_toplevel->resource() : nullptr;
 }
 
 void ShellSurface::setToplevel(Toplevel *toplevel)

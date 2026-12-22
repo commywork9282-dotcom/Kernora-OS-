@@ -27,6 +27,8 @@ public:
         std::optional<float> scale;
         Color background{0, 0, 0, 1};
         std::function<Nanoseconds()> clock;
+        std::string cursorTheme = "default";
+        uint32_t cursorSize = 24;
     };
 
     Engine(Loop &loop, Backend &backend, Options options);

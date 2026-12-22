@@ -13,6 +13,7 @@
 namespace bridge
 {
 class Surface;
+class SurfaceShadow;
 
 enum class RoleKind {
     None,
@@ -37,6 +38,14 @@ public:
     {
         return 0;
     }
+    virtual void framingChanged()
+    {
+    }
+};
+
+struct Framing {
+    std::optional<bool> modern;
+    std::optional<bool> classic;
 };
 
 struct Part {
@@ -138,6 +147,7 @@ public:
     uint32_t node() const;
     uint32_t picture() const;
     State &pending();
+    SurfaceShadow &shadow();
 
     bool take(RoleKind kind);
     RoleKind kind() const;
@@ -153,6 +163,8 @@ public:
     void setOrigin(int64_t x, int64_t y);
     int64_t originX() const;
     int64_t originY() const;
+    void setFraming(std::optional<bool> wanted, std::optional<bool> Framing::*way);
+    bool framed() const;
     void prefer(float scale);
     float preferred() const;
     void applyCached();
@@ -186,6 +198,8 @@ private:
     bool m_used = false;
     bool m_visible = false;
     Copies m_copies;
+    std::unique_ptr<SurfaceShadow> m_shadow;
+    Framing m_framing;
 
     int32_t m_imageWidth = 0;
     int32_t m_imageHeight = 0;

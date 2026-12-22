@@ -6,11 +6,18 @@
 #include "loop.h"
 #include "text.h"
 
+#include <cursor-shape-v1-client.h>
 #include <fractional-scale-v1-client.h>
+#include <kde-output-order-v1-client.h>
 #include <linux-dmabuf-v1-client.h>
+#include <ext-data-control-v1-client.h>
+#include <wlr-data-control-unstable-v1-client.h>
 #include <primary-selection-unstable-v1-client.h>
+#include <shadow-client.h>
 #include <viewporter-client.h>
 #include <xdg-decoration-unstable-v1-client.h>
+#include <xdg-dialog-v1-client.h>
+#include <xdg-foreign-unstable-v2-client.h>
 #include <xdg-shell-client.h>
 
 #include <algorithm>
@@ -96,8 +103,8 @@ struct DmaFeedback final : kdengine::DmaBufImporter {
 };
 
 struct World {
-    explicit World(bool dmaFeedback = false)
-        : engine(loop, screen, {directory.path, {"evdev", "pc105", "us", "", ""}, 1.0f, {0, 0, 0, 1}, [this] { return now; }})
+    explicit World(bool dmaFeedback = false, std::string cursorTheme = "default")
+        : engine(loop, screen, {directory.path, {"evdev", "pc105", "us", "", ""}, 1.0f, {0, 0, 0, 1}, [this] { return now; }, std::move(cursorTheme)})
     {
         CHECK(setenv("XDG_RUNTIME_DIR", directory.path.c_str(), 1) == 0);
         CHECK(setenv("WAYLAND_DISPLAY", "wayland-test", 1) == 0);
@@ -108,7 +115,7 @@ struct World {
         CHECK(quit);
         int pair[2];
         CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, pair) == 0);
-        CHECK(engine.server().adopt(kdp::UniqueFd(pair[0]), 2));
+        CHECK(engine.server().adopt(kdp::UniqueFd(pair[0]), 3));
         worker = std::thread([this, socket = kdp::UniqueFd(pair[1])]() mutable {
             auto display = kdp::Display::use(std::move(socket), "bridge-test");
             CHECK(display);
@@ -528,6 +535,10 @@ void executable(const char *self, const char *engine, const char *bridge)
 #include "surfaces.inc"
 #include "input.inc"
 #include "selection.inc"
+#include "data_control.inc"
+#include "cursor_shape.inc"
+#include "shadow.inc"
+#include "extensions.inc"
 #include "errors.inc"
 #include "lifecycle.inc"
 }
@@ -549,6 +560,20 @@ int main(int argc, char **argv)
         inputAndPopups(world);
         world.clean();
         clipboard(world);
+        world.clean();
+        dataControl(world);
+        world.clean();
+    } else if (mode == "cursor-shape") {
+        themedCursor();
+    } else if (mode == "shadow") {
+        shadows();
+    } else if (mode == "extensions") {
+        World world;
+        dialogs(world);
+        world.clean();
+        foreignSurfaces(world);
+        world.clean();
+        outputOrder(world);
         world.clean();
     } else if (mode == "errors") {
         errors();

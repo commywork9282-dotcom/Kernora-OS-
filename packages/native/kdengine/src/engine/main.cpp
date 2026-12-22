@@ -155,6 +155,12 @@ int main(int count, char **words)
     kdengine::Engine::Options options;
     options.directory = directory;
     options.scale = arguments->scale;
+    if (auto theme = from("XCURSOR_THEME"); !theme.empty()) {
+        options.cursorTheme = std::move(theme);
+    }
+    if (uint32_t size = 0; parse(from("XCURSOR_SIZE"), size) && size >= 1 && size <= 1024) {
+        options.cursorSize = size;
+    }
     options.layout = {from("XKB_DEFAULT_RULES"), from("XKB_DEFAULT_MODEL"), from("XKB_DEFAULT_LAYOUT"), from("XKB_DEFAULT_VARIANT"), from("XKB_DEFAULT_OPTIONS")};
     int code = 0;
     {

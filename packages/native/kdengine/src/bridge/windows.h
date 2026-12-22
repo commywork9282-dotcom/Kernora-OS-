@@ -48,6 +48,7 @@ private:
         int32_t y = 0;
         uint32_t width = 0;
         uint32_t height = 0;
+        bool placed = false;
         bool told = false;
         std::vector<wl_resource *> rows;
         uint32_t flags() const;
