@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-FileCopyrightText: 2026 Kernora Developers
 # SPDX-License-Identifier: GPL-3.0-or-later
-set -u
+set -uf
 
 if [ -n "${KDP_TEST_ROOT:-}" ] && [ "$(id -u)" -ne 0 ]; then
   prefix=$KDP_TEST_ROOT
@@ -25,7 +25,6 @@ case "$reason" in
 esac
 
 logroot=${prefix}/var/log/kernora/kdp
-enginelog=${prefix}/var/log/kernora/kdengine.log
 
 umask 077
 mkdir -p "$logroot" || exit 1
@@ -42,8 +41,8 @@ chmod 0700 "$dir" || exit 1
 
 "$timeout_cmd" 5 "$journalctl_cmd" -b --no-pager -n 5000 > "$dir/journal" 2>/dev/null || :
 "$timeout_cmd" 5 "$journalctl_cmd" -k -b --no-pager > "$dir/kernel" 2>/dev/null || :
-"$timeout_cmd" 5 cat "$enginelog" > "$dir/engine.log" 2>/dev/null || :
-"$timeout_cmd" 5 "$dpkg_query_cmd" -W 'kernora*' > "$dir/packages" 2>/dev/null || :
+"$timeout_cmd" 5 "$journalctl_cmd" -b --no-pager -t kdengine > "$dir/engine.log" 2>/dev/null || :
+"$timeout_cmd" 5 "$dpkg_query_cmd" -W 'kernora*' 'kdengine*' 'kwin*' 'libgl1-mesa-dri' > "$dir/packages" 2>/dev/null || :
 "$timeout_cmd" 5 sh -c 'for f in /sys/class/drm/*/status; do [ -e "$f" ] || continue; printf "%s " "$f"; cat "$f"; done' > "$dir/drm" 2>/dev/null || :
 
 count=0

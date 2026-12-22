@@ -15,6 +15,7 @@ else
   systemctl_cmd=/usr/bin/systemctl
 fi
 
+umask 022
 state=${prefix}/var/lib/kernora/kdp
 
 write_state() {
@@ -67,7 +68,7 @@ valid_reason() {
 command=${1:-}
 case "$command" in
   on)
-    if ! "$systemctl_cmd" start kernora-rescue.service; then
+    if ! "$systemctl_cmd" enable --now kernora-rescue.service; then
       echo "failed to start kernora-rescue.service" >&2
       exit 1
     fi
@@ -75,6 +76,9 @@ case "$command" in
       echo "kernora-rescue.service is not active" >&2
       exit 1
     fi
+    content="0
+"
+    write_state "$state/attempts" || exit 1
     content=
     write_state "$state/enabled" || exit 1
     ;;
@@ -84,7 +88,8 @@ case "$command" in
       echo "invalid reason: $reason" >&2
       exit 2
     fi
-    rm -f "$state/enabled"
+    rm -f "$state/enabled" || exit 1
+    "$systemctl_cmd" disable kernora-rescue.service 2>/dev/null || :
     content="$(date -u +%Y-%m-%dT%H:%M:%SZ) $reason
 "
     write_state "$state/last-rescue" || exit 1

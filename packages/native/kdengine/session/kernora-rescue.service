@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Kernora Developers
 # SPDX-License-Identifier: GPL-3.0-or-later
 [Unit]
-Description=Kernora emergency rescue
+Description=Way back from the experimental Kernora graphics (Ctrl+Alt+Shift+F12)
 Before=display-manager.service
 
 [Service]
@@ -9,12 +9,13 @@ ExecStart=/usr/libexec/kernora/kernora-rescue
 Restart=always
 RestartSec=1
 OOMScoreAdjust=-1000
+StateDirectory=kernora/kdp
+LogsDirectory=kernora/kdp
 PrivateNetwork=yes
-PrivateDevices=yes
+DevicePolicy=closed
 DeviceAllow=char-input r
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/var/lib/kernora /var/log/kernora
 RestrictAddressFamilies=AF_UNIX
 NoNewPrivileges=yes
 

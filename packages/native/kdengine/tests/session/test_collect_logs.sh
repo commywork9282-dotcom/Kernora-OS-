@@ -4,9 +4,6 @@
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 . "$here/common.sh"
 
-mkdir -p "$KDP_TEST_ROOT/var/log/kernora"
-printf 'engine log\n' > "$KDP_TEST_ROOT/var/log/kernora/kdengine.log"
-
 KDP_FAKE_JOURNALCTL=fail "$session_dir/kdp-collect-logs" keys || fail "collect failed on step failure"
 count=$(ls -1 "$logdir" | wc -l)
 [ "$count" = 1 ] || fail "expected one directory, got $count"
@@ -20,7 +17,6 @@ for f in journal kernel engine.log packages drm; do
   [ -e "$logdir/$dir/$f" ] || fail "missing $f after step failure"
 done
 grep -q kdengine "$logdir/$dir/packages" || fail "packages output wrong"
-grep -q 'engine log' "$logdir/$dir/engine.log" || fail "engine log not copied"
 
 rm -rf "$logdir"
 mkdir -p "$logdir"
@@ -39,6 +35,8 @@ while [ "$i" -lt 6 ]; do
   "$session_dir/kdp-collect-logs" keys || fail "collect failed in rotation"
   if [ "$i" = 0 ]; then
     first=$(ls -1 "$logdir")
+    grep -Fxq 'engine line' "$logdir/$first/engine.log" || fail "the lines of the engine are missing"
+    grep -Fxq 'journal line' "$logdir/$first/journal" || fail "the journal is missing"
   fi
   i=$((i + 1))
 done

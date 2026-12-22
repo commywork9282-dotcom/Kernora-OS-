@@ -8,7 +8,6 @@ export KDP_TEST_ROOT="$work/root with spaces"
 state="$KDP_TEST_ROOT/var/lib/kernora/kdp"
 logdir="$KDP_TEST_ROOT/var/log/kernora/kdp"
 mkdir -p "$state" "$logdir" "$KDP_TEST_ROOT/var/log/kernora"
-printf 'engine log\n' > "$KDP_TEST_ROOT/var/log/kernora/kdengine.log"
 
 rm -f "$state/enabled"
 : > "$events"

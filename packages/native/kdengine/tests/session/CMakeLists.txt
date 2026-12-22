@@ -3,6 +3,7 @@
 foreach(test
   test_off_starts_plasma
   test_two_bad_starts
+  test_end_stops_engine
   test_crash_starts_plasma
   test_healthy_resets
   test_broken_attempts

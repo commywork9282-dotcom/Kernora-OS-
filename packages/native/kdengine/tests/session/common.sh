@@ -61,7 +61,7 @@ cat > "$fakebin/systemctl" <<'EOF'
 action=$1
 shift
 case "$action" in
-  start)
+  enable)
     if [ -e "$KDP_TEST_ROOT/var/lib/kernora/kdp/enabled" ]; then
       exit 1
     fi
@@ -85,7 +85,10 @@ case "${KDP_FAKE_JOURNALCTL:-ok}" in
   fail) exit 1 ;;
   hang) sleep 30; exit 0 ;;
 esac
-printf 'journal line\n'
+case "$*" in
+  *'-t kdengine'*) printf 'engine line\n' ;;
+  *) printf 'journal line\n' ;;
+esac
 EOF
 
 cat > "$fakebin/dpkg-query" <<'EOF'

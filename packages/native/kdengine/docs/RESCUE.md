@@ -49,7 +49,8 @@ root in a systemd service (`INVOCATION_ID` is set).
 
 `session/kdp-collect-logs REASON`, POSIX sh. Makes
 `/var/log/kernora/kdp/<UTC time>-<reason>/` (mode 0700, root) with the journal of
-this boot limited to the last 5000 lines, the kernel log, the engine's log, the
+this boot limited to the last 5000 lines, the kernel log, the engine's lines in the
+journal (`-t kdengine`), the
 versions of the kernora packages and the DRM state from
 `/sys/class/drm/*/status`. Each step has its own `timeout 5`; a failed step does
 not stop the others. It keeps the newest 5 directories.
@@ -68,6 +69,8 @@ between KDEngine and `startplasma-wayland`:
 ## kdp-mode
 
 `session/kdp-mode on|off|attempt|healthy|status [REASON]`, POSIX sh, runs as root
-through polkit (`org.kernora.kdp.mode`). The only program that writes the state
-besides `kernora-rescue`. `on` starts `kernora-rescue.service` first and refuses
-to turn the mode on if the service is not running.
+through polkit (`org.kernora.kdp.mode.*`). The only program that writes the state
+besides `kernora-rescue`. `on` enables and starts `kernora-rescue.service` first and
+refuses to turn the mode on if the service is not running; it also sets `attempts`
+to 0. `off` disables the service for the next start of the computer and lets it run
+until then.
