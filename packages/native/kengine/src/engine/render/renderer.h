@@ -80,10 +80,20 @@ private:
         }
     };
     struct FillPlaces {
-        int area, box, corners, tint, hasImage, part, opacity, clipCount, clipBox, clipCorners, paint, body, radius, line, lineColor, reach, shade;
+        int area, box, corners, tint, hasImage, part, opacity, clipCount, clipBox, clipCorners, paint, body, radius, line, lineColor, reach, shade, light;
     };
     struct GlassPlaces {
         int area, box, corners, sourceSize, origin, extent, zoom, strength, clipCount, clipBox, clipCorners;
+    };
+    struct PosePlaces {
+        int area, box, corners, clipCount, clipBox, clipCorners;
+        int window, icon, place, inner, pictureSize, frameSize, crop, radius, feather, shadow, windowAlpha, layerAlpha, layerOver, fill, iconBox, iconAlpha, hasIcon,
+            revealCenter, revealRadius, revealAlpha, shift, opacity, light;
+    };
+    struct Icon {
+        std::weak_ptr<Buffer> buffer;
+        GLuint name = 0;
+        uint64_t revision = 0;
     };
     struct SharedTexture {
         GLuint name = 0;
@@ -113,6 +123,11 @@ private:
     static Program build(const std::string &vertex, const std::string &fragment);
     ClipList clipsFor(const Frame &frame, const Item &item, int width, int height) const;
     static ClipList within(ClipList clips, const Body &body);
+    static ClipList within(ClipList clips, const Rect &rect, float corner);
+    void paint(const Frame &frame, size_t first, size_t count, GLuint framebuffer, int width, int height, Nanoseconds now, std::vector<std::shared_ptr<Buffer>> &sampled);
+    void perform(const Frame &frame, const Group &group, GLuint framebuffer, int width, int height, Nanoseconds now, std::vector<std::shared_ptr<Buffer>> &sampled);
+    const Texture *stage(int width, int height, Nanoseconds now);
+    GLuint iconFor(const std::shared_ptr<Buffer> &buffer);
     void fill(const Item &item, const ClipList &clips, const Color &tint, GLuint image, const Body *body);
     void glass(const Item &item, const ClipList &clips, float scale, GLuint framebuffer, int width, int height);
     std::vector<Texture> *canvas(int width, int height, int levels, Nanoseconds now);
@@ -136,6 +151,10 @@ private:
     Program m_down;
     Program m_up;
     Program m_glass;
+    Program m_pose;
+    PosePlaces m_poseAt{};
+    Canvas m_stage;
+    std::unordered_map<const Buffer *, Icon> m_icons;
     FillPlaces m_fillAt{};
     GlassPlaces m_glassAt{};
     GLuint m_vertices = 0;

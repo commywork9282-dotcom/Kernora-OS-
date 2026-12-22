@@ -5,6 +5,7 @@
 #include "camera.h"
 #include "decorations.h"
 #include "desk.h"
+#include "launch.h"
 #include "nightlight.h"
 #include "places.h"
 #include "screenshot.h"
@@ -79,12 +80,14 @@ int main(int count, char **words)
     if (!decorations.start()) {
         std::fputs("kdp-desk: windows stay without title bars\n", stderr);
     }
+    desk::Launch launch(desk);
     desk::Camera camera(desk);
     desk::Screenshot screenshot(desk, camera);
     QDBusConnection bus = QDBusConnection::sessionBus();
     bus.registerObject(QStringLiteral("/KWin"), &actions, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals);
     bus.registerObject(QStringLiteral("/org/kde/KWin/ScreenShot2"), &screenshot, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
     bus.registerObject(desk::NightLight::path(), &nightLight, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
+    bus.registerObject(desk::Launch::path(), &launch, QDBusConnection::ExportAllSlots);
     for (const QString &name : {QStringLiteral("org.kde.KWin"), QStringLiteral("org.kde.KWin.ScreenShot2"), desk::NightLight::service()}) {
         if (!bus.registerService(name)) {
             qWarning() << "kdp-desk: the name" << name << "is taken";

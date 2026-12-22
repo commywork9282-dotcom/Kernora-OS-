@@ -47,6 +47,9 @@ public:
     virtual void framingChanged()
     {
     }
+    virtual void mannerChanged()
+    {
+    }
 };
 
 struct Framing {

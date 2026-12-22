@@ -95,12 +95,29 @@ void dialogs(World &world)
 {
     Client client(&world);
     Window window(client);
+    window.configure(client);
+    Buffer content(client, 64, 48, blueWord);
+    content.commit(window.surface);
+    client.sync();
+    const auto wait = [&](bool modal) {
+        client.sync();
+        world.until([&] {
+            const auto player = static_cast<const kengine::effects::Stage &>(world.engine.desktop()).player(world.engine.desktop().focused());
+            return player && player->type == kengine::WindowType::Normal && bool(player->traits & kengine::Modal) == modal;
+        });
+    };
     auto *manager = global<xdg_wm_dialog_v1>(client, xdg_wm_dialog_v1_interface);
     auto *dialog = client.keep(xdg_wm_dialog_v1_get_xdg_dialog(manager, window.toplevel));
+    wait(false);
     xdg_dialog_v1_set_modal(dialog);
+    wait(true);
     xdg_dialog_v1_unset_modal(dialog);
+    wait(false);
+    xdg_dialog_v1_set_modal(dialog);
+    wait(true);
     client.forget(dialog);
     xdg_dialog_v1_destroy(dialog);
+    wait(false);
     dialog = client.keep(xdg_wm_dialog_v1_get_xdg_dialog(manager, window.toplevel));
     xdg_dialog_v1_set_modal(dialog);
     client.sync();

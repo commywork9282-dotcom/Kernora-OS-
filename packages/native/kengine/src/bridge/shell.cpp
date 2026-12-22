@@ -7,6 +7,7 @@
 #include <fcntl.h>
 
 #include "bridge.h"
+#include "kind.h"
 #include "manner.h"
 #include "text.h"
 
@@ -800,6 +801,9 @@ void ShellSurface::open()
     m_window = m_client.display().allocate_id(kdp::ObjectType::window);
     kdp::connection::create_window(m_client.channel(), Client::home, m_window, m_surface->node(), m_toplevel ? normalWindow : popupWindow);
     m_client.display().listen(m_window, static_cast<kdp::WindowEvents *>(this));
+    if (m_surface->manner || m_modal) {
+        mannerChanged();
+    }
     if (m_toplevel) {
         framingChanged();
         if (m_surface->manner) {
@@ -816,9 +820,6 @@ void ShellSurface::open()
 void ShellSurface::shut()
 {
     if (m_window) {
-        if (m_shown && m_toplevel) {
-            kdp::window::set_state(m_client.channel(), m_window, Minimised, 1);
-        }
         m_client.display().destroy(std::exchange(m_window, 0));
         if (m_surface) {
             m_client.seat().drag().windowUnmapped(*m_surface.get());
@@ -909,6 +910,20 @@ void ShellSurface::framingChanged()
 {
     if (m_window && m_toplevel && m_surface) {
         kdp::window::set_framed(m_client.channel(), m_window, m_surface->framed() ? 1 : 0);
+    }
+}
+
+void ShellSurface::mannerChanged()
+{
+    if (m_window && m_surface) {
+        kdp::window::set_manner(m_client.channel(), m_window, m_surface->manner ? m_surface->manner->windowKind() : uint32_t{NormalKind}, m_modal ? modalTrait : 0);
+    }
+}
+
+void ShellSurface::setModal(bool modal)
+{
+    if (std::exchange(m_modal, modal) != modal) {
+        mannerChanged();
     }
 }
 

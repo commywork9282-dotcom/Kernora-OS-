@@ -1446,9 +1446,141 @@ CASE("wrong requests about the screens end the connection")
     CHECK(stranger.peer.last("error").a == 6);
 }
 
+struct Acting {
+    explicit Acting(World &world)
+    {
+        effects::Props props;
+        props.speed = [this] {
+            return speed;
+        };
+        props.colour = [](bool) {
+            return Color{0, 0, 1, 1};
+        };
+        world.engine.desktop().theatre().furnish(std::move(props));
+    }
+    double speed = 1;
+};
+
+CASE("a closed window is still seen while it leaves")
+{
+    enum class Way { Destroyed, Emptied, Disconnected };
+    for (const Way way : {Way::Destroyed, Way::Emptied, Way::Disconnected}) {
+        World world;
+        Acting acting(world);
+        auto shown = std::make_unique<Shown>(world);
+        CHECK(is(world, 150, 120, {0, 0, 0}, 90));
+        world.rest();
+        for (int i = 0; i < 50; ++i) {
+            world.step();
+        }
+        CHECK(is(world, 150, 120, {255, 0, 0}) && !world.screen.waiting());
+        Peer &peer = shown->peer;
+        if (way == Way::Destroyed) {
+            kdp::window::destroy(peer.channel, shown->window);
+            kdp::layer::destroy(peer.channel, shown->root);
+            peer.talk();
+        } else if (way == Way::Emptied) {
+            const uint32_t buffer = peer.buffer(200, 100, 0xffff0000);
+            kdp::transaction::set_buffer(peer.channel, shown->change, shown->root, buffer, 1);
+            kdp::transaction::set_size(peer.channel, shown->change, shown->root, 0, 0);
+            kdp::transaction::commit(peer.channel, shown->change, 2);
+            peer.talk();
+            for (int i = 0; i < 4; ++i) {
+                world.step();
+                peer.talk();
+            }
+            CHECK(is(world, 150, 120, {255, 0, 0}));
+            kdp::transaction::set_color(peer.channel, shown->change, shown->root, 0, 0, 0, 0);
+            kdp::transaction::set_buffer(peer.channel, shown->change, shown->root, 0, 1);
+            kdp::transaction::commit(peer.channel, shown->change, 3);
+            peer.talk();
+        } else {
+            shown.reset();
+        }
+        world.step();
+        CHECK(world.screen.pixel(150, 120)[0] > 200);
+        for (int i = 0; i < 3; ++i) {
+            world.step();
+        }
+        const int half = world.screen.pixel(150, 120)[0];
+        CHECK(half > 60 && half < 220);
+        for (int i = 0; i < 12; ++i) {
+            world.step();
+        }
+        CHECK(is(world, 150, 120, {0, 0, 0}) && !world.screen.waiting());
+    }
+}
+
+CASE("the dock's launch fills the screen before the program is there")
+{
+    World world;
+    Acting acting(world);
+    Trusted dock(world);
+    const uint32_t desk = dock.peer.desk();
+    kdp::desk::launch(dock.peer.channel, desk, "org.kde.kate", 180, 270, 40, 20, Peer::memory(64, 64, 0xffffff00, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE), 64);
+    dock.peer.talk();
+    for (int i = 0; i < 36; ++i) {
+        world.step();
+    }
+    CHECK(is(world, 150, 120, {255, 255, 0}, 3) && is(world, 60, 40, {0, 0, 255}, 3));
+    Shown shown(world, 200, 100);
+    CHECK(shown.peer.open);
+    for (int i = 0; i < 60; ++i) {
+        world.step();
+    }
+    CHECK(is(world, 150, 120, {255, 0, 0}) && is(world, 60, 40, {0, 0, 0}) && !world.screen.waiting());
+}
+
+CASE("wrong requests about manners, icons and launches end the connection")
+{
+    World world;
+    Acting acting(world);
+    constexpr int sealed = F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE;
+    struct Mistake {
+        const char *name;
+        uint32_t code;
+        std::function<void(Peer &, uint32_t)> make;
+    };
+    const std::vector<Mistake> mistakes = {
+        {"an unknown kind of window", 5, [](Peer &p, uint32_t) { kdp::window::set_manner(p.channel, p.window(p.layer()), 18, 0); }},
+        {"an unknown trait", 5, [](Peer &p, uint32_t) { kdp::window::set_manner(p.channel, p.window(p.layer()), 0, 4); }},
+        {"an icon nowhere", 5, [](Peer &p, uint32_t id) { kdp::desk::set_icon_place(p.channel, id, 1, 2, 1e30f, 0, 1, 1); }},
+        {"a picture that can change", 5, [](Peer &p, uint32_t id) { kdp::desk::set_art(p.channel, id, 1, Peer::memory(8, 8, 0, F_SEAL_SHRINK), 8); }},
+        {"a picture of another size", 5, [](Peer &p, uint32_t id) { kdp::desk::set_art(p.channel, id, 1, Peer::memory(8, 8, 0, sealed), 9); }},
+        {"a huge picture", 5, [](Peer &p, uint32_t id) { kdp::desk::set_art(p.channel, id, 1, Peer::memory(8, 8, 0, sealed), 513); }},
+        {"a launch from nowhere", 5, [](Peer &p, uint32_t id) { kdp::desk::launch(p.channel, id, "a", 0, 0, -1, 1, Peer::memory(8, 8, 0, sealed), 8); }},
+        {"a launch without its picture", 5, [](Peer &p, uint32_t id) { kdp::desk::launch(p.channel, id, "a", 0, 0, 1, 1, Peer::memory(8, 8, 0, 0), 8); }},
+    };
+    for (const Mistake &mistake : mistakes) {
+        Trusted trusted(world);
+        mistake.make(trusted.peer, trusted.peer.desk());
+        for (int i = 0; i < 10 && trusted.peer.open; ++i) {
+            trusted.peer.talk();
+        }
+        if (trusted.peer.last("error").a != mistake.code || trusted.peer.open) {
+            check::fail(__FILE__, __LINE__, std::string(mistake.name) + ": error " + std::to_string(trusted.peer.last("error").a));
+        }
+    }
+    for (const auto &[type, traits] : {std::pair{2u, 0u}, std::pair{16u, 0u}, std::pair{0u, 2u}}) {
+        Peer plain(world);
+        kdp::window::set_manner(plain.channel, plain.window(plain.layer()), type, traits);
+        plain.talk();
+        CHECK(plain.last("error").a == 6);
+    }
+    Peer plain(world);
+    kdp::window::set_manner(plain.channel, plain.window(plain.layer()), 5, 1);
+    plain.talk();
+    CHECK(plain.open && !plain.count("error"));
+    Trusted known(world);
+    kdp::desk::set_icon_place(known.peer.channel, known.peer.desk(), 999, 998, 1, 1, 10, 10);
+    known.peer.talk();
+    CHECK(known.peer.open);
+}
+
 CASE("random requests never bring the engine down")
 {
     World world({160, 120, 60000});
+    Acting acting(world);
     std::mt19937 random(20261221);
     const auto below = [&](uint32_t limit) {
         return random() % limit;
@@ -1477,7 +1609,7 @@ CASE("random requests never bring the engine down")
             return below(400) == 0 ? below(12) : from[below(static_cast<uint32_t>(from.size()))];
         };
         for (int step = 0; step < 60; ++step) {
-            switch (below(27)) {
+            switch (below(30)) {
             case 0:
                 kdp::transaction::set_parent(peer.channel, change, below(40) ? one(inner) : one(layers), one(layers));
                 break;
@@ -1569,6 +1701,16 @@ CASE("random requests never bring the engine down")
                 kdp::transaction::set_property(peer.channel, change, one(layers), 5, static_cast<float>(below(40)));
                 break;
             }
+            case 26:
+                kdp::window::set_manner(peer.channel, one(windows), below(2) ? 5 : 7 + below(4), below(2));
+                break;
+            case 27:
+                world.engine.desktop().showDesktop(below(2));
+                world.engine.desktop().setIconPlace(below(20), below(20), Rect{0, 0, 10.0f + below(40), 10});
+                break;
+            case 28:
+                world.engine.desktop().theatre().prepare("test", effects::Box(below(100), below(100), below(40), below(40)), nullptr);
+                break;
             default:
                 peer.talk();
                 world.step();
@@ -1587,8 +1729,16 @@ CASE("random requests never bring the engine down")
     world.step();
     world.step();
     CHECK(world.engine.server().clients() == 0);
+    acting.speed = 0;
+    world.engine.desktop().showDesktop(false);
+    input.pointerPlaced(world.now, 0.99f, 0.99f);
     Shown shown(world, 40, 40);
+    world.step();
     CHECK(is(world, 80, 60, {255, 0, 0}));
+    for (int i = 0; i < 600 && world.screen.waiting(); ++i) {
+        world.step();
+    }
+    CHECK(!world.screen.waiting());
 }
 
 CHECK_MAIN

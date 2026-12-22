@@ -5,6 +5,7 @@
 #include "buffer.h"
 #include "geometry.h"
 #include "motion.h"
+#include "pose.h"
 
 #include <cstdint>
 #include <memory>
@@ -153,6 +154,21 @@ struct Item {
     int body = -1;
     Paint paint = Paint::Whole;
     std::vector<Rect> panes;
+    float light = 1;
+    int group = -1;
+};
+
+struct Group {
+    size_t first = 0;
+    size_t items = 0;
+    Rect bounds;
+    Rect frame;
+    Point origin;
+    float unit = 1;
+    float light = 1;
+    float alpha = 1;
+    int clip = -1;
+    Pose pose;
 };
 
 struct Finished {
@@ -165,6 +181,7 @@ struct Frame {
     std::vector<Item> items;
     std::vector<Clip> clips;
     std::vector<Body> bodies;
+    std::vector<Group> groups;
     std::vector<Finished> finished;
     float scale = 1;
     bool moving = false;
@@ -186,6 +203,10 @@ public:
     bool exists(LayerId id) const;
     void showAtTop(LayerId id);
     void apply(const std::vector<Change> &changes, Nanoseconds now);
+    LayerId copy(LayerId id);
+    void destroyCopy(LayerId id);
+    void setPose(LayerId id, std::shared_ptr<const Pose> pose);
+    void setLight(LayerId id, float light);
     Frame frame(const View &view, Nanoseconds now);
     Frame picture(const std::vector<LayerId> &layers, const View &view, Nanoseconds now) const;
     std::optional<Rect> bounds(LayerId id, Nanoseconds now) const;
@@ -203,6 +224,9 @@ private:
     void detach(Layer &layer);
     static void sort(Layer &parent);
     static void collect(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
+    static void collectPosed(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
+    static void collectPlain(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
+    Layer *copyOf(const Layer &layer);
     static void finish(const Layer &layer, const Place &inside, size_t first, Frame &frame);
     static Place placeOf(const View &view);
     std::optional<Point> inside(LayerId id, Point point, Size &around, Nanoseconds now) const;
@@ -210,5 +234,6 @@ private:
 
     std::unordered_map<LayerId, std::unique_ptr<Layer>> m_layers;
     std::unique_ptr<Layer> m_top;
+    LayerId m_lastCopy = LayerId{1} << 63;
 };
 }

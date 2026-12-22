@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "client.h"
 
+#include "art.h"
+
 #include "../loop.h"
 #include "shared_image.h"
 #include "dmabuf_image.h"
@@ -392,7 +394,9 @@ struct Client::TransactionObject final : Object, kdp::TransactionRequests {
             return;
         }
         std::vector<Rect> panes(rects.size() / sizeof(Rect));
-        std::memcpy(panes.data(), rects.data(), panes.size() * sizeof(Rect));
+        if (!panes.empty()) {
+            std::memcpy(panes.data(), rects.data(), panes.size() * sizeof(Rect));
+        }
         if (rects.size() % sizeof(Rect) || panes.size() > mostPanes || !std::ranges::all_of(panes, [](const Rect &pane) {
                 return between(pane.x, -farthest, farthest) && between(pane.y, -farthest, farthest) && between(pane.width, 0, 2 * farthest)
                     && between(pane.height, 0, 2 * farthest);
@@ -680,11 +684,7 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
     }
     void set_icon_picture(kdp::UniqueFd memory, uint32_t width, uint32_t height) override
     {
-        constexpr int required = F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE;
-        const int seals = fcntl(memory.get(), F_GET_SEALS);
-        struct stat info {};
-        if (!width || !height || width > 512 || height > 512 || seals < 0 || (seals & required) != required
-            || fstat(memory.get(), &info) < 0 || info.st_size != static_cast<off_t>(width * height * 4)) {
+        if (!sealedPicture(memory.get(), width, height)) {
             client.fail(id, BadValue, "bad icon picture");
             return;
         }
@@ -702,6 +702,21 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
         if (client.allowed(bridgeRole, id)) {
             client.m_desktop.requestX11Activation(window, timestamp);
         }
+    }
+    void set_manner(uint32_t type, uint32_t traits) override
+    {
+        if (type >= windowTypes || traits & ~allTraits) {
+            client.fail(id, BadValue, "bad manner");
+            return;
+        }
+        const auto wanted = static_cast<WindowType>(type);
+        const bool common = wanted == WindowType::Normal || wanted == WindowType::Menu || wanted == WindowType::Dialog || wanted == WindowType::Utility
+            || wanted == WindowType::Splash || wanted == WindowType::DropdownMenu || wanted == WindowType::PopupMenu || wanted == WindowType::Tooltip
+            || wanted == WindowType::ComboBox;
+        if ((!common || traits & Unmanaged) && !client.allowed(shellRole | bridgeRole, id)) {
+            return;
+        }
+        client.m_desktop.setManner(window, wanted, traits);
     }
 
     uint32_t layer;
@@ -1105,6 +1120,46 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
             return;
         }
         client.m_desktop.shortcutWindowCommand(window, command);
+    }
+
+    bool placeOnScreen(float x, float y, float width, float height)
+    {
+        if (between(x, -farthest, farthest) && between(y, -farthest, farthest) && between(width, 0, farthest) && between(height, 0, farthest)) {
+            return true;
+        }
+        client.fail(id, BadValue, "bad place");
+        return false;
+    }
+    void set_icon_place(uint32_t window, uint32_t panel, float x, float y, float width, float height) override
+    {
+        if (client.allowed(shellRole, id) && placeOnScreen(x, y, width, height)) {
+            const Rect place{x, y, width, height};
+            client.m_desktop.setIconPlace(window, panel, place.empty() ? std::nullopt : std::optional(place));
+        }
+    }
+    void set_art(uint32_t window, kdp::UniqueFd memory, uint32_t side) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        std::shared_ptr<Buffer> art = side ? artFrom(memory, side) : nullptr;
+        if (side && !art) {
+            client.fail(id, BadValue, "bad art");
+            return;
+        }
+        client.m_desktop.theatre().setArt(window, std::move(art));
+    }
+    void launch(std::string_view app, float x, float y, float width, float height, kdp::UniqueFd memory, uint32_t side) override
+    {
+        if (!client.allowed(shellRole, id) || !placeOnScreen(x, y, width, height)) {
+            return;
+        }
+        std::shared_ptr<Buffer> art = side ? artFrom(memory, side) : nullptr;
+        if (app.size() > longestText || (side && !art)) {
+            client.fail(id, BadValue, "bad launch");
+            return;
+        }
+        client.m_desktop.theatre().prepare(std::string(app), effects::Box(Rect{x, y, width, height}), std::move(art));
     }
 
     void set_shortcuts(std::span<const std::byte> table) override
@@ -2096,6 +2151,8 @@ void Client::apply(uint32_t transaction, uint32_t serial, std::vector<Change> &c
             m_animations.insert_or_assign({spring->layer, spring->property}, transaction);
         } else if (const auto *curve = std::get_if<AnimateCurve>(&change)) {
             m_animations.insert_or_assign({curve->layer, curve->property}, transaction);
+        } else if (const auto *content = std::get_if<SetBuffer>(&change); content && !content->buffer) {
+            m_desktop.emptying(content->layer);
         }
     }
     m_desktop.scene().apply(changes, m_desktop.frameTime());

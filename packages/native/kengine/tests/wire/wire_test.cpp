@@ -175,6 +175,7 @@ struct WindowListener : WindowRequests {
     void set_icon_picture(UniqueFd, uint32_t, uint32_t) override { ++calls; }
     void activate() override { ++calls; }
     void request_x11_activation(uint32_t) override { ++calls; }
+    void set_manner(uint32_t, uint32_t) override { ++calls; }
 };
 
 struct ConnectionRequestsLog : ConnectionRequests {

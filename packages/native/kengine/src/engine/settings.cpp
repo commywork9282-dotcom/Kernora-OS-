@@ -371,6 +371,17 @@ double Settings::number(std::string_view group, std::string_view key, double oth
     return parseNumber(*value, result) ? result : otherwise;
 }
 
+std::vector<std::string> Settings::groups() const
+{
+    std::vector<std::string> names;
+    names.reserve(m_groups.size());
+    for (const auto &[name, entries] : m_groups) {
+        names.push_back(name);
+    }
+    std::ranges::sort(names);
+    return names;
+}
+
 std::vector<std::string> Settings::list(std::string_view group, std::string_view key) const
 {
     std::vector<std::string> result;

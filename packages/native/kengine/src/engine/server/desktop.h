@@ -7,6 +7,7 @@
 #include "activation.h"
 #include "drag.h"
 
+#include "../effects/theatre.h"
 #include "../scene.h"
 #include "../shot.h"
 #include "dock.h"
@@ -195,11 +196,11 @@ public:
     virtual void contentChanged(const std::vector<WindowId> &windows) = 0;
 };
 
-class Desktop
+class Desktop final : public effects::Stage
 {
 public:
     Desktop(std::function<void()> changed, std::function<Nanoseconds()> clock, std::string cursorTheme = "default", uint32_t cursorSize = 24);
-    ~Desktop();
+    ~Desktop() override;
     Desktop(const Desktop &) = delete;
     Desktop &operator=(const Desktop &) = delete;
 
@@ -228,12 +229,15 @@ public:
     void setPlace(WindowId window, Point at);
     void setKeys(WindowId window, Keys keys);
     void setHints(WindowId window, uint32_t hints);
+    void setManner(WindowId window, WindowType type, uint32_t traits);
+    void setIconPlace(WindowId window, WindowId panel, std::optional<Rect> place);
     void setFramed(WindowId window, bool on);
     bool offerFrames(WindowOwner &framer, const FrameOffer &offer);
     void withdrawFrames(WindowOwner &framer);
     bool setFrame(const WindowOwner &framer, WindowId window, LayerId bar);
     bool beginMove(const WindowOwner &framer, WindowId window, uint32_t serial);
     bool acknowledge(WindowId window, uint32_t serial);
+    void emptying(LayerId root);
     void committed(WindowOwner &owner);
     void setState(WindowId window, uint32_t state, bool on);
     void setTile(WindowId window, uint32_t edges);
@@ -259,6 +263,7 @@ public:
     void watch(DeskWatcher &watcher);
     void unwatch(DeskWatcher &watcher);
     void publish();
+    effects::Theatre &theatre() { return m_theatre; }
     bool advanceCursor(Nanoseconds time);
     void setCursorShape(const WindowOwner &owner, uint32_t serial, uint32_t shape);
     bool setCursor(const WindowOwner &owner, uint32_t serial, std::optional<LayerId> layer, Point hot);
@@ -304,6 +309,15 @@ private:
         std::optional<Nanoseconds> snapping;
     };
 
+    std::optional<effects::Player> player(WindowId id) const override;
+    std::vector<WindowId> players() const override;
+    Nanoseconds time() const override;
+    Point spotlight() const override;
+    effects::Box home() const override;
+    effects::Box placeFor(effects::Extent size) const override;
+    LayerId emptyLayer() override;
+    void rearrange() override;
+
     Window *find(WindowId id) const;
     uint32_t serial();
     LayerId engineLayer();
@@ -342,6 +356,10 @@ private:
     void put(Window &popup, Size size);
     void show(Window &window);
     void hide(Window &window);
+    void unhide(Window &window);
+    void leave(Window &window);
+    void dropKept(Window &window);
+    void setDesktopShown(bool on);
     void move(Window &window, Point to);
     void configure(Window &window, Size size);
     void settle(Window &window);
@@ -382,6 +400,7 @@ private:
     std::function<void()> m_changed;
     std::function<Nanoseconds()> m_clock;
     Scene m_scene;
+    effects::Theatre m_theatre;
     std::map<uint32_t, Screen> m_screens;
     std::map<WindowId, std::unique_ptr<Window>> m_windows;
     std::vector<WindowId> m_stack;

@@ -27,6 +27,7 @@ constexpr float tileZone = 20;
 constexpr float maximiseZone = 5;
 constexpr float leastSplit = 0.15f;
 constexpr float leastBar = 100;
+constexpr int32_t aboveAll = 1 << 28;
 
 float within(float value, float least, float most)
 {
@@ -195,6 +196,10 @@ struct Desktop::Window {
     std::string icon;
     std::shared_ptr<const WindowIcon> picture;
     std::optional<Point> contentPlace;
+    WindowType type = WindowType::Normal;
+    uint32_t traits = 0;
+    std::optional<std::string> program;
+    std::optional<std::pair<LayerId, Rect>> kept;
 
     bool popup() const
     {
@@ -205,6 +210,7 @@ struct Desktop::Window {
 Desktop::Desktop(std::function<void()> changed, std::function<Nanoseconds()> clock, std::string cursorTheme, uint32_t cursorSize)
     : m_changed(std::move(changed))
     , m_clock(std::move(clock))
+    , m_theatre(m_scene, *this)
     , m_drag(*this)
     , m_cursorTheme(std::move(cursorTheme), cursorSize)
     , m_shortcuts([this](Nanoseconds time, uint32_t code) { deliverKey(time, code, true); })
@@ -334,6 +340,7 @@ void Desktop::removeScreen(uint32_t name)
     for (const WindowId id : homeless) {
         Window *window = find(id);
         if (window && window->owner) {
+            leave(*window);
             hide(*window);
             window->owner->close(window->object);
         }
@@ -581,6 +588,7 @@ void Desktop::closeWindow(WindowId id)
         return;
     }
     closePopups(id);
+    leave(*window);
     hide(*window);
     if (m_scene.exists(window->root)) {
         m_scene.apply({SetParent{window->root, std::nullopt}}, frameTime());
@@ -589,6 +597,8 @@ void Desktop::closeWindow(WindowId id)
     m_scene.destroy(window->frame);
     m_roots.erase(window->root);
     const bool docked = window->dock.has_value();
+    dropKept(*window);
+    m_theatre.forget(id);
     m_windows.erase(id);
     std::erase(m_used, id);
     if (m_grip && m_grip->window == id) {
@@ -708,6 +718,7 @@ void Desktop::setParent(WindowId id, WindowId parent)
     if (window && window->parent != parent && !window->popup() && !(parent && belongs(parent, id))) {
         window->parent = parent;
         arrangeStack();
+        m_theatre.traitsChanged();
     }
 }
 
@@ -728,6 +739,7 @@ void Desktop::setDock(WindowId id, const Dock &dock)
     }
     window->dock = dock;
     if (!dockScreen(dock)) {
+        leave(*window);
         hide(*window);
         window->owner->close(window->object);
         return;
@@ -788,6 +800,23 @@ void Desktop::setHints(WindowId id, uint32_t hints)
         }
         changed();
     }
+}
+
+void Desktop::setManner(WindowId id, WindowType type, uint32_t traits)
+{
+    Window *window = find(id);
+    if (!window || (window->type == type && window->traits == traits)) {
+        return;
+    }
+    window->type = type;
+    window->traits = traits;
+    m_theatre.traitsChanged();
+    changed();
+}
+
+void Desktop::setIconPlace(WindowId id, WindowId panel, std::optional<Rect> place)
+{
+    m_theatre.setIconPlaces(id, panel, place);
 }
 
 void Desktop::arrangeDocks()
@@ -922,15 +951,23 @@ void Desktop::arrangeStack()
     }
     std::ranges::stable_sort(levels, {}, &std::pair<uint32_t, WindowId>::first);
     std::vector<Change> changes;
+    std::map<WindowId, int32_t> above{{0, 0}};
     m_order.clear();
     for (const auto &[level, id] : levels) {
         Window *window = find(id);
-        const auto order = static_cast<int32_t>(m_order.size());
+        const auto place = 2 * static_cast<int32_t>(m_order.size()) + 1;
+        const int32_t order = place + (m_theatre.elevated(id) ? aboveAll : 0);
         m_order.push_back(id);
+        above.emplace(id, place + 1);
         if (window->order != order) {
             window->order = order;
             changes.emplace_back(SetOrder{window->frame, order});
         }
+    }
+    for (const auto &[layer, below] : m_theatre.extras()) {
+        const auto at = above.find(below);
+        changes.emplace_back(SetParent{layer, m_windowSpace});
+        changes.emplace_back(SetOrder{layer, at == above.end() ? 0 : at->second});
     }
     if (!changes.empty()) {
         m_scene.apply(changes, frameTime());
@@ -950,6 +987,7 @@ void Desktop::dismissX11Popups(WindowId under)
     for (const auto &[id, window] : m_windows) {
         if (window->shown && (window->hints & (inMenu ? uint32_t{X11Tooltip} : x11Hints))) {
             window->dismissed = true;
+            leave(*window);
             hide(*window);
             window->owner->close(window->object);
         }
@@ -1062,6 +1100,9 @@ void Desktop::committed(WindowOwner &owner)
         }
         const Size content = contentOf(*window);
         const bool visible = content.width > 0 && content.height > 0;
+        if (visible) {
+            dropKept(*window);
+        }
         if (window->nextBorders && window->seen >= window->nextBorders->first) {
             setBorders(*window, window->nextBorders->second);
         } else {
@@ -1086,12 +1127,19 @@ void Desktop::committed(WindowOwner &owner)
                 window->next = {window->sent, Point{place->x, place->y}};
             }
         }
+        if (!window->listed && !window->shown && visible && window->seen && window->kind == WindowKind::Normal && window->states & Minimised) {
+            move(*window, window->next ? window->next->second : firstPlace(*window));
+            window->normal = {window->at.x, window->at.y, size.width, size.height};
+            window->listed = true;
+        }
         const bool ready = !window->shown && !window->dismissed && visible && window->seen && !(window->states & Minimised)
             && (!window->popup() || window->placement)
             && (window->kind != WindowKind::Docked || window->dock);
         if (ready && !awaitsBar(*window)) {
             show(*window);
         } else if (window->shown && !visible) {
+            leave(*window);
+            dropKept(*window);
             hide(*window);
             window->seen = 0;
             window->placement.reset();
@@ -1100,6 +1148,9 @@ void Desktop::committed(WindowOwner &owner)
             } else if (window->dock) {
                 window->sent = 0;
             }
+        }
+        if (window->shown) {
+            m_theatre.reshaped(id);
         }
     }
     if (docked) {
@@ -1173,6 +1224,39 @@ Point Desktop::cascaded(const Rect &wanted, const Rect &space) const
     return {place.x, place.y};
 }
 
+void Desktop::emptying(LayerId root)
+{
+    const auto at = m_roots.find(root);
+    Window *window = at == m_roots.end() ? nullptr : find(at->second);
+    if (window && window->shown && !window->kept) {
+        const Size size = sizeOf(*window);
+        window->kept = {m_scene.copy(window->frame), Rect{window->at.x, window->at.y, size.width, size.height}};
+    }
+}
+
+void Desktop::dropKept(Window &window)
+{
+    if (window.kept) {
+        m_scene.destroyCopy(window.kept->first);
+        window.kept.reset();
+    }
+}
+
+void Desktop::leave(Window &window)
+{
+    if (window.shown || window.states & Minimised) {
+        m_theatre.leaving(window.id);
+    }
+}
+
+void Desktop::setDesktopShown(bool on)
+{
+    if (m_desktopShown != on) {
+        m_theatre.showingDesktop(on);
+        m_desktopShown = on;
+    }
+}
+
 void Desktop::show(Window &window)
 {
     if (window.popup() && !find(window.parent)) {
@@ -1188,6 +1272,7 @@ void Desktop::show(Window &window)
             put(window, sizeOf(window));
         }
         arrangeStack();
+        m_theatre.entered(window.id);
         if (window.grabs) {
             focus(window.id);
         }
@@ -1203,12 +1288,13 @@ void Desktop::show(Window &window)
             window.normal = {window.at.x, window.at.y, size.width, size.height};
         }
         if (window.level == NormalLevel) {
-            m_desktopShown = false;
+            setDesktopShown(false);
         }
     } else {
         arrangeDocks();
     }
     arrangeStack();
+    m_theatre.entered(window.id);
     if ((std::exchange(window.invited, false) && takesKeys(window, Keys::OnClick)) || (takesKeys(window, Keys::Always) && (window.level >= NormalLevel || !m_focused))) {
         focus(window.id);
     }
@@ -1370,6 +1456,7 @@ void Desktop::closePopups(WindowId above)
     }
     for (const WindowId id : children) {
         if (Window *window = find(id)) {
+            leave(*window);
             hide(*window);
             if (window->owner) {
                 window->owner->close(window->object);
@@ -1397,16 +1484,18 @@ void Desktop::setState(WindowId id, uint32_t state, bool on)
     }
     if (state == Minimised) {
         if (on) {
+            if (window->shown) {
+                m_theatre.minimising(id);
+            }
             window->states |= Minimised;
             hide(*window);
         } else if (window->states & Minimised) {
             window->states &= ~Minimised;
-            window->shown = true;
-            m_desktopShown = false;
-            m_scene.apply({SetParent{window->frame, m_windowSpace}}, frameTime());
-            m_stack.push_back(id);
-            arrangeStack();
-            focus(id);
+            if (window->listed) {
+                unhide(*window);
+            } else if (window->owner) {
+                committed(*window->owner);
+            }
         }
         settle(*window);
         changed();
@@ -1417,6 +1506,17 @@ void Desktop::setState(WindowId id, uint32_t state, bool on)
         return;
     }
     change(*window, on ? (window->states | state) & ~(state == Maximised ? anyTile : 0) : window->states & ~state);
+}
+
+void Desktop::unhide(Window &window)
+{
+    window.shown = true;
+    setDesktopShown(false);
+    m_scene.apply({SetParent{window.frame, m_windowSpace}}, frameTime());
+    m_stack.push_back(window.id);
+    arrangeStack();
+    m_theatre.restored(window.id);
+    focus(window.id);
 }
 
 void Desktop::setTile(WindowId id, uint32_t edges)
@@ -1438,6 +1538,7 @@ void Desktop::change(Window &window, uint32_t states, const Screen *screen)
         const Size size = sizeOf(window);
         window.normal = {window.at.x, window.at.y, size.width, size.height};
     }
+    m_theatre.reshaping(window.id, (window.states ^ states) & FullScreen);
     window.states = states;
     window.wanted.reset();
     window.anchor.reset();
@@ -1852,7 +1953,7 @@ void Desktop::activate(WindowId id)
         return;
     }
     if (window->level != DesktopLevel && m_desktopShown) {
-        m_desktopShown = false;
+        setDesktopShown(false);
         arrangeStack();
     }
     raise(*window);
@@ -1970,7 +2071,7 @@ void Desktop::showDesktop(bool on)
     if (m_desktopShown == on) {
         return;
     }
-    m_desktopShown = on;
+    setDesktopShown(on);
     arrangeStack();
     if (!on) {
         const auto last = std::ranges::find_if(m_used.rbegin(), m_used.rend(), [&](WindowId id) {
@@ -2287,6 +2388,7 @@ void Desktop::endGrab()
     }
     showOutline(0, {});
     refreshPointer(frameTime());
+    m_theatre.settled(grab.window);
 }
 
 void Desktop::moveDragWindow(WindowId id, Point content)
@@ -2846,5 +2948,92 @@ std::optional<Rect> Desktop::place(WindowId id) const
         return std::nullopt;
     }
     return m_scene.bounds(window->root, frameTime());
+}
+std::optional<effects::Player> Desktop::player(WindowId id) const
+{
+    Window *window = find(id);
+    if (!window) {
+        return std::nullopt;
+    }
+    if (!window->program && window->owner) {
+        window->program = programOf(window->owner->process());
+    }
+    const Size size = sizeOf(*window);
+    const Rect place = window->kept ? window->kept->second : Rect{window->at.x, window->at.y, size.width, size.height};
+    const Screen *screen = homeOf(*window);
+    effects::Player player;
+    player.id = id;
+    player.layer = window->frame;
+    player.picture = window->kept ? window->kept->first : window->frame;
+    player.place = effects::Box(place);
+    player.screen = effects::Box(screen ? screen->area : Rect{});
+    player.room = effects::Box(screen ? room(screen->name) : Rect{});
+    player.type = window->type;
+    player.traits = window->traits;
+    player.popup = window->popup() || window->type == WindowType::ComboBox || window->type == WindowType::DropdownMenu || window->type == WindowType::PopupMenu
+        || window->type == WindowType::Tooltip;
+    player.grabbing = window->grabs;
+    player.framed = window->framed && m_offer && window->kind == WindowKind::Normal && !(window->states & FullScreen);
+    player.minimised = window->states & Minimised;
+    player.maximised = window->states & Maximised;
+    player.tiled = window->states & anyTile;
+    player.fullScreen = window->states & FullScreen;
+    player.held = m_grab && m_grab->window == id;
+    player.visible = window->shown;
+    player.parent = window->parent;
+    player.program = window->program.value_or("");
+    player.app = window->app;
+    return player;
+}
+
+std::vector<WindowId> Desktop::players() const
+{
+    std::vector<WindowId> all;
+    for (const auto &[id, window] : m_windows) {
+        if (!window->shown && window->listed && window->states & Minimised) {
+            all.push_back(id);
+        }
+    }
+    all.insert(all.end(), m_order.begin(), m_order.end());
+    return all;
+}
+
+Nanoseconds Desktop::time() const
+{
+    return frameTime();
+}
+
+Point Desktop::spotlight() const
+{
+    return m_pointer;
+}
+
+effects::Box Desktop::home() const
+{
+    const Screen *screen = screenAt(m_pointer);
+    if (!screen && !m_screens.empty()) {
+        screen = &m_screens.begin()->second;
+    }
+    return effects::Box(screen ? room(screen->name) : Rect{});
+}
+
+effects::Box Desktop::placeFor(effects::Extent size) const
+{
+    const effects::Box space = home();
+    const Rect wanted{static_cast<float>(std::trunc(std::max(space.x() + (space.width() - size.width()) / 2, space.x()))),
+                      static_cast<float>(std::trunc(std::max(space.y() + (space.height() - size.height()) / 2, space.y()))), static_cast<float>(size.width()),
+                      static_cast<float>(size.height())};
+    const Point at = cascaded(wanted, space.rect());
+    return effects::Box({at.x, at.y}, size);
+}
+
+LayerId Desktop::emptyLayer()
+{
+    return engineLayer();
+}
+
+void Desktop::rearrange()
+{
+    arrangeStack();
 }
 }

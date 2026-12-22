@@ -32,6 +32,7 @@ public:
         uint32_t cursorSize = 24;
         Snapping snapping{};
         Ornament ornament{};
+        effects::Props props{};
         std::string displays{};
         std::function<void(const std::string &)> keepDisplays{};
     };

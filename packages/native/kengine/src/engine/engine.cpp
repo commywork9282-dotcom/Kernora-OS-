@@ -79,6 +79,7 @@ Engine::Engine(Loop &loop, Backend &backend, Options options)
     useDisplays(std::move(m_options.displays));
     m_desktop.setSnapping(m_options.snapping);
     m_desktop.setOrnament(m_options.ornament);
+    m_desktop.theatre().furnish(std::move(m_options.props));
     m_desktop.setCamera([this](Shot shot) {
         shoot(std::move(shot));
     });
@@ -495,8 +496,12 @@ void Engine::draw(uint32_t id)
     m_newest = head.aimed;
     m_desktop.publish();
     const bool cursorMoving = m_desktop.advanceCursor(head.aimed);
+    const bool acting = m_desktop.theatre().step(head.aimed);
     const Frame frame = m_desktop.scene().frame({head.screen.area, head.screen.scale}, head.aimed);
-    head.dirty = frame.moving || cursorMoving;
+    head.dirty = frame.moving || cursorMoving || acting;
+    if (m_desktop.theatre().sweep()) {
+        changed();
+    }
     auto sampled = m_renderer->draw(frame, framebuffer, head.output->width(), head.output->height(), m_options.background);
     light(head, framebuffer);
     auto fence = !sampled.empty() || head.output->needsFrameFence() ? m_backend.gpu().frameFence() : kdp::UniqueFd{};

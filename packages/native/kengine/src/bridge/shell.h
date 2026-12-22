@@ -74,6 +74,8 @@ public:
     uint32_t window() const override;
     uint32_t number() const override;
     void framingChanged() override;
+    void mannerChanged() override;
+    void setModal(bool modal);
     Link<Surface> surface() const;
     wl_resource *toplevelResource() const;
     void setToplevel(Toplevel *toplevel);
@@ -110,6 +112,7 @@ private:
     std::optional<uint32_t> m_answer;
     bool m_answered = false;
     bool m_shown = false;
+    bool m_modal = false;
     std::optional<Box> m_geometryPending;
     std::optional<Box> m_geometry;
     Extent m_size;

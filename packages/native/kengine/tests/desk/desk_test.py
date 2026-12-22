@@ -164,7 +164,7 @@ with tempfile.TemporaryDirectory(prefix="kdp-desk-") as directory:
     config = os.path.join(directory, "config")
     os.mkdir(config)
     with open(os.path.join(config, "kwinrc"), "w") as stream:
-        stream.write("[org.kde.kdecoration2]\nlibrary=test-bar\n")
+        stream.write("[org.kde.kdecoration2]\nlibrary=test-bar\n[KDE]\nAnimationDurationFactor=0\n")
         if case != "corners":
             stream.write("[Plugins]\nkwin4_effect_shapecornersEnabled=false\n")
     os.environ.update(XDG_RUNTIME_DIR=directory, XDG_CONFIG_HOME=config, HOME=directory, QT_PLUGIN_PATH=programs[-1], QT_QPA_PLATFORM="wayland")

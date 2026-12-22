@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "drm/drm.h"
+#include "effects/taste.h"
 #include "engine.h"
 #include "settings.h"
 #include "headless.h"
@@ -222,6 +223,7 @@ int main(int count, char **words)
     const auto windows = kengine::Settings::read(kengine::Settings::places("kwinrc"));
     options.snapping = readSnapping(windows);
     options.ornament = kengine::Ornament::read(windows);
+    options.props = kengine::effects::taste();
     int code = 0;
     {
         kengine::Engine engine(loop, *backend, options);

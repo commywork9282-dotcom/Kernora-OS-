@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "manner.h"
 
+#include "kind.h"
+
 #include "plasma-shell-server.h"
 
 #include <algorithm>
@@ -18,17 +20,18 @@ constexpr int32_t farthest = 1 << 19;
 struct Rank {
     uint32_t level;
     bool plain;
+    WindowKind kind;
 };
 
 constexpr std::array<Rank, 8> rankOfRole = {{
-    {2, true},
-    {0, true},
-    {3, false},
-    {8, false},
-    {4, false},
-    {6, false},
-    {7, false},
-    {3, true},
+    {2, true, NormalKind},
+    {0, true, DesktopKind},
+    {3, false, DockKind},
+    {8, false, OnScreenDisplayKind},
+    {4, false, NotificationKind},
+    {6, false, TooltipKind},
+    {7, false, CriticalNotificationKind},
+    {3, true, AppletPopupKind},
 }};
 
 const struct org_kde_plasma_surface_interface surfaceCalls = {
@@ -132,6 +135,11 @@ uint32_t Manner::hints() const
     return (m_noTask ? 1u : 0u) | (m_noSwitch ? 2u : 0u) | (m_underPointer ? 4u : 0u) | (m_role ? 16u : 0u);
 }
 
+uint32_t Manner::windowKind() const
+{
+    return rankOfRole[m_role].kind;
+}
+
 void Manner::tell(uint32_t window) const
 {
     kdp::Channel &channel = m_client.channel();
@@ -146,8 +154,12 @@ void Manner::tell(uint32_t window) const
 void Manner::changed() const
 {
     const Surface *surface = m_surface.get();
-    if (surface && surface->kind() == RoleKind::Toplevel && surface->role() && surface->role()->window()) {
+    if (!surface || !surface->role() || !surface->role()->window()) {
+        return;
+    }
+    if (surface->kind() == RoleKind::Toplevel) {
         tell(surface->role()->window());
     }
+    surface->role()->mannerChanged();
 }
 }

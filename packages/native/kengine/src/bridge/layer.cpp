@@ -3,6 +3,7 @@
 #include "layer.h"
 
 #include "bridge.h"
+#include "kind.h"
 #include "shell.h"
 #include "text.h"
 #include "wlr-layer-shell-unstable-v1-server.h"
@@ -29,17 +30,31 @@ constexpr uint32_t along = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE
 constexpr size_t mostUnanswered = 256;
 constexpr uint32_t largest = 1 << 16;
 constexpr std::array<uint32_t, 4> levelOfLayer = {0, 1, 3, 9};
-constexpr std::array<std::pair<std::string_view, uint32_t>, 9> levelOfScope = {{
-    {"desktop", 0},
-    {"dock", 3},
-    {"dialog", normalLevel},
-    {"splash", normalLevel},
-    {"utility", normalLevel},
-    {"notification", 4},
-    {"tooltip", 6},
-    {"crititical-notification", 7},
-    {"on-screen-display", 8},
+struct Scope {
+    std::string_view name;
+    uint32_t level;
+    WindowKind kind;
+};
+constexpr std::array<Scope, 9> scopes = {{
+    {"desktop", 0, DesktopKind},
+    {"dock", 3, DockKind},
+    {"dialog", normalLevel, DialogKind},
+    {"splash", normalLevel, SplashKind},
+    {"utility", normalLevel, UtilityKind},
+    {"notification", 4, NotificationKind},
+    {"tooltip", 6, TooltipKind},
+    {"crititical-notification", 7, CriticalNotificationKind},
+    {"on-screen-display", 8, OnScreenDisplayKind},
 }};
+
+const Scope *scopeOf(std::string name)
+{
+    for (char &letter : name) {
+        letter = letter >= 'A' && letter <= 'Z' ? static_cast<char>(letter + 'a' - 'A') : letter;
+    }
+    const auto known = std::ranges::find(scopes, std::string_view(name), &Scope::name);
+    return known == scopes.end() ? nullptr : &*known;
+}
 
 uint32_t edges(uint32_t anchor)
 {
@@ -218,17 +233,17 @@ void LayerSurface::open()
     kdp::connection::create_window(m_client.channel(), Client::home, m_window, m_surface->node(), dockedWindow);
     m_client.display().listen(m_window, static_cast<kdp::WindowEvents *>(this));
     kdp::window::set_app(m_client.channel(), m_window, m_scope);
-    const auto known = std::ranges::find(levelOfScope, std::string_view(m_scope), &std::pair<std::string_view, uint32_t>::first);
-    const bool bare = known != levelOfScope.end() && known->first != "dialog";
-    kdp::window::set_hints(m_client.channel(), m_window, bare ? 19 : 3);
+    const Scope *known = scopeOf(m_scope);
+    kdp::window::set_hints(m_client.channel(), m_window, known && known->kind != DialogKind ? 19 : 3);
+    kdp::window::set_manner(m_client.channel(), m_window, known ? known->kind : NormalKind, 0);
     m_dock.reset();
     tell();
 }
 
 uint32_t LayerSurface::level() const
 {
-    const auto known = std::ranges::find(levelOfScope, std::string_view(m_scope), &std::pair<std::string_view, uint32_t>::first);
-    return known == levelOfScope.end() ? levelOfLayer[m_dock->layer] : known->second;
+    const Scope *known = scopeOf(m_scope);
+    return known ? known->level : levelOfLayer[m_dock->layer];
 }
 
 void LayerSurface::tell()

@@ -517,7 +517,7 @@ void executable(const char *self, const char *engine, const char *bridge)
     Directory directory;
     const std::string picture = directory.path + "/picture.pam";
     const std::string ready = directory.path + "/presented";
-    CHECK(bool(std::ofstream(directory.path + "/kwinrc") << "[Plugins]\nkwin4_effect_shapecornersEnabled=false\n"));
+    CHECK(bool(std::ofstream(directory.path + "/kwinrc") << "[Plugins]\nkwin4_effect_shapecornersEnabled=false\n[KDE]\nAnimationDurationFactor=0\n"));
     const pid_t pid = fork();
     CHECK(pid >= 0);
     if (!pid) {

@@ -3,6 +3,7 @@
 #include "windows.h"
 
 #include "connection.h"
+#include "surface.h"
 #include "plasma-window-management-server.h"
 #include "text.h"
 
@@ -80,8 +81,26 @@ public:
     {
         kdp::desk::close(m_windows.m_engine.channel(), m_windows.m_desk, m_window);
     }
+    void set_minimized_geometry(wl_resource *panel, uint32_t x, uint32_t y, uint32_t width, uint32_t height)
+    {
+        placeIcon(panel, static_cast<float>(static_cast<int32_t>(x)), static_cast<float>(static_cast<int32_t>(y)), static_cast<float>(width), static_cast<float>(height));
+    }
+    void unset_minimized_geometry(wl_resource *panel)
+    {
+        placeIcon(panel, 0, 0, 0, 0);
+    }
 
 private:
+    void placeIcon(wl_resource *panel, float x, float y, float width, float height)
+    {
+        constexpr float farthest = 1 << 20;
+        const auto *surface = from<Surface>(panel);
+        const uint32_t holder = surface && surface->role() ? surface->role()->number() : 0;
+        if (holder && std::abs(x) <= farthest && std::abs(y) <= farthest && width <= farthest && height <= farthest) {
+            kdp::desk::set_icon_place(m_windows.m_engine.channel(), m_windows.m_desk, m_window, holder, x, y, width, height);
+        }
+    }
+
     wl_resource *m_resource;
     Windows &m_windows;
     uint32_t m_window;
@@ -92,8 +111,8 @@ namespace
 const struct org_kde_plasma_window_interface rowCalls = {
     .set_state = on<&Windows::Row::set_state>,
     .set_virtual_desktop = ignore<uint32_t>,
-    .set_minimized_geometry = ignore<wl_resource *, uint32_t, uint32_t, uint32_t, uint32_t>,
-    .unset_minimized_geometry = ignore<wl_resource *>,
+    .set_minimized_geometry = on<&Windows::Row::set_minimized_geometry>,
+    .unset_minimized_geometry = on<&Windows::Row::unset_minimized_geometry>,
     .close = on<&Windows::Row::close>,
     .request_move = ignore<>,
     .request_resize = ignore<>,

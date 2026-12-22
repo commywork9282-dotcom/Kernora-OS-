@@ -14,6 +14,7 @@ constexpr std::array<double, propertyCount> restingValues = {0, 0, 1, 1, 0, 0, 0
 constexpr std::array<double, propertyCount> thresholds = {0.1, 0.1, 0.0005, 0.002, 0.1, 0.1, 0.1, 0.1, 0.002, 0.0005, 0.002};
 constexpr float largest = 1 << 20;
 constexpr size_t mostCompared = 32;
+constexpr float widestGroup = 8192;
 
 size_t slot(Property property)
 {
@@ -219,6 +220,8 @@ struct Scene::Layer {
     std::optional<Rect> input;
     std::optional<Rect> crop;
     std::optional<Looks> looks;
+    std::shared_ptr<const Pose> pose;
+    float light = 1;
     std::array<Motion, propertyCount> properties;
 };
 
@@ -230,8 +233,10 @@ struct Scene::Place {
     Size size;
     float scale = 1;
     float alpha = 1;
+    float light = 1;
     int clip = -1;
     int body = -1;
+    int group = -1;
     bool still = true;
 };
 
@@ -265,6 +270,55 @@ void Scene::destroy(LayerId id)
         child->parent = nullptr;
     }
     m_layers.erase(id);
+}
+
+LayerId Scene::copy(LayerId id)
+{
+    const Layer *layer = find(id);
+    return layer ? copyOf(*layer)->id : 0;
+}
+
+Scene::Layer *Scene::copyOf(const Layer &layer)
+{
+    auto made = std::make_unique<Layer>(layer);
+    Layer *copy = made.get();
+    copy->id = ++m_lastCopy;
+    copy->parent = nullptr;
+    copy->children.clear();
+    copy->input = Rect{};
+    m_layers.emplace(copy->id, std::move(made));
+    for (const Layer *child : layer.children) {
+        Layer *below = copyOf(*child);
+        below->parent = copy;
+        copy->children.push_back(below);
+    }
+    return copy;
+}
+
+void Scene::destroyCopy(LayerId id)
+{
+    const Layer *layer = find(id);
+    if (!layer) {
+        return;
+    }
+    for (const std::vector<Layer *> children = layer->children; const Layer *child : children) {
+        destroyCopy(child->id);
+    }
+    destroy(id);
+}
+
+void Scene::setPose(LayerId id, std::shared_ptr<const Pose> pose)
+{
+    if (Layer *layer = find(id)) {
+        layer->pose = std::move(pose);
+    }
+}
+
+void Scene::setLight(LayerId id, float light)
+{
+    if (Layer *layer = find(id)) {
+        layer->light = light;
+    }
 }
 
 bool Scene::exists(LayerId id) const
@@ -433,7 +487,7 @@ Frame Scene::picture(const std::vector<LayerId> &layers, const View &view, Nanos
     frame.scale = view.scale;
     for (const LayerId id : layers) {
         if (const Layer *layer = find(id)) {
-            collect(*layer, placeOf(view), now, frame);
+            collectPlain(*layer, placeOf(view), now, frame);
         }
     }
     return frame;
@@ -450,6 +504,53 @@ Scene::Place Scene::placeOf(const View &view)
 
 void Scene::collect(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame)
 {
+    if (layer.pose && place.group < 0) {
+        collectPosed(layer, place, now, frame);
+    } else {
+        collectPlain(layer, place, now, frame);
+    }
+}
+
+void Scene::collectPosed(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame)
+{
+    const Pose &pose = *layer.pose;
+    const Rect box = layer.box(now, place.size);
+    Place own = place;
+    own.alpha = 1;
+    own.light = 1;
+    own.clip = -1;
+    own.body = -1;
+    own.still = true;
+    own.group = static_cast<int>(frame.groups.size());
+    const size_t first = frame.items.size();
+    frame.groups.emplace_back();
+    collectPlain(layer, own, now, frame);
+
+    Group &group = frame.groups[own.group];
+    group.first = first;
+    group.items = frame.items.size() - first;
+    group.pose = pose;
+    group.unit = place.scale;
+    group.light = place.light * layer.light;
+    group.alpha = place.alpha;
+    group.clip = place.clip;
+    group.frame = snapped({place.x + place.scale * box.x, place.y + place.scale * box.y, pose.frame.width * place.scale, pose.frame.height * place.scale});
+    group.origin = {group.frame.x + (pose.origin.x - box.x) * place.scale, group.frame.y + (pose.origin.y - box.y) * place.scale};
+    Rect bounds = group.frame;
+    for (const Item &item : std::span(frame.items).subspan(first)) {
+        if (paints(item)) {
+            bounds = bounds.united(item.rect);
+        }
+    }
+    const Rect room{group.frame.x + group.frame.width / 2 - widestGroup / 2, group.frame.y + group.frame.height / 2 - widestGroup / 2, widestGroup, widestGroup};
+    bounds = bounds.intersected(room);
+    const float left = std::floor(bounds.x) - 1;
+    const float top = std::floor(bounds.y) - 1;
+    group.bounds = {left, top, std::ceil(bounds.right()) + 1 - left, std::ceil(bounds.bottom()) + 1 - top};
+}
+
+void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame)
+{
     const float alpha = place.alpha * layer.value(Property::Alpha, now);
     const float own = layer.value(Property::Scale, now);
     if (alpha <= 0 || own <= 0) {
@@ -462,6 +563,8 @@ void Scene::collect(const Layer &layer, const Place &place, Nanoseconds now, Fra
     inside.x = place.x + place.scale * (box.x + box.width * (1 - own) / 2);
     inside.y = place.y + place.scale * (box.y + box.height * (1 - own) / 2);
     inside.alpha = alpha;
+    inside.light = place.light * (place.group < 0 || !layer.pose ? layer.light : 1);
+    inside.group = place.group;
     inside.clip = place.clip;
     inside.body = place.body;
     inside.still = place.still && own == 1 && !layer.moving(Property::X) && !layer.moving(Property::Y) && !layer.moving(Property::Scale)
@@ -505,7 +608,7 @@ void Scene::collect(const Layer &layer, const Place &place, Nanoseconds now, Fra
             }
         }
         frame.items.push_back({layer.id, rect, corners, layer.color, layer.buffer, alpha, blur, layer.value(Property::Zoom, now), dim, place.clip, layer.part(), place.body,
-                               Paint::Whole, std::move(panes)});
+                               Paint::Whole, std::move(panes), inside.light, inside.group});
     }
     if (layer.clip) {
         frame.clips.push_back({rect, corners, place.clip});
@@ -566,6 +669,7 @@ void Scene::finish(const Layer &layer, const Place &inside, size_t first, Frame 
     corners.clip = inside.clip;
     corners.body = inside.body;
     corners.paint = Paint::Cut;
+    corners.group = inside.group;
     frame.items.insert(frame.items.begin() + static_cast<std::ptrdiff_t>(first), std::move(corners));
 }
 

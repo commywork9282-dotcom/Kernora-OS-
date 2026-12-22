@@ -3,6 +3,7 @@
 #include "dialog.h"
 
 #include "resource.h"
+#include "shell.h"
 
 #include <xdg-dialog-v1-server.h>
 
@@ -14,21 +15,27 @@ class Dialog
 {
 public:
     Dialog(wl_resource *, wl_resource *toplevel)
+        : m_window(ShellSurface::fromToplevel(toplevel)->link())
     {
         m_toplevel.notify = toplevelGone;
         wl_resource_add_destroy_listener(toplevel, &m_toplevel);
     }
     ~Dialog()
     {
+        unsetModal();
         wl_list_remove(&m_toplevel.link);
     }
     void setModal()
     {
-        m_modal = !wl_list_empty(&m_toplevel.link);
+        if (m_window && !wl_list_empty(&m_toplevel.link)) {
+            m_window->setModal(true);
+        }
     }
     void unsetModal()
     {
-        m_modal = false;
+        if (m_window) {
+            m_window->setModal(false);
+        }
     }
     static void toplevelGone(wl_listener *listener, void *)
     {
@@ -40,7 +47,7 @@ public:
 
 private:
     wl_listener m_toplevel{};
-    bool m_modal = false;
+    Link<ShellSurface> m_window;
 };
 
 void getDialog(wl_client *client, wl_resource *manager, uint32_t id, wl_resource *toplevel)

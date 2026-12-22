@@ -7,8 +7,10 @@
 #include "kawase.h"
 
 #include <algorithm>
+#include <bit>
 #include <iostream>
 #include <limits>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -19,6 +21,7 @@ namespace
 constexpr double fullStrengthRadius = 10;
 constexpr float glassGrid = 32;
 constexpr float glassMargin = 64;
+constexpr int stageGrid = 128;
 constexpr size_t mostCanvases = 8;
 constexpr size_t mostFreeTextures = 8;
 constexpr size_t mostFreeBytes = 64 * 1024 * 1024;
@@ -66,6 +69,18 @@ float covered(vec2 p)
     }
     return amount;
 }
+
+const float blackPoint = 0.0024563;
+
+vec4 dimmed(vec4 color, float light)
+{
+    if (light >= 1.0 || color.a <= 0.0) {
+        return color;
+    }
+    float part = pow(light, 2.2);
+    vec3 linear = pow(max(color.rgb / color.a, vec3(0.0)), vec3(2.2)) * part - blackPoint * (1.0 - part);
+    return vec4(pow(max(linear, vec3(0.0)), vec3(1.0 / 2.2)) * color.a, color.a);
+}
 )";
 
 constexpr char fillFragment[] = R"(
@@ -81,8 +96,7 @@ uniform float line;
 uniform vec4 lineColor;
 uniform float reach;
 uniform vec4 shade;
-
-const float blackPoint = 0.0024563;
+uniform float light;
 
 vec4 settled(vec4 color, float whole)
 {
@@ -144,7 +158,69 @@ void main()
         color = picture + tint * (1.0 - picture.a);
     }
     color = paint > 0 ? shaped(color, p) : settled(color, color.a);
-    result = color * opacity * covered(p);
+    result = dimmed(color, light) * opacity * covered(p);
+}
+)";
+
+constexpr char poseFragment[] = R"(
+uniform sampler2D window;
+uniform sampler2D icon;
+uniform vec3 place;
+uniform vec3 inner;
+uniform vec2 pictureSize;
+uniform vec2 frameSize;
+uniform vec4 crop;
+uniform float radius;
+uniform float feather;
+uniform float shadow;
+uniform float windowAlpha;
+uniform float layerAlpha;
+uniform bool layerOver;
+uniform vec4 fill;
+uniform vec4 iconBox;
+uniform float iconAlpha;
+uniform bool hasIcon;
+uniform vec2 revealCenter;
+uniform float revealRadius;
+uniform float revealAlpha;
+uniform float shift;
+uniform float opacity;
+uniform float light;
+
+float rounded(vec2 p)
+{
+    vec2 extent = crop.zw * 0.5;
+    vec2 q = abs(p - crop.xy - extent) - extent + radius;
+    float away = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+    return clamp(1.0 - away / feather, 0.0, 1.0);
+}
+
+void main()
+{
+    vec2 p = (gl_FragCoord.xy - place.xy) * place.z;
+    bool inside = all(greaterThanEqual(p, vec2(0.0))) && all(lessThanEqual(p, frameSize));
+    vec4 picture = texture(window, (inner.xy + (p - vec2(0.0, shift)) * inner.z) / pictureSize);
+    if (inside && p.y < shift) {
+        picture = fill;
+    }
+    picture *= windowAlpha;
+
+    vec4 color = picture;
+    if (inside && layerAlpha > 0.0) {
+        vec4 layer = fill;
+        vec2 at = (p - iconBox.xy) / iconBox.zw;
+        vec4 glyph = texture(icon, clamp(at, 0.0, 1.0)) * iconAlpha;
+        if (hasIcon && all(greaterThanEqual(at, vec2(0.0))) && all(lessThanEqual(at, vec2(1.0)))) {
+            layer = glyph + layer * (1.0 - glyph.a);
+        }
+        if (revealRadius > 0.0) {
+            layer *= 1.0 - revealAlpha * clamp((1.0 - distance(p, revealCenter) / revealRadius) / 0.2, 0.0, 1.0);
+        }
+        layer *= layerAlpha;
+        color = layerOver ? layer + picture * (1.0 - layer.a) : picture + layer * (1.0 - picture.a);
+    }
+    color *= inside ? rounded(p) : shadow;
+    result = dimmed(color, light) * opacity * covered(gl_FragCoord.xy);
 }
 )";
 
@@ -275,6 +351,7 @@ Renderer::Renderer(const Gpu &gpu, Loop *loop)
     const std::string shapes = std::string("#version 300 es\nprecision highp float;\n") + coverage;
     m_fill = build(areaVertex, shapes + fillFragment);
     m_glass = build(areaVertex, shapes + glassFragment);
+    m_pose = build(areaVertex, shapes + poseFragment);
     m_shrink = build(wholeVertex, std::string(shaders::filterHead) + shaders::shrink);
     m_down = build(wholeVertex, std::string(shaders::filterHead) + shaders::down);
     m_up = build(wholeVertex, std::string(shaders::filterHead) + shaders::up);
@@ -284,10 +361,18 @@ Renderer::Renderer(const Gpu &gpu, Loop *loop)
                     m_fill.place("part"),
                     m_fill.place("opacity"), m_fill.place("clipCount"), m_fill.place("clipBox"), m_fill.place("clipCorners"),
                     m_fill.place("paint"),   m_fill.place("body"),      m_fill.place("radius"),  m_fill.place("line"),       m_fill.place("lineColor"),
-                    m_fill.place("reach"),   m_fill.place("shade")};
+                    m_fill.place("reach"),   m_fill.place("shade"),     m_fill.place("light")};
         m_glassAt = {m_glass.place("area"),   m_glass.place("box"),  m_glass.place("corners"),  m_glass.place("sourceSize"), m_glass.place("origin"),
                      m_glass.place("extent"), m_glass.place("zoom"), m_glass.place("strength"), m_glass.place("clipCount"),  m_glass.place("clipBox"),
                      m_glass.place("clipCorners")};
+        const auto at = [this](const char *name) {
+            return m_pose.place(name);
+        };
+        m_poseAt = {at("area"),        at("box"),        at("corners"),      at("clipCount"),    at("clipBox"),     at("clipCorners"), at("window"),
+                    at("icon"),        at("place"),      at("inner"),        at("pictureSize"),  at("frameSize"),   at("crop"),        at("radius"),
+                    at("feather"),     at("shadow"),     at("windowAlpha"),  at("layerAlpha"),   at("layerOver"),   at("fill"),        at("iconBox"),
+                    at("iconAlpha"),   at("hasIcon"),    at("revealCenter"), at("revealRadius"), at("revealAlpha"), at("shift"),       at("opacity"),
+                    at("light")};
     }
 }
 
@@ -302,7 +387,10 @@ Renderer::~Renderer()
     for (const auto &texture : m_free) {
         glDeleteTextures(1, &texture.name);
     }
-    for (const Program &program : {m_fill, m_shrink, m_down, m_up, m_glass}) {
+    for (const auto &[buffer, icon] : m_icons) {
+        glDeleteTextures(1, &icon.name);
+    }
+    for (const Program &program : {m_fill, m_shrink, m_down, m_up, m_glass, m_pose}) {
         glDeleteProgram(program.id);
     }
     glDeleteVertexArrays(1, &m_vertices);
@@ -310,7 +398,7 @@ Renderer::~Renderer()
 
 bool Renderer::valid() const
 {
-    return m_fill.id && m_glass.id && m_shrink.id && m_down.id && m_up.id;
+    return m_fill.id && m_glass.id && m_shrink.id && m_down.id && m_up.id && m_pose.id;
 }
 
 Renderer::ClipList Renderer::clipsFor(const Frame &frame, const Item &item, int width, int height) const
@@ -335,12 +423,17 @@ Renderer::ClipList Renderer::clipsFor(const Frame &frame, const Item &item, int 
 
 Renderer::ClipList Renderer::within(ClipList clips, const Body &body)
 {
-    clips.bounds = clips.bounds.intersected({std::floor(body.rect.x), std::floor(body.rect.y), std::ceil(body.rect.width) + 1, std::ceil(body.rect.height) + 1});
+    return within(std::move(clips), body.rect, body.look.corner);
+}
+
+Renderer::ClipList Renderer::within(ClipList clips, const Rect &rect, float corner)
+{
+    clips.bounds = clips.bounds.intersected({std::floor(rect.x), std::floor(rect.y), std::ceil(rect.width) + 1, std::ceil(rect.height) + 1});
     clips.empty = clips.bounds.empty();
     if (clips.count < maxClips) {
-        const float box[] = {body.rect.x, body.rect.y, body.rect.width, body.rect.height};
+        const float box[] = {rect.x, rect.y, rect.width, rect.height};
         std::ranges::copy(box, clips.boxes + clips.count * 4);
-        std::fill_n(clips.corners + clips.count * 4, 4, body.look.corner);
+        std::fill_n(clips.corners + clips.count * 4, 4, corner);
         ++clips.count;
     }
     return clips;
@@ -365,6 +458,7 @@ void Renderer::fill(const Item &item, const ClipList &clips, const Color &tint, 
     glUniform1i(m_fillAt.hasImage, image != 0);
     glUniform4f(m_fillAt.part, item.part.x, item.part.y, item.part.width, item.part.height);
     glUniform1f(m_fillAt.opacity, item.alpha);
+    glUniform1f(m_fillAt.light, item.light);
     glUniform1i(m_fillAt.clipCount, clips.count);
     glUniform4fv(m_fillAt.clipBox, maxClips, clips.boxes);
     glUniform4fv(m_fillAt.clipCorners, maxClips, clips.corners);
@@ -588,6 +682,16 @@ void Renderer::collect(Nanoseconds now)
     std::erase_if(m_canvases, [now](const Canvas &canvas) {
         return now - canvas.used >= textureLifetime;
     });
+    if (!m_stage.levels.empty() && now - m_stage.used >= textureLifetime) {
+        m_stage.levels.clear();
+    }
+    std::erase_if(m_icons, [](const auto &entry) {
+        if (!entry.second.buffer.expired()) {
+            return false;
+        }
+        glDeleteTextures(1, &entry.second.name);
+        return true;
+    });
     std::erase_if(m_textures, [&](const auto &entry) {
         const auto &kept = entry.second;
         if (!kept.buffer.expired()) {
@@ -604,7 +708,7 @@ void Renderer::collect(Nanoseconds now)
 
 void Renderer::planCollection()
 {
-    if (!m_loop || m_collection || (m_free.empty() && m_canvases.empty())) {
+    if (!m_loop || m_collection || (m_free.empty() && m_canvases.empty() && m_stage.levels.empty())) {
         return;
     }
     Nanoseconds oldest = std::numeric_limits<Nanoseconds>::max();
@@ -613,6 +717,9 @@ void Renderer::planCollection()
     }
     for (const Canvas &canvas : m_canvases) {
         oldest = std::min(oldest, canvas.used);
+    }
+    if (!m_stage.levels.empty()) {
+        oldest = std::min(oldest, m_stage.used);
     }
     m_collection = m_loop->at(oldest + textureLifetime, [this] {
         m_collection = 0;
@@ -623,23 +730,9 @@ void Renderer::planCollection()
     });
 }
 
-std::vector<std::shared_ptr<Buffer>> Renderer::draw(const Frame &frame, GLuint framebuffer, int width, int height, const Color &background)
+void Renderer::paint(const Frame &frame, size_t first, size_t count, GLuint framebuffer, int width, int height, Nanoseconds now, std::vector<std::shared_ptr<Buffer>> &sampled)
 {
-    const Nanoseconds now = monotonicNow();
-    collect(now);
-    std::vector<std::shared_ptr<Buffer>> sampled;
-    glBindVertexArray(m_vertices);
-    glActiveTexture(GL_TEXTURE0);
-    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
-    glViewport(0, 0, width, height);
-    glDisable(GL_SCISSOR_TEST);
-    glDisable(GL_DITHER);
-    glClearColor(background.red * background.alpha, background.green * background.alpha, background.blue * background.alpha, background.alpha);
-    glClear(GL_COLOR_BUFFER_BIT);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-
-    for (const Item &item : frame.items) {
+    for (const Item &item : std::span(frame.items).subspan(first, count)) {
         const ClipList clips = clipsFor(frame, item, width, height);
         if (clips.empty) {
             continue;
@@ -663,6 +756,206 @@ std::vector<std::shared_ptr<Buffer>> Renderer::draw(const Frame &frame, GLuint f
             fill(item, clips, item.color, image, body);
         }
     }
+}
+
+const Texture *Renderer::stage(int width, int height, Nanoseconds now)
+{
+    m_stage.used = now;
+    if (!m_stage.levels.empty()) {
+        const Texture &kept = m_stage.levels.front();
+        if (kept.width() >= width && kept.height() >= height) {
+            return &kept;
+        }
+        width = std::max(width, kept.width());
+        height = std::max(height, kept.height());
+        m_stage.levels.clear();
+    }
+    const auto whole = [](int side) {
+        return (side + stageGrid - 1) / stageGrid * stageGrid;
+    };
+    Texture texture(whole(width), whole(height), GL_RGBA8);
+    if (!texture.valid()) {
+        return nullptr;
+    }
+    m_stage.levels.push_back(std::move(texture));
+    return &m_stage.levels.front();
+}
+
+GLuint Renderer::iconFor(const std::shared_ptr<Buffer> &buffer)
+{
+    if (!buffer || !buffer->pixels() || !buffer->width() || !buffer->height()) {
+        return 0;
+    }
+    Icon &icon = m_icons[buffer.get()];
+    if (icon.name && icon.revision == buffer->revision() && !icon.buffer.expired()) {
+        return icon.name;
+    }
+    if (icon.name) {
+        glDeleteTextures(1, &icon.name);
+    }
+    icon.buffer = buffer;
+    icon.revision = buffer->revision();
+    const Pixels &pixels = *buffer->pixels();
+    const auto width = static_cast<GLsizei>(buffer->width());
+    const auto height = static_cast<GLsizei>(buffer->height());
+    glGenTextures(1, &icon.name);
+    glBindTexture(GL_TEXTURE_2D, icon.name);
+    glTexStorage2D(GL_TEXTURE_2D, static_cast<GLsizei>(std::bit_width(std::max(buffer->width(), buffer->height()))), GL_RGBA8, width, height);
+    setUpSampling(GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_BLUE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, static_cast<GLint>(pixels.stride / 4));
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data.data());
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    return icon.name;
+}
+
+void Renderer::perform(const Frame &frame, const Group &group, GLuint framebuffer, int width, int height, Nanoseconds now, std::vector<std::shared_ptr<Buffer>> &sampled)
+{
+    const Pose &pose = group.pose;
+    const int across = static_cast<int>(group.bounds.width);
+    const int along = static_cast<int>(group.bounds.height);
+    if (across <= 0 || along <= 0 || pose.scale <= 0 || pose.crop.empty() || pose.frame.width <= 0 || pose.frame.height <= 0) {
+        return;
+    }
+    const auto moved = [](Rect rect, Point by) {
+        rect.x += by.x;
+        rect.y += by.y;
+        return rect;
+    };
+    const auto shifted = [&](Point by) {
+        Frame part;
+        part.scale = frame.scale;
+        part.clips = frame.clips;
+        part.bodies = frame.bodies;
+        for (Clip &clip : part.clips) {
+            clip.rect = moved(clip.rect, by);
+        }
+        for (Body &body : part.bodies) {
+            body.rect = moved(body.rect, by);
+        }
+        const auto items = std::span(frame.items).subspan(group.first, group.items);
+        part.items.assign(items.begin(), items.end());
+        for (Item &item : part.items) {
+            item.rect = moved(item.rect, by);
+            for (Rect &pane : item.panes) {
+                pane = moved(pane, by);
+            }
+        }
+        return part;
+    };
+    if (pose.glass && std::ranges::any_of(std::span(frame.items).subspan(group.first, group.items), [](const Item &item) { return item.blur > 0; })) {
+        const Frame part = shifted({group.origin.x - group.frame.x, group.origin.y - group.frame.y});
+        const Rect crop{group.origin.x + pose.crop.x * group.unit, group.origin.y + pose.crop.y * group.unit, pose.crop.width * group.unit, pose.crop.height * group.unit};
+        for (Item item : part.items) {
+            if (item.blur <= 0) {
+                continue;
+            }
+            item.alpha *= pose.opacity * group.alpha;
+            const ClipList clips = within(clipsFor(part, item, width, height), crop, 0);
+            const ClipList shape = item.body < 0 ? clips : within(clips, part.bodies[item.body]);
+            if (!shape.empty) {
+                glass(item, shape, frame.scale, framebuffer, width, height);
+            }
+        }
+    }
+    const Texture *picture = stage(across, along, now);
+    if (!picture) {
+        return;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, picture->framebuffer());
+    glViewport(0, 0, picture->width(), picture->height());
+    glClearColor(0, 0, 0, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
+    if (group.items) {
+        Frame part = shifted({-group.bounds.x, -group.bounds.y});
+        for (Item &item : part.items) {
+            item.blur = 0;
+        }
+        paint(part, 0, part.items.size(), picture->framebuffer(), picture->width(), picture->height(), now, sampled);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glViewport(0, 0, width, height);
+
+    const float unit = group.unit * pose.scale;
+    const Point inner{group.frame.x - group.bounds.x, group.frame.y - group.bounds.y};
+    Item target;
+    target.rect = {group.origin.x - inner.x * pose.scale, group.origin.y - inner.y * pose.scale, group.bounds.width * pose.scale, group.bounds.height * pose.scale};
+    target.rect.height += std::max(0.0f, pose.shift * unit);
+    target.clip = group.clip;
+    const ClipList clips = clipsFor(frame, target, width, height);
+    if (clips.empty) {
+        return;
+    }
+    const PosePlaces &at = m_poseAt;
+    const Color fill = premultiplied(pose.fill);
+    const GLuint icon = iconFor(pose.icon);
+    glUseProgram(m_pose.id);
+    glUniform4f(at.area, clips.bounds.x / width * 2 - 1, clips.bounds.y / height * 2 - 1, clips.bounds.right() / width * 2 - 1, clips.bounds.bottom() / height * 2 - 1);
+    glUniform4f(at.box, clips.bounds.x - 1, clips.bounds.y - 1, clips.bounds.width + 2, clips.bounds.height + 2);
+    glUniform4f(at.corners, 0, 0, 0, 0);
+    glUniform1i(at.clipCount, clips.count);
+    glUniform4fv(at.clipBox, maxClips, clips.boxes);
+    glUniform4fv(at.clipCorners, maxClips, clips.corners);
+    glUniform1i(at.window, 0);
+    glUniform1i(at.icon, 1);
+    glUniform3f(at.place, group.origin.x, group.origin.y, 1 / unit);
+    glUniform3f(at.inner, inner.x, inner.y, group.unit);
+    glUniform2f(at.pictureSize, static_cast<float>(picture->width()), static_cast<float>(picture->height()));
+    glUniform2f(at.frameSize, pose.frame.width, pose.frame.height);
+    glUniform4f(at.crop, pose.crop.x, pose.crop.y, pose.crop.width, pose.crop.height);
+    glUniform1f(at.radius, pose.radius);
+    glUniform1f(at.feather, 1 / std::max(0.01f, unit));
+    glUniform1f(at.shadow, pose.shadow);
+    glUniform1f(at.windowAlpha, pose.windowAlpha);
+    glUniform1f(at.layerAlpha, pose.layerAlpha);
+    glUniform1i(at.layerOver, pose.layerOver);
+    glUniform4f(at.fill, fill.red, fill.green, fill.blue, fill.alpha);
+    glUniform4f(at.iconBox, pose.iconBox.x, pose.iconBox.y, std::max(1.0f, pose.iconBox.width), std::max(1.0f, pose.iconBox.height));
+    glUniform1f(at.iconAlpha, pose.iconAlpha);
+    glUniform1i(at.hasIcon, icon != 0);
+    glUniform2f(at.revealCenter, pose.revealCenter.x, pose.revealCenter.y);
+    glUniform1f(at.revealRadius, pose.revealRadius);
+    glUniform1f(at.revealAlpha, pose.revealAlpha);
+    glUniform1f(at.shift, pose.shift);
+    glUniform1f(at.opacity, (pose.solid ? 1 : pose.opacity) * group.alpha);
+    glUniform1f(at.light, group.light);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, icon);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, picture->texture());
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+}
+
+std::vector<std::shared_ptr<Buffer>> Renderer::draw(const Frame &frame, GLuint framebuffer, int width, int height, const Color &background)
+{
+    const Nanoseconds now = monotonicNow();
+    collect(now);
+    std::vector<std::shared_ptr<Buffer>> sampled;
+    glBindVertexArray(m_vertices);
+    glActiveTexture(GL_TEXTURE0);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glViewport(0, 0, width, height);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_DITHER);
+    glClearColor(background.red * background.alpha, background.green * background.alpha, background.blue * background.alpha, background.alpha);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+
+    size_t next = 0;
+    for (const Group &group : frame.groups) {
+        paint(frame, next, group.first - next, framebuffer, width, height, now, sampled);
+        perform(frame, group, framebuffer, width, height, now, sampled);
+        next = group.first + group.items;
+    }
+    paint(frame, next, frame.items.size() - next, framebuffer, width, height, now, sampled);
     glBindTexture(GL_TEXTURE_2D, 0);
     glUseProgram(0);
     planCollection();

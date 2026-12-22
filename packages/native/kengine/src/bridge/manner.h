@@ -27,6 +27,7 @@ public:
     void refuse();
 
     void tell(uint32_t window) const;
+    uint32_t windowKind() const;
 
 private:
     void changed() const;

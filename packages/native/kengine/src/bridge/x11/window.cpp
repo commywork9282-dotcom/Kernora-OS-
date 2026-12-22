@@ -3,6 +3,7 @@
 #include "window.h"
 
 #include "../icon.h"
+#include "../kind.h"
 #include "../text.h"
 #include "surface.h"
 
@@ -24,6 +25,27 @@ constexpr uint32_t demandsAttention = 8192;
 constexpr uint32_t bareHint = 16;
 constexpr uint32_t menuHint = 32;
 constexpr uint32_t tooltipHint = 64;
+
+struct Type {
+    Atom atom;
+    WindowKind kind;
+};
+constexpr std::array<Type, 14> types = {{
+    {Atom::_NET_WM_WINDOW_TYPE_NORMAL, NormalKind},
+    {Atom::_NET_WM_WINDOW_TYPE_DESKTOP, DesktopKind},
+    {Atom::_NET_WM_WINDOW_TYPE_DOCK, DockKind},
+    {Atom::_NET_WM_WINDOW_TYPE_TOOLBAR, ToolbarKind},
+    {Atom::_NET_WM_WINDOW_TYPE_MENU, MenuKind},
+    {Atom::_NET_WM_WINDOW_TYPE_DIALOG, DialogKind},
+    {Atom::_NET_WM_WINDOW_TYPE_UTILITY, UtilityKind},
+    {Atom::_NET_WM_WINDOW_TYPE_SPLASH, SplashKind},
+    {Atom::_NET_WM_WINDOW_TYPE_DROPDOWN_MENU, DropdownMenuKind},
+    {Atom::_NET_WM_WINDOW_TYPE_POPUP_MENU, PopupMenuKind},
+    {Atom::_NET_WM_WINDOW_TYPE_TOOLTIP, TooltipKind},
+    {Atom::_NET_WM_WINDOW_TYPE_NOTIFICATION, NotificationKind},
+    {Atom::_NET_WM_WINDOW_TYPE_COMBO, ComboBoxKind},
+    {Atom::_NET_WM_WINDOW_TYPE_DND, DragIconKind},
+}};
 
 std::string_view bytes(const xcb_get_property_reply_t &reply)
 {
@@ -230,17 +252,14 @@ void Window::got(xcb_atom_t name, const xcb_get_property_reply_t *data)
         const auto value = words(reply, XCB_ATOM_ATOM);
         m_type = XCB_ATOM_NONE;
         for (auto kind : value) {
-            if (kind == atom(Atom::_NET_WM_WINDOW_TYPE_DESKTOP) || kind == atom(Atom::_NET_WM_WINDOW_TYPE_DOCK)
-                || kind == atom(Atom::_NET_WM_WINDOW_TYPE_DIALOG) || kind == atom(Atom::_NET_WM_WINDOW_TYPE_NORMAL)
-                || kind == atom(Atom::_NET_WM_WINDOW_TYPE_NOTIFICATION) || kind == atom(Atom::_NET_WM_WINDOW_TYPE_MENU)
-                || kind == atom(Atom::_NET_WM_WINDOW_TYPE_DROPDOWN_MENU) || kind == atom(Atom::_NET_WM_WINDOW_TYPE_POPUP_MENU)
-                || kind == atom(Atom::_NET_WM_WINDOW_TYPE_TOOLTIP) || kind == atom(Atom::_NET_WM_WINDOW_TYPE_DND)) {
+            if (std::ranges::any_of(types, [&](const Type &type) { return kind == atom(type.atom); })) {
                 m_type = kind;
                 break;
             }
         }
         setFraming();
         setHints();
+        setManner();
     } else if (name == atom(Atom::_NET_WM_STATE) && !m_loaded) {
         for (auto value : words(reply, XCB_ATOM_ATOM)) {
             state(1, value, XCB_ATOM_NONE);
@@ -289,6 +308,7 @@ void Window::open()
     m_manager.refreshParents();
     setLimits();
     setHints();
+    setManner();
     setFraming();
     sendIcon();
     activateStartup();
@@ -349,6 +369,25 @@ void Window::setParent()
     if (m_window) {
         const auto *above = m_manager.find(parent());
         kdp::window::set_parent(m_manager.client().channel(), m_window, above && !above->unmanaged() ? above->window() : 0);
+        setManner();
+    }
+}
+
+uint32_t Window::windowKind() const
+{
+    const auto known = std::ranges::find_if(types, [&](const Type &type) {
+        return m_type == m_manager.atom(type.atom);
+    });
+    if (m_type && known != types.end()) {
+        return known->kind;
+    }
+    return parent() ? DialogKind : NormalKind;
+}
+
+void Window::setManner()
+{
+    if (m_window) {
+        kdp::window::set_manner(m_manager.client().channel(), m_window, windowKind(), (m_modal ? modalTrait : 0u) | (m_unmanaged ? unmanagedTrait : 0u));
     }
 }
 
@@ -400,9 +439,8 @@ uint32_t Window::popupHint() const
 void Window::setFraming()
 {
     if (m_window) {
-        const bool framed = !m_unmanaged && m_decorate
-            && (!m_type || m_type == m_manager.atom(Atom::_NET_WM_WINDOW_TYPE_NORMAL)
-                || m_type == m_manager.atom(Atom::_NET_WM_WINDOW_TYPE_DIALOG) || m_type == m_manager.atom(Atom::_NET_WM_WINDOW_TYPE_MENU));
+        constexpr std::array<uint32_t, 5> framedKinds{NormalKind, ToolbarKind, MenuKind, DialogKind, UtilityKind};
+        const bool framed = !m_unmanaged && m_decorate && std::ranges::find(framedKinds, windowKind()) != framedKinds.end();
         kdp::window::set_framed(m_manager.client().channel(), m_window, framed);
     }
 }
@@ -486,6 +524,13 @@ void Window::state(uint32_t action, xcb_atom_t first, xcb_atom_t second)
     if (has(Atom::_NET_WM_STATE_HIDDEN)) {
         setState(minimised, value(m_wanted & minimised));
     }
+    if (has(Atom::_NET_WM_STATE_MODAL)) {
+        m_modal = value(m_modal);
+        setManner();
+        if (m_window) {
+            publishState();
+        }
+    }
     if (has(Atom::_NET_WM_STATE_SKIP_TASKBAR)) {
         m_skip = value(m_skip);
         setHints();
@@ -514,6 +559,9 @@ void Window::publishState()
     add(minimised, Atom::_NET_WM_STATE_HIDDEN);
     add(focused, Atom::_NET_WM_STATE_FOCUSED);
     add(demandsAttention, Atom::_NET_WM_STATE_DEMANDS_ATTENTION);
+    if (m_modal) {
+        values.push_back(m_manager.atom(Atom::_NET_WM_STATE_MODAL));
+    }
     if (m_skip) {
         values.push_back(m_manager.atom(Atom::_NET_WM_STATE_SKIP_TASKBAR));
     }
