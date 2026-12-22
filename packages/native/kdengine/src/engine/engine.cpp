@@ -56,6 +56,7 @@ Engine::Engine(Loop &loop, Backend &backend, Options options)
         m_options.clock = monotonicNow;
     }
     m_desktop.setSnapping(m_options.snapping);
+    m_desktop.setOrnament(m_options.ornament);
     m_desktop.setCamera([this](Shot shot) {
         shoot(std::move(shot));
     });

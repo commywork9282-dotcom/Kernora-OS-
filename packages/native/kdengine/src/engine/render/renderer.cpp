@@ -70,6 +70,49 @@ uniform sampler2D image;
 uniform bool hasImage;
 uniform vec4 part;
 uniform float opacity;
+uniform int paint;
+uniform vec4 body;
+uniform float radius;
+uniform float line;
+uniform vec4 lineColor;
+uniform float reach;
+uniform vec4 shade;
+
+vec4 shadeAt(vec2 q)
+{
+    if (reach <= 0.0) {
+        return vec4(0.0);
+    }
+    float shift = sqrt(reach);
+    vec2 low = vec2(radius + shift);
+    vec2 high = max(low, body.zw - vec2(radius + shift, radius));
+    float near = clamp(1.0 - distance(q, clamp(q, low, high)) / reach, 0.0, 1.0);
+    float square = near * near;
+    return shade * (square / (2.0 * (square - near) + 1.0));
+}
+
+vec4 shaped(vec4 color, vec2 p)
+{
+    vec2 q = p - body.xy;
+    if (any(lessThan(q, vec2(0.0))) || any(greaterThan(q, body.zw))) {
+        return color.a * 255.0 < 0.5 ? vec4(0.0) : shadeAt(q);
+    }
+    vec2 middle = body.zw * 0.5;
+    vec2 d = abs(q - middle) - middle + radius;
+    float away = min(max(d.x, d.y), 0.0) + length(max(d, 0.0)) - radius;
+    if (paint == 3) {
+        return away > -0.5 ? shadeAt(q) : vec4(0.0);
+    }
+    if (paint == 4) {
+        return vec4(0.0);
+    }
+    if (line > 0.0 && color.a > 0.0) {
+        float whole = paint == 2 ? 1.0 : color.a;
+        vec4 lined = vec4(mix(color.rgb, lineColor.rgb * whole, lineColor.a), whole);
+        color = mix(color, lined, clamp(away + line + 0.5, 0.0, 1.0));
+    }
+    return color * clamp(0.5 - away, 0.0, 1.0);
+}
 
 void main()
 {
@@ -80,6 +123,9 @@ void main()
         vec2 at = part.xy + (p - box.xy) / box.zw * part.zw;
         vec4 picture = texture(image, clamp(at, part.xy + inset, part.xy + part.zw - inset));
         color = picture + tint * (1.0 - picture.a);
+    }
+    if (paint > 0) {
+        color = shaped(color, p);
     }
     result = color * opacity * covered(p);
 }
@@ -209,7 +255,9 @@ Renderer::Renderer(const Gpu &gpu, Loop *loop)
     if (valid()) {
         m_fillAt = {m_fill.place("area"),    m_fill.place("box"),       m_fill.place("corners"), m_fill.place("tint"),       m_fill.place("hasImage"),
                     m_fill.place("part"),
-                    m_fill.place("opacity"), m_fill.place("clipCount"), m_fill.place("clipBox"), m_fill.place("clipCorners")};
+                    m_fill.place("opacity"), m_fill.place("clipCount"), m_fill.place("clipBox"), m_fill.place("clipCorners"),
+                    m_fill.place("paint"),   m_fill.place("body"),      m_fill.place("radius"),  m_fill.place("line"),       m_fill.place("lineColor"),
+                    m_fill.place("reach"),   m_fill.place("shade")};
         m_glassAt = {m_glass.place("area"),   m_glass.place("box"),  m_glass.place("corners"),  m_glass.place("sourceSize"), m_glass.place("origin"),
                      m_glass.place("extent"), m_glass.place("zoom"), m_glass.place("strength"), m_glass.place("clipCount"),  m_glass.place("clipBox"),
                      m_glass.place("clipCorners")};
@@ -258,7 +306,20 @@ Renderer::ClipList Renderer::clipsFor(const Frame &frame, const Item &item, int 
     return list;
 }
 
-void Renderer::fill(const Item &item, const ClipList &clips, const Color &tint, GLuint image)
+Renderer::ClipList Renderer::within(ClipList clips, const Body &body)
+{
+    clips.bounds = clips.bounds.intersected({std::floor(body.rect.x), std::floor(body.rect.y), std::ceil(body.rect.width) + 1, std::ceil(body.rect.height) + 1});
+    clips.empty = clips.bounds.empty();
+    if (clips.count < maxClips) {
+        const float box[] = {body.rect.x, body.rect.y, body.rect.width, body.rect.height};
+        std::ranges::copy(box, clips.boxes + clips.count * 4);
+        std::fill_n(clips.corners + clips.count * 4, 4, body.look.corner);
+        ++clips.count;
+    }
+    return clips;
+}
+
+void Renderer::fill(const Item &item, const ClipList &clips, const Color &tint, GLuint image, const Body *body)
 {
     GLint view[4];
     glGetIntegerv(GL_VIEWPORT, view);
@@ -280,6 +341,17 @@ void Renderer::fill(const Item &item, const ClipList &clips, const Color &tint, 
     glUniform1i(m_fillAt.clipCount, clips.count);
     glUniform4fv(m_fillAt.clipBox, maxClips, clips.boxes);
     glUniform4fv(m_fillAt.clipCorners, maxClips, clips.corners);
+    glUniform1i(m_fillAt.paint, body ? static_cast<int>(item.paint) + 1 : 0);
+    if (body) {
+        const Look &look = body->look;
+        const Color shade = premultiplied(look.shade);
+        glUniform4f(m_fillAt.body, body->rect.x, body->rect.y, body->rect.width, body->rect.height);
+        glUniform1f(m_fillAt.radius, look.corner);
+        glUniform1f(m_fillAt.line, look.lineColor.alpha > 0 ? look.line : 0);
+        glUniform4f(m_fillAt.lineColor, look.lineColor.red, look.lineColor.green, look.lineColor.blue, look.lineColor.alpha);
+        glUniform1f(m_fillAt.reach, look.reach);
+        glUniform4f(m_fillAt.shade, shade.red, shade.green, shade.blue, shade.alpha);
+    }
     glBindTexture(GL_TEXTURE_2D, image);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
@@ -517,18 +589,23 @@ std::vector<std::shared_ptr<Buffer>> Renderer::draw(const Frame &frame, GLuint f
         if (clips.empty) {
             continue;
         }
+        const Body *body = item.body < 0 ? nullptr : &frame.bodies[item.body];
+        if (body && item.paint == Paint::Cut) {
+            fill(item, clips, {}, 0, body);
+            continue;
+        }
         if (item.blur > 0) {
-            glass(item, clips, framebuffer, width, height);
+            glass(item, body ? within(clips, *body) : clips, framebuffer, width, height);
         }
         if (item.dim > 0) {
-            fill(item, clips, {0, 0, 0, item.dim}, 0);
+            fill(item, clips, {0, 0, 0, item.dim}, 0, body);
         }
         const GLuint image = textureFor(item.buffer, now);
         if (image && item.buffer->dma()) {
             sampled.push_back(item.buffer);
         }
         if (image || item.color.alpha > 0) {
-            fill(item, clips, item.color, image);
+            fill(item, clips, item.color, image, body);
         }
     }
     glBindTexture(GL_TEXTURE_2D, 0);

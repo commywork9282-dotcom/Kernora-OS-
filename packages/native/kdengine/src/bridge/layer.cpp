@@ -218,7 +218,9 @@ void LayerSurface::open()
     kdp::connection::create_window(m_client.channel(), Client::home, m_window, m_surface->node(), dockedWindow);
     m_client.display().listen(m_window, static_cast<kdp::WindowEvents *>(this));
     kdp::window::set_app(m_client.channel(), m_window, m_scope);
-    kdp::window::set_hints(m_client.channel(), m_window, 3);
+    const auto known = std::ranges::find(levelOfScope, std::string_view(m_scope), &std::pair<std::string_view, uint32_t>::first);
+    const bool bare = known != levelOfScope.end() && known->first != "dialog";
+    kdp::window::set_hints(m_client.channel(), m_window, bare ? 19 : 3);
     m_dock.reset();
     tell();
 }

@@ -436,4 +436,165 @@ CASE("the shared texture pool enforces count and byte limits")
     CHECK(large.freeTextureCount() == 4 && large.freeTextureBytes() == 64 * 1024 * 1024);
 }
 
+namespace
+{
+constexpr Rect frameAt{70, 60, 110, 90};
+constexpr float spread = 40;
+
+struct Expected {
+    double radius;
+    double line;
+    double lineAlpha;
+    double reach;
+    double shade;
+
+    double shadeFrom(double x, double y, double centreX, double centreY) const
+    {
+        const double t = std::clamp(1 - std::hypot(x - centreX, y - centreY) / reach, 0.0, 1.0);
+        return shade * t * t / (2 * (t * t - t) + 1);
+    }
+    double shadeAt(double x, double y) const
+    {
+        const double inner = radius + std::sqrt(reach);
+        const double width = frameAt.width;
+        const double height = frameAt.height;
+        const double nearX = x < inner ? inner : x > width - inner ? width - inner : x;
+        if (y < inner) {
+            return shadeFrom(x, y, nearX, inner);
+        }
+        return shadeFrom(x, y, nearX, y > height - radius ? height - radius : y);
+    }
+    double value(double x, double y, double content, double alpha, double background) const
+    {
+        const double width = frameAt.width;
+        const double height = frameAt.height;
+        const double behind = background * (1 - shadeAt(x, y));
+        if (x < 0 || y < 0 || x > width || y > height) {
+            return x < -spread || y < -spread || x > width + spread || y > height + spread ? background : behind;
+        }
+        const double centreX = x < radius ? radius : x > width - radius ? width - radius : x;
+        const double centreY = y < radius ? radius : y > height - radius ? height - radius : y;
+        const bool side = centreX != x || centreY != y;
+        const double distance = side ? std::hypot(x - centreX, y - centreY) : 0;
+        const double lined = std::clamp(distance - radius + line + 0.5, 0.0, 1.0);
+        const double outside = std::clamp(distance - radius + 0.5, 0.0, 1.0);
+        const double plain = content * alpha;
+        const double withLine = plain * (1 - lineAlpha) + lineAlpha;
+        const double colour = plain + (withLine - plain) * lined;
+        const double solid = alpha + (1 - alpha) * lined;
+        return colour * (1 - outside) + behind * outside + background * (1 - outside) * (1 - solid);
+    }
+};
+
+Look look(float corner, float line, float lineAlpha, float reach, float shade)
+{
+    return {corner, line, {1, 1, 1, lineAlpha}, reach, {0, 0, 0, shade}};
+}
+
+void place(Scene &scene, LayerId id, std::optional<LayerId> parent, const Rect &rect, const Color &color)
+{
+    scene.create(id);
+    scene.apply({SetParent{id, parent}, SetProperty{id, Property::X, rect.x}, SetProperty{id, Property::Y, rect.y}, SetProperty{id, Property::Width, rect.width},
+                 SetProperty{id, Property::Height, rect.height}, SetColor{id, color}},
+                0);
+}
+
+void compare(const Shot &shot, const Expected &expected, double content, double alpha, double background)
+{
+    double worst = 0;
+    std::array<int, 2> where{};
+    for (int y = 0; y < shot.height; ++y) {
+        for (int x = 0; x < shot.width; ++x) {
+            const double wanted = expected.value(x + 0.5 - frameAt.x, y + 0.5 - frameAt.y, content, alpha, background) * 255;
+            if (const double away = std::abs(shot.at(x, y)[1] - wanted); away > worst) {
+                worst = away;
+                where = {x, y};
+            }
+        }
+    }
+    if (worst > 1.6) {
+        std::cerr << "the worst pixel is " << where[0] << ' ' << where[1] << '\n';
+    }
+    NEAR(worst, 0, 1.6);
+}
+}
+
+CASE("a window gets the corners, the line and the shadow of the effect")
+{
+    Renderer renderer(gpu());
+    for (const double alpha : {1.0, 0.6}) {
+        for (const float lit : {0.0f, 1.0f, 0.4f}) {
+            Scene scene;
+            place(scene, 1, std::nullopt, frameAt, {});
+            place(scene, 2, 1, {-spread, -spread, frameAt.width + 2 * spread, frameAt.height + 2 * spread}, {0.3f, 0.6f, 0.9f, 0.1f});
+            place(scene, 3, 1, {0, 0, frameAt.width, frameAt.height}, {0.2f, 0.25f, 0.3f, float(alpha)});
+            scene.apply({SetOrder{2, -5}, SetInput{2, Rect{}}, SetLooks{1, Looks{look(9, 1, 0.1f, 30, 0.25f), look(12.6f, 1.05f, 0.16f, 500, 0.5f)}},
+                         SetProperty{1, Property::Lit, lit}},
+                        0);
+            if (alpha < 1) {
+                scene.apply({SetParent{2, std::nullopt}}, 0);
+            }
+            scene.showAtTop(1);
+            const Frame frame = scene.frame({{0, 0, 250, 210}, 1}, 0);
+            const auto mix = [&](double from, double to) {
+                return from + (to - from) * lit;
+            };
+            const bool shadow = alpha == 1;
+            const Expected expected{mix(9, 12.6), mix(1, 1.05), mix(0.1, 0.16), std::min(mix(30, 500), std::hypot(40.0, 40.0)), shadow ? mix(0.25, 0.5) : 0};
+            compare(shoot(renderer, frame, 250, 210, {0.8f, 0.8f, 0.8f, 1}), expected, 0.25, alpha, 0.8);
+        }
+    }
+}
+
+CASE("a window of several layers has one even line")
+{
+    Renderer renderer(gpu());
+    Scene scene;
+    place(scene, 1, std::nullopt, frameAt, {});
+    place(scene, 2, 1, {0, 0, frameAt.width, 30}, {0.25f, 0.25f, 0.25f, 1});
+    place(scene, 3, 1, {0, 30, frameAt.width, frameAt.height - 30}, {0.25f, 0.25f, 0.25f, 1});
+    place(scene, 4, 1, {20, 0, 30, 30}, {0.25f, 0.25f, 0.25f, 0.5f});
+    scene.apply({SetLooks{1, Looks{look(12, 1, 0.16f, 60, 0.5f), {}}}}, 0);
+    scene.showAtTop(1);
+    const Frame frame = scene.frame({{0, 0, 250, 210}, 1}, 0);
+    CHECK(frame.items.size() == 3);
+    compare(shoot(renderer, frame, 250, 210, {0.8f, 0.8f, 0.8f, 1}), {12, 1, 0.16, 1, 0}, 0.25, 1, 0.8);
+}
+
+CASE("where the own shadow of a window is empty nothing is drawn")
+{
+    Renderer renderer(gpu());
+    Scene scene;
+    place(scene, 1, std::nullopt, frameAt, {});
+    place(scene, 2, 1, {-40, -40, 190, 170}, {});
+    const auto shadow = std::make_shared<Picture>(190, 170);
+    for (uint32_t y = 0; y < 170; ++y) {
+        for (uint32_t x = 0; x < 95; ++x) {
+            shadow->set(x, y, 0, 0, 0, 1);
+        }
+    }
+    scene.apply({SetBuffer{2, shadow, 1}, SetLooks{1, Looks{look(12, 1, 0.16f, 60, 0.5f), {}}}}, 0);
+    scene.showAtTop(1);
+    const Shot shot = shoot(renderer, scene.frame({{0, 0, 250, 210}, 1}, 0), 250, 210, {1, 1, 1, 1});
+    CHECK(shot.at(66, 100)[0] < 200);
+    CHECK(shot.at(183, 100)[0] == 255);
+    CHECK(shot.at(29, 100)[0] == 255);
+}
+
+CASE("glass inside a window stays within its corners")
+{
+    Renderer renderer(gpu());
+    Scene scene;
+    place(scene, 1, std::nullopt, frameAt, {});
+    place(scene, 2, 1, {0, 0, frameAt.width, frameAt.height}, {0, 0, 0, 0});
+    place(scene, 3, std::nullopt, {0, 0, 72, 210}, {1, 1, 1, 1});
+    scene.apply({SetOrder{3, -1}, SetProperty{2, Property::Blur, 20}, SetLooks{1, Looks{look(20, 0, 0, 0, 0), {}}}}, 0);
+    scene.showAtTop(3);
+    scene.showAtTop(1);
+    const Shot shot = shoot(renderer, scene.frame({{0, 0, 250, 210}, 1}, 0), 250, 210);
+    CHECK(shot.at(73, 61)[0] == 0);
+    CHECK(shot.at(73, 100)[0] > 60);
+    CHECK(shot.at(70, 60)[0] == 255);
+}
+
 CHECK_MAIN

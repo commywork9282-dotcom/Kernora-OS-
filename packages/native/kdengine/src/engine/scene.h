@@ -26,13 +26,32 @@ enum class Property : uint32_t {
     Height,
     Dim,
     Zoom,
+    Lit,
 };
-inline constexpr size_t propertyCount = 10;
+inline constexpr size_t clientPropertyCount = 10;
+inline constexpr size_t propertyCount = 11;
 
 std::optional<Property> propertyFrom(uint32_t number);
 bool acceptable(Property property, float value);
 
 using LayerId = uint64_t;
+
+struct Look {
+    float corner = 0;
+    float line = 0;
+    Color lineColor{0, 0, 0, 0};
+    float reach = 0;
+    Color shade{0, 0, 0, 0};
+
+    bool operator==(const Look &) const = default;
+};
+
+struct Looks {
+    Look resting;
+    Look lit;
+
+    bool operator==(const Looks &) const = default;
+};
 
 struct SetParent {
     LayerId layer;
@@ -67,6 +86,10 @@ struct SetInput {
     LayerId layer;
     std::optional<Rect> area;
 };
+struct SetLooks {
+    LayerId layer;
+    std::optional<Looks> looks;
+};
 struct SetHold {
     LayerId layer;
     uint32_t edges;
@@ -91,12 +114,24 @@ struct AnimateCurve {
     Curve curve;
     Nanoseconds delay;
 };
-using Change = std::variant<SetParent, SetOrder, SetBuffer, SetCrop, SetColor, SetCorners, SetClip, SetInput, SetHold, SetProperty, AnimateSpring, AnimateCurve>;
+using Change = std::variant<SetParent, SetOrder, SetBuffer, SetCrop, SetColor, SetCorners, SetClip, SetInput, SetLooks, SetHold, SetProperty, AnimateSpring, AnimateCurve>;
 
 struct Clip {
     Rect rect;
     Corners corners;
     int outer = -1;
+};
+
+struct Body {
+    Rect rect;
+    Look look;
+};
+
+enum class Paint {
+    Whole,
+    Lowest,
+    Cut,
+    Around,
 };
 
 struct Item {
@@ -111,6 +146,8 @@ struct Item {
     float dim = 0;
     int clip = -1;
     Rect part{0, 0, 1, 1};
+    int body = -1;
+    Paint paint = Paint::Whole;
 };
 
 struct Finished {
@@ -122,6 +159,7 @@ struct Finished {
 struct Frame {
     std::vector<Item> items;
     std::vector<Clip> clips;
+    std::vector<Body> bodies;
     std::vector<Finished> finished;
     bool moving = false;
 };
@@ -159,6 +197,7 @@ private:
     void detach(Layer &layer);
     static void sort(Layer &parent);
     static void collect(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
+    static void finish(const Layer &layer, const Place &inside, size_t first, Frame &frame);
     static Place placeOf(const View &view);
     std::optional<Point> inside(LayerId id, Point point, Size &around, Nanoseconds now) const;
     static LayerId hit(const Layer &layer, Point point, Size around, Nanoseconds now);

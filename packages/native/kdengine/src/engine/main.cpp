@@ -196,7 +196,9 @@ int main(int count, char **words)
     }
     options.layout = {from("XKB_DEFAULT_RULES"), from("XKB_DEFAULT_MODEL"), from("XKB_DEFAULT_LAYOUT"), from("XKB_DEFAULT_VARIANT"), from("XKB_DEFAULT_OPTIONS")};
     options.displays = readDisplays();
-    options.snapping = readSnapping(kdengine::Settings::read(kdengine::Settings::places("kwinrc")));
+    const auto windows = kdengine::Settings::read(kdengine::Settings::places("kwinrc"));
+    options.snapping = readSnapping(windows);
+    options.ornament = kdengine::Ornament::read(windows);
     int code = 0;
     {
         kdengine::Engine engine(loop, *backend, options);

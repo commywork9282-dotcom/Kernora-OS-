@@ -4,14 +4,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <span>
 
 namespace kdengine
 {
 namespace
 {
-constexpr std::array<double, propertyCount> restingValues = {0, 0, 1, 1, 0, 0, 0, 0, 0, 1};
-constexpr std::array<double, propertyCount> thresholds = {0.1, 0.1, 0.0005, 0.002, 0.1, 0.1, 0.1, 0.1, 0.002, 0.0005};
+constexpr std::array<double, propertyCount> restingValues = {0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0};
+constexpr std::array<double, propertyCount> thresholds = {0.1, 0.1, 0.0005, 0.002, 0.1, 0.1, 0.1, 0.1, 0.002, 0.0005, 0.002};
 constexpr float largest = 1 << 20;
+constexpr size_t mostCompared = 32;
 
 size_t slot(Property property)
 {
@@ -29,11 +31,30 @@ Rect snapped(const Rect &rect)
     const float top = std::round(rect.y);
     return {left, top, std::round(rect.right()) - left, std::round(rect.bottom()) - top};
 }
+
+Look blended(const Looks &looks, float lit, float scale)
+{
+    const auto mix = [lit](float from, float to) {
+        return from + (to - from) * lit;
+    };
+    const auto tint = [&](const Color &from, const Color &to) {
+        return Color{mix(from.red, to.red), mix(from.green, to.green), mix(from.blue, to.blue), mix(from.alpha, to.alpha)};
+    };
+    const Look &from = looks.resting;
+    const Look &to = looks.lit;
+    return {mix(from.corner, to.corner) * scale, mix(from.line, to.line) * scale, tint(from.lineColor, to.lineColor), mix(from.reach, to.reach) * scale,
+            tint(from.shade, to.shade)};
+}
+
+bool overlaps(const Rect &a, const Rect &b)
+{
+    return !a.intersected(b).empty();
+}
 }
 
 std::optional<Property> propertyFrom(uint32_t number)
 {
-    if (number < 1 || number > propertyCount) {
+    if (number < 1 || number > clientPropertyCount) {
         return std::nullopt;
     }
     return static_cast<Property>(number);
@@ -50,6 +71,7 @@ bool acceptable(Property property, float value)
         return true;
     case Property::Alpha:
     case Property::Dim:
+    case Property::Lit:
         return value >= 0 && value <= 1;
     case Property::Scale:
         return value >= 0 && value <= 64;
@@ -85,6 +107,7 @@ struct Scene::Layer {
         switch (property) {
         case Property::Alpha:
         case Property::Dim:
+        case Property::Lit:
             return static_cast<float>(std::clamp(at, 0.0, 1.0));
         case Property::Zoom:
             return static_cast<float>(std::clamp(at, 0.5, 1.0));
@@ -183,6 +206,7 @@ struct Scene::Layer {
     float bufferScale = 1;
     std::optional<Rect> input;
     std::optional<Rect> crop;
+    std::optional<Looks> looks;
     std::array<Motion, propertyCount> properties;
 };
 
@@ -195,6 +219,7 @@ struct Scene::Place {
     float scale = 1;
     float alpha = 1;
     int clip = -1;
+    int body = -1;
     bool still = true;
 };
 
@@ -326,6 +351,11 @@ void Scene::apply(const std::vector<Change> &changes, Nanoseconds now)
                                layer->input = set.area;
                            }
                        },
+                       [&](const SetLooks &set) {
+                           if (Layer *layer = find(set.layer)) {
+                               layer->looks = set.looks;
+                           }
+                       },
                        [&](const SetHold &set) {
                            if (Layer *layer = find(set.layer)) {
                                layer->hold = set.edges;
@@ -414,6 +444,7 @@ void Scene::collect(const Layer &layer, const Place &place, Nanoseconds now, Fra
     inside.y = place.y + place.scale * (box.y + box.height * (1 - own) / 2);
     inside.alpha = alpha;
     inside.clip = place.clip;
+    inside.body = place.body;
     inside.still = place.still && own == 1 && !layer.moving(Property::X) && !layer.moving(Property::Y) && !layer.moving(Property::Scale)
         && !layer.moving(Property::Width) && !layer.moving(Property::Height);
 
@@ -447,15 +478,65 @@ void Scene::collect(const Layer &layer, const Place &place, Nanoseconds now, Fra
     const float blur = layer.value(Property::Blur, now) * inside.scale;
     const float dim = layer.value(Property::Dim, now);
     if (!rect.empty() && (layer.buffer || layer.color.alpha > 0 || blur > 0 || dim > 0)) {
-        frame.items.push_back({layer.id, rect, corners, layer.color, layer.buffer, alpha, blur, layer.value(Property::Zoom, now), dim, place.clip, layer.part()});
+        frame.items.push_back({layer.id, rect, corners, layer.color, layer.buffer, alpha, blur, layer.value(Property::Zoom, now), dim, place.clip, layer.part(), place.body});
     }
     if (layer.clip) {
         frame.clips.push_back({rect, corners, place.clip});
         inside.clip = static_cast<int>(frame.clips.size()) - 1;
     }
+    const bool shaped = layer.looks && inside.body < 0 && !rect.empty();
+    const size_t first = frame.items.size();
+    if (shaped) {
+        inside.body = static_cast<int>(frame.bodies.size());
+        frame.bodies.push_back({rect, blended(*layer.looks, layer.value(Property::Lit, now), inside.scale)});
+    }
     for (const Layer *child : layer.children) {
         collect(*child, inside, now, frame);
     }
+    if (shaped) {
+        finish(layer, inside, first, frame);
+    }
+}
+
+void Scene::finish(const Layer &layer, const Place &inside, size_t first, Frame &frame)
+{
+    const auto items = std::span(frame.items).subspan(first);
+    if (items.empty()) {
+        return;
+    }
+    Body &body = frame.bodies[inside.body];
+    Look &look = body.look;
+    float across = 0;
+    float along = 0;
+    for (size_t i = 0; i < items.size(); ++i) {
+        Item &item = items[i];
+        across = std::max(across, body.rect.x - item.rect.x);
+        along = std::max(along, body.rect.y - item.rect.y);
+        const Rect within = item.rect.intersected(body.rect);
+        const auto next = items.subspan(i + 1, std::min(items.size() - i - 1, mostCompared));
+        if (within != item.rect && !within.empty() && std::ranges::any_of(next, [&](const Item &above) {
+                return above.rect.intersected(body.rect) == body.rect;
+            })) {
+            item.paint = Paint::Around;
+        } else if (i <= mostCompared && std::ranges::none_of(items.first(i), [&](const Item &below) {
+                       return below.paint != Paint::Around && overlaps(below.rect, within);
+                   })) {
+            item.paint = Paint::Lowest;
+        }
+    }
+    look.reach = across >= 1 && along >= 1 ? std::min(look.reach, std::hypot(across, along)) : 0;
+    if (look.reach <= 0 || look.shade.alpha <= 0) {
+        look.reach = 0;
+        return;
+    }
+    Item corners;
+    corners.layer = layer.id;
+    corners.rect = body.rect;
+    corners.alpha = inside.alpha;
+    corners.clip = inside.clip;
+    corners.body = inside.body;
+    corners.paint = Paint::Cut;
+    frame.items.insert(frame.items.begin() + static_cast<std::ptrdiff_t>(first), std::move(corners));
 }
 
 std::optional<Rect> Scene::bounds(LayerId id, Nanoseconds now) const

@@ -3,6 +3,7 @@
 #include "check.h"
 #include "scene.h"
 
+#include <algorithm>
 #include <limits>
 
 using namespace kdengine;
@@ -265,6 +266,54 @@ CASE("four thousand nested layers are fine")
     }
     scene.showAtTop(1);
     CHECK(scene.frame(screen, 0).items.size() == 4096);
+}
+
+CASE("a look shapes everything below its layer and reaches as far as the shadow of the window")
+{
+    Scene scene;
+    box(scene, 1, 100, 100, 200, 100);
+    scene.apply({SetColor{1, {}}}, 0);
+    box(scene, 2, -30, -40, 260, 180);
+    box(scene, 3, 0, 0, 200, 100);
+    box(scene, 4, 10, 10, 20, 20);
+    const Look resting{10, 1, {1, 1, 1, 0.1f}, 20, {0, 0, 0, 0.2f}};
+    const Look lit{12, 1, {1, 1, 1, 0.3f}, 60, {0, 0, 0, 0.4f}};
+    scene.apply({SetParent{2, 1}, SetParent{3, 1}, SetParent{4, 3}, SetLooks{1, Looks{resting, lit}}}, 0);
+    scene.showAtTop(1);
+    Frame frame = scene.frame(screen, 0);
+    CHECK(frame.bodies.size() == 1);
+    CHECK((frame.bodies[0].rect == Rect{200, 200, 400, 200}));
+    NEAR(frame.bodies[0].look.corner, 20, 1e-4);
+    NEAR(frame.bodies[0].look.reach, 40, 1e-4);
+    CHECK(frame.items.size() == 4);
+    CHECK(frame.items[0].paint == Paint::Cut && frame.items[0].rect == frame.bodies[0].rect);
+    CHECK(frame.items[1].paint == Paint::Around && frame.items[2].paint == Paint::Lowest && frame.items[3].paint == Paint::Whole);
+    CHECK(std::ranges::all_of(frame.items, [](const Item &item) { return item.body == 0; }));
+
+    scene.apply({AnimateCurve{1, Property::Lit, 1, Curve{100 * ms}, 0}}, 0);
+    frame = scene.frame(screen, 50 * ms);
+    CHECK(frame.moving);
+    NEAR(frame.bodies[0].look.corner, 22, 1e-3);
+    NEAR(frame.bodies[0].look.lineColor.alpha, 0.2, 1e-4);
+    NEAR(frame.bodies[0].look.reach, 80, 1e-3);
+    frame = scene.frame(screen, 100 * ms);
+    CHECK(!frame.moving);
+    NEAR(frame.bodies[0].look.reach, 100, 1e-3);
+
+    scene.apply({SetParent{2, std::nullopt}}, 0);
+    frame = scene.frame(screen, 200 * ms);
+    CHECK(frame.items.size() == 2 && frame.items[0].paint == Paint::Lowest);
+    NEAR(frame.bodies[0].look.reach, 0, 0);
+
+    scene.apply({SetLooks{1, std::nullopt}}, 0);
+    frame = scene.frame(screen, 200 * ms);
+    CHECK(frame.bodies.empty() && frame.items.size() == 2 && frame.items[0].body == -1);
+}
+
+CASE("programs cannot touch the light of a window")
+{
+    CHECK(propertyFrom(clientPropertyCount) == Property::Zoom);
+    CHECK(!propertyFrom(clientPropertyCount + 1));
 }
 
 CHECK_MAIN

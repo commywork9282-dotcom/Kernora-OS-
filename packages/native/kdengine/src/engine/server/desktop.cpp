@@ -149,6 +149,10 @@ struct Desktop::Window {
     std::optional<Anchor> anchor;
     std::string title;
     std::string app;
+    std::optional<bool> suits;
+    std::optional<bool> lit;
+    std::optional<Looks> looks;
+    Size covers;
 
     bool popup() const
     {
@@ -1368,6 +1372,81 @@ void Desktop::unwatchContent(ContentWatcher &watcher)
     std::erase(m_contentWatchers, &watcher);
 }
 
+void Desktop::setOrnament(Ornament ornament)
+{
+    m_ornament = std::move(ornament);
+    changed();
+}
+
+void Desktop::dress()
+{
+    if (!m_ornament.on) {
+        return;
+    }
+    struct Candidate {
+        Window *window;
+        Rect place;
+    };
+    std::vector<Candidate> candidates;
+    std::vector<Rect> loose;
+    std::vector<size_t> looseAt;
+    for (const auto &[id, window] : m_windows) {
+        if (window->popup() || !(window->shown || window->states & Minimised)) {
+            continue;
+        }
+        if (!window->suits) {
+            window->suits = m_ornament.suits(window->owner ? programOf(window->owner->process()) : std::string(), window->app, window->title);
+        }
+        const Size size = sizeOf(*window);
+        candidates.push_back({window.get(), {window->at.x, window->at.y, size.width, size.height}});
+    }
+    std::vector<bool> plain(candidates.size());
+    for (size_t i = 0; i < candidates.size(); ++i) {
+        const auto &[window, place] = candidates[i];
+        const Screen *screen = screenOf(*window);
+        plain[i] = !*window->suits || window->hints & Bare || window->states & FullScreen || (screen && fills(place, room(screen->name)));
+        if (!plain[i]) {
+            loose.push_back(place);
+            looseAt.push_back(i);
+        }
+    }
+    for (const auto &[name, space] : m_rooms) {
+        const std::vector<bool> found = inRows(loose, space);
+        for (size_t i = 0; i < found.size(); ++i) {
+            if (found[i]) {
+                plain[looseAt[i]] = true;
+            }
+        }
+    }
+    const WindowId active = baseOf(m_focused);
+    std::vector<Change> changes;
+    for (size_t i = 0; i < candidates.size(); ++i) {
+        const auto &[window, place] = candidates[i];
+        const std::optional<Looks> looks = plain[i] ? std::nullopt : std::optional(m_ornament.looks);
+        if (window->looks != looks) {
+            window->looks = looks;
+            changes.emplace_back(SetLooks{window->frame, looks});
+        }
+        if (looks && (window->covers.width != place.width || window->covers.height != place.height)) {
+            window->covers = {place.width, place.height};
+            changes.emplace_back(SetProperty{window->frame, Property::Width, place.width});
+            changes.emplace_back(SetProperty{window->frame, Property::Height, place.height});
+        }
+        const bool lit = window->id == active;
+        if (window->lit != lit) {
+            if (window->lit && m_ornament.blend > 0) {
+                changes.emplace_back(AnimateCurve{window->frame, Property::Lit, lit ? 1.0f : 0.0f, Curve{m_ornament.blend}, 0});
+            } else {
+                changes.emplace_back(SetProperty{window->frame, Property::Lit, lit ? 1.0f : 0.0f});
+            }
+            window->lit = lit;
+        }
+    }
+    if (!changes.empty()) {
+        m_scene.apply(changes, frameTime());
+    }
+}
+
 void Desktop::setSnapping(const Snapping &snapping)
 {
     m_snapping = snapping;
@@ -1678,6 +1757,7 @@ void Desktop::publish()
 {
     showOverdue();
     snapOverdue();
+    dress();
     if (m_watchers.empty()) {
         return;
     }

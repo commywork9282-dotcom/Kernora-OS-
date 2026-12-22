@@ -14,7 +14,7 @@ target_link_libraries(test-window PRIVATE Qt6::Core Qt6::Gui)
 add_executable(test-shooter shooter.cpp)
 target_link_libraries(test-shooter PRIVATE Qt6::Core Qt6::DBus)
 
-foreach(case bar crash order picture stranger)
+foreach(case bar crash corners order picture stranger)
   add_test(NAME desk-${case}
     COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/desk_test.py" ${case}
             $<TARGET_FILE:kdengine> $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> $<TARGET_FILE:test-window> $<TARGET_FILE:test-shooter> ${CMAKE_CURRENT_BINARY_DIR}/plugins)

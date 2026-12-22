@@ -31,6 +31,7 @@ public:
         std::string cursorTheme = "default";
         uint32_t cursorSize = 24;
         Snapping snapping{};
+        Ornament ornament{};
         Displays displays{};
     };
 

@@ -78,7 +78,7 @@ private:
         }
     };
     struct FillPlaces {
-        int area, box, corners, tint, hasImage, part, opacity, clipCount, clipBox, clipCorners;
+        int area, box, corners, tint, hasImage, part, opacity, clipCount, clipBox, clipCorners, paint, body, radius, line, lineColor, reach, shade;
     };
     struct GlassPlaces {
         int area, box, corners, sourceSize, origin, extent, zoom, strength, clipCount, clipBox, clipCorners;
@@ -106,7 +106,8 @@ private:
 
     static Program build(const std::string &vertex, const std::string &fragment);
     ClipList clipsFor(const Frame &frame, const Item &item, int width, int height) const;
-    void fill(const Item &item, const ClipList &clips, const Color &tint, GLuint image);
+    static ClipList within(ClipList clips, const Body &body);
+    void fill(const Item &item, const ClipList &clips, const Color &tint, GLuint image, const Body *body);
     void glass(const Item &item, const ClipList &clips, GLuint framebuffer, int width, int height);
     bool prepare(int width, int height, int levels);
     void pass(const Program &program, const Texture &from, const Texture &to, float step, float alpha);

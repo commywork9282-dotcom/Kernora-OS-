@@ -5,6 +5,7 @@
 #include "../scene.h"
 #include "../shot.h"
 #include "dock.h"
+#include "ornament.h"
 #include "popup.h"
 #include "xcursor.h"
 
@@ -67,8 +68,9 @@ enum WindowHint : uint32_t {
     NotInSwitcher = 2,
     UnderPointer = 4,
     IsDocked = 8,
+    Bare = 16,
 };
-inline constexpr uint32_t allHints = 7;
+inline constexpr uint32_t allHints = NotInTaskBar | NotInSwitcher | UnderPointer | Bare;
 
 struct Borders {
     float left = 0;
@@ -213,6 +215,7 @@ public:
     void setState(WindowId window, uint32_t state, bool on);
     void setTile(WindowId window, uint32_t edges);
     void setSnapping(const Snapping &snapping);
+    void setOrnament(Ornament ornament);
     void setCamera(std::function<void(Shot)> camera);
     bool takeArea(std::shared_ptr<SharedCanvas> canvas, const View &view, bool cursor, std::function<void(bool, Nanoseconds)> done);
     bool takeWindow(std::shared_ptr<SharedCanvas> canvas, WindowId window, float scale, std::function<void(bool, Nanoseconds)> done);
@@ -311,6 +314,7 @@ private:
     std::optional<Rect> largePlace(const Window &window, const Screen *screen = nullptr) const;
     Rect tilePlace(const Screen &screen, uint32_t edges) const;
     void arrangeTiles(uint32_t screen);
+    void dress();
     void moveSplit(const Window &window, Point to);
     Point snapped(const Window &window, Point corner) const;
     Size snapped(const Window &window, const Rect &start, uint32_t edges, Size size) const;
@@ -347,6 +351,7 @@ private:
     std::map<uint32_t, Rect> m_publishedRooms;
     std::map<uint32_t, Point> m_splits;
     Snapping m_snapping;
+    Ornament m_ornament;
     std::function<void(Shot)> m_camera;
     std::vector<ContentWatcher *> m_contentWatchers;
     bool m_desktopShown = false;

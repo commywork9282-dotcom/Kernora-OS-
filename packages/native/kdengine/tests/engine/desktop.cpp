@@ -1212,3 +1212,104 @@ CASE("moving windows stick to the screen and to each other, and stay within reac
     CHECK(room.at(room.window, 799, 434, 400, 300));
     room.release();
 }
+
+namespace
+{
+Ornament ornament()
+{
+    Ornament result;
+    result.on = true;
+    result.looks = {{12, 1, {1, 1, 1, 0.1f}, 40, {0, 0, 0, 0.25f}}, {12, 1, {1, 1, 1, 0.2f}, 60, {0, 0, 0, 0.5f}}};
+    result.blend = 250000000;
+    result.excluded = {"special"};
+    return result;
+}
+
+struct Dressed : Room {
+    Dressed()
+    {
+        desktop.setOrnament(ornament());
+    }
+    std::optional<Body> body(LayerId root)
+    {
+        desktop.publish();
+        const Frame frame = desktop.scene().frame({{0, 0, 1000, 800}, 1}, now);
+        for (const Item &item : frame.items) {
+            if (item.layer == root) {
+                return item.body < 0 ? std::nullopt : std::optional(frame.bodies[item.body]);
+            }
+        }
+        check::fail(__FILE__, __LINE__, "the window is not drawn");
+        return std::nullopt;
+    }
+    float light(LayerId root)
+    {
+        const std::optional<Body> found = body(root);
+        return found ? found->look.lineColor.alpha : -1;
+    }
+};
+}
+
+CASE("the light of a window follows the focus in a quarter of a second")
+{
+    Dressed room;
+    Owner owner;
+    const LayerId first = room.layer(0, 0, 300, 200);
+    const WindowId one = room.window(owner, first, 1);
+    NEAR(room.light(first), 0.2, 1e-5);
+    const LayerId second = room.layer(0, 0, 310, 210);
+    room.window(owner, second, 2);
+    NEAR(room.light(second), 0.2, 1e-5);
+    NEAR(room.light(first), 0.2, 1e-5);
+    room.now += 125000000;
+    NEAR(room.light(first), 0.15, 1e-4);
+    room.now += 125000000;
+    NEAR(room.light(first), 0.1, 1e-4);
+    const std::optional<Body> body = room.body(first);
+    const std::optional<Rect> place = room.desktop.place(one);
+    CHECK(body && place && body->rect == *place);
+    room.desktop.activate(one);
+    CHECK(room.light(first) < 0.11f);
+    room.now += 250000000;
+    NEAR(room.light(first), 0.2, 1e-4);
+    NEAR(room.light(second), 0.1, 1e-4);
+}
+
+CASE("a window without frame around it has no look when it is large, in a row or special")
+{
+    Dressed room;
+    Owner owner;
+    const LayerId first = room.layer(0, 0, 300, 200);
+    const WindowId one = room.window(owner, first, 1);
+    CHECK(room.body(first));
+    for (const uint32_t state : {uint32_t{Maximised}, uint32_t{FullScreen}}) {
+        room.desktop.setState(one, state, true);
+        room.size(first, 1000, 800);
+        room.obey(owner, one);
+        CHECK(!room.body(first));
+        room.desktop.setState(one, state, false);
+        room.size(first, 300, 200);
+        room.obey(owner, one);
+        CHECK(room.body(first));
+    }
+
+    const LayerId second = room.layer(0, 0, 500, 800);
+    const WindowId two = room.window(owner, second, 2);
+    room.desktop.setPlace(two, {500, 0});
+    CHECK(room.body(second));
+    room.desktop.setPlace(one, {0, 0});
+    room.size(first, 500, 800);
+    CHECK(!room.body(first) && !room.body(second));
+    room.desktop.setPlace(one, {0, 20});
+    room.size(first, 480, 700);
+    CHECK(room.body(first) && room.body(second));
+
+    room.desktop.setHints(one, Bare);
+    CHECK(!room.body(first) && room.body(second));
+
+    const LayerId third = room.layer(0, 0, 200, 200);
+    const WindowId three = room.desktop.open(owner, 3, third, WindowKind::Normal);
+    room.desktop.setApp(three, "org.Special.app");
+    room.obey(owner, three);
+    CHECK(!room.body(third));
+}

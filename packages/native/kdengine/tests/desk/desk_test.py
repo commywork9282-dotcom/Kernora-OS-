@@ -98,6 +98,27 @@ def picture(folder, engine, bridge, desk, window, shooter, _):
     assert pixel(2, 20) == RED and pixel(200, 39) == ORANGE and pixel(398, 2) == BLUE and pixel(0, 40) == GREEN and pixel(399, 239) == GREEN
 
 
+def corners(folder, engine, bridge, desk, window, shooter, _):
+    front = os.path.join(folder, "front")
+    run("dbus-run-session", "--", engine, "--headless", f"{WIDTH}x{HEIGHT}", "--", "sh", "-c",
+        f'KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 "$0" --desk "$1" -- "$2" 20000 & sleep 2; "$3" CaptureActiveWindow "{front}"',
+        bridge, desk, window, shooter, whole=True)
+    width, height, pixel = raw(front)
+    assert (width, height) == (400, 240), (width, height)
+
+    def lined(colour):
+        return tuple(round(part + (255 - part) * 40 / 255) for part in colour)
+
+    def near(got, wanted):
+        return all(abs(a - b) <= 1 for a, b in zip(got, wanted))
+    for x, y in ((0, 0), (399, 0), (0, 239), (399, 239), (3, 1), (396, 238)):
+        assert pixel(x, y) == (0, 0, 0), (x, y, pixel(x, y))
+    for x, y, colour in ((0, 20, RED), (200, 0, ORANGE), (399, 20, BLUE), (0, 100, GREEN), (399, 200, GREEN), (200, 239, GREEN)):
+        assert near(pixel(x, y), lined(colour)), (x, y, pixel(x, y), lined(colour))
+    for x, y, colour in ((2, 20, RED), (200, 2, ORANGE), (397, 20, BLUE), (2, 100, GREEN), (200, 237, GREEN), (5, 5, RED)):
+        assert pixel(x, y) == colour, (x, y, pixel(x, y))
+
+
 def stranger(folder, engine, bridge, desk, window, shooter, _):
     told = run("dbus-run-session", "--", engine, "--headless", f"{WIDTH}x{HEIGHT}", "--", "sh", "-c",
                '"$0" --desk "$1" -- "$2" 20000 & sleep 2; ! "$3" CaptureWorkspace "$4"',
@@ -139,5 +160,7 @@ with tempfile.TemporaryDirectory(prefix="kdp-desk-") as directory:
     os.mkdir(config)
     with open(os.path.join(config, "kwinrc"), "w") as stream:
         stream.write("[org.kde.kdecoration2]\nlibrary=test-bar\n")
+        if case != "corners":
+            stream.write("[Plugins]\nkwin4_effect_shapecornersEnabled=false\n")
     os.environ.update(XDG_RUNTIME_DIR=directory, XDG_CONFIG_HOME=config, HOME=directory, QT_PLUGIN_PATH=programs[-1], QT_QPA_PLATFORM="wayland")
-    {"bar": bar, "crash": crash, "order": order, "picture": picture, "stranger": stranger}[case](directory, *programs)
+    {"bar": bar, "crash": crash, "order": order, "picture": picture, "corners": corners, "stranger": stranger}[case](directory, *programs)

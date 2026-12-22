@@ -500,10 +500,12 @@ void executable(const char *self, const char *engine, const char *bridge)
     Directory directory;
     const std::string picture = directory.path + "/picture.pam";
     const std::string ready = directory.path + "/presented";
+    CHECK(bool(std::ofstream(directory.path + "/kwinrc") << "[Plugins]\nkwin4_effect_shapecornersEnabled=false\n"));
     const pid_t pid = fork();
     CHECK(pid >= 0);
     if (!pid) {
         CHECK(setenv("XDG_RUNTIME_DIR", directory.path.c_str(), 1) == 0);
+        CHECK(setenv("XDG_CONFIG_HOME", directory.path.c_str(), 1) == 0);
         execl(engine, engine, "--headless", "144x120", "--scale", "1.5", "--picture", picture.c_str(), "--",
               bridge, "--", self, "picture-client", ready.c_str(), static_cast<const char *>(nullptr));
         _exit(127);

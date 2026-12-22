@@ -129,7 +129,7 @@ uint32_t Manner::keys() const
 
 uint32_t Manner::hints() const
 {
-    return (m_noTask ? 1u : 0u) | (m_noSwitch ? 2u : 0u) | (m_underPointer ? 4u : 0u);
+    return (m_noTask ? 1u : 0u) | (m_noSwitch ? 2u : 0u) | (m_underPointer ? 4u : 0u) | (m_role ? 16u : 0u);
 }
 
 void Manner::tell(uint32_t window) const
