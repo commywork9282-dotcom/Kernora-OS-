@@ -80,6 +80,7 @@ Display::EventListener empty_listener(ObjectType type)
     case ObjectType::window: return static_cast<WindowEvents *>(nullptr);
     case ObjectType::seat: return static_cast<SeatEvents *>(nullptr);
     case ObjectType::source: return static_cast<SourceEvents *>(nullptr);
+    case ObjectType::desk: return static_cast<DeskEvents *>(nullptr);
     }
     return static_cast<ConnectionEvents *>(nullptr);
 }
@@ -241,6 +242,7 @@ bool Display::destroy(uint32_t id)
     case ObjectType::window: window::destroy(channel_, id); break;
     case ObjectType::seat: seat::destroy(channel_, id); break;
     case ObjectType::source: source::destroy(channel_, id); break;
+    case ObjectType::desk: desk::destroy(channel_, id); break;
     }
     object->second.retired = true;
     object->second.listener = empty_listener(object->second.type);

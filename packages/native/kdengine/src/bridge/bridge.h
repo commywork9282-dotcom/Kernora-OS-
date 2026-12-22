@@ -4,7 +4,10 @@
 
 #include "connection.h"
 #include "dmabuf.h"
+#include "programs.h"
 #include "screens.h"
+#include "spaces.h"
+#include "windows.h"
 
 #include <memory>
 #include <optional>
@@ -39,6 +42,7 @@ private:
     };
     static void clientCreated(wl_listener *listener, void *data);
     static int ready(int fd, uint32_t mask, void *data);
+    static bool visible(const wl_client *client, const wl_global *global, void *data);
 
     void welcome(uint32_t version, uint32_t roles, uint32_t capabilities) override;
     void done(uint32_t serial) override;
@@ -54,6 +58,9 @@ private:
     Watcher m_watcher{};
     Screens m_screens;
     std::unique_ptr<Dmabuf> m_dmabuf;
+    Programs m_programs;
+    std::unique_ptr<Spaces> m_spaces;
+    std::unique_ptr<Windows> m_windows;
     std::vector<Client *> m_clients;
     std::string m_name;
     std::optional<int> m_code;

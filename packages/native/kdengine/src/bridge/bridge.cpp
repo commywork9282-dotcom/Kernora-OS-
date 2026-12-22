@@ -32,6 +32,7 @@ Bridge::Bridge(std::unique_ptr<kdp::Display> engine)
     m_watcher.bridge = this;
     wl_display_add_client_created_listener(m_wayland, &m_watcher.listener);
     wl_display_set_default_max_buffer_size(m_wayland, largestQueue);
+    wl_display_set_global_filter(m_wayland, visible, this);
 }
 
 Bridge::~Bridge()
@@ -40,6 +41,7 @@ Bridge::~Bridge()
     if (m_source) {
         wl_event_source_remove(m_source);
     }
+    m_windows.reset();
     m_dmabuf.reset();
     m_screens.clear();
     wl_list_remove(&m_watcher.listener.link);
@@ -67,6 +69,8 @@ bool Bridge::start(const std::string &display)
     if (m_roles & shellRole) {
         LayerSurface::announce(m_wayland);
         Manner::announce(m_wayland);
+        m_spaces = std::make_unique<Spaces>(m_wayland);
+        m_windows = std::make_unique<Windows>(m_wayland, *m_engine, m_programs, *m_spaces);
     }
     if (m_dmabuf) {
         m_dmabuf->announce(m_wayland);
@@ -157,6 +161,16 @@ void Bridge::clientCreated(wl_listener *listener, void *data)
     if (!Client::create(bridge, client)) {
         wl_client_destroy(client);
     }
+}
+
+bool Bridge::visible(const wl_client *client, const wl_global *global, void *data)
+{
+    const std::string_view interface = wl_global_get_interface(global)->name;
+    if (interface != Windows::name) {
+        return true;
+    }
+    const std::optional<std::filesystem::path> &program = Client::of(const_cast<wl_client *>(client)).program();
+    return program && static_cast<Bridge *>(data)->m_programs.mayUse(*program, interface);
 }
 
 int Bridge::ready(int, uint32_t, void *data)

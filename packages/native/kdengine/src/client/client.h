@@ -11,13 +11,13 @@
 
 namespace kdp {
 
-enum class ObjectType { layer, buffer, transaction, window, seat, source };
+enum class ObjectType { layer, buffer, transaction, window, seat, source, desk };
 
 class Display final : private ConnectionEvents {
 public:
     using EventListener = std::variant<ConnectionEvents *, LayerEvents *, BufferEvents *,
                                        TransactionEvents *, WindowEvents *, SeatEvents *,
-                                       SourceEvents *>;
+                                       SourceEvents *, DeskEvents *>;
 
     static std::unique_ptr<Display> connect(std::string_view name = "kdp-client");
     static std::unique_ptr<Display> use(UniqueFd socket, std::string_view name);

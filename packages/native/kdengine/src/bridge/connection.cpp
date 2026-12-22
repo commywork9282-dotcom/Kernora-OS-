@@ -110,6 +110,9 @@ Client::Client(Bridge &bridge, wl_client *client, std::unique_ptr<kdp::Display> 
     kdp::connection::create_transaction(channel(), home, m_transaction);
     m_display->listen(m_transaction, static_cast<kdp::TransactionEvents *>(this));
     m_seat = std::make_unique<Seat>(*this);
+    pid_t process = 0;
+    wl_client_get_credentials(client, &process, nullptr, nullptr);
+    m_program = Programs::running(process);
     bridge.arrived(*this);
 }
 
@@ -146,6 +149,11 @@ kdp::Channel &Client::channel()
 Seat &Client::seat()
 {
     return *m_seat;
+}
+
+const std::optional<std::filesystem::path> &Client::program() const
+{
+    return m_program;
 }
 
 kdp::Channel &Client::change()

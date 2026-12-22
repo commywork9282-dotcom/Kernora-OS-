@@ -22,7 +22,9 @@ set(protocols
 list(TRANSFORM protocols PREPEND ${WAYLAND_PROTOCOLS}/)
 list(APPEND protocols
   ${OWN_PROTOCOLS}/wlr-layer-shell-unstable-v1
+  ${PLASMA_PROTOCOLS}/org-kde-plasma-virtual-desktop
   ${PLASMA_PROTOCOLS}/plasma-shell
+  ${PLASMA_PROTOCOLS}/plasma-window-management
 )
 set(generated)
 foreach(protocol ${protocols})
@@ -45,13 +47,16 @@ add_library(kdp_bridge STATIC
   image.cpp
   layer.cpp
   manner.cpp
+  programs.cpp
   region.cpp
   screens.cpp
   seat.cpp
   selection.cpp
   shell.cpp
+  spaces.cpp
   surface.cpp
   text.cpp
+  windows.cpp
   ${generated}
 )
 target_include_directories(kdp_bridge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})

@@ -107,8 +107,9 @@ one at most.
 * `opened` comes when a window that is not a popup is shown for the first time, and for all
   that are there when the desk is made. Then follow `title`, `app`, `parent`, `states`, `place`
   and again whenever they change. `process` is the process of its client. `opened` comes again
-  with the same number when the level or the hints change. Numbers are not used twice.
-* `states` has two more bits for the shell: 32 can be resized, 64 is hidden by "show desktop".
+  with the same number when the level or the hints change. Bit 8 of its hints says that the window is
+  docked. Numbers are not used twice.
+* `states` has one more bit for the shell: 32 can be resized.
 * `stack` has the numbers of all shown windows, u32 each, the lowest first.
 * `activate` shows a window, brings it to the front and gives it the focus. `set_state` and
   `close` do what the client itself or its title bar would do. Requests with a number of a

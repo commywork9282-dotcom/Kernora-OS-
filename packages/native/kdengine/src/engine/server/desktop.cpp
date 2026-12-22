@@ -1030,7 +1030,7 @@ WindowInfo Desktop::infoOf(const Window &window) const
     const Window *parent = find(window.parent);
     return {window.owner ? window.owner->process() : 0,
             window.level,
-            window.hints,
+            window.hints | (window.kind == WindowKind::Docked ? uint32_t{IsDocked} : 0u),
             window.title,
             window.app,
             parent && parent->listed ? parent->id : 0,

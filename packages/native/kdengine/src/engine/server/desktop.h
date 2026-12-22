@@ -55,6 +55,7 @@ enum WindowHint : uint32_t {
     NotInTaskBar = 1,
     NotInSwitcher = 2,
     UnderPointer = 4,
+    IsDocked = 8,
 };
 inline constexpr uint32_t allHints = 7;
 

@@ -5,9 +5,11 @@
 #include "resource.h"
 
 #include <client.h>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -52,6 +54,7 @@ public:
     kdp::Display &display();
     kdp::Channel &channel();
     Seat &seat();
+    const std::optional<std::filesystem::path> &program() const;
 
     kdp::Channel &change();
     uint32_t transaction() const;
@@ -84,6 +87,7 @@ private:
     Bridge &m_bridge;
     wl_client *m_client;
     std::unique_ptr<kdp::Display> m_display;
+    std::optional<std::filesystem::path> m_program;
     std::unique_ptr<Seat> m_seat;
     wl_event_source *m_source = nullptr;
     wl_event_source *m_slow = nullptr;
