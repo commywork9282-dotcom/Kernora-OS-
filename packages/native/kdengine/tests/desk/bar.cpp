@@ -1,0 +1,71 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include <KDecoration3/DecoratedWindow>
+#include <KDecoration3/Decoration>
+#include <KDecoration3/DecorationButton>
+#include <KPluginFactory>
+
+#include <QPainter>
+#include <QTimer>
+
+namespace
+{
+constexpr qreal high = 40;
+constexpr qreal wide = 30;
+
+class Close final : public KDecoration3::DecorationButton
+{
+public:
+    explicit Close(KDecoration3::Decoration *parent)
+        : DecorationButton(KDecoration3::DecorationButtonType::Close, parent, parent)
+    {
+    }
+    void paint(QPainter *painter, const QRectF &) override
+    {
+        painter->fillRect(geometry(), Qt::blue);
+    }
+};
+}
+
+class Bar final : public KDecoration3::Decoration
+{
+    Q_OBJECT
+
+public:
+    Bar(QObject *parent, const QVariantList &arguments)
+        : Decoration(parent, arguments)
+    {
+    }
+    bool init() override
+    {
+        m_close = new Close(this);
+        setBorders(QMarginsF(0, high, 0, 0));
+        setResizeOnlyBorders(QMarginsF(8, 8, 8, 8));
+        connect(window(), &KDecoration3::DecoratedWindow::widthChanged, this, &Bar::place);
+        place();
+        QTimer::singleShot(0, this, [this] {
+            setProperty("name", window()->windowClass());
+        });
+        return true;
+    }
+    void paint(QPainter *painter, const QRectF &) override
+    {
+        const qreal width = window()->width();
+        painter->fillRect(QRectF(0, 0, width, high), QColor(200, 100, 0));
+        painter->fillRect(QRectF(0, 0, 10, high), Qt::red);
+        m_close->paint(painter, {});
+    }
+
+private:
+    void place()
+    {
+        m_close->setGeometry(QRectF(window()->width() - wide, 0, wide, high));
+        update();
+    }
+
+    Close *m_close = nullptr;
+};
+
+K_PLUGIN_FACTORY_WITH_JSON(BarFactory, "bar.json", registerPlugin<Bar>();)
+
+#include "bar.moc"

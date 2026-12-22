@@ -7,6 +7,7 @@
 #include "loop.h"
 #include "x11/server.h"
 
+#include <source_location>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -160,8 +161,8 @@ template<typename T>
 using Reply = std::unique_ptr<T, decltype(&free)>;
 
 struct X {
-    explicit X(World &world)
-        : world(world), connection(xcb_connect(nullptr, nullptr))
+    explicit X(World &owner)
+        : world(owner), connection(xcb_connect(nullptr, nullptr))
     {
         CHECK(connection && !xcb_connection_has_error(connection));
         root = xcb_setup_roots_iterator(xcb_get_setup(connection)).data->root;
@@ -315,8 +316,8 @@ void windows(World &world, X &x)
     world.until([&] { return world.watch.stack.size() == 1; });
 
     auto &input = world.screen.input();
-    input.key(world.time, KEY_A, true);
-    input.key(world.time, KEY_A, false);
+    input.keyChanged(world.time, KEY_A, true);
+    input.keyChanged(world.time, KEY_A, false);
     x.wait<xcb_key_press_event_t>(XCB_KEY_PRESS, [&](const auto &event) {
         return event.event == main && event.detail == KEY_A + 8;
     });
@@ -331,7 +332,7 @@ void windows(World &world, X &x)
             return false;
         }
         const auto *items = static_cast<const uint32_t *>(xcb_get_property_value(hints.get()));
-        return std::ranges::find(std::span(items, hints->value_len), full) != items + hints->value_len;
+        return std::find(items, items + hints->value_len, full) != items + hints->value_len;
     });
     desktop.setState(id, 4, false);
     world.until([&] { return !(world.watch.windows.at(id).states & 4); });

@@ -58,10 +58,9 @@ trap end TERM INT HUP
 $journal "$kdengine" -- "$kdp_start" &
 engine=$!
 (
-  trap 'kill "$nap" 2>/dev/null; exit' TERM
+  trap '[ "$!" = "$engine" ] || kill "$!" 2>/dev/null; exit' TERM
   sleep "$healthy_seconds" &
-  nap=$!
-  wait "$nap"
+  wait "$!"
   kill -0 "$engine" 2>/dev/null && mode healthy
 ) &
 timer=$!

@@ -1,0 +1,478 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "decorations.h"
+
+#include "frame.h"
+
+#include <KConfigGroup>
+#include <KDecoration3/DecoratedWindow>
+#include <KDecoration3/Private/DecoratedWindowPrivate>
+#include <KDecoration3/Private/DecorationSettingsPrivate>
+#include <KPluginFactory>
+#include <KPluginMetaData>
+
+#include <QDebug>
+#include <QFontDatabase>
+#include <QGuiApplication>
+#include <QPalette>
+
+namespace desk
+{
+namespace
+{
+using ButtonType = KDecoration3::DecorationButtonType;
+
+const QString group = QStringLiteral("org.kde.kdecoration2");
+const QString pluginNamespace = QStringLiteral("org.kde.kdecoration3");
+const QString usualPlugin = QStringLiteral("org.kernora.decoration");
+
+QList<ButtonType> buttons(const QString &letters)
+{
+    static const QHash<QChar, ButtonType> known = {
+        {QLatin1Char('M'), ButtonType::Menu},          {QLatin1Char('N'), ButtonType::ApplicationMenu}, {QLatin1Char('S'), ButtonType::OnAllDesktops},
+        {QLatin1Char('I'), ButtonType::Minimize},      {QLatin1Char('A'), ButtonType::Maximize},        {QLatin1Char('X'), ButtonType::Close},
+        {QLatin1Char('H'), ButtonType::ContextHelp},   {QLatin1Char('L'), ButtonType::Shade},           {QLatin1Char('B'), ButtonType::KeepBelow},
+        {QLatin1Char('F'), ButtonType::KeepAbove},     {QLatin1Char('_'), ButtonType::Spacer},
+    };
+    QList<ButtonType> result;
+    for (const QChar letter : letters) {
+        if (const auto at = known.find(letter); at != known.end()) {
+            result.append(*at);
+        }
+    }
+    return result;
+}
+
+class Settings final : public QObject, public KDecoration3::DecorationSettingsPrivate
+{
+public:
+    Settings(KDecoration3::DecorationSettings *parent, KSharedConfig::Ptr config)
+        : DecorationSettingsPrivate(parent)
+        , m_config(std::move(config))
+    {
+        connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, this, [parent, this] {
+            Q_EMIT parent->fontChanged(font());
+        });
+    }
+    bool isOnAllDesktopsAvailable() const override
+    {
+        return false;
+    }
+    bool isAlphaChannelSupported() const override
+    {
+        return true;
+    }
+    bool isCloseOnDoubleClickOnMenu() const override
+    {
+        return m_config->group(group).readEntry("CloseOnDoubleClickOnMenu", false);
+    }
+    QList<ButtonType> decorationButtonsLeft() const override
+    {
+        return buttons(m_config->group(group).readEntry("ButtonsOnLeft", QStringLiteral("M")));
+    }
+    QList<ButtonType> decorationButtonsRight() const override
+    {
+        return buttons(m_config->group(group).readEntry("ButtonsOnRight", QStringLiteral("IAX")));
+    }
+    KDecoration3::BorderSize borderSize() const override
+    {
+        return KDecoration3::BorderSize::None;
+    }
+    QFont font() const override
+    {
+        return QFontDatabase::systemFont(QFontDatabase::TitleFont);
+    }
+
+private:
+    KSharedConfig::Ptr m_config;
+};
+
+class Decorated final : public QObject, public KDecoration3::DecoratedWindowPrivateV2
+{
+public:
+    Decorated(Desk &desk, Decorations &decorations, KSharedConfig::Ptr colours, KWin::Window &window, KDecoration3::DecoratedWindow *client,
+              KDecoration3::Decoration *decoration)
+        : DecoratedWindowPrivateV2(client, decoration)
+        , m_desk(desk)
+        , m_colours(std::move(colours))
+        , m_window(window)
+        , m_scale(currentScale())
+    {
+        connect(&m_window, &KWin::Window::activeChanged, client, [client, this] {
+            Q_EMIT client->activeChanged(isActive());
+        });
+        connect(&m_window, &KWin::Window::captionChanged, client, [client, this] {
+            Q_EMIT client->captionChanged(caption());
+        });
+        connect(&m_window, &KWin::Window::iconChanged, client, [client, this] {
+            Q_EMIT client->iconChanged(icon());
+        });
+        connect(&m_window, &KWin::Window::maximizedChanged, client, [client, this] {
+            Q_EMIT client->maximizedHorizontallyChanged(isMaximized());
+            Q_EMIT client->maximizedVerticallyChanged(isMaximized());
+            Q_EMIT client->maximizedChanged(isMaximized());
+        });
+        connect(&m_window, &KWin::Window::resizableChanged, client, [client, this] {
+            Q_EMIT client->maximizeableChanged(isMaximizeable());
+            Q_EMIT client->resizeableChanged(isResizeable());
+        });
+        connect(&m_window, &KWin::Window::frameGeometryChanged, client, [client, this](const QRectF &before) {
+            const QSizeF now = size();
+            if (before.width() != now.width()) {
+                Q_EMIT client->widthChanged(now.width());
+            }
+            if (before.height() != now.height()) {
+                Q_EMIT client->heightChanged(now.height());
+            }
+            if (before.size() != now) {
+                Q_EMIT client->sizeChanged(now);
+            }
+            rescale(client);
+        });
+        connect(&m_desk, &Desk::screensChanged, client, [client, this] {
+            rescale(client);
+        });
+        connect(&decorations, &Decorations::paletteChanged, client, [client] {
+            Q_EMIT client->paletteChanged(QGuiApplication::palette());
+        });
+    }
+
+    bool isActive() const override
+    {
+        return m_window.isActive();
+    }
+    QString caption() const override
+    {
+        return m_window.caption();
+    }
+    bool isOnAllDesktops() const override
+    {
+        return false;
+    }
+    bool isShaded() const override
+    {
+        return false;
+    }
+    QIcon icon() const override
+    {
+        return m_window.icon();
+    }
+    bool isMaximized() const override
+    {
+        return m_window.isMaximized();
+    }
+    bool isMaximizedHorizontally() const override
+    {
+        return m_window.isMaximized();
+    }
+    bool isMaximizedVertically() const override
+    {
+        return m_window.isMaximized();
+    }
+    bool isKeepAbove() const override
+    {
+        return false;
+    }
+    bool isKeepBelow() const override
+    {
+        return false;
+    }
+    bool isCloseable() const override
+    {
+        return m_window.isCloseable();
+    }
+    bool isMaximizeable() const override
+    {
+        return m_window.isMaximizable();
+    }
+    bool isMinimizeable() const override
+    {
+        return m_window.isMinimizable();
+    }
+    bool providesContextHelp() const override
+    {
+        return false;
+    }
+    bool isModal() const override
+    {
+        return false;
+    }
+    bool isShadeable() const override
+    {
+        return false;
+    }
+    bool isMoveable() const override
+    {
+        return m_window.isMovable();
+    }
+    bool isResizeable() const override
+    {
+        return m_window.isResizable();
+    }
+    QSizeF size() const override
+    {
+        const QMarginsF borders = decoration() ? decoration()->borders() : QMarginsF();
+        const QSizeF frame = m_window.frameGeometry().size();
+        return {std::max(0.0, frame.width() - borders.left() - borders.right()), std::max(0.0, frame.height() - borders.top() - borders.bottom())};
+    }
+    qreal width() const override
+    {
+        return size().width();
+    }
+    qreal height() const override
+    {
+        return size().height();
+    }
+    QPalette palette() const override
+    {
+        return QGuiApplication::palette();
+    }
+    QColor color(KDecoration3::ColorGroup set, KDecoration3::ColorRole role) const override
+    {
+        const bool active = set == KDecoration3::ColorGroup::Active;
+        const KConfigGroup titles = m_colours->group(QStringLiteral("WM"));
+        const QPalette usual = QGuiApplication::palette();
+        if (role == KDecoration3::ColorRole::Foreground) {
+            return titles.readEntry(active ? "activeForeground" : "inactiveForeground", usual.color(QPalette::WindowText));
+        }
+        return titles.readEntry(active ? "activeBackground" : "inactiveBackground", usual.color(QPalette::Window));
+    }
+    Qt::Edges adjacentScreenEdges() const override
+    {
+        return {};
+    }
+    qreal scale() const override
+    {
+        return m_scale;
+    }
+    qreal nextScale() const override
+    {
+        return m_scale;
+    }
+    QString windowClass() const override
+    {
+        return m_window.resourceName() + QLatin1Char(' ') + m_window.resourceClass();
+    }
+    bool hasApplicationMenu() const override
+    {
+        return false;
+    }
+    bool isApplicationMenuActive() const override
+    {
+        return false;
+    }
+    QString applicationMenuServiceName() const override
+    {
+        return {};
+    }
+    QString applicationMenuObjectPath() const override
+    {
+        return {};
+    }
+
+    void requestShowToolTip(const QString &) override
+    {
+    }
+    void requestHideToolTip() override
+    {
+    }
+    void requestClose() override
+    {
+        later(&KWin::Window::closeWindow);
+    }
+    void requestToggleMaximization(Qt::MouseButtons) override
+    {
+        const bool on = !m_window.isMaximized();
+        QMetaObject::invokeMethod(
+            &m_window,
+            [window = &m_window, on] {
+                window->setMaximize(on, on);
+            },
+            Qt::QueuedConnection);
+    }
+    void requestMinimize() override
+    {
+        QMetaObject::invokeMethod(
+            &m_window,
+            [window = &m_window] {
+                window->setMinimized(true);
+            },
+            Qt::QueuedConnection);
+    }
+    void requestContextHelp() override
+    {
+    }
+    void requestToggleOnAllDesktops() override
+    {
+    }
+    void requestToggleShade() override
+    {
+    }
+    void requestToggleKeepAbove() override
+    {
+    }
+    void requestToggleKeepBelow() override
+    {
+    }
+    void requestShowWindowMenu(const QRect &) override
+    {
+    }
+    void showApplicationMenu(int) override
+    {
+    }
+    void requestShowApplicationMenu(const QRect &, int) override
+    {
+    }
+
+private:
+    void later(void (KWin::Window::*what)())
+    {
+        QMetaObject::invokeMethod(&m_window, what, Qt::QueuedConnection);
+    }
+    qreal currentScale() const
+    {
+        return m_desk.screenOf(m_window.frameGeometry()).scale;
+    }
+    void rescale(KDecoration3::DecoratedWindow *client)
+    {
+        if (const qreal now = currentScale(); now != m_scale) {
+            m_scale = now;
+            Q_EMIT client->nextScaleChanged();
+            Q_EMIT client->scaleChanged();
+        }
+    }
+
+    Desk &m_desk;
+    KSharedConfig::Ptr m_colours;
+    KWin::Window &m_window;
+    qreal m_scale;
+};
+}
+
+Decorations::Decorations(Desk &desk)
+    : m_desk(desk)
+    , m_config(KSharedConfig::openConfig(QStringLiteral("kwinrc")))
+    , m_colours(KSharedConfig::openConfig())
+    , m_watcher(KConfigWatcher::create(m_config))
+{
+    qApp->installEventFilter(this);
+}
+
+Decorations::~Decorations()
+{
+    m_frames.clear();
+}
+
+bool Decorations::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == qApp && event->type() == QEvent::ApplicationPaletteChange) {
+        m_colours->reparseConfiguration();
+        Q_EMIT paletteChanged();
+    }
+    return DecorationBridge::eventFilter(watched, event);
+}
+
+bool Decorations::start()
+{
+    const QString wanted = m_config->group(group).readEntry("library", usualPlugin);
+    for (const QString &name : {wanted, usualPlugin}) {
+        const KPluginMetaData plugin = KPluginMetaData::findPluginById(pluginNamespace, name);
+        if (plugin.isValid()) {
+            m_factory = KPluginFactory::loadFactory(plugin).plugin;
+        }
+        if (m_factory) {
+            break;
+        }
+        qWarning() << "kdp-desk: cannot load the title bars" << name;
+    }
+    if (!m_factory) {
+        return false;
+    }
+    m_settings = std::make_shared<KDecoration3::DecorationSettings>(this);
+    connect(m_watcher.data(), &KConfigWatcher::configChanged, this, [this](const KConfigGroup &changed) {
+        if (changed.name() == group) {
+            Q_EMIT m_settings->reconfigured();
+        }
+    });
+
+    auto *example = new KWin::Window(&m_desk, 0, 0, 2, 0);
+    example->setPlace(QRectF(0, 0, 800, 600));
+    const bool good = offer(make(*example).get());
+    example->deleteLater();
+    if (!good) {
+        return false;
+    }
+    connect(&m_desk, &Desk::windowKnown, this, [this](KWin::Window *window) {
+        connect(window, &KWin::Window::statesChanged, this, [this, window] {
+            refresh(*window);
+        });
+        refresh(*window);
+    });
+    connect(&m_desk, &Desk::windowRemoved, this, [this](KWin::Window *window) {
+        m_frames.erase(window);
+    });
+    return true;
+}
+
+bool Decorations::offer(const KDecoration3::Decoration *example)
+{
+    if (!example) {
+        return false;
+    }
+    const QMarginsF borders = example->borders();
+    kdp::desk::offer_frames(m_desk.channel(), m_desk.id(), static_cast<float>(borders.left()), static_cast<float>(borders.top()), static_cast<float>(borders.right()),
+                            static_cast<float>(borders.bottom()), static_cast<float>(example->resizeOnlyBorderLeft()), static_cast<float>(2 * m_settings->largeSpacing()));
+    m_desk.flushLater();
+    return true;
+}
+
+void Decorations::refresh(KWin::Window &window)
+{
+    const bool framed = window.states() & Framed;
+    const auto known = m_frames.find(&window);
+    if (!framed) {
+        if (known != m_frames.end()) {
+            m_frames.erase(known);
+        }
+    } else if (known == m_frames.end()) {
+        if (auto decoration = make(window)) {
+            m_frames.emplace(&window, std::make_unique<Frame>(m_desk, *this, window, std::move(decoration)));
+        }
+    }
+}
+
+bool Decorations::maximisesOnDoubleClick() const
+{
+    return m_config->group(QStringLiteral("Windows")).readEntry("TitlebarDoubleClickCommand", QStringLiteral("Maximize")) == QLatin1String("Maximize");
+}
+
+std::shared_ptr<KDecoration3::Decoration> Decorations::make(KWin::Window &window)
+{
+    const QVariantMap arguments{{QStringLiteral("bridge"), QVariant::fromValue<KDecoration3::DecorationBridge *>(this)}};
+    auto *made = m_factory->create<KDecoration3::Decoration>(&window, QVariantList{arguments});
+    if (!made) {
+        return {};
+    }
+    std::shared_ptr<KDecoration3::Decoration> decoration(made, [](KDecoration3::Decoration *gone) {
+        gone->setParent(nullptr);
+        gone->deleteLater();
+    });
+    decoration->setSettings(m_settings);
+    decoration->create();
+    if (!decoration->init()) {
+        return {};
+    }
+    decoration->apply(decoration->nextState()->clone());
+    return decoration;
+}
+
+std::unique_ptr<KDecoration3::DecoratedWindowPrivate> Decorations::createClient(KDecoration3::DecoratedWindow *client, KDecoration3::Decoration *decoration)
+{
+    return std::make_unique<Decorated>(m_desk, *this, m_colours, *static_cast<KWin::Window *>(decoration->parent()), client, decoration);
+}
+
+std::unique_ptr<KDecoration3::DecorationSettingsPrivate> Decorations::settings(KDecoration3::DecorationSettings *parent)
+{
+    return std::make_unique<Settings>(parent, m_config);
+}
+}

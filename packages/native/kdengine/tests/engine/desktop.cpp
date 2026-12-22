@@ -1013,3 +1013,25 @@ CASE("the frames survive the one who drew them")
     CHECK(room.desktop.setFrame(second, window, bar));
     CHECK((room.desktop.scene().bounds(bar, 0) == Rect{300, 226, 400, 48}));
 }
+
+CASE("a window that is already there keeps the size of its content when it gets a frame")
+{
+    Room room;
+    Owner owner;
+    Owner framer;
+    const LayerId root = room.layer(0, 0, 400, 300);
+    const WindowId window = room.desktop.open(owner, 1, root, WindowKind::Normal);
+    room.desktop.setFramed(window, true);
+    room.obey(owner, window);
+    CHECK(room.at(window, 300, 250, 400, 300));
+    CHECK(room.desktop.offerFrames(framer, {{0, 48, 0, 0}, 8, 20}));
+    CHECK(room.desktop.offerFrames(framer, {{0, 48, 0, 0}, 8, 20}));
+    CHECK(owner.last("configure").size.width == 400 && owner.last("configure").size.height == 300);
+    CHECK(room.at(window, 300, 250, 400, 300));
+    room.obey(owner, window);
+    CHECK(room.at(window, 300, 298, 400, 300));
+    room.desktop.setFramed(window, false);
+    CHECK(owner.last("configure").size.width == 400 && owner.last("configure").size.height == 300);
+    room.obey(owner, window);
+    CHECK(room.at(window, 300, 250, 400, 300));
+}

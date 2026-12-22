@@ -1,0 +1,460 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "desk.h"
+
+#include <QDebug>
+#include <QTimer>
+
+#include <algorithm>
+#include <cstring>
+#include <poll.h>
+#include <sys/mman.h>
+
+namespace desk
+{
+namespace
+{
+constexpr std::chrono::seconds patience(5);
+constexpr uint32_t shellRole = 1;
+constexpr uint32_t largestIcon = 512;
+
+Qt::MouseButton buttonOf(uint32_t code)
+{
+    switch (code) {
+    case 0x110:
+        return Qt::LeftButton;
+    case 0x111:
+        return Qt::RightButton;
+    case 0x112:
+        return Qt::MiddleButton;
+    case 0x113:
+        return Qt::BackButton;
+    case 0x114:
+        return Qt::ForwardButton;
+    default:
+        return Qt::NoButton;
+    }
+}
+}
+
+Desk::Desk(std::unique_ptr<kdp::Display> display)
+    : m_display(std::move(display))
+{
+}
+
+Desk::~Desk()
+{
+    m_readable.reset();
+    m_writable.reset();
+}
+
+bool Desk::start()
+{
+    m_display->listen(home, static_cast<kdp::ConnectionEvents *>(this));
+    if (!m_display->roundtrip(patience)) {
+        qWarning("kdp-desk: the display engine does not answer");
+        return false;
+    }
+    m_seat = m_display->allocate_id(kdp::ObjectType::seat);
+    m_display->listen(m_seat, static_cast<kdp::SeatEvents *>(this));
+    kdp::connection::get_seat(channel(), home, m_seat);
+    m_desk = m_display->allocate_id(kdp::ObjectType::desk);
+    m_display->listen(m_desk, static_cast<kdp::DeskEvents *>(this));
+    kdp::connection::get_desk(channel(), home, m_desk);
+
+    m_readable = std::make_unique<QSocketNotifier>(m_display->fd(), QSocketNotifier::Read);
+    m_writable = std::make_unique<QSocketNotifier>(m_display->fd(), QSocketNotifier::Write);
+    m_writable->setEnabled(false);
+    connect(m_readable.get(), &QSocketNotifier::activated, this, &Desk::read);
+    connect(m_writable.get(), &QSocketNotifier::activated, this, &Desk::flush);
+    flushLater();
+    return !m_lost;
+}
+
+kdp::Display &Desk::display()
+{
+    return *m_display;
+}
+
+kdp::Channel &Desk::channel()
+{
+    return m_display->channel();
+}
+
+uint32_t Desk::id() const
+{
+    return m_desk;
+}
+
+void Desk::read()
+{
+    if (!m_display->dispatch()) {
+        lose();
+        return;
+    }
+    flush();
+}
+
+void Desk::flush()
+{
+    m_flushPlanned = false;
+    if (m_lost) {
+        return;
+    }
+    if (!m_display->flush()) {
+        lose();
+        return;
+    }
+    m_writable->setEnabled(m_display->prepare() & POLLOUT);
+}
+
+void Desk::flushLater()
+{
+    if (!m_flushPlanned) {
+        m_flushPlanned = true;
+        QTimer::singleShot(0, this, &Desk::flush);
+    }
+}
+
+void Desk::lose()
+{
+    if (!m_lost) {
+        m_lost = true;
+        m_readable->setEnabled(false);
+        m_writable->setEnabled(false);
+        Q_EMIT lost();
+    }
+}
+
+KWin::Window *Desk::window(uint32_t number) const
+{
+    const auto at = m_windows.find(number);
+    return at == m_windows.end() ? nullptr : at->second.window.get();
+}
+
+QList<KWin::Window *> Desk::stack() const
+{
+    QList<KWin::Window *> result;
+    for (const uint32_t number : m_stack) {
+        if (KWin::Window *found = window(number)) {
+            result.append(found);
+        }
+    }
+    return result;
+}
+
+const std::map<uint32_t, Screen> &Desk::screens() const
+{
+    return m_screens;
+}
+
+const Screen &Desk::screenOf(const QRectF &place) const
+{
+    static const Screen none;
+    const Screen *best = m_screens.empty() ? &none : &m_screens.begin()->second;
+    qreal most = 0;
+    for (const auto &[name, screen] : m_screens) {
+        const QRectF shared = screen.area.intersected(place);
+        if (shared.width() * shared.height() > most) {
+            most = shared.width() * shared.height();
+            best = &screen;
+        }
+    }
+    return *best;
+}
+
+void Desk::activate(const KWin::Window &window)
+{
+    kdp::desk::activate(channel(), m_desk, window.number());
+    flushLater();
+}
+
+void Desk::close(const KWin::Window &window)
+{
+    kdp::desk::close(channel(), m_desk, window.number());
+    flushLater();
+}
+
+void Desk::setState(const KWin::Window &window, uint32_t state, bool on)
+{
+    kdp::desk::set_state(channel(), m_desk, window.number(), state, on ? 1 : 0);
+    flushLater();
+}
+
+void Desk::addTarget(uint32_t layer, PointerTarget &target)
+{
+    m_targets.insert(layer, &target);
+}
+
+void Desk::dropTarget(uint32_t layer)
+{
+    m_targets.remove(layer);
+    if (m_under == layer) {
+        m_under = 0;
+    }
+    if (m_finger && m_finger->second == layer) {
+        m_finger.reset();
+    }
+}
+
+void Desk::welcome(uint32_t, uint32_t roles, uint32_t)
+{
+    if (!(roles & shellRole)) {
+        qWarning("kdp-desk: this connection may not be the desk");
+        m_lost = true;
+    }
+}
+
+void Desk::done(uint32_t)
+{
+}
+
+void Desk::error(uint32_t object, uint32_t code, std::string_view message)
+{
+    qWarning() << "kdp-desk: error" << code << "at" << object << QByteArrayView(message);
+}
+
+void Desk::deleted(uint32_t)
+{
+}
+
+void Desk::output(uint32_t name, float x, float y, float width, float height, float scale, uint32_t)
+{
+    m_screens.insert_or_assign(name, Screen{QRectF(x, y, width, height), scale});
+    Q_EMIT screensChanged();
+}
+
+void Desk::output_gone(uint32_t name)
+{
+    m_screens.erase(name);
+    Q_EMIT screensChanged();
+}
+
+void Desk::dmabuf(uint64_t, kdp::UniqueFd, uint32_t)
+{
+}
+
+void Desk::opened(uint32_t number, uint32_t process, uint32_t level, uint32_t hints)
+{
+    Entry &entry = m_windows[number];
+    if (entry.window) {
+        entry.window->update(level, hints);
+    } else {
+        entry.window = std::make_unique<KWin::Window>(this, number, process, level, hints);
+    }
+}
+
+void Desk::title(uint32_t number, std::string_view title)
+{
+    if (KWin::Window *found = window(number)) {
+        found->setCaption(QString::fromUtf8(title));
+    }
+}
+
+void Desk::app(uint32_t number, std::string_view app)
+{
+    if (KWin::Window *found = window(number)) {
+        found->setApp(QString::fromUtf8(app));
+    }
+}
+
+void Desk::parent(uint32_t number, uint32_t parent)
+{
+    if (KWin::Window *found = window(number)) {
+        found->setParentNumber(parent);
+    }
+}
+
+void Desk::states(uint32_t number, uint32_t states)
+{
+    const auto at = m_windows.find(number);
+    if (at != m_windows.end() && at->second.window) {
+        at->second.window->setStates(states);
+        if (at->second.known) {
+            check(at->second);
+        }
+    }
+}
+
+void Desk::place(uint32_t number, float x, float y, float width, float height)
+{
+    const auto at = m_windows.find(number);
+    if (at != m_windows.end() && at->second.window) {
+        at->second.window->setPlace(QRectF(x, y, width, height));
+        check(at->second);
+    }
+}
+
+void Desk::icon(uint32_t number, std::string_view name)
+{
+    if (KWin::Window *found = window(number)) {
+        found->setIconName(QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size())));
+    }
+}
+
+void Desk::icon_picture(uint32_t number, kdp::UniqueFd memory, uint32_t width, uint32_t height)
+{
+    KWin::Window *found = window(number);
+    if (!found || !width || !height || width > largestIcon || height > largestIcon) {
+        return;
+    }
+    const size_t size = size_t{width} * height * 4;
+    void *pixels = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, memory.get(), 0);
+    if (pixels != MAP_FAILED) {
+        found->setIconPicture(QImage(static_cast<const uchar *>(pixels), static_cast<int>(width), static_cast<int>(height), static_cast<qsizetype>(width) * 4, QImage::Format_ARGB32_Premultiplied).copy());
+        munmap(pixels, size);
+    }
+}
+
+void Desk::check(Entry &entry)
+{
+    KWin::Window *found = entry.window.get();
+    if (!std::exchange(entry.known, true)) {
+        Q_EMIT windowKnown(found);
+    }
+    if (found->seen() && !std::exchange(entry.added, true)) {
+        Q_EMIT windowAdded(found);
+    }
+}
+
+void Desk::closed(uint32_t number)
+{
+    const auto at = m_windows.find(number);
+    if (at == m_windows.end()) {
+        return;
+    }
+    KWin::Window *gone = at->second.window.release();
+    m_windows.erase(at);
+    m_stack.removeAll(number);
+    if (gone) {
+        gone->markDeleted();
+        Q_EMIT windowRemoved(gone);
+        gone->deleteLater();
+    }
+}
+
+void Desk::stack(std::span<const std::byte> windows)
+{
+    QList<uint32_t> all(static_cast<qsizetype>(windows.size() / sizeof(uint32_t)));
+    std::ranges::copy(windows.first(static_cast<size_t>(all.size()) * sizeof(uint32_t)), std::as_writable_bytes(std::span(all.data(), static_cast<size_t>(all.size()))).begin());
+    m_stack = all;
+    Q_EMIT stackChanged();
+}
+
+void Desk::desktop_shown(uint32_t)
+{
+}
+
+void Desk::capabilities(uint32_t)
+{
+}
+
+void Desk::keymap(uint32_t, kdp::UniqueFd, uint32_t)
+{
+}
+
+void Desk::repeat(uint32_t, uint32_t)
+{
+}
+
+void Desk::pointer_enter(uint32_t, uint32_t layer, float x, float y)
+{
+    m_under = layer;
+    m_buttons = Qt::NoButton;
+    if (PointerTarget *target = m_targets.value(layer)) {
+        target->enter(QPointF(x, y));
+    }
+}
+
+void Desk::pointer_leave(uint32_t, uint32_t layer)
+{
+    m_under = 0;
+    m_buttons = Qt::NoButton;
+    if (PointerTarget *target = m_targets.value(layer)) {
+        target->leave();
+    }
+}
+
+void Desk::pointer_motion(uint64_t, float x, float y)
+{
+    if (PointerTarget *target = m_targets.value(m_under)) {
+        target->move(QPointF(x, y));
+    }
+}
+
+void Desk::pointer_button(uint32_t serial, uint64_t, uint32_t button, uint32_t pressed)
+{
+    const Qt::MouseButton known = buttonOf(button);
+    m_buttons.setFlag(known, pressed != 0);
+    PointerTarget *target = m_targets.value(m_under);
+    if (!target || known == Qt::NoButton) {
+        return;
+    }
+    if (pressed) {
+        target->press(serial, known, m_buttons);
+    } else {
+        target->release(known, m_buttons);
+    }
+}
+
+void Desk::pointer_axis(uint64_t, uint32_t, float, int32_t, uint32_t)
+{
+}
+
+void Desk::keyboard_enter(uint32_t, uint32_t, std::span<const std::byte>)
+{
+}
+
+void Desk::keyboard_leave(uint32_t, uint32_t)
+{
+}
+
+void Desk::key(uint32_t, uint64_t, uint32_t, uint32_t)
+{
+}
+
+void Desk::modifiers(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)
+{
+}
+
+void Desk::touch_down(uint32_t serial, uint64_t, uint32_t layer, int32_t id, float x, float y)
+{
+    PointerTarget *target = m_targets.value(layer);
+    if (!target || m_finger) {
+        return;
+    }
+    m_finger = {id, layer};
+    target->enter(QPointF(x, y));
+    target->press(serial, Qt::LeftButton, Qt::LeftButton);
+}
+
+void Desk::touch_motion(uint64_t, int32_t id, float x, float y)
+{
+    if (m_finger && m_finger->first == id) {
+        m_targets.value(m_finger->second)->move(QPointF(x, y));
+    }
+}
+
+void Desk::touch_up(uint32_t, uint64_t, int32_t id)
+{
+    if (m_finger && m_finger->first == id) {
+        const uint32_t layer = m_finger->second;
+        m_targets.value(layer)->release(Qt::LeftButton, Qt::NoButton);
+        if (PointerTarget *target = m_targets.value(layer)) {
+            target->leave();
+        }
+        m_finger.reset();
+    }
+}
+
+void Desk::touch_cancel()
+{
+    if (m_finger) {
+        m_targets.value(std::exchange(m_finger, std::nullopt)->second)->leave();
+    }
+}
+
+void Desk::selection(uint32_t, uint32_t, std::string_view)
+{
+}
+}

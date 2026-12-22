@@ -195,10 +195,8 @@ const Dmabuf *Bridge::dmabuf() const
     return m_dmabuf.get();
 }
 
-void Bridge::introduce(kdp::UniqueFd socket, wl_client *client)
+void Bridge::introduce(kdp::UniqueFd socket, pid_t process)
 {
-    pid_t process = 0;
-    wl_client_get_credentials(client, &process, nullptr, nullptr);
     kdp::connection::open_connection(m_engine->channel(), Client::home, std::move(socket), m_creatingXwayland ? bridgeRole : m_roles & shellRole, static_cast<uint32_t>(process));
 }
 
