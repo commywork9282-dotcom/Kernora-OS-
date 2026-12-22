@@ -63,6 +63,37 @@ private:
 };
 }
 
+std::vector<uint64_t> modifiersToOffer(std::vector<uint64_t> known, const std::vector<bool> &externalOnly)
+{
+    if (known.empty()) {
+        return {DRM_FORMAT_MOD_INVALID, DRM_FORMAT_MOD_LINEAR};
+    }
+    std::vector<uint64_t> usable;
+    for (size_t i = 0; i < known.size(); ++i) {
+        if (!externalOnly[i] && known[i] != DRM_FORMAT_MOD_INVALID) {
+            usable.push_back(known[i]);
+        }
+    }
+    if (!usable.empty()) {
+        usable.push_back(DRM_FORMAT_MOD_INVALID);
+    }
+    return usable;
+}
+
+std::vector<uint64_t> modifiersToAllocate(std::span<const DmaFormat> offered, uint32_t format)
+{
+    std::vector<uint64_t> named;
+    for (const DmaFormat &entry : offered) {
+        if (entry.format == format && entry.modifier != DRM_FORMAT_MOD_INVALID) {
+            named.push_back(entry.modifier);
+        }
+    }
+    if (named == std::vector<uint64_t>{DRM_FORMAT_MOD_LINEAR}) {
+        named.clear();
+    }
+    return named;
+}
+
 DmaBufGraphics::DmaBufGraphics(const Gpu &gpu)
     : m_gpu(std::make_shared<const Gpu *>(&gpu))
 {
@@ -82,20 +113,21 @@ DmaBufGraphics::DmaBufGraphics(const Gpu &gpu)
     }
     formats.resize(count);
     for (const EGLint format : rgbFormats) {
-        if (std::ranges::find(formats, format) == formats.end() ||
-            !queryModifiers(gpu.display(), format, 0, nullptr, nullptr, &count) || count <= 0 || count > mostQueryEntries) {
+        if (std::ranges::find(formats, format) == formats.end()) {
             continue;
+        }
+        if (!queryModifiers(gpu.display(), format, 0, nullptr, nullptr, &count) || count < 0 || count > mostQueryEntries) {
+            count = 0;
         }
         std::vector<EGLuint64KHR> modifiers(count);
         std::vector<EGLBoolean> external(count);
-        if (!queryModifiers(gpu.display(), format, count, modifiers.data(), external.data(), &count) ||
-            count < 0 || static_cast<size_t>(count) > modifiers.size()) {
-            continue;
+        if (count && (!queryModifiers(gpu.display(), format, count, modifiers.data(), external.data(), &count) ||
+            count < 0 || static_cast<size_t>(count) > modifiers.size())) {
+            count = 0;
         }
-        for (EGLint i = 0; i < count; ++i) {
-            if (external[i] == EGL_FALSE) {
-                m_formats.push_back({static_cast<uint32_t>(format), 0, modifiers[i]});
-            }
+        modifiers.resize(count);
+        for (const uint64_t modifier : modifiersToOffer({modifiers.begin(), modifiers.end()}, {external.begin(), external.end()})) {
+            m_formats.push_back({static_cast<uint32_t>(format), 0, modifier});
         }
     }
     if (!m_formats.empty()) {

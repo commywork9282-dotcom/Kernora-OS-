@@ -11,6 +11,9 @@ namespace kengine
 {
 class Gpu;
 
+std::vector<uint64_t> modifiersToOffer(std::vector<uint64_t> known, const std::vector<bool> &externalOnly);
+std::vector<uint64_t> modifiersToAllocate(std::span<const DmaFormat> offered, uint32_t format);
+
 class DmaBufGraphics final : public DmaBufImporter
 {
 public:

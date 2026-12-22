@@ -12,6 +12,8 @@
 #include <blur-client.h>
 #include <cursor-shape-v1-client.h>
 #include <fractional-scale-v1-client.h>
+#include <kde-output-device-v2-client.h>
+#include <kde-output-management-v2-client.h>
 #include <kde-output-order-v1-client.h>
 #include <keyboard-shortcuts-inhibit-unstable-v1-client.h>
 #include <linux-dmabuf-v1-client.h>
@@ -26,6 +28,7 @@
 #include <xdg-activation-v1-client.h>
 #include <xdg-dialog-v1-client.h>
 #include <xdg-foreign-unstable-v2-client.h>
+#include <xdg-output-unstable-v1-client.h>
 #include <xdg-shell-client.h>
 #include <xdg-toplevel-drag-v1-client.h>
 #include <xdg-toplevel-icon-v1-client.h>
@@ -115,8 +118,8 @@ struct DmaFeedback final : kengine::DmaBufImporter {
 };
 
 struct World {
-    explicit World(bool dmaFeedback = false, std::string cursorTheme = "default", std::string lockProgram = {})
-        : engine(loop, screen, {directory.path, {"evdev", "pc105", "us", "", ""}, 1.0f, {0, 0, 0, 1}, [this] { return now; }, std::move(cursorTheme)})
+    explicit World(bool dmaFeedback = false, std::string cursorTheme = "default", std::string lockProgram = {}, std::optional<float> fixedScale = 1.0f)
+        : engine(loop, screen, {directory.path, {"evdev", "pc105", "us", "", ""}, fixedScale, {0, 0, 0, 1}, [this] { return now; }, std::move(cursorTheme)})
     {
         CHECK(setenv("XDG_RUNTIME_DIR", directory.path.c_str(), 1) == 0);
         CHECK(setenv("WAYLAND_DISPLAY", "wayland-test", 1) == 0);
@@ -742,6 +745,7 @@ void lockSupervision(const char *supervisor, const char *self)
 #include "shadow.inc"
 #include "blur.inc"
 #include "extensions.inc"
+#include "screens.inc"
 #include "errors.inc"
 #include "lifecycle.inc"
 }
@@ -798,6 +802,8 @@ int main(int argc, char **argv)
         shadows();
     } else if (mode == "blur") {
         blurs();
+    } else if (mode == "screen-settings") {
+        screenSettings();
     } else if (mode == "extensions") {
         World world;
         dialogs(world);

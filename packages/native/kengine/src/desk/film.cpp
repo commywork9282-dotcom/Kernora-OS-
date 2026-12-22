@@ -30,6 +30,15 @@ constexpr std::array<std::array<EGLint, 5>, 4> planeKeys{{
     {EGL_DMA_BUF_PLANE3_FD_EXT, EGL_DMA_BUF_PLANE3_OFFSET_EXT, EGL_DMA_BUF_PLANE3_PITCH_EXT, EGL_DMA_BUF_PLANE3_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT},
 }};
 
+bool drawsOnCard(EGLDisplay display)
+{
+    static const auto ofDisplay = reinterpret_cast<PFNEGLQUERYDISPLAYATTRIBEXTPROC>(eglGetProcAddress("eglQueryDisplayAttribEXT"));
+    static const auto text = reinterpret_cast<PFNEGLQUERYDEVICESTRINGEXTPROC>(eglGetProcAddress("eglQueryDeviceStringEXT"));
+    EGLAttrib device = 0;
+    return ofDisplay && text && ofDisplay(display, EGL_DEVICE_EXT, &device) && device
+        && text(reinterpret_cast<EGLDeviceEXT>(device), EGL_DRM_DEVICE_FILE_EXT);
+}
+
 std::shared_ptr<Slide> imported(const Stream::Picture &picture)
 {
     using CreateImage = EGLImageKHR(EGLAPIENTRYP)(EGLDisplay, EGLContext, EGLenum, EGLClientBuffer, const EGLint *);
@@ -40,7 +49,7 @@ std::shared_ptr<Slide> imported(const Stream::Picture &picture)
     static const auto target = reinterpret_cast<TargetTexture>(eglGetProcAddress("glEGLImageTargetTexture2DOES"));
     QOpenGLContext *context = QOpenGLContext::currentContext();
     const EGLDisplay display = eglGetCurrentDisplay();
-    if (!create || !destroy || !target || !context || display == EGL_NO_DISPLAY || picture.planes.empty() || picture.planes.size() > planeKeys.size()) {
+    if (!create || !destroy || !target || !context || display == EGL_NO_DISPLAY || !drawsOnCard(display) || picture.planes.empty() || picture.planes.size() > planeKeys.size()) {
         return nullptr;
     }
     std::vector<EGLint> attributes{EGL_WIDTH, picture.size.width(), EGL_HEIGHT, picture.size.height(), EGL_LINUX_DRM_FOURCC_EXT, static_cast<EGLint>(picture.format)};

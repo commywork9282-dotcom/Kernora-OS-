@@ -84,11 +84,7 @@ void Projector::use(Renderer *renderer)
     m_renderer = renderer;
     m_modifiers.clear();
     if (renderer) {
-        for (const DmaFormat &offered : renderer->dmabufs().formats()) {
-            if (offered.format == format) {
-                m_modifiers.push_back(offered.modifier);
-            }
-        }
+        m_modifiers = modifiersToAllocate(renderer->dmabufs().formats(), format);
     }
 }
 

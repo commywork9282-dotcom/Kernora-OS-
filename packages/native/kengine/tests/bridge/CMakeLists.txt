@@ -21,6 +21,7 @@ foreach(protocol_path
     staging/xdg-dialog/xdg-dialog-v1
     staging/xdg-toplevel-drag/xdg-toplevel-drag-v1
     staging/xdg-toplevel-icon/xdg-toplevel-icon-v1
+    unstable/xdg-output/xdg-output-unstable-v1
     unstable/keyboard-shortcuts-inhibit/keyboard-shortcuts-inhibit-unstable-v1
     unstable/xdg-foreign/xdg-foreign-unstable-v2
     unstable/pointer-constraints/pointer-constraints-unstable-v1
@@ -30,6 +31,8 @@ foreach(protocol_path
     ${PROJECT_SOURCE_DIR}/protocol/wayland/wlr-data-control-unstable-v1
     ${PLASMA_PROTOCOLS}/blur
     ${PLASMA_PROTOCOLS}/shadow
+    ${PLASMA_PROTOCOLS}/kde-output-device-v2
+    ${PLASMA_PROTOCOLS}/kde-output-management-v2
     ${PLASMA_PROTOCOLS}/kde-output-order-v1)
   get_filename_component(name "${protocol_path}" NAME)
   if(IS_ABSOLUTE "${protocol_path}")
@@ -68,7 +71,8 @@ set_tests_properties(bridge-shadow PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIO
 add_test(NAME bridge-blur COMMAND test-bridge blur)
 set_tests_properties(bridge-blur PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_test(NAME bridge-extensions COMMAND test-bridge extensions)
-set_tests_properties(bridge-extensions PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+add_test(NAME bridge-screen-settings COMMAND test-bridge screen-settings)
+set_tests_properties(bridge-extensions bridge-screen-settings PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 
 foreach(case cross same null escape source-gone target-gone touch icon modifiers toplevel toplevel-duplicate toplevel-attached toplevel-ongoing ask ask-invalid no-match finish finished-offer target-unmapped actions preferred source-mask source-repeat source-selection reused icon-role clipboard-finish clipboard-actions)
   add_test(NAME bridge-drag-${case} COMMAND test-bridge drag ${case})

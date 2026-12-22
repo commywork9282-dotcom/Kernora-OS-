@@ -3,12 +3,14 @@
 #include "check.h"
 #include "effects/ripple.h"
 #include "loop.h"
+#include "render/dmabuf.h"
 #include "render/gpu.h"
 #include "render/kawase.h"
 #include "render/renderer.h"
 
 #include <algorithm>
 #include <array>
+#include <drm_fourcc.h>
 #include <vector>
 
 using namespace kengine;
@@ -699,6 +701,19 @@ CASE("glass inside a window stays within its corners")
     CHECK(shot.at(73, 61)[0] == 0);
     CHECK(shot.at(73, 100)[0] > 60);
     CHECK(shot.at(70, 60)[0] == 255);
+}
+
+CASE("every card can share its memory, also one that does not name its layouts")
+{
+    using List = std::vector<uint64_t>;
+    CHECK((modifiersToOffer({}, {}) == List{DRM_FORMAT_MOD_INVALID, DRM_FORMAT_MOD_LINEAR}));
+    CHECK((modifiersToOffer({7, 8, 9}, {false, true, false}) == List{7, 9, DRM_FORMAT_MOD_INVALID}));
+    CHECK((modifiersToOffer({7, DRM_FORMAT_MOD_INVALID}, {false, false}) == List{7, DRM_FORMAT_MOD_INVALID}));
+    CHECK(modifiersToOffer({7}, {true}).empty());
+    const std::vector<DmaFormat> offered{{1, 0, 7}, {1, 0, DRM_FORMAT_MOD_LINEAR}, {1, 0, DRM_FORMAT_MOD_INVALID},
+                                         {2, 0, DRM_FORMAT_MOD_INVALID}, {2, 0, DRM_FORMAT_MOD_LINEAR}};
+    CHECK((modifiersToAllocate(offered, 1) == List{7, DRM_FORMAT_MOD_LINEAR}));
+    CHECK(modifiersToAllocate(offered, 2).empty());
 }
 
 CHECK_MAIN
