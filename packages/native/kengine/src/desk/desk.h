@@ -56,6 +56,8 @@ public:
     void close(const KWin::Window &window);
     void setState(const KWin::Window &window, uint32_t state, bool on);
     void setTile(const KWin::Window &window, uint32_t edges);
+    bool desktopShown() const;
+    void setDesktopShown(bool on);
     QRectF roomOf(uint32_t output) const;
 
     void addTarget(uint32_t layer, PointerTarget &target);
@@ -70,6 +72,8 @@ Q_SIGNALS:
     void screensChanged();
     void outlineChanged(KWin::Window *window, const QRectF &place);
     void lost();
+    void shortcutEvent(uint32_t token, uint32_t phase);
+    void desktopShownChanged(bool on);
 
 private:
     void read();
@@ -94,6 +98,7 @@ private:
     void closed(uint32_t window) override;
     void stack(std::span<const std::byte> windows) override;
     void desktop_shown(uint32_t on) override;
+    void shortcut(uint32_t token, uint32_t phase) override;
     void room(uint32_t output, float x, float y, float width, float height) override;
     void outline(uint32_t window, float x, float y, float width, float height) override;
     void icon(uint32_t number, std::string_view name) override;
@@ -131,6 +136,7 @@ private:
     uint32_t m_seat = 0;
     bool m_flushPlanned = false;
     bool m_lost = false;
+    bool m_desktopShown = false;
     std::map<uint32_t, Entry> m_windows;
     QList<uint32_t> m_stack;
     std::map<uint32_t, Screen> m_screens;

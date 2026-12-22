@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "shortcuts.h"
+
 #include "activation.h"
 #include "drag.h"
 
@@ -183,6 +185,7 @@ public:
     virtual void desktopShown(bool on) = 0;
     virtual void roomChanged(uint32_t screen, const Rect &room) = 0;
     virtual void outlineChanged(WindowId window, const Rect &place) = 0;
+    virtual void shortcut(uint32_t, uint32_t) {}
 };
 
 class ContentWatcher
@@ -250,6 +253,9 @@ public:
     Drag &dataDrag() { return m_drag; }
     void askToClose(WindowId window);
     void showDesktop(bool on);
+    Shortcuts &shortcuts();
+    void inhibitShortcuts(LayerId layer, bool on);
+    void shortcutWindowCommand(WindowId window, uint32_t command);
     void watch(DeskWatcher &watcher);
     void unwatch(DeskWatcher &watcher);
     void publish();
@@ -353,6 +359,8 @@ private:
     void cancelGrab();
     void raise(Window &window);
     void focus(WindowId id);
+    bool shortcutsBlocked() const;
+    void deliverKey(Nanoseconds time, uint32_t code, bool pressed);
     void focusNext();
     void closePopups(WindowId above);
     WindowId topPopup() const;
@@ -419,6 +427,8 @@ private:
     std::map<int32_t, std::pair<Hit, uint32_t>> m_fingers;
     std::map<int32_t, Point> m_fingerPlaces;
     std::set<uint32_t> m_keys;
+    Shortcuts m_shortcuts;
+    std::set<LayerId> m_shortcutInhibitors;
     Modifiers m_modifiers;
     std::optional<Grab> m_grab;
     std::pair<WindowId, Rect> m_outline;

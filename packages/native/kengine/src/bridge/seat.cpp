@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "seat.h"
+#include "inhibit.h"
 #include "x11/manager.h"
 
 #include "bridge.h"
@@ -166,6 +167,11 @@ uint32_t Seat::id() const
 bool Seat::focused() const
 {
     return m_focus.has_value();
+}
+
+bool Seat::focused(const Surface &surface) const
+{
+    return m_focus && m_focus->surface.get() == &surface;
 }
 
 void Seat::watchSelection()
@@ -395,6 +401,9 @@ void Seat::keyboard_enter(uint32_t serial, uint32_t window, std::span<const std:
     m_focus = Focus{byWindow(window), serial, std::vector<uint32_t>(keys.size() / sizeof(uint32_t))};
     if (!m_focus->keys.empty()) {
         std::memcpy(m_focus->keys.data(), keys.data(), m_focus->keys.size() * sizeof(uint32_t));
+    }
+    if (m_focus->surface && m_focus->surface->shortcutInhibitor) {
+        shortcutInhibitActive(m_focus->surface->shortcutInhibitor);
     }
     m_modifiers.serial = serial;
     m_clipboard.show();

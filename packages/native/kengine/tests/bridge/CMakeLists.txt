@@ -21,6 +21,7 @@ foreach(protocol_path
     staging/xdg-dialog/xdg-dialog-v1
     staging/xdg-toplevel-drag/xdg-toplevel-drag-v1
     staging/xdg-toplevel-icon/xdg-toplevel-icon-v1
+    unstable/keyboard-shortcuts-inhibit/keyboard-shortcuts-inhibit-unstable-v1
     unstable/xdg-foreign/xdg-foreign-unstable-v2
     unstable/primary-selection/primary-selection-unstable-v1
     unstable/xdg-decoration/xdg-decoration-unstable-v1
@@ -82,3 +83,6 @@ add_test(NAME bridge-xdnd-internal COMMAND test-bridge xdnd x-to-x)
 add_test(NAME bridge-x11-startup-activation COMMAND test-bridge xdnd x-activation)
 set_tests_properties(bridge-xdnd-to-x bridge-xdnd-from-x bridge-xdnd-inline bridge-xdnd-no-status bridge-xdnd-no-finished bridge-xdnd-internal bridge-x11-startup-activation
                      PROPERTIES TIMEOUT 18 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+
+add_test(NAME bridge-shortcut-inhibitor COMMAND test-bridge shortcut-inhibitor)
+set_tests_properties(bridge-shortcut-inhibitor PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")

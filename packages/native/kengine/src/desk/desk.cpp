@@ -347,8 +347,27 @@ void Desk::stack(std::span<const std::byte> windows)
     Q_EMIT stackChanged();
 }
 
-void Desk::desktop_shown(uint32_t)
+bool Desk::desktopShown() const
 {
+    return m_desktopShown;
+}
+
+void Desk::setDesktopShown(bool on)
+{
+    kdp::desk::show_desktop(channel(), m_desk, on);
+    flushLater();
+}
+
+void Desk::desktop_shown(uint32_t on)
+{
+    if (std::exchange(m_desktopShown, on != 0) != (on != 0)) {
+        Q_EMIT desktopShownChanged(on != 0);
+    }
+}
+
+void Desk::shortcut(uint32_t token, uint32_t phase)
+{
+    Q_EMIT shortcutEvent(token, phase);
 }
 
 void Desk::room(uint32_t output, float x, float y, float width, float height)

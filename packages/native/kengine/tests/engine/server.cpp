@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <linux/udmabuf.h>
+#include <linux/input-event-codes.h>
 #include <map>
 #include <random>
 #include <sys/ioctl.h>
@@ -47,16 +48,16 @@ struct Directory {
 };
 
 struct World {
-    explicit World(const Headless::Shape &shape = {400, 300, 60000}, std::optional<float> scale = 1.0f, const Displays &displays = {})
+    explicit World(const Headless::Shape &shape = {400, 300, 60000}, std::optional<float> scale = 1.0f, const Displays &displays = {}, const char *layout = "us")
         : screen(shape, Headless::Clock::Stepped)
-        , engine(loop, screen, options(scale, displays))
+        , engine(loop, screen, options(scale, displays, layout))
     {
         CHECK(engine.start());
         rest();
     }
-    Engine::Options options(std::optional<float> scale, const Displays &displays)
+    Engine::Options options(std::optional<float> scale, const Displays &displays, const char *layout)
     {
-        Engine::Options made{directory.path, {"evdev", "pc105", "us", "", ""}, scale, {0, 0, 0, 1}, [this] { return now; }};
+        Engine::Options made{directory.path, {"evdev", "pc105", layout, "", ""}, scale, {0, 0, 0, 1}, [this] { return now; }};
         made.displays = displays;
         return made;
     }
@@ -108,13 +109,14 @@ struct TestImporter final : DmaBufImporter {
     const std::array<DmaFormat, 3> pairs{{{xrgb, 0, linear}, {xrgb, 0, tiled}, {argb, 0, linear}}};
 };
 
-struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEvents, kdp::WindowEvents, kdp::SeatEvents, kdp::SourceEvents {
+struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEvents, kdp::WindowEvents, kdp::SeatEvents, kdp::SourceEvents, kdp::DeskEvents {
     enum class Kind {
         Buffer,
         Transaction,
         Window,
         Seat,
         Source,
+        Desk,
     };
 
     Peer(World &where, kdp::UniqueFd socket)
@@ -161,6 +163,9 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
                     break;
                 case Kind::Seat:
                     good = kdp::dispatch(static_cast<kdp::SeatEvents &>(*this), *message);
+                    break;
+                case Kind::Desk:
+                    good = kdp::dispatch(static_cast<kdp::DeskEvents &>(*this), *message);
                     break;
                 case Kind::Source:
                     good = kdp::dispatch(static_cast<kdp::SourceEvents &>(*this), *message);
@@ -240,6 +245,31 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
         kdp::connection::get_seat(channel, home, id);
         return id;
     }
+    uint32_t desk()
+    {
+        const uint32_t id = ++ids;
+        kinds.emplace(id, Kind::Desk);
+        kdp::connection::get_desk(channel, home, id);
+        return id;
+    }
+    void opened(uint32_t, uint32_t, uint32_t, uint32_t) override {}
+    void title(uint32_t, std::string_view) override {}
+    void app(uint32_t, std::string_view) override {}
+    void parent(uint32_t, uint32_t) override {}
+    void states(uint32_t, uint32_t) override {}
+    void place(uint32_t, float, float, float, float) override {}
+    void closed(uint32_t) override {}
+    void stack(std::span<const std::byte>) override {}
+    void desktop_shown(uint32_t) override {}
+    void room(uint32_t, float, float, float, float) override {}
+    void outline(uint32_t, float, float, float, float) override {}
+    void icon(uint32_t, std::string_view) override {}
+    void icon_picture(uint32_t, kdp::UniqueFd, uint32_t, uint32_t) override {}
+    void shortcut(uint32_t token, uint32_t phase) override
+    {
+        note({.what = "shortcut", .a = token, .b = phase});
+    }
+
     uint32_t source(const std::vector<std::string> &types)
     {
         const uint32_t id = ++ids;
@@ -1295,3 +1325,131 @@ CASE("random requests never bring the engine down")
 }
 
 CHECK_MAIN
+
+CASE("global grabs match XKB symbols, keep the keypad flag and keep captured releases off the seat")
+{
+    for (const char *layout : {"us", "ru", "ua"}) {
+        World world({400, 300, 60000}, 1, {}, layout);
+        Shown app(world);
+        const uint32_t seat = app.peer.seat();
+        app.peer.talk();
+
+        int sockets[2];
+        CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, sockets) == 0);
+        CHECK(world.engine.server().adopt(kdp::UniqueFd(sockets[0]), 1));
+        auto shell = std::make_unique<Peer>(world, kdp::UniqueFd(sockets[1]));
+        kdp::connection::hello(shell->channel, home, kdp::kdp_version, "shortcuts");
+        const auto desk = shell->desk();
+        const uint32_t table[][4] = {
+            {1, 'W', 8, 10},
+            {1, '!', 8, 11},
+            {1, 0xffb1, 16, 12},
+            {1, 0x1008ff13, 0, 13},
+            {2, 0xffeb, 0, 14},
+            {3, BTN_SIDE, 8, 15},
+            {4, 2, 8, 16},
+        };
+        kdp::desk::set_shortcuts(shell->channel, desk, std::as_bytes(std::span(table)));
+        shell->talk();
+        CHECK(shell->open);
+
+        BackendEvents &input = world.screen.input();
+        const auto press = [&](uint32_t key) { input.keyChanged(world.now, key, true); };
+        const auto release = [&](uint32_t key) { input.keyChanged(world.now, key, false); };
+        const auto tap = [&](uint32_t key) { press(key); release(key); };
+        const auto seen = [&](uint32_t token, uint32_t phase) {
+            shell->talk();
+            CHECK(shell->last("shortcut").a == token && shell->last("shortcut").b == phase);
+        };
+        const auto events = [&] {
+            shell->talk();
+            return shell->count("shortcut");
+        };
+        const auto programKeys = [&] {
+            app.peer.talk();
+            return app.peer.count("key down") + app.peer.count("key up");
+        };
+        press(KEY_LEFTMETA);
+        CHECK(events() == 0);
+        press(KEY_W);
+        seen(10, 1);
+        CHECK(programKeys() == 1);
+        release(KEY_W);
+        seen(10, 0);
+        release(KEY_LEFTMETA);
+        CHECK(programKeys() == 2 && events() == 2);
+
+        press(KEY_LEFTMETA);
+        press(KEY_LEFTSHIFT);
+        press(KEY_1);
+        seen(11, 1);
+        release(KEY_1);
+        seen(11, 0);
+        release(KEY_LEFTSHIFT);
+        release(KEY_LEFTMETA);
+        CHECK(programKeys() == 6 && events() == 4);
+
+        tap(KEY_NUMLOCK);
+        press(KEY_KP1);
+        seen(12, 1);
+        release(KEY_KP1);
+        seen(12, 0);
+        tap(KEY_1);
+        CHECK(programKeys() == 10 && events() == 6);
+
+        tap(KEY_LEFTMETA);
+        seen(14, 0);
+        CHECK(events() == 8 && programKeys() == 10);
+        press(KEY_LEFTMETA);
+        tap(KEY_Q);
+        release(KEY_LEFTMETA);
+        CHECK(events() == 8 && programKeys() == 14);
+        press(KEY_LEFTMETA);
+        press(KEY_RIGHTMETA);
+        release(KEY_RIGHTMETA);
+        release(KEY_LEFTMETA);
+        CHECK(events() == 8);
+        press(KEY_LEFTMETA);
+        input.pointerButton(world.now, BTN_SIDE, true);
+        seen(15, 1);
+        input.pointerButton(world.now, BTN_SIDE, false);
+        seen(15, 0);
+        release(KEY_LEFTMETA);
+        CHECK(events() == 10);
+        press(KEY_LEFTMETA);
+        input.pointerAxis(world.now, false, 15, 120, AxisSource::Wheel);
+        seen(16, 0);
+        release(KEY_LEFTMETA);
+        CHECK(events() == 12);
+        app.peer.talk();
+        CHECK(app.peer.count("press") == 0 && app.peer.count("axis") == 0);
+
+        kdp::seat::set_shortcuts_inhibited(app.peer.channel, seat, app.root, 1);
+        const size_t before = programKeys();
+        press(KEY_LEFTMETA);
+        tap(KEY_W);
+        release(KEY_LEFTMETA);
+        tap(KEY_LEFTMETA);
+        CHECK(events() == 12 && programKeys() == before + 6);
+        kdp::seat::set_shortcuts_inhibited(app.peer.channel, seat, app.root, 0);
+        app.peer.talk();
+
+        press(KEY_VOLUMEUP);
+        seen(13, 1);
+        if (std::string_view(layout) == "us") {
+            const auto deadline = monotonicNow() + 2000000000;
+            while (shell->last("shortcut").b != 2 && monotonicNow() < deadline) {
+                world.loop.turn(100000000);
+                shell->talk();
+            }
+            seen(13, 2);
+        }
+        const size_t held = programKeys();
+        shell.reset();
+        world.settle();
+        release(KEY_VOLUMEUP);
+        CHECK(programKeys() == held);
+        tap(KEY_VOLUMEUP);
+        CHECK(programKeys() == held + 2);
+    }
+}

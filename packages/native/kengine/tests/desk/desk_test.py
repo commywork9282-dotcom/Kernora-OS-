@@ -21,7 +21,7 @@ def script(folder, name, text):
 
 def run(engine, *rest, runtime=None, whole=False):
     environment = {**os.environ, **({"XDG_RUNTIME_DIR": runtime} if runtime else {})}
-    done = subprocess.run([engine, *([] if whole else ["--headless", f"{WIDTH}x{HEIGHT}"]), *rest], capture_output=True, text=True, timeout=18, env=environment)
+    done = subprocess.run([*(["dbus-run-session", "--"] if not whole else []), engine, *([] if whole else ["--headless", f"{WIDTH}x{HEIGHT}"]), *rest], capture_output=True, text=True, timeout=18, env=environment)
     assert done.returncode == 0, done.stderr
     return done.stderr
 

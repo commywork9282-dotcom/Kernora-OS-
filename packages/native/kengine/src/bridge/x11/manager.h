@@ -78,6 +78,7 @@ private:
     void place(uint32_t, float, float, float, float) override {}
     void closed(uint32_t) override {}
     void stack(std::span<const std::byte> windows) override;
+    void shortcut(uint32_t, uint32_t) override {}
     void desktop_shown(uint32_t) override {}
     void room(uint32_t, float, float, float, float) override {}
     void outline(uint32_t, float, float, float, float) override {}

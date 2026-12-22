@@ -170,6 +170,25 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
 * `begin_move` moves a window by its bar, with the serial of a button or finger that is still down on
   it. A maximised window gets its old size back and stays under the pointer.
 * `show_desktop` brings the desktop to the front until a window is activated or opened.
+* A shell desk can replace its entire shortcut table with `set_shortcuts`. Each
+  row is four u32 words: kind, symbol, modifiers, token. Kinds are 1 XKB keysym,
+  2 modifier tap (XKB keysym), 3 Linux pointer button, 4 wheel direction
+  (1 up, 2 down, 3 left, 4 right). Modifiers are bits 1 Shift, 2 Control, 4 Alt,
+  8 Meta and 16 keypad. Modifier taps use a zero modifier mask. Tokens are
+  nonzero and are returned in `shortcut` events with phase 1 press, 2 repeat
+  or 0 release. A successful tap emits press and release together on key-up.
+  A wheel trigger also emits both phases.
+* The engine checks shortcuts before delivering input. It hides both halves of
+  a grabbed key or button, even when the desk disappears or replaces its table
+  while the input is held. The engine defers the key press of a possible modifier
+  tap until another input cancels the tap. Seat modifier state is updated immediately.
+  A seat can set `set_shortcuts_inhibited` for a layer it owns. Inhibition
+  applies while that layer is the root of the keyboard-focused window.
+* `shortcut_window_command` needs the shell role. Commands 1 through 6 raise,
+  lower, toggle above, toggle below, send to the next screen and send to the
+  previous screen. Command 7 moves the pointer to the window center, and
+  command 8 moves it to the center of the screen under the pointer. Command 8
+  ignores the window argument.
 
 ## Input
 
@@ -179,7 +198,7 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
 * Keys go to the focused window. A click focuses a window. `keys` in
   `keyboard_enter` is an array of u32 key codes. Codes are Linux input codes.
 * `capabilities` is a set of bits: 1 pointer, 2 keyboard, 4 touch. It can come again.
-* Keys are not repeated by the engine. `repeat` gives the delay before the first
+* Application keys are repeated by the client. `repeat` gives the delay before the first
   repeat and the time between repeats, in microseconds; an interval of 0 means none.
 * The keymap is a text in XKB format, format 1, read-only shared memory.
 * `set_cursor` needs the serial of the last `pointer_enter`. `set_cursor_shape` takes a

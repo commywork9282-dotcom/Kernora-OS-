@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "bridge.h"
+#include "inhibit.h"
 
 #include "activation.h"
 #include "blur.h"
@@ -77,6 +78,7 @@ bool Bridge::start(const std::string &display)
     Surface::announce(m_wayland);
     Image::announce(m_wayland);
     Seat::announce(m_wayland);
+    announceShortcutInhibit(m_wayland);
     announceCursorShape(m_wayland);
     announceActivation(m_wayland);
     announceToplevelDrag(m_wayland);

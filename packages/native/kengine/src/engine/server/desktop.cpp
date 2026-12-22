@@ -171,6 +171,7 @@ Desktop::Desktop(std::function<void()> changed, std::function<Nanoseconds()> clo
     , m_clock(std::move(clock))
     , m_drag(*this)
     , m_cursorTheme(std::move(cursorTheme), cursorSize)
+    , m_shortcuts([this](Nanoseconds time, uint32_t code) { deliverKey(time, code, true); })
 {
     m_windowSpace = engineLayer();
     m_cursorSpace = engineLayer();
@@ -602,6 +603,7 @@ void Desktop::greet(WindowOwner &owner)
 
 void Desktop::layerGone(LayerId layer)
 {
+    inhibitShortcuts(layer, false);
     m_drag.layerGone(layer);
     if (m_under && m_under->layer == layer) {
         m_under.reset();
@@ -1178,12 +1180,16 @@ void Desktop::focus(WindowId id)
     if (id == m_focused) {
         return;
     }
+    m_shortcuts.interrupt();
     const WindowId before = baseOf(m_focused);
     const WindowId after = baseOf(id);
     if (const Window *old = find(m_focused); old && old->owner) {
         old->owner->keyboardLeave(serial(), old->object);
     }
     m_focused = id;
+    if (shortcutsBlocked()) {
+        m_shortcuts.inhibit();
+    }
     if (after) {
         std::erase(m_used, after);
         m_used.push_back(after);
@@ -1792,6 +1798,73 @@ void Desktop::askToClose(WindowId id)
     }
 }
 
+void Desktop::shortcutWindowCommand(WindowId id, uint32_t command)
+{
+    if (command == 8) {
+        const Screen *screen = screenAt(m_pointer);
+        if (screen) {
+            movePointer(frameTime(), {screen->area.x + screen->area.width / 2, screen->area.y + screen->area.height / 2});
+        }
+        return;
+    }
+    Window *window = find(id);
+    if (!window || !window->shown || window->kind != WindowKind::Normal) {
+        return;
+    }
+    switch (command) {
+    case 1:
+        raise(*window);
+        break;
+    case 2:
+        std::ranges::stable_partition(m_stack, [&](WindowId other) { return belongs(other, id); });
+        arrangeStack();
+        break;
+    case 3:
+        setLevel(id, window->level == AboveLevel ? NormalLevel : AboveLevel);
+        break;
+    case 4:
+        setLevel(id, window->level == BelowLevel ? NormalLevel : BelowLevel);
+        break;
+    case 5:
+    case 6: {
+        const Screen *screen = screenOf(*window);
+        if (!screen || m_screens.size() < 2) {
+            break;
+        }
+        auto next = m_screens.find(screen->name);
+        if (command == 5) {
+            if (++next == m_screens.end()) {
+                next = m_screens.begin();
+            }
+        } else {
+            if (next == m_screens.begin()) {
+                next = m_screens.end();
+            }
+            --next;
+        }
+        const Rect from = room(screen->name);
+        const Rect to = room(next->first);
+        const Point shift{to.x - from.x, to.y - from.y};
+        window->normal.x += shift.x;
+        window->normal.y += shift.y;
+        window->anchor.reset();
+        if (window->states & (Maximised | FullScreen | anyTile)) {
+            change(*window, window->states, &next->second);
+        } else {
+            move(*window, {window->at.x + shift.x, window->at.y + shift.y});
+            configure(*window, sizeOf(*window));
+            arrangeStack();
+        }
+        break;
+    }
+    case 7: {
+        const Size size = sizeOf(*window);
+        movePointer(frameTime(), {window->at.x + size.width / 2, window->at.y + size.height / 2});
+        break;
+    }
+    }
+}
+
 void Desktop::showDesktop(bool on)
 {
     if (m_desktopShown == on) {
@@ -2314,6 +2387,9 @@ void Desktop::touchWindow(WindowId id)
 
 void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
 {
+    if (m_shortcuts.button(button, pressed, m_modifiers, shortcutsBlocked() || m_drag.active() || m_grab.has_value())) {
+        return;
+    }
     if (m_drag.active()) {
         m_drag.button(time, button, pressed);
         return;
@@ -2371,7 +2447,7 @@ void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
     if (first) {
         const WindowId base = baseOf(m_under->window);
         touchWindow(base);
-        if (Window *window = find(base); window && m_modifiers.depressed & metaKey && (button == leftButton || button == rightButton)
+        if (Window *window = find(base); window && !shortcutsBlocked() && m_modifiers.depressed & metaKey && (button == leftButton || button == rightButton)
             && window->kind == WindowKind::Normal && window->level != DesktopLevel) {
             grab(*window, button == leftButton ? 0 : nearestEdges(m_pointer, {window->at.x, window->at.y, sizeOf(*window).width, sizeOf(*window).height}), m_pointer,
                  std::nullopt);
@@ -2388,12 +2464,46 @@ void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
 
 void Desktop::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source)
 {
+    if (m_shortcuts.axis(horizontal, value, m_modifiers, shortcutsBlocked() || m_drag.active() || m_grab.has_value())) {
+        return;
+    }
     if (WindowOwner *owner = m_under ? ownerOf(*m_under) : nullptr) {
         owner->pointerAxis(time, horizontal, value, steps, source);
     }
 }
 
+Shortcuts &Desktop::shortcuts()
+{
+    return m_shortcuts;
+}
+
+bool Desktop::shortcutsBlocked() const
+{
+    const Window *window = find(m_focused);
+    return window && m_shortcutInhibitors.contains(window->root);
+}
+
+void Desktop::inhibitShortcuts(LayerId layer, bool on)
+{
+    if (on) {
+        m_shortcutInhibitors.insert(layer);
+        if (shortcutsBlocked()) {
+            m_shortcuts.inhibit();
+        }
+    } else {
+        m_shortcutInhibitors.erase(layer);
+    }
+}
+
 void Desktop::key(Nanoseconds time, uint32_t code, bool pressed)
+{
+    if (m_shortcuts.key(time, code, pressed, m_modifiers, shortcutsBlocked() || m_drag.active() || m_grab.has_value())) {
+        return;
+    }
+    deliverKey(time, code, pressed);
+}
+
+void Desktop::deliverKey(Nanoseconds time, uint32_t code, bool pressed)
 {
     if (m_drag.active() && pressed && code == escapeKey) {
         const bool x11 = m_drag.x11();
@@ -2432,6 +2542,7 @@ void Desktop::setModifiers(const Modifiers &modifiers)
 
 void Desktop::touchDown(Nanoseconds time, int32_t finger, float across, float along)
 {
+    m_shortcuts.interrupt();
     if (m_screens.empty() || m_fingerPlaces.contains(finger)) {
         return;
     }

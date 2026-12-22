@@ -927,6 +927,11 @@ struct Client::SeatObject final : Object, kdp::SeatRequests {
     }
     void destroy() override
     {
+        for (const auto &[object, info] : client.m_objects) {
+            if (info->sort == Kind::Layer) {
+                client.m_desktop.inhibitShortcuts(client.global(object), false);
+            }
+        }
         client.m_seat = 0;
         client.remove(id);
     }
@@ -976,6 +981,14 @@ struct Client::SeatObject final : Object, kdp::SeatRequests {
             }
         }
     }
+    void set_shortcuts_inhibited(uint32_t layer, uint32_t on) override
+    {
+        if (!client.find<LayerObject>(layer) || on > 1) {
+            client.fail(id, BadValue, "bad shortcut inhibitor");
+            return;
+        }
+        client.m_desktop.inhibitShortcuts(client.global(layer), on != 0);
+    }
 };
 
 struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
@@ -987,6 +1000,7 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     }
     ~DeskObject() override
     {
+        client.m_desktop.shortcuts().remove(*this);
         client.m_desktop.withdrawFrames(client);
         client.m_desktop.unwatch(*this);
     }
@@ -1076,6 +1090,35 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
             return;
         }
         client.m_desktop.setTile(window, edges);
+    }
+
+    void shortcut_window_command(uint32_t window, uint32_t command) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (command < 1 || command > 8) {
+            client.fail(id, BadValue, "bad shortcut window command");
+            return;
+        }
+        client.m_desktop.shortcutWindowCommand(window, command);
+    }
+
+    void set_shortcuts(std::span<const std::byte> table) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        const auto &seat = client.m_seatInfo;
+        if (!client.m_desktop.shortcuts().replace(*this, client.m_loop, seat.keymap, seat.keymapSize, seat.repeatDelay, seat.repeatInterval, table)) {
+            client.fail(id, BadValue, "bad shortcut table or shortcut desk already exists");
+        }
+    }
+
+    void shortcut(uint32_t token, uint32_t phase) override
+    {
+        kdp::desk_event::shortcut(client.m_channel, id, token, phase);
+        client.send();
     }
 
     void windowChanged(WindowId window, const WindowInfo *before, const WindowInfo &now) override

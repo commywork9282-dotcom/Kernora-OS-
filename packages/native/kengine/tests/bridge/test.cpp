@@ -11,6 +11,7 @@
 #include <cursor-shape-v1-client.h>
 #include <fractional-scale-v1-client.h>
 #include <kde-output-order-v1-client.h>
+#include <keyboard-shortcuts-inhibit-unstable-v1-client.h>
 #include <linux-dmabuf-v1-client.h>
 #include <ext-data-control-v1-client.h>
 #include <wlr-data-control-unstable-v1-client.h>
@@ -226,6 +227,7 @@ struct Client {
             [](void *data, wl_registry *reg, uint32_t name, const char *interface, uint32_t version) {
                 auto &self = *static_cast<Client *>(data);
                 self.bind(reg, name, interface, version, wl_compositor_interface, self.compositor);
+                self.bind(reg, name, interface, version, zwp_keyboard_shortcuts_inhibit_manager_v1_interface, self.inhibition);
                 self.bind(reg, name, interface, version, wl_subcompositor_interface, self.subcompositor);
                 self.bind(reg, name, interface, version, wl_shm_interface, self.shm);
                 self.bind(reg, name, interface, version, wl_seat_interface, self.seat);
@@ -324,6 +326,7 @@ struct Client {
     World *world;
     wl_display *display;
     std::vector<wl_proxy *> proxies;
+    zwp_keyboard_shortcuts_inhibit_manager_v1 *inhibition = nullptr;
     wl_compositor *compositor = nullptr;
     wl_subcompositor *subcompositor = nullptr;
     wl_shm *shm = nullptr;
@@ -550,6 +553,7 @@ void executable(const char *self, const char *engine, const char *bridge)
 
 #include "surfaces.inc"
 #include "input.inc"
+#include "inhibit.inc"
 #include "selection.inc"
 #include "drag.inc"
 #include "activation.inc"
@@ -589,6 +593,8 @@ int main(int argc, char **argv)
     } else if (mode == "xdnd") {
         CHECK(argc == 3);
         xdndTest(argv[2]);
+    } else if (mode == "shortcut-inhibitor") {
+        shortcutInhibitor();
     } else if (mode == "activation") {
         activationTest();
     } else if (mode == "cursor-shape") {
