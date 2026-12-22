@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <span>
 #include <sys/epoll.h>
+#include <sys/socket.h>
 #include <unistd.h>
 #include <utility>
 
@@ -252,6 +253,17 @@ struct Client::TransactionObject final : Object, kdp::TransactionRequests {
         }
         ++object->uses;
         add(SetBuffer{client.global(layer), std::make_shared<Attached>(client.m_self, buffer, object->image), scale});
+    }
+    void set_crop(uint32_t layer, float x, float y, float width, float height) override
+    {
+        if (!known(layer)) {
+            return;
+        }
+        if (!between(x, 0, farthest) || !between(y, 0, farthest) || !between(width, 0, farthest) || !between(height, 0, farthest)) {
+            client.fail(id, BadValue, "bad crop");
+            return;
+        }
+        add(SetCrop{client.global(layer), width > 0 && height > 0 ? std::optional(Rect{x, y, width, height}) : std::nullopt});
     }
     void set_color(uint32_t layer, float red, float green, float blue, float alpha) override
     {
@@ -644,13 +656,15 @@ size_t Client::count(Kind kind) const
     return at == m_counts.end() ? 0 : at->second;
 }
 
-Client::Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, Loop &loop, Desktop &desktop, Clipboard &clipboard, const SeatInfo &seat)
+Client::Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, Loop &loop, Desktop &desktop, Clipboard &clipboard, const SeatInfo &seat,
+               std::function<bool(kdp::UniqueFd, uint32_t)> adopt)
     : m_number(number)
     , m_channel(std::move(socket))
     , m_roles(roles)
     , m_loop(loop)
     , m_desktop(desktop)
     , m_clipboard(clipboard)
+    , m_adopt(std::move(adopt))
     , m_seatInfo(seat)
 {
 }
@@ -916,6 +930,24 @@ void Client::create_source(uint32_t id)
         return;
     }
     make<SourceObject>(id);
+}
+
+void Client::open_connection(kdp::UniqueFd socket, uint32_t roles)
+{
+    if (!m_roles || roles & ~m_roles) {
+        fail(connectionId, NotAllowed, "this connection cannot give these roles");
+        return;
+    }
+    int family = 0;
+    int type = 0;
+    socklen_t size = sizeof(family);
+    const bool good = getsockopt(socket.get(), SOL_SOCKET, SO_DOMAIN, &family, &size) == 0 && family == AF_UNIX
+        && getsockopt(socket.get(), SOL_SOCKET, SO_TYPE, &type, &size) == 0 && type == SOCK_STREAM;
+    if (!good) {
+        fail(connectionId, BadValue, "this is not a socket for a connection");
+        return;
+    }
+    m_adopt(std::move(socket), roles);
 }
 
 void Client::selectionWanted(uint32_t source, std::string_view type, kdp::UniqueFd to)

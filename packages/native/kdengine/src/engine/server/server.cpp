@@ -124,7 +124,9 @@ bool Server::adopt(kdp::UniqueFd socket, uint32_t roles)
         return false;
     }
     const uint32_t number = ++m_lastClient;
-    auto client = std::make_unique<Client>(number, std::move(socket), roles, m_loop, m_desktop, m_clipboard, m_seat);
+    auto client = std::make_unique<Client>(number, std::move(socket), roles, m_loop, m_desktop, m_clipboard, m_seat, [this](kdp::UniqueFd given, uint32_t given_roles) {
+        return adopt(std::move(given), given_roles);
+    });
     if (!client->start([this] {
             planSweep();
         })) {

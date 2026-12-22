@@ -100,9 +100,20 @@ struct Scene::Layer {
     {
         Size result{value(Property::Width, now), value(Property::Height, now)};
         if (buffer && result.width <= 0 && result.height <= 0 && bufferScale > 0) {
-            result = {buffer->width() / bufferScale, buffer->height() / bufferScale};
+            const Rect shown = part();
+            result = {static_cast<float>(buffer->width()) * shown.width / bufferScale, static_cast<float>(buffer->height()) * shown.height / bufferScale};
         }
         return result;
+    }
+
+    Rect part() const
+    {
+        if (!buffer || !crop || buffer->width() == 0 || buffer->height() == 0) {
+            return {0, 0, 1, 1};
+        }
+        const Size whole{static_cast<float>(buffer->width()), static_cast<float>(buffer->height())};
+        const Rect shown = crop->intersected({0, 0, whole.width, whole.height});
+        return {shown.x / whole.width, shown.y / whole.height, shown.width / whole.width, shown.height / whole.height};
     }
 
     bool moving(Property property) const
@@ -152,6 +163,7 @@ struct Scene::Layer {
     std::shared_ptr<Buffer> buffer;
     float bufferScale = 1;
     std::optional<Rect> input;
+    std::optional<Rect> crop;
     std::array<Motion, propertyCount> properties;
 };
 
@@ -267,6 +279,11 @@ void Scene::apply(const std::vector<Change> &changes, Nanoseconds now)
                                layer->bufferScale = set.scale;
                            }
                        },
+                       [&](const SetCrop &set) {
+                           if (Layer *layer = find(set.layer)) {
+                               layer->crop = set.crop;
+                           }
+                       },
                        [&](const SetColor &set) {
                            if (Layer *layer = find(set.layer)) {
                                layer->color = set.color;
@@ -375,7 +392,7 @@ void Scene::collect(Layer &layer, const Place &place, Nanoseconds now, Frame &fr
     const float blur = layer.value(Property::Blur, now) * inside.scale;
     const float dim = layer.value(Property::Dim, now);
     if (!rect.empty() && (layer.buffer || layer.color.alpha > 0 || blur > 0 || dim > 0)) {
-        frame.items.push_back({layer.id, rect, corners, layer.color, layer.buffer, alpha, blur, layer.value(Property::Zoom, now), dim, place.clip});
+        frame.items.push_back({layer.id, rect, corners, layer.color, layer.buffer, alpha, blur, layer.value(Property::Zoom, now), dim, place.clip, layer.part()});
     }
     if (layer.clip) {
         frame.clips.push_back({rect, corners, place.clip});

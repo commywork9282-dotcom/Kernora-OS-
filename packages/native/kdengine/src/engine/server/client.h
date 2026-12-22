@@ -37,7 +37,8 @@ struct SeatInfo {
 class Client final : private kdp::ConnectionRequests, public WindowOwner, private SelectionOwner
 {
 public:
-    Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, Loop &loop, Desktop &desktop, Clipboard &clipboard, const SeatInfo &seat);
+    Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, Loop &loop, Desktop &desktop, Clipboard &clipboard, const SeatInfo &seat,
+           std::function<bool(kdp::UniqueFd, uint32_t)> adopt);
     ~Client() override;
     Client(const Client &) = delete;
     Client &operator=(const Client &) = delete;
@@ -103,6 +104,7 @@ private:
     void create_window(uint32_t id, uint32_t layer, uint32_t kind) override;
     void get_seat(uint32_t id) override;
     void create_source(uint32_t id) override;
+    void open_connection(kdp::UniqueFd socket, uint32_t roles) override;
     void selectionWanted(uint32_t source, std::string_view type, kdp::UniqueFd to) override;
     void selectionCancelled(uint32_t source) override;
 
@@ -129,6 +131,7 @@ private:
     Loop &m_loop;
     Desktop &m_desktop;
     Clipboard &m_clipboard;
+    std::function<bool(kdp::UniqueFd, uint32_t)> m_adopt;
     std::function<void()> m_gone;
     int m_watched = -1;
     bool m_greeted = false;

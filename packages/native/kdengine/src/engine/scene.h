@@ -47,6 +47,10 @@ struct SetBuffer {
     std::shared_ptr<Buffer> buffer;
     float scale;
 };
+struct SetCrop {
+    LayerId layer;
+    std::optional<Rect> crop;
+};
 struct SetColor {
     LayerId layer;
     Color color;
@@ -83,7 +87,7 @@ struct AnimateCurve {
     Curve curve;
     Nanoseconds delay;
 };
-using Change = std::variant<SetParent, SetOrder, SetBuffer, SetColor, SetCorners, SetClip, SetInput, SetProperty, AnimateSpring, AnimateCurve>;
+using Change = std::variant<SetParent, SetOrder, SetBuffer, SetCrop, SetColor, SetCorners, SetClip, SetInput, SetProperty, AnimateSpring, AnimateCurve>;
 
 struct Clip {
     Rect rect;
@@ -102,6 +106,7 @@ struct Item {
     float zoom = 1;
     float dim = 0;
     int clip = -1;
+    Rect part{0, 0, 1, 1};
 };
 
 struct Finished {

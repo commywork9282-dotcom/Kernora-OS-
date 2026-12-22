@@ -63,6 +63,7 @@ constexpr char fillFragment[] = R"(
 uniform vec4 tint;
 uniform sampler2D image;
 uniform bool hasImage;
+uniform vec4 part;
 uniform float opacity;
 
 void main()
@@ -70,7 +71,9 @@ void main()
     vec2 p = gl_FragCoord.xy;
     vec4 color = tint;
     if (hasImage) {
-        vec4 picture = texture(image, (p - box.xy) / box.zw);
+        vec2 inset = min(0.5 / vec2(textureSize(image, 0)), part.zw * 0.5);
+        vec2 at = part.xy + (p - box.xy) / box.zw * part.zw;
+        vec4 picture = texture(image, clamp(at, part.xy + inset, part.xy + part.zw - inset));
         color = picture + tint * (1.0 - picture.a);
     }
     result = color * opacity * covered(p);
@@ -197,6 +200,7 @@ Renderer::Renderer(const Gpu &)
     glGenVertexArrays(1, &m_vertices);
     if (valid()) {
         m_fillAt = {m_fill.place("area"),    m_fill.place("box"),       m_fill.place("corners"), m_fill.place("tint"),       m_fill.place("hasImage"),
+                    m_fill.place("part"),
                     m_fill.place("opacity"), m_fill.place("clipCount"), m_fill.place("clipBox"), m_fill.place("clipCorners")};
         m_glassAt = {m_glass.place("area"),   m_glass.place("box"),  m_glass.place("corners"),  m_glass.place("sourceSize"), m_glass.place("origin"),
                      m_glass.place("extent"), m_glass.place("zoom"), m_glass.place("strength"), m_glass.place("clipCount"),  m_glass.place("clipBox"),
@@ -257,6 +261,7 @@ void Renderer::fill(const Item &item, const ClipList &clips, const Color &tint, 
     glUniform4fv(m_fillAt.corners, 1, item.corners.data());
     glUniform4f(m_fillAt.tint, color.red, color.green, color.blue, color.alpha);
     glUniform1i(m_fillAt.hasImage, image != 0);
+    glUniform4f(m_fillAt.part, item.part.x, item.part.y, item.part.width, item.part.height);
     glUniform1f(m_fillAt.opacity, item.alpha);
     glUniform1i(m_fillAt.clipCount, clips.count);
     glUniform4fv(m_fillAt.clipBox, maxClips, clips.boxes);

@@ -73,7 +73,7 @@ private:
         }
     };
     struct FillPlaces {
-        int area, box, corners, tint, hasImage, opacity, clipCount, clipBox, clipCorners;
+        int area, box, corners, tint, hasImage, part, opacity, clipCount, clipBox, clipCorners;
     };
     struct GlassPlaces {
         int area, box, corners, sourceSize, origin, extent, zoom, strength, clipCount, clipBox, clipCorners;

@@ -188,6 +188,7 @@ struct ConnectionRequestsLog : ConnectionRequests {
     void create_window(uint32_t, uint32_t, uint32_t) override { ++calls; }
     void get_seat(uint32_t id) override { ++calls; seat_id = id; }
     void create_source(uint32_t) override { ++calls; }
+    void open_connection(UniqueFd, uint32_t) override { ++calls; }
 };
 
 struct SeatRequestsLog : SeatRequests {

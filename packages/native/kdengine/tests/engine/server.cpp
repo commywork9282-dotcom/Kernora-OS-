@@ -429,6 +429,19 @@ CASE("a client is greeted, told about the screen and answered")
     kdp::connection::hello(trusted.channel, home, 1, "shell");
     trusted.talk();
     CHECK(trusted.last("welcome").b == 5);
+
+    CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, pair) == 0);
+    kdp::connection::open_connection(trusted.channel, home, kdp::UniqueFd(pair[0]), 1);
+    trusted.talk();
+    Peer second(world, kdp::UniqueFd(pair[1]));
+    kdp::connection::hello(second.channel, home, 1, "opened by the shell");
+    second.talk();
+    CHECK(trusted.open && second.last("welcome").b == 1);
+    CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, pair) == 0);
+    kdp::connection::open_connection(second.channel, home, kdp::UniqueFd(pair[0]), 4);
+    second.talk();
+    CHECK(second.last("error").a == 6);
+    const kdp::UniqueFd unused(pair[1]);
 }
 
 CASE("the socket is private, is not shared and goes away")
@@ -496,6 +509,43 @@ CASE("a picture reaches the screen and the buffer comes back")
     world.step();
     CHECK(is(world, 110, 105, {0, 0, 255}));
     CHECK(peer.open);
+}
+
+CASE("a crop shows only a part of the buffer and gives the layer its size")
+{
+    World world;
+    Peer peer(world);
+    const uint32_t root = peer.layer();
+    const uint32_t window = peer.window(root);
+    const uint32_t change = peer.transaction();
+    const uint32_t id = ++peer.ids;
+    kdp::UniqueFd file(memfd_create("test", MFD_CLOEXEC | MFD_ALLOW_SEALING));
+    std::vector<uint32_t> pixels(100 * 100, 0xffff0000);
+    for (uint32_t y = 20; y < 60; ++y) {
+        for (uint32_t x = 30; x < 80; ++x) {
+            pixels[y * 100 + x] = 0xff00ff00;
+        }
+    }
+    CHECK(write(file.get(), pixels.data(), pixels.size() * 4) == 40000);
+    fcntl(file.get(), F_ADD_SEALS, F_SEAL_SHRINK);
+    peer.kinds.emplace(id, Peer::Kind::Buffer);
+    kdp::connection::create_shm_buffer(peer.channel, home, id, std::move(file), 0, 100, 100, 400, xrgb);
+    peer.talk();
+    peer.answer(window);
+    kdp::transaction::set_buffer(peer.channel, change, root, id, 0.5f);
+    kdp::transaction::set_crop(peer.channel, change, root, 30, 20, 50, 40);
+    kdp::transaction::commit(peer.channel, change, 1);
+    peer.talk();
+    world.rest();
+    CHECK(is(world, 151, 111, {0, 255, 0}));
+    CHECK(is(world, 248, 188, {0, 255, 0}));
+    CHECK(is(world, 148, 150, {0, 0, 0}));
+    CHECK(is(world, 252, 150, {0, 0, 0}));
+    kdp::transaction::set_crop(peer.channel, change, root, 0, 0, 0, 0);
+    kdp::transaction::commit(peer.channel, change, 2);
+    peer.talk();
+    world.rest();
+    CHECK(is(world, 155, 115, {255, 0, 0}));
 }
 
 CASE("frames are drawn while something moves and stop when it rests")
@@ -656,6 +706,12 @@ CASE("a mistake ends only the client that made it")
         {"a thousand types", 7, [](Peer &p) { p.source(std::vector<std::string>(1000, "text/plain")); }},
         {"a source without a seat", 2, [](Peer &p) { kdp::seat::set_selection(p.channel, p.seat(), 1, 0, 99); }},
         {"a third clipboard", 5, [](Peer &p) { kdp::seat::set_selection(p.channel, p.seat(), 3, 0, 0); }},
+        {"a connection for a friend", 6, [](Peer &p) {
+             int pair[2];
+             CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
+             const kdp::UniqueFd rest(pair[1]);
+             kdp::connection::open_connection(p.channel, home, kdp::UniqueFd(pair[0]), 0);
+         }},
         {"two seats", 8, [](Peer &p) {
              p.seat();
              p.seat();

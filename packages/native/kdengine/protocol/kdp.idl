@@ -13,6 +13,7 @@ interface connection {
   request create_window(id: new window, layer: object layer, kind: u32);
   request get_seat(id: new seat);
   request create_source(id: new source);
+  request open_connection(socket: fd, roles: u32);
 
   event welcome(version: u32, roles: u32, capabilities: u32);
   event done(serial: u32);
@@ -39,6 +40,7 @@ interface transaction {
   request set_parent(layer: object layer, parent: object? layer);
   request set_order(layer: object layer, order: i32);
   request set_buffer(layer: object layer, buffer: object? buffer, scale: f32);
+  request set_crop(layer: object layer, x: f32, y: f32, width: f32, height: f32);
   request set_color(layer: object layer, red: f32, green: f32, blue: f32, alpha: f32);
   request set_size(layer: object layer, width: f32, height: f32);
   request set_corners(layer: object layer, top_left: f32, top_right: f32, bottom_right: f32, bottom_left: f32);

@@ -14,6 +14,9 @@ in nanoseconds of the monotonic clock.
 * A transaction is limited to 16384 changes.
 * `set_size` is the same as setting width and height. A layer without a size takes
   the size of its buffer divided by `scale`.
+* `set_crop` shows only this part of the buffer, in pixels of the buffer, stretched over the
+  layer. It is cut to the buffer. Width or height 0 means the whole buffer. A layer
+  without a size then takes the size of the crop divided by `scale`.
 * `set_color` is not premultiplied. The colour lies under the buffer.
 * `animate_spring` flag 1 means: start with `velocity`. Without it the spring goes on
   with the speed the property has now. Stiffness is 1 to 100000, damping ratio 0.05
@@ -99,4 +102,6 @@ in nanoseconds of the monotonic clock.
 ## Roles
 
 Bits: 1 shell, 2 bridge, 4 capture, 8 lock. They are given to the connection by the
-engine and are never asked for.
+engine and are never asked for. A connection with a role can open another one:
+`open_connection` gives the engine a connected `AF_UNIX` stream socket and a part of its
+own roles. Without a role, or with a role it does not have, it is error 6.
