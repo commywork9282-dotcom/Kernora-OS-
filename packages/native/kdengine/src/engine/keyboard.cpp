@@ -91,11 +91,6 @@ uint32_t Keyboard::size() const
     return m_size;
 }
 
-uint32_t Keyboard::symbol(uint32_t key) const
-{
-    return xkb_state_key_get_one_sym(m_state, key + firstKey);
-}
-
 Modifiers Keyboard::change(uint32_t key, bool pressed)
 {
     xkb_state_update_key(m_state, key + firstKey, pressed ? XKB_KEY_DOWN : XKB_KEY_UP);

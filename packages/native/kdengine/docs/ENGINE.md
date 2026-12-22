@@ -53,6 +53,8 @@ error 7.
 * `present` shows what was drawn. Exactly one `framePresented` follows, with the
   time of the vertical blank on the monotonic clock. `present` returning false means
   no `framePresented` will come.
+* `stop` ends everything: each output is removed, no event comes after it returns and
+  `gpu` is gone. It may come twice.
 * When the user switches to another console, `activeChanged(false)` comes first. No
   output is touched until `activeChanged(true)`; then every output must be drawn
   again in full.

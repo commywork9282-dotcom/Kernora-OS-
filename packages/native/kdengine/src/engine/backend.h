@@ -59,8 +59,6 @@ public:
     virtual ~Backend() = default;
     virtual bool start(Loop &loop, BackendEvents &events) = 0;
     virtual Gpu &gpu() = 0;
-    virtual void switchTerminal(int)
-    {
-    }
+    virtual void stop() = 0;
 };
 }

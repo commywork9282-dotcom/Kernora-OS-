@@ -1,11 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "drm/drm.h"
 #include "engine.h"
 #include "headless.h"
 #include "loop.h"
-#ifdef KDENGINE_WITH_DRM
-#include "drm/drm.h"
-#endif
 
 #include <charconv>
 #include <cerrno>
@@ -103,11 +101,7 @@ std::unique_ptr<kdengine::Backend> makeBackend(const Arguments &arguments, kdeng
         headless = made.get();
         return made;
     }
-#ifdef KDENGINE_WITH_DRM
     return kdengine::makeDrmBackend();
-#else
-    return nullptr;
-#endif
 }
 
 pid_t launch(char **program, const std::string &display, int socket)

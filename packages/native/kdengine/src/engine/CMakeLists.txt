@@ -17,12 +17,8 @@ target_link_libraries(kdengine_server PUBLIC kdengine_core kdp_wire PRIVATE PkgC
 add_library(kdengine_engine STATIC engine.cpp headless.cpp keyboard.cpp)
 target_link_libraries(kdengine_engine PUBLIC kdengine_server kdengine_render PRIVATE PkgConfig::XKB)
 
-add_executable(kdengine main.cpp)
-target_link_libraries(kdengine PRIVATE kdengine_engine)
-install(TARGETS kdengine DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/kernora)
+add_subdirectory(drm)
 
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/drm/CMakeLists.txt")
-  add_subdirectory(drm)
-  target_compile_definitions(kdengine PRIVATE KDENGINE_WITH_DRM)
-  target_link_libraries(kdengine PRIVATE kdengine_drm)
-endif()
+add_executable(kdengine main.cpp)
+target_link_libraries(kdengine PRIVATE kdengine_engine kdengine_drm)
+install(TARGETS kdengine DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/kernora)

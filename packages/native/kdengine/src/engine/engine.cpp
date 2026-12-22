@@ -10,7 +10,6 @@
 #include <cmath>
 #include <cstdio>
 #include <utility>
-#include <xkbcommon/xkbcommon-keysyms.h>
 
 namespace kdengine
 {
@@ -47,6 +46,8 @@ Engine::Engine(Loop &loop, Backend &backend, Options options)
 Engine::~Engine()
 {
     *m_self = nullptr;
+    m_renderer.reset();
+    m_backend.stop();
 }
 
 bool Engine::start()
@@ -256,14 +257,7 @@ void Engine::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t
 
 void Engine::keyChanged(Nanoseconds time, uint32_t key, bool pressed)
 {
-    const uint32_t symbol = m_keyboard->symbol(key);
     const Modifiers modifiers = m_keyboard->change(key, pressed);
-    if (symbol >= XKB_KEY_XF86Switch_VT_1 && symbol <= XKB_KEY_XF86Switch_VT_12) {
-        if (pressed) {
-            m_backend.switchTerminal(static_cast<int>(symbol - XKB_KEY_XF86Switch_VT_1) + 1);
-        }
-        return;
-    }
     m_desktop.key(time, key, pressed);
     m_desktop.setModifiers(modifiers);
 }

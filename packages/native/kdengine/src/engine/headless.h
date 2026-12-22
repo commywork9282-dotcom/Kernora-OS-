@@ -32,6 +32,7 @@ public:
 
     bool start(Loop &loop, BackendEvents &events) override;
     Gpu &gpu() override;
+    void stop() override;
 
     BackendEvents &input();
     bool waiting() const;

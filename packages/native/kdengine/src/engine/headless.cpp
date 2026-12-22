@@ -123,6 +123,12 @@ Gpu &Headless::gpu()
     return *m_gpu;
 }
 
+void Headless::stop()
+{
+    unplug();
+    m_gpu.reset();
+}
+
 BackendEvents &Headless::input()
 {
     return *m_events;

@@ -32,7 +32,6 @@ public:
 
     int memory() const;
     uint32_t size() const;
-    uint32_t symbol(uint32_t key) const;
     Modifiers change(uint32_t key, bool pressed);
 
 private:
