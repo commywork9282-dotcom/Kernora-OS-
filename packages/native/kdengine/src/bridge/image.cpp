@@ -186,12 +186,11 @@ const Pool *Image::pool() const
 
 uint32_t Image::use()
 {
+    if (m_pool && !holds(m_pool->file.get(), m_pool->size)) {
+        m_client.fail("a shared memory file is smaller than its pool");
+        return 0;
+    }
     if (!m_buffer && m_pool) {
-        const int64_t end = int64_t{m_shape.offset} + int64_t{m_shape.stride} * m_shape.height;
-        if (!holds(m_pool->file.get(), end)) {
-            m_client.fail("a shared memory file is smaller than its pool");
-            return 0;
-        }
         m_buffer = m_client.display().allocate_id(kdp::ObjectType::buffer);
         kdp::connection::create_shm_buffer(m_client.channel(), Client::home, m_buffer, kdp::UniqueFd(fcntl(m_pool->file.get(), F_DUPFD_CLOEXEC, 0)),
                                            static_cast<uint32_t>(m_shape.offset), static_cast<uint32_t>(m_shape.width), static_cast<uint32_t>(m_shape.height),
@@ -250,7 +249,6 @@ struct Copies::Copy final : kdp::BufferEvents {
     uint32_t id;
     Box stale;
     bool busy = false;
-    uint64_t used = 0;
 };
 
 Copies::Copies(Client &client)
@@ -269,6 +267,11 @@ void Copies::damage(const Box &rows)
 
 uint32_t Copies::take(Image &image)
 {
+    const Pool &pool = *image.pool();
+    if (!holds(pool.file.get(), pool.size)) {
+        m_client.fail("a shared memory file is smaller than its pool");
+        return 0;
+    }
     Shape shape = image.shape();
     const int64_t start = shape.offset;
     shape.offset = 0;
@@ -279,29 +282,25 @@ uint32_t Copies::take(Image &image)
     auto free = std::ranges::find_if(m_copies, [](const std::unique_ptr<Copy> &copy) {
         return !copy->busy;
     });
-    if (free == m_copies.end() && m_copies.size() < mostCopies) {
+    if (free == m_copies.end()) {
+        if (m_copies.size() >= mostCopies) {
+            m_copies.erase(m_copies.begin());
+        }
         std::optional<kdp::ShmBuffer> memory = kdp::ShmBuffer::create(static_cast<size_t>(shape.stride) * static_cast<size_t>(shape.height));
         if (!memory) {
             m_client.fail("no memory for a picture");
             return 0;
         }
         m_copies.push_back(std::make_unique<Copy>(m_client, std::move(*memory), shape));
-        free = m_copies.end() - 1;
+    } else {
+        std::rotate(free, free + 1, m_copies.end());
     }
-    if (free == m_copies.end()) {
-        free = std::ranges::max_element(m_copies, {}, &Copy::used);
-    }
-
-    uint64_t last = 0;
-    for (const std::unique_ptr<Copy> &copy : m_copies) {
-        last = std::max(last, copy->used);
-    }
-    Copy &copy = **free;
+    Copy &copy = *m_copies.back();
     const Box rows = copy.stale.cut(Box::of(0, 0, shape.width, shape.height));
     int64_t at = rows.top * shape.stride;
     const int64_t end = rows.bottom * shape.stride;
     while (at < end) {
-        const ssize_t got = pread(image.pool()->file.get(), copy.memory.data().data() + at, static_cast<size_t>(end - at), start + at);
+        const ssize_t got = pread(pool.file.get(), copy.memory.data().data() + at, static_cast<size_t>(end - at), start + at);
         if (got <= 0) {
             m_client.fail("a shared memory file is smaller than its pool");
             return 0;
@@ -310,7 +309,6 @@ uint32_t Copies::take(Image &image)
     }
     copy.stale = {};
     copy.busy = true;
-    copy.used = last + 1;
     const uint32_t id = copy.id;
     while (m_copies.size() > usualCopies) {
         const auto spare = std::ranges::find_if(m_copies, [](const std::unique_ptr<Copy> &other) {

@@ -22,7 +22,8 @@ class Source final : public Linked<Source>, private kdp::SourceEvents
 {
 public:
     Source(wl_resource *resource, Selection::Kind kind)
-        : m_resource(resource)
+        : Linked(this)
+        , m_resource(resource)
         , m_client(Client::of(resource))
         , m_kind(kind)
     {
