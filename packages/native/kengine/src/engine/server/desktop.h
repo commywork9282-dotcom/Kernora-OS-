@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "pointer_constraints.h"
 #include "shortcuts.h"
 
 #include "activation.h"
@@ -159,6 +160,8 @@ public:
     virtual uint32_t process() const = 0;
     virtual void pointerEnter(uint32_t serial, LayerId layer, Point at) = 0;
     virtual void pointerLeave(uint32_t serial, LayerId layer) = 0;
+    virtual void relativePointer(Nanoseconds, Point, Point) {}
+    virtual void pointerConstraint(uint32_t, bool) {}
     virtual void pointerMotion(Nanoseconds time, Point at) = 0;
     virtual void pointerButton(uint32_t serial, Nanoseconds time, uint32_t button, bool pressed) = 0;
     virtual void pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source) = 0;
@@ -303,7 +306,12 @@ public:
     void setCursorShape(const WindowOwner &owner, uint32_t serial, uint32_t shape);
     bool setCursor(const WindowOwner &owner, uint32_t serial, std::optional<LayerId> layer, Point hot);
 
-    void pointerMoved(Nanoseconds time, float dx, float dy);
+    void pointerMoved(Nanoseconds time, float dx, float dy, std::optional<Point> raw = {});
+    bool constrainPointer(WindowOwner &owner, PointerArea area, bool lock, bool persistent);
+    void unconstrainPointer(WindowOwner &owner, LayerId layer, uint32_t number);
+    void updatePointerArea(WindowOwner &owner, PointerArea area);
+    void clearPointerConstraints(WindowOwner &owner);
+    void setPointerSessionActive(bool active);
     void pointerPlaced(Nanoseconds time, float across, float along);
     void pointerButton(Nanoseconds time, uint32_t button, bool pressed);
     void pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source);
@@ -432,6 +440,10 @@ private:
     std::pair<uint32_t, Nanoseconds> snapFor(WindowId window, Point pointer) const;
     Point inside(LayerId layer, Point point) const;
     void refreshPointer(Nanoseconds time);
+    void updatePointerConstraint();
+    void releasePointerConstraint(bool hint);
+    bool inPointerRegion(const PointerArea &area, Point point) const;
+    Point constrainedDestination(Point to) const;
     void movePointer(Nanoseconds time, Point to);
     void drag(Point to);
     void endGrab();
@@ -495,6 +507,9 @@ private:
     std::optional<LayerId> m_clientCursor;
     Point m_hot;
     Point m_pointer;
+    std::map<LayerId, PointerConstraint> m_pointerConstraints;
+    LayerId m_constrainedPointer = 0;
+    bool m_pointerSessionActive = true;
     std::optional<Hit> m_under;
     uint32_t m_enterSerial = 0;
     std::map<uint32_t, uint32_t> m_buttons;

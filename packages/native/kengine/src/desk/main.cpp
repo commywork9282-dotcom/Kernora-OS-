@@ -6,6 +6,7 @@
 #include "charging.h"
 #include "decorations.h"
 #include "desk.h"
+#include "keyboard_layouts.h"
 #include "keys.h"
 #include "launch.h"
 #include "nightlight.h"
@@ -98,6 +99,8 @@ int main(int count, char **words)
     desk::Effects effects(engine);
     desk::Screenshot screenshot(desk, camera);
     QDBusConnection bus = QDBusConnection::sessionBus();
+    desk::KeyboardLayouts keyboardLayouts(desk);
+    keyboardLayouts.publish(bus);
     bus.registerObject(QStringLiteral("/KWin"), &actions, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals);
     bus.registerObject(QStringLiteral("/org/kde/KWin/ScreenShot2"), &screenshot, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
     bus.registerObject(desk::NightLight::path(), &nightLight, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);

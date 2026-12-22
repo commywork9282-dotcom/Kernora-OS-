@@ -77,7 +77,7 @@ struct State {
     int32_t shiftY = 0;
     Box surfaceDamage;
     Box imageDamage;
-    std::optional<std::optional<Box>> input;
+    std::optional<std::optional<std::vector<Box>>> input;
     std::optional<int32_t> scale;
     std::optional<int32_t> transform;
     std::optional<std::optional<Part>> source;
@@ -153,6 +153,8 @@ public:
 
     wl_resource *resource() const;
     wl_resource *shortcutInhibitor = nullptr;
+    class PointerConstraint *constraint = nullptr;
+    const std::optional<std::vector<Box>> &inputRegion() const { return m_input; }
     Client &client() const;
     uint32_t node() const;
     uint32_t picture() const;
@@ -220,7 +222,7 @@ private:
     int32_t m_transform = 0;
     std::optional<Part> m_source;
     std::optional<Extent> m_destination;
-    std::optional<Box> m_input;
+    std::optional<std::vector<Box>> m_input;
     Extent m_size;
     Part m_crop;
     int64_t m_originX = 0;

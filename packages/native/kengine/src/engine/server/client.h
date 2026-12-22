@@ -36,6 +36,9 @@ struct SeatInfo {
     uint32_t keymapSize = 0;
     uint32_t repeatDelay = 600000;
     uint32_t repeatInterval = 40000;
+    uint32_t layoutGroup = 0;
+    std::string layoutNames;
+    std::function<void(uint32_t)> selectLayout;
 };
 
 class Client final : private kdp::ConnectionRequests, public WindowOwner, private SelectionOwner
@@ -58,6 +61,7 @@ public:
     void framePresented(uint32_t output, Nanoseconds time, uint32_t refresh);
     void animationFinished(const Finished &finished);
     void seatChanged();
+    void layoutsChanged();
     bool watchesSelection() const { return m_watchesSelection; }
     void showSelection(Clipboard::Kind kind);
 
@@ -69,6 +73,8 @@ public:
     uint32_t process() const override;
     void pointerEnter(uint32_t serial, LayerId layer, Point at) override;
     void pointerLeave(uint32_t serial, LayerId layer) override;
+    void relativePointer(Nanoseconds time, Point delta, Point raw) override;
+    void pointerConstraint(uint32_t number, bool active) override;
     void pointerMotion(Nanoseconds time, Point at) override;
     void pointerButton(uint32_t serial, Nanoseconds time, uint32_t button, bool pressed) override;
     void pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source) override;
@@ -154,13 +160,17 @@ private:
     Wanted *find(uint32_t id);
     void remove(uint32_t id);
     size_t count(Kind kind) const;
-    void commit(uint32_t transaction, std::vector<Change> &changes, uint32_t serial);
+    void commit(uint32_t transaction, std::vector<Change> &changes, uint32_t serial, std::vector<PointerArea> *areas = nullptr);
+    std::optional<PointerArea> pointerArea(uint32_t object, uint32_t layer, uint32_t number, std::span<const std::byte> rects,
+                                           uint32_t hint, Point at);
     struct Submission {
         uint32_t transaction;
         uint32_t serial;
         std::vector<Change> changes;
+        std::vector<PointerArea> areas;
+        size_t weight;
     };
-    void apply(uint32_t transaction, uint32_t serial, std::vector<Change> &changes);
+    void apply(uint32_t transaction, uint32_t serial, std::vector<Change> &changes, std::vector<PointerArea> *areas);
     void applyReady();
     int unfinished(const std::vector<Change> &changes) const;
     void remember(uint32_t serial);
@@ -170,6 +180,7 @@ private:
     uint32_t local(LayerId layer) const;
 
     uint32_t m_number;
+    uint32_t m_lastConstraint = 0;
     kdp::Channel m_channel;
     uint32_t m_roles;
     uint32_t m_process;

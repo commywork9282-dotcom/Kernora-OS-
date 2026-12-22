@@ -37,7 +37,7 @@ struct DeviceHabits {
     std::optional<bool> tapAndDrag;
     std::optional<bool> tapDragLock;
     std::optional<bool> middleEmulation;
-    std::optional<bool> threeFingerTapIsMiddle;
+    std::optional<bool> leftMiddleRightTap;
     std::optional<bool> disableWhileTyping;
     std::optional<bool> disableWithMouse;
     std::optional<double> acceleration;

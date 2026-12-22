@@ -295,6 +295,7 @@ void Desktop::stopWatchingLock()
 
 void Desktop::resetLockInput()
 {
+    releasePointerConstraint(false);
     m_shortcuts.lockTransition(locked());
     if (m_keyHolder) {
         holdKeys(*m_keyHolder, KeyHold::None);
@@ -422,6 +423,9 @@ bool Desktop::idleVisible(LayerId layer) const
 
 void Desktop::changed()
 {
+    if (m_constrainedPointer) {
+        refreshPointer(frameTime());
+    }
     if (m_visibilityChanged) {
         m_visibilityChanged();
     }
@@ -810,6 +814,7 @@ void Desktop::closeWindow(WindowId id)
 
 void Desktop::ownerGone(WindowOwner &owner)
 {
+    clearPointerConstraints(owner);
     m_drag.disconnect(owner);
     withdrawFrames(owner);
     const auto owned = [&](const Hit &hit) {
@@ -860,6 +865,10 @@ void Desktop::greet(WindowOwner &owner)
 
 void Desktop::layerGone(LayerId layer)
 {
+    if (layer == m_constrainedPointer) {
+        releasePointerConstraint(false);
+    }
+    m_pointerConstraints.erase(layer);
     m_lockOverlays.erase(layer);
     inhibitShortcuts(layer, false);
     m_drag.layerGone(layer);
@@ -1529,6 +1538,7 @@ void Desktop::hide(Window &window)
         m_grab.reset();
     }
     if (m_under && m_under->window == window.id) {
+        releasePointerConstraint(false);
         if (WindowOwner *owner = ownerOf(*m_under)) {
             owner->pointerLeave(serial(), m_under->layer);
         }
@@ -1591,6 +1601,7 @@ void Desktop::focus(WindowId id)
     const WindowId after = baseOf(id);
     tellFocus(false);
     m_focused = id;
+    updatePointerConstraint();
     if (shortcutsBlocked()) {
         m_shortcuts.inhibit();
     }
@@ -2627,6 +2638,7 @@ bool Desktop::grab(Window &window, uint32_t edges, Point from, std::optional<int
             owner->touchCancel();
         }
     } else if (m_under) {
+        releasePointerConstraint(false);
         if (WindowOwner *owner = ownerOf(*m_under)) {
             owner->pointerLeave(serial(), m_under->layer);
         }
@@ -2833,6 +2845,7 @@ Point Desktop::inside(LayerId layer, Point point) const
 void Desktop::refreshPointer(Nanoseconds time)
 {
     if (m_grab || m_drag.active() || !m_buttons.empty()) {
+        updatePointerConstraint();
         return;
     }
     std::optional<Hit> now = hit(m_pointer);
@@ -2845,6 +2858,7 @@ void Desktop::refreshPointer(Nanoseconds time)
         placeCursor();
     }
     if (m_under && now && m_under->layer == now->layer) {
+        updatePointerConstraint();
         if (m_under->at.x != now->at.x || m_under->at.y != now->at.y) {
             m_under = now;
             if (WindowOwner *owner = ownerOf(*now)) {
@@ -2855,6 +2869,7 @@ void Desktop::refreshPointer(Nanoseconds time)
     }
     WindowOwner *before = m_under ? ownerOf(*m_under) : nullptr;
     WindowOwner *after = now ? ownerOf(*now) : nullptr;
+    releasePointerConstraint(false);
     if (before) {
         before->pointerLeave(serial(), m_under->layer);
     }
@@ -2866,6 +2881,7 @@ void Desktop::refreshPointer(Nanoseconds time)
         m_enterSerial = serial();
         after->pointerEnter(m_enterSerial, now->layer, now->at);
     }
+    updatePointerConstraint();
 }
 
 void Desktop::movePointer(Nanoseconds time, Point to)
@@ -2879,6 +2895,12 @@ void Desktop::movePointer(Nanoseconds time, Point to)
             nearest = away;
             best = kept;
         }
+    }
+    updatePointerConstraint();
+    best = constrainedDestination(best);
+    const bool moved = best.x != m_pointer.x || best.y != m_pointer.y;
+    if (m_constrainedPointer && !moved) {
+        return;
     }
     m_pointer = best;
     placeCursor();
@@ -2899,9 +2921,15 @@ void Desktop::movePointer(Nanoseconds time, Point to)
     changed();
 }
 
-void Desktop::pointerMoved(Nanoseconds time, float dx, float dy)
+void Desktop::pointerMoved(Nanoseconds time, float dx, float dy, std::optional<Point> raw)
 {
     movePointer(time, {m_pointer.x + dx, m_pointer.y + dy});
+    if (m_pointerSessionActive && !m_grab && !m_drag.active() && m_under) {
+        if (WindowOwner *owner = ownerOf(*m_under)) {
+            const Point delta{dx, dy};
+            owner->relativePointer(time, delta, raw.value_or(delta));
+        }
+    }
 }
 
 void Desktop::pointerPlaced(Nanoseconds time, float across, float along)

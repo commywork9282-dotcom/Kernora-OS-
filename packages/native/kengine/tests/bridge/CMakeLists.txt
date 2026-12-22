@@ -23,6 +23,8 @@ foreach(protocol_path
     staging/xdg-toplevel-icon/xdg-toplevel-icon-v1
     unstable/keyboard-shortcuts-inhibit/keyboard-shortcuts-inhibit-unstable-v1
     unstable/xdg-foreign/xdg-foreign-unstable-v2
+    unstable/pointer-constraints/pointer-constraints-unstable-v1
+    unstable/relative-pointer/relative-pointer-unstable-v1
     unstable/primary-selection/primary-selection-unstable-v1
     unstable/xdg-decoration/xdg-decoration-unstable-v1
     ${PROJECT_SOURCE_DIR}/protocol/wayland/wlr-data-control-unstable-v1
@@ -94,3 +96,6 @@ set_tests_properties(bridge-screen-saver PROPERTIES TIMEOUT 15 ENVIRONMENT "UBSA
 add_dependencies(test-bridge kdp-supervise)
 add_test(NAME bridge-lock-supervision COMMAND test-bridge lock-supervision $<TARGET_FILE:kdp-supervise>)
 set_tests_properties(bridge-lock-supervision PROPERTIES TIMEOUT 15 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+
+add_test(NAME bridge-game-input COMMAND test-bridge game-input)
+set_tests_properties(bridge-game-input PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")

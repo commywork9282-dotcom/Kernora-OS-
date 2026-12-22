@@ -170,6 +170,9 @@ private:
     }
     void pointer_enter(uint32_t, uint32_t, float, float) override {}
     void pointer_leave(uint32_t, uint32_t) override {}
+    void layouts(uint32_t, std::string_view) override {}
+    void relative_motion(uint64_t, float, float, float, float) override {}
+    void pointer_constraint(uint32_t, uint32_t) override {}
     void pointer_motion(uint64_t, float, float) override {}
     void pointer_button(uint32_t, uint64_t, uint32_t, uint32_t) override {}
     void pointer_axis(uint64_t, uint32_t, float, int32_t, uint32_t) override {}

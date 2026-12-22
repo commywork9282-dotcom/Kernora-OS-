@@ -34,6 +34,7 @@ public:
     const std::vector<Box> &boxes() const;
 
 private:
+    wl_resource *m_resource;
     std::vector<Box> m_boxes;
 };
 }

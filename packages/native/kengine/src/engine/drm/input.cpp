@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "input.h"
+#include "habits.h"
 #include "server/idle.h"
 
 #include "choices.h"
@@ -30,6 +31,73 @@ Nanoseconds nanos(uint64_t micros)
 bool representable(double value)
 {
     return std::isfinite(value) && std::abs(value) <= std::numeric_limits<float>::max();
+}
+
+double configureDevice(libinput_device *device)
+{
+    const bool touchpad = libinput_device_config_tap_get_finger_count(device) > 0;
+    const auto kind = touchpad ? DeviceKind::Touchpad
+        : libinput_device_has_capability(device, LIBINPUT_DEVICE_CAP_POINTER) ? DeviceKind::Pointer
+        : libinput_device_has_capability(device, LIBINPUT_DEVICE_CAP_KEYBOARD) ? DeviceKind::Keyboard
+        : DeviceKind::Other;
+    if (kind == DeviceKind::Other) {
+        return 1;
+    }
+    const auto settings = Settings::read(Settings::places("kcminputrc"));
+    const auto habits = DeviceHabits::read(settings, kind, libinput_device_get_id_vendor(device),
+                                           libinput_device_get_id_product(device), libinput_device_get_name(device));
+    if (habits.tapToClick || touchpad) {
+        libinput_device_config_tap_set_enabled(device, habits.tapToClick.value_or(true)
+                                               ? LIBINPUT_CONFIG_TAP_ENABLED : LIBINPUT_CONFIG_TAP_DISABLED);
+    }
+    if (habits.naturalScroll || touchpad) {
+        libinput_device_config_scroll_set_natural_scroll_enabled(device, habits.naturalScroll.value_or(true));
+    }
+    if (habits.tapAndDrag) {
+        libinput_device_config_tap_set_drag_enabled(device, *habits.tapAndDrag
+                                                    ? LIBINPUT_CONFIG_DRAG_ENABLED : LIBINPUT_CONFIG_DRAG_DISABLED);
+    }
+    if (habits.tapDragLock) {
+        libinput_device_config_tap_set_drag_lock_enabled(device, *habits.tapDragLock
+                                                         ? LIBINPUT_CONFIG_DRAG_LOCK_ENABLED : LIBINPUT_CONFIG_DRAG_LOCK_DISABLED);
+    }
+    if (habits.leftMiddleRightTap) {
+        libinput_device_config_tap_set_button_map(device, *habits.leftMiddleRightTap
+                                                  ? LIBINPUT_CONFIG_TAP_MAP_LMR : LIBINPUT_CONFIG_TAP_MAP_LRM);
+    }
+    if (habits.leftHanded) {
+        libinput_device_config_left_handed_set(device, *habits.leftHanded);
+    }
+    if (habits.middleEmulation) {
+        libinput_device_config_middle_emulation_set_enabled(device, *habits.middleEmulation
+                                                           ? LIBINPUT_CONFIG_MIDDLE_EMULATION_ENABLED : LIBINPUT_CONFIG_MIDDLE_EMULATION_DISABLED);
+    }
+    if (habits.disableWhileTyping) {
+        libinput_device_config_dwt_set_enabled(device, *habits.disableWhileTyping ? LIBINPUT_CONFIG_DWT_ENABLED : LIBINPUT_CONFIG_DWT_DISABLED);
+    }
+    if (habits.accelerationProfile) {
+        libinput_device_config_accel_set_profile(device, static_cast<libinput_config_accel_profile>(*habits.accelerationProfile));
+    }
+    if (habits.acceleration) {
+        libinput_device_config_accel_set_speed(device, *habits.acceleration);
+    }
+    if (habits.clickMethod) {
+        libinput_device_config_click_set_method(device, static_cast<libinput_config_click_method>(*habits.clickMethod));
+    }
+    if (habits.scrollMethod) {
+        libinput_device_config_scroll_set_method(device, static_cast<libinput_config_scroll_method>(*habits.scrollMethod));
+    }
+    if (habits.scrollButton) {
+        libinput_device_config_scroll_set_button(device, *habits.scrollButton);
+    }
+    const auto modes = libinput_device_config_send_events_get_modes(device);
+    if (habits.enabled == false && (modes & LIBINPUT_CONFIG_SEND_EVENTS_DISABLED)
+        && !libinput_device_has_capability(device, LIBINPUT_DEVICE_CAP_KEYBOARD)) {
+        libinput_device_config_send_events_set_mode(device, LIBINPUT_CONFIG_SEND_EVENTS_DISABLED);
+    } else if (habits.disableWithMouse == true && (modes & LIBINPUT_CONFIG_SEND_EVENTS_DISABLED_ON_EXTERNAL_MOUSE)) {
+        libinput_device_config_send_events_set_mode(device, LIBINPUT_CONFIG_SEND_EVENTS_DISABLED_ON_EXTERNAL_MOUSE);
+    }
+    return habits.scrollFactor;
 }
 }
 
@@ -123,6 +191,7 @@ void Input::suspend()
     }
     m_consoleKeys.clear();
     m_deviceKeys.clear();
+    m_scrollFactors.clear();
     cancelTouches();
     libinput_suspend(m_input);
     dispatch(false);
@@ -209,15 +278,11 @@ void Input::event(libinput_event *event)
         if (libinput_device_has_capability(device, LIBINPUT_DEVICE_CAP_SWITCH) && libinput_device_switch_has_switch(device, LIBINPUT_SWITCH_LID) == 1) {
             m_lids.insert(device);
         }
-        if (libinput_device_config_tap_get_finger_count(device) > 0) {
-            libinput_device_config_tap_set_enabled(device, LIBINPUT_CONFIG_TAP_ENABLED);
-            if (libinput_device_config_scroll_has_natural_scroll(device)) {
-                libinput_device_config_scroll_set_natural_scroll_enabled(device, 1);
-            }
-        }
+        m_scrollFactors.insert_or_assign(device, configureDevice(device));
         break;
     case LIBINPUT_EVENT_DEVICE_REMOVED:
         m_lids.erase(device);
+        m_scrollFactors.erase(device);
         if (const auto item = m_deviceKeys.find(device); item != m_deviceKeys.end()) {
             const auto time = monotonicNow();
             while (!item->second.empty()) {
@@ -244,8 +309,14 @@ void Input::event(libinput_event *event)
         if (type == LIBINPUT_EVENT_POINTER_MOTION) {
             const double dx = libinput_event_pointer_get_dx(pointer);
             const double dy = libinput_event_pointer_get_dy(pointer);
-            if (representable(dx) && representable(dy)) {
-                m_events.pointerMoved(time, dx, dy);
+            const double rawX = libinput_event_pointer_get_dx_unaccelerated(pointer);
+            const double rawY = libinput_event_pointer_get_dy_unaccelerated(pointer);
+            if (representable(dx) && representable(dy) && representable(rawX) && representable(rawY)) {
+                if (auto *activity = dynamic_cast<SeatActivity *>(&m_events)) {
+                    activity->relativePointer(time, dx, dy, rawX, rawY);
+                } else {
+                    m_events.pointerMoved(time, dx, dy);
+                }
             }
         } else if (type == LIBINPUT_EVENT_POINTER_MOTION_ABSOLUTE) {
             const double x = libinput_event_pointer_get_absolute_x_transformed(pointer, 1);
@@ -268,13 +339,15 @@ void Input::event(libinput_event *event)
         } else {
             const auto source = type == LIBINPUT_EVENT_POINTER_SCROLL_WHEEL ? AxisSource::Wheel :
                 type == LIBINPUT_EVENT_POINTER_SCROLL_FINGER ? AxisSource::Finger : AxisSource::Continuous;
+            const auto stored = m_scrollFactors.find(device);
+            const double factor = stored == m_scrollFactors.end() ? 1 : stored->second;
             for (const auto axis : {LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL, LIBINPUT_POINTER_AXIS_SCROLL_HORIZONTAL}) {
                 if (!libinput_event_pointer_has_axis(pointer, axis)) {
                     continue;
                 }
-                const double value = libinput_event_pointer_get_scroll_value(pointer, axis);
+                const double value = libinput_event_pointer_get_scroll_value(pointer, axis) * factor;
                 const double v120 = source == AxisSource::Wheel
-                    ? libinput_event_pointer_get_scroll_value_v120(pointer, axis) : 0;
+                    ? libinput_event_pointer_get_scroll_value_v120(pointer, axis) * factor : 0;
                 if (representable(value)) {
                     m_events.pointerAxis(time, axis == LIBINPUT_POINTER_AXIS_SCROLL_HORIZONTAL,
                                          value, wheelSteps(v120, source), source);

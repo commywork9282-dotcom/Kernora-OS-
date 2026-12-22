@@ -547,6 +547,13 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "leave", .a = serial, .b = layer_id});
     }
+    void layouts(uint32_t group, std::string_view names) override
+    {
+        note({.what = "layouts", .a = group});
+        layoutNames = names;
+    }
+    void relative_motion(uint64_t, float, float, float, float) override {}
+    void pointer_constraint(uint32_t, uint32_t) override {}
     void pointer_motion(uint64_t time, float x, float y) override
     {
         note({.what = "motion", .x = x, .y = y, .time = time});
@@ -571,9 +578,9 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = pressed ? "key down" : "key up", .a = code});
     }
-    void modifiers(uint32_t, uint32_t depressed, uint32_t, uint32_t, uint32_t) override
+    void modifiers(uint32_t, uint32_t depressed, uint32_t, uint32_t locked, uint32_t group) override
     {
-        note({.what = "modifiers", .a = depressed});
+        note({.what = "modifiers", .a = depressed, .b = locked, .time = group});
     }
     void touch_down(uint32_t serial, uint64_t, uint32_t layer_id, int32_t, float x, float y) override
     {
@@ -599,6 +606,7 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     kdp::UniqueFd keys;
     std::string reason;
     std::string offered;
+    std::string layoutNames;
     std::map<uint32_t, std::string> monitors;
     uint32_t ids = 1;
     uint32_t current = 0;
@@ -2545,4 +2553,48 @@ CASE("global grabs match XKB symbols, keep the keypad flag and keep captured rel
         tap(KEY_VOLUMEUP);
         CHECK(programKeys() == held + 2);
     }
+}
+
+CASE("startup keyboard settings and desk layout selection reach the focused seat")
+{
+    Directory config;
+    std::ofstream(config.path + "/kxkbrc") << "[Layout]\nUse=true\nModel=pc104\nLayoutList=us,de\nVariantList=,nodeadkeys\n";
+    std::ofstream(config.path + "/kcminputrc") << "[Keyboard]\nRepeatDelay=430\nRepeatRate=40\nNumLock=0\n";
+    const char *oldConfig = std::getenv("XDG_CONFIG_HOME");
+    const auto previous = oldConfig ? std::optional<std::string>(oldConfig) : std::nullopt;
+    CHECK(setenv("XDG_CONFIG_HOME", config.path.c_str(), 1) == 0);
+    World world;
+    if (previous) {
+        CHECK(setenv("XDG_CONFIG_HOME", previous->c_str(), 1) == 0);
+    } else {
+        CHECK(unsetenv("XDG_CONFIG_HOME") == 0);
+    }
+
+    Shown shown(world);
+    shown.peer.seat();
+    shown.peer.talk();
+    CHECK(shown.peer.last("repeat").a == 430000 && shown.peer.last("repeat").b == 25000);
+    CHECK(shown.peer.last("modifiers").b != 0 && shown.peer.last("modifiers").time == 0);
+
+    int pair[2];
+    CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, pair) == 0);
+    CHECK(world.engine.server().adopt(kdp::UniqueFd(pair[0]), 1));
+    Peer desk(world, kdp::UniqueFd(pair[1]));
+    kdp::connection::hello(desk.channel, home, kdp::kdp_version, "layout controller");
+    const auto seat = desk.seat();
+    desk.talk();
+    CHECK(desk.last("layouts").a == 0 && desk.layoutNames.find("English (US)\nGerman") == 0);
+    kdp::seat::set_layout(desk.channel, seat, 1);
+    desk.talk();
+    shown.peer.talk();
+    CHECK(desk.last("layouts").a == 1 && shown.peer.last("modifiers").time == 1);
+    CHECK(shown.peer.last("modifiers").b != 0);
+    const auto changes = desk.count("layouts");
+    kdp::seat::set_layout(desk.channel, seat, 5);
+    desk.talk();
+    CHECK(desk.count("layouts") == changes);
+    world.screen.input().keyChanged(world.now, KEY_NUMLOCK, true);
+    world.screen.input().keyChanged(world.now, KEY_NUMLOCK, false);
+    shown.peer.talk();
+    CHECK(shown.peer.last("modifiers").b == 0 && shown.peer.last("modifiers").time == 1);
 }

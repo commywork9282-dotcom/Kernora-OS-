@@ -121,3 +121,27 @@ from the locked session. The desk checks the action identity again at dispatch.
 3 off). `screens.power` reports the mode accepted by the backend and whether the
 screen supports power control. Standby, suspend and off keep the connector,
 mode and layout. When several screens are asleep, input wakes them together.
+
+## Relative pointers and pointer constraints
+
+The seat delivers hardware relative motion to the pointer focus with a monotonic
+microsecond timestamp and accelerated and unaccelerated deltas in desktop units.
+Absolute devices and compositor-generated pointer moves do not send this event.
+
+A seat may register one pointer constraint per owned layer using a nonzero number
+that increases for each registration on its connection. Kind 1 locks and kind 2
+confines. Lifetime 1 ends on the first deactivation and lifetime 2 can reactivate.
+The state event reports activation or deactivation by registration number.
+The initial region is copied on registration. Region and hint updates take effect
+with their transaction and apply only to the matching registration. A region is a
+union of up to 1024 rectangles encoded as four f32 words per rectangle (local x,
+y, width, height). It includes the intersection with the surface's input region.
+Zero rectangles means an empty region. A locally valid cursor hint can reposition
+the cursor when a lock ends. Session lock disables constraints and bypasses hints.
+
+## Keyboard layouts
+
+The seat reports the effective XKB group and the layout names in keymap order,
+separated by newlines, to the desk. The desk can select a group by zero-based
+index. The engine validates the selection against its current keymap and sends
+the effective group to the focused keyboard and to the desk.

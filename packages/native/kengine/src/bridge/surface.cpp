@@ -7,6 +7,7 @@
 
 #include "bridge.h"
 #include "seat.h"
+#include "pointer_extensions.h"
 
 #include <algorithm>
 #include <cmath>
@@ -230,7 +231,7 @@ void State::take(State newer)
     surfaceDamage = surfaceDamage.joined(newer.surfaceDamage);
     imageDamage = imageDamage.joined(newer.imageDamage);
     if (newer.input) {
-        input = newer.input;
+        input = std::move(newer.input);
     }
     if (newer.scale) {
         scale = newer.scale;
@@ -479,7 +480,7 @@ void Surface::set_opaque_region(wl_resource *)
 void Surface::set_input_region(wl_resource *region)
 {
     const Region *shape = from<Region>(region);
-    m_pending.input.emplace(shape ? std::optional(shape->bounds()) : std::nullopt);
+    m_pending.input.emplace(shape ? std::optional(shape->boxes()) : std::nullopt);
 }
 
 void Surface::set_buffer_transform(int32_t transform)
@@ -533,6 +534,9 @@ void Surface::commit()
     if (m_blur) {
         m_blur->cache();
     }
+    if (constraint) {
+        constraint->cache();
+    }
     m_cached.take(std::exchange(m_pending, {}));
     m_waiting = true;
     if (!m_role || !m_role->waits()) {
@@ -561,7 +565,9 @@ bool Surface::applyState(std::vector<Link<FrameAnswer>> &answers)
     m_transform = now.transform.value_or(m_transform);
     m_source = now.source.value_or(m_source);
     m_destination = now.destination.value_or(m_destination);
-    m_input = now.input.value_or(m_input);
+    if (now.input) {
+        m_input = std::move(*now.input);
+    }
 
     if (now.image) {
         uint32_t buffer = 0;
@@ -625,6 +631,9 @@ bool Surface::applyState(std::vector<Link<FrameAnswer>> &answers)
     if (m_blur) {
         m_blur->apply();
     }
+    if (constraint) {
+        constraint->apply(newInput || before != m_size);
+    }
     setVisible(m_content && m_kind != RoleKind::None);
     return true;
 }
@@ -683,7 +692,13 @@ bool Surface::measure()
 
 void Surface::sendInput()
 {
-    const Box box = m_input ? m_input->cut(Box::of(0, 0, m_size.width, m_size.height)) : Box{};
+    Box box;
+    if (m_input) {
+        for (const Box &piece : *m_input) {
+            box = box.joined(piece);
+        }
+        box = box.cut(Box::of(0, 0, m_size.width, m_size.height));
+    }
     const float scale = m_client.bridge().xscale(m_client.wayland());
     kdp::transaction::set_input(m_client.change(), m_client.transaction(), m_picture, m_input ? 1 : 0, box.left / scale,
                                 box.top / scale, box.width() / scale, box.height() / scale);
@@ -697,6 +712,9 @@ void Surface::rescale()
     const float scale = m_client.bridge().xscale(m_client.wayland());
     kdp::transaction::set_size(m_client.change(), m_client.transaction(), m_picture, m_size.width / scale, m_size.height / scale);
     sendInput();
+    if (constraint) {
+        constraint->apply(true, false);
+    }
     if (m_kind == RoleKind::Xwayland && m_role) {
         m_role->applied();
     }

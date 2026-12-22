@@ -511,6 +511,17 @@ void Desk::key(uint32_t, uint64_t, uint32_t key, uint32_t pressed)
     Q_EMIT keyGiven(key, pressed != 0);
 }
 
+void Desk::selectKeyboardLayout(uint32_t group)
+{
+    kdp::seat::set_layout(channel(), m_seat, group);
+    flushLater();
+}
+
+void Desk::layouts(uint32_t group, std::string_view names)
+{
+    Q_EMIT keyboardLayoutsChanged(group, QString::fromUtf8(names).split(u'\n'));
+}
+
 void Desk::modifiers(uint32_t, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group)
 {
     Q_EMIT modifiersGiven(depressed, latched, locked, group);

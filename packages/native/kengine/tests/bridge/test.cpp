@@ -17,6 +17,8 @@
 #include <ext-data-control-v1-client.h>
 #include <wlr-data-control-unstable-v1-client.h>
 #include <primary-selection-unstable-v1-client.h>
+#include <pointer-constraints-unstable-v1-client.h>
+#include <relative-pointer-unstable-v1-client.h>
 #include <shadow-client.h>
 #include <viewporter-client.h>
 #include <xdg-decoration-unstable-v1-client.h>
@@ -236,6 +238,8 @@ struct Client {
                 self.bind(reg, name, interface, version, wl_subcompositor_interface, self.subcompositor);
                 self.bind(reg, name, interface, version, wl_shm_interface, self.shm);
                 self.bind(reg, name, interface, version, wl_seat_interface, self.seat);
+                self.bind(reg, name, interface, version, zwp_pointer_constraints_v1_interface, self.constraints);
+                self.bind(reg, name, interface, version, zwp_relative_pointer_manager_v1_interface, self.relative);
                 self.bind(reg, name, interface, version, wl_data_device_manager_interface, self.dataManager);
                 self.bind(reg, name, interface, version, xdg_wm_base_interface, self.shell);
                 self.bind(reg, name, interface, version, xdg_activation_v1_interface, self.activation);
@@ -333,6 +337,8 @@ struct Client {
     std::vector<wl_proxy *> proxies;
     zwp_keyboard_shortcuts_inhibit_manager_v1 *inhibition = nullptr;
     wl_compositor *compositor = nullptr;
+    zwp_pointer_constraints_v1 *constraints = nullptr;
+    zwp_relative_pointer_manager_v1 *relative = nullptr;
     wl_subcompositor *subcompositor = nullptr;
     wl_shm *shm = nullptr;
     wl_seat *seat = nullptr;
@@ -669,6 +675,7 @@ void lockSupervision(const char *supervisor, const char *self)
 
 #include "surfaces.inc"
 #include "input.inc"
+#include "game_input.inc"
 #include "inhibit.inc"
 #include "selection.inc"
 #include "drag.inc"
@@ -712,6 +719,8 @@ int main(int argc, char **argv)
         world.clean();
         dataControl(world);
         world.clean();
+    } else if (mode == "game-input") {
+        gameInput();
     } else if (mode == "drag") {
         CHECK(argc == 3);
         dragTest(argv[2]);

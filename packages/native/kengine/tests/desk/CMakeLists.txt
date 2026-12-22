@@ -53,3 +53,11 @@ foreach(case scene switcher)
            $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins ${CMAKE_CURRENT_SOURCE_DIR} $<TARGET_FILE:test-window> ${case})
   set_tests_properties(desk-${case} PROPERTIES TIMEOUT 40 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=halt_on_error=1" PROCESSORS 2)
 endforeach()
+
+add_executable(test-desk-keyboard-layouts keyboard_layouts.cpp)
+target_include_directories(test-desk-keyboard-layouts PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../support)
+target_link_libraries(test-desk-keyboard-layouts PRIVATE kengine_engine Qt6::Gui Qt6::DBus)
+add_dependencies(test-desk-keyboard-layouts kdp-bridge kdp-desk test-bar)
+add_test(NAME desk-keyboard-layouts COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-keyboard-layouts>
+         $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins)
+set_tests_properties(desk-keyboard-layouts PROPERTIES TIMEOUT 10 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")

@@ -76,6 +76,7 @@ private:
     void framePresented(Output &output, Nanoseconds time) override;
     void activeChanged(bool active) override;
     void pointerMoved(Nanoseconds time, float dx, float dy) override;
+    void relativePointer(Nanoseconds time, float dx, float dy, float rawX, float rawY) override;
     void pointerPlaced(Nanoseconds time, float across, float along) override;
     void pointerButton(Nanoseconds time, uint32_t button, bool pressed) override;
     void pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps120, AxisSource source) override;
@@ -90,6 +91,7 @@ private:
     void applyPanels(std::vector<PanelWish> wishes, std::function<void(bool)> done) override;
     void powerPanel(uint32_t name, uint32_t mode) override;
     void inputActivity();
+    void setKeyboardModifiers(const Modifiers &modifiers);
     bool wakeScreens();
     void dimPanel(uint32_t name, float factor) override;
     void setBacklight(uint32_t name, Backlight backlight, std::optional<float> level) override;

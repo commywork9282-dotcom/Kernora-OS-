@@ -37,6 +37,7 @@ public:
     void framePresented(uint32_t output, Nanoseconds time, uint32_t refresh);
     void animationsFinished(const std::vector<Finished> &finished);
     void seatChanged();
+    void layoutsChanged();
 
 private:
     bool listenAt(const std::string &path);

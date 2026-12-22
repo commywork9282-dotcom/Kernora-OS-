@@ -17,6 +17,7 @@ class SeatActivity
 {
 public:
     virtual ~SeatActivity() = default;
+    virtual void relativePointer(Nanoseconds time, float dx, float dy, float rawX, float rawY) = 0;
     virtual void tabletActivity() = 0;
     virtual void lidOpened() = 0;
 };

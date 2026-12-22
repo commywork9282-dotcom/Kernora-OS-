@@ -32,6 +32,10 @@ public:
 
     int memory() const;
     uint32_t size() const;
+    Modifiers modifiers() const;
+    std::string layouts() const;
+    bool selectLayout(uint32_t group);
+    void setNumLock(bool enabled);
     Modifiers change(uint32_t key, bool pressed);
 
 private:

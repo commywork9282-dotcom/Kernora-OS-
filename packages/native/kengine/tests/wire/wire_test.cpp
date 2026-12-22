@@ -123,6 +123,9 @@ struct SeatListener : SeatEvents {
     void repeat(uint32_t, uint32_t) override { ++calls; }
     void pointer_enter(uint32_t, uint32_t, float, float) override { ++calls; }
     void pointer_leave(uint32_t, uint32_t) override { ++calls; }
+    void layouts(uint32_t, std::string_view) override { ++calls; }
+    void relative_motion(uint64_t, float, float, float, float) override { ++calls; }
+    void pointer_constraint(uint32_t, uint32_t) override { ++calls; }
     void pointer_motion(uint64_t time_value, float, float) override { ++calls; time = time_value; }
     void pointer_button(uint32_t, uint64_t, uint32_t, uint32_t) override { ++calls; }
     void pointer_axis(uint64_t time_value, uint32_t, float axis_value, int32_t axis_steps, uint32_t) override
@@ -212,6 +215,9 @@ struct ConnectionRequestsLog : ConnectionRequests {
 };
 
 struct SeatRequestsLog : SeatRequests {
+    void constrain_pointer(uint32_t, uint32_t, uint32_t, uint32_t, std::span<const std::byte>) override {}
+    void set_layout(uint32_t) override {}
+    void unconstrain_pointer(uint32_t, uint32_t) override {}
     size_t destroyed = 0;
 
     void destroy() override { ++destroyed; }
@@ -554,8 +560,9 @@ void queue_limit(bool descriptors)
 
 void fuzz()
 {
-    constexpr std::array<uint16_t, 4> opcodes{
+    constexpr std::array<uint16_t, 7> opcodes{
         SeatEvent::capabilities, SeatEvent::pointer_motion, SeatEvent::keyboard_enter, SeatEvent::pointer_axis,
+        SeatEvent::relative_motion, SeatEvent::pointer_constraint, SeatEvent::layouts,
     };
     const auto before = descriptor_count();
     std::mt19937 random(0x4b445031);
@@ -574,7 +581,7 @@ void fuzz()
                 bytes[i] = static_cast<std::byte>(random() & 255);
         } else {
             const size_t which = random() % opcodes.size();
-            constexpr std::array<uint32_t, 4> sizes{16, 28, 24, 36};
+            constexpr std::array<uint32_t, 7> sizes{16, 28, 24, 36, 36, 20, 20};
             bytes = frame(2, opcodes[which], sizes[which]);
             const size_t index = random() % bytes.size();
             bytes[index] ^= static_cast<std::byte>(1u << (random() % 8));

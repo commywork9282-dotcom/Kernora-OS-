@@ -91,3 +91,12 @@ DPMS keeps the logical output and mode while toggling atomic DRM `ACTIVE`.
 Standby, suspend and off share the inactive hardware state. A pending page
 flip completes before power changes. Wake input is intercepted before
 desktop routing. Legacy DRM exposes DPMS as unsupported.
+
+## Relative motion and game grabs
+
+The engine evaluates a constraint against the current pointer focus, active window
+and committed local region. A lock freezes the absolute pointer while hardware
+relative motion continues. Confinement accepts a destination inside the region,
+then tries vertical and horizontal motion separately at the edge. Losing focus,
+unmapping or destroying the surface, compositor grabs and entering the screen
+lock break the constraint.
