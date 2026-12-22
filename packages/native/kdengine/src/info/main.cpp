@@ -133,6 +133,7 @@ private:
         why_ = summary_.error;
     }
     void deleted(uint32_t) override {}
+    void monitor(uint32_t, std::string_view, std::string_view, std::string_view, uint32_t, uint32_t, uint32_t) override {}
     void output(uint32_t name, float x, float y, float width, float height, float scale, uint32_t refresh) override
     {
         const auto at = std::ranges::find(summary_.outputs, name, &Output::name);

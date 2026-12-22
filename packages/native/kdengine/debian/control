@@ -61,6 +61,7 @@ Depends:
  kwin-decoration-kernora,
  pkexec,
  plasma-workspace,
+ pnp.ids,
  polkitd,
  qt6-wayland,
  systemd,

@@ -37,7 +37,7 @@ void getLogical(wl_client *client, wl_resource *manager, uint32_t id, wl_resourc
     }
     wl_resource_set_user_data(resource, shown);
     shown->addLogical(resource);
-    shown->describeLogical(resource);
+    shown->describeLogical(resource, true);
     if (wl_resource_get_version(resource) >= 3 && wl_resource_get_version(output) >= WL_OUTPUT_DONE_SINCE_VERSION) {
         wl_output_send_done(output);
     }
@@ -54,8 +54,9 @@ int whole(float value)
 }
 }
 
-Output::Output(wl_display *display, const Screen &screen)
+Output::Output(wl_display *display, const Screen &screen, const Monitor &monitor)
     : m_screen(screen)
+    , m_monitor(monitor)
     , m_global(wl_global_create(display, &wl_output_interface, 4, this, bind))
 {
 }
@@ -91,7 +92,7 @@ void Output::bind(wl_client *client, void *data, uint32_t version, uint32_t id)
         return;
     }
     output->m_resources.push_back(resource);
-    output->describe(resource);
+    output->describe(resource, true);
     Client &owner = Client::of(client);
     if (owner.bridge().screens().main() == output) {
         for (const Surface *surface : owner.surfaces) {
@@ -102,20 +103,26 @@ void Output::bind(wl_client *client, void *data, uint32_t version, uint32_t id)
     }
 }
 
-void Output::set(const Screen &screen)
+void Output::set(const Screen &screen, const Monitor &monitor)
 {
     m_screen = screen;
+    m_monitor = monitor;
     for (wl_resource *resource : m_logical) {
-        describeLogical(resource);
+        describeLogical(resource, false);
     }
     for (wl_resource *resource : m_resources) {
-        describe(resource);
+        describe(resource, false);
     }
 }
 
 const Screen &Output::screen() const
 {
     return m_screen;
+}
+
+const Monitor &Output::monitor() const
+{
+    return m_monitor;
 }
 
 wl_resource *Output::seenBy(wl_client *client) const
@@ -133,35 +140,44 @@ const std::vector<wl_resource *> &Output::resources() const
 
 std::string Output::title() const
 {
-    return "KDP-" + std::to_string(m_screen.name);
+    return m_monitor.connector.empty() ? "KDP-" + std::to_string(m_screen.name) : m_monitor.connector;
 }
 
-void Output::describe(wl_resource *resource) const
+std::string Output::description() const
+{
+    return m_monitor.maker + ' ' + m_monitor.model;
+}
+
+void Output::describe(wl_resource *resource, bool first) const
 {
     const int version = wl_resource_get_version(resource);
-    wl_output_send_geometry(resource, whole(m_screen.x), whole(m_screen.y), 0, 0, WL_OUTPUT_SUBPIXEL_UNKNOWN, "Kernora", title().c_str(),
-                            WL_OUTPUT_TRANSFORM_NORMAL);
+    wl_output_send_geometry(resource, whole(m_screen.x), whole(m_screen.y), m_monitor.millimetresWide, m_monitor.millimetresHigh, WL_OUTPUT_SUBPIXEL_UNKNOWN, m_monitor.maker.c_str(),
+                            m_monitor.model.c_str(), WL_OUTPUT_TRANSFORM_NORMAL);
     wl_output_send_mode(resource, WL_OUTPUT_MODE_CURRENT | WL_OUTPUT_MODE_PREFERRED, whole(m_screen.width * m_screen.scale),
                         whole(m_screen.height * m_screen.scale), static_cast<int32_t>(m_screen.refresh));
     if (version >= WL_OUTPUT_SCALE_SINCE_VERSION) {
         wl_output_send_scale(resource, static_cast<int32_t>(std::ceil(m_screen.scale)));
     }
     if (version >= WL_OUTPUT_NAME_SINCE_VERSION) {
-        wl_output_send_name(resource, title().c_str());
-        wl_output_send_description(resource, title().c_str());
+        if (first) {
+            wl_output_send_name(resource, title().c_str());
+        }
+        wl_output_send_description(resource, description().c_str());
     }
     if (version >= WL_OUTPUT_DONE_SINCE_VERSION) {
         wl_output_send_done(resource);
     }
 }
 
-void Output::describeLogical(wl_resource *resource) const
+void Output::describeLogical(wl_resource *resource, bool first) const
 {
     zxdg_output_v1_send_logical_position(resource, whole(m_screen.x), whole(m_screen.y));
     zxdg_output_v1_send_logical_size(resource, whole(m_screen.width), whole(m_screen.height));
     if (wl_resource_get_version(resource) >= ZXDG_OUTPUT_V1_NAME_SINCE_VERSION) {
-        zxdg_output_v1_send_name(resource, title().c_str());
-        zxdg_output_v1_send_description(resource, title().c_str());
+        if (first) {
+            zxdg_output_v1_send_name(resource, title().c_str());
+        }
+        zxdg_output_v1_send_description(resource, description().c_str());
     }
     if (wl_resource_get_version(resource) < 3) {
         zxdg_output_v1_send_done(resource);
@@ -223,19 +239,28 @@ Screens::Screens(wl_display *display)
 
 Screens::~Screens() = default;
 
+void Screens::describe(uint32_t name, Monitor monitor)
+{
+    m_monitors[name] = std::move(monitor);
+}
+
 void Screens::set(const Screen &screen)
 {
+    const Monitor &monitor = m_monitors[screen.name];
     for (const std::unique_ptr<Output> &output : m_outputs) {
         if (output->screen().name == screen.name) {
-            output->set(screen);
+            output->set(screen, monitor);
+            std::ranges::stable_sort(m_outputs, {}, [](const std::unique_ptr<Output> &each) { return each->monitor().rank; });
             return;
         }
     }
-    m_outputs.push_back(std::make_unique<Output>(m_display, screen));
+    const auto at = std::ranges::upper_bound(m_outputs, monitor.rank, {}, [](const std::unique_ptr<Output> &each) { return each->monitor().rank; });
+    m_outputs.insert(at, std::make_unique<Output>(m_display, screen, monitor));
 }
 
 void Screens::remove(uint32_t name)
 {
+    m_monitors.erase(name);
     const auto at = std::ranges::find_if(m_outputs, [name](const std::unique_ptr<Output> &output) {
         return output->screen().name == name;
     });

@@ -60,19 +60,19 @@ CASE("refresh uses pixel timing and rounds to the nearest millihertz")
     CHECK(refreshMillihertz(info) == UINT32_MAX);
 }
 
-CASE("mode choice keeps the preferred size and raises refresh within it")
+CASE("a mode without an end or without a clock is not used")
 {
-    auto large = mode(500000);
-    large.hdisplay = 2160;
-    auto preferred = mode();
-    preferred.type = DRM_MODE_TYPE_PREFERRED;
-    auto invalid = mode(1000000);
-    invalid.htotal = 1234;
-    const std::array modes = {large, preferred, invalid, mode(297000), mode(297000)};
-    CHECK(chooseMode(modes) == 3);
-    CHECK(chooseMode(std::span(modes).first(1)) == 0);
-    CHECK(chooseMode(std::span(modes).subspan(2, 1)) == std::nullopt);
-    CHECK(chooseMode({}) == std::nullopt);
+    CHECK(usable(mode()));
+    auto broken = mode();
+    broken.htotal = 1234;
+    CHECK(!usable(broken));
+    broken = mode();
+    broken.vtotal = 1079;
+    CHECK(!usable(broken));
+    broken = mode();
+    broken.hdisplay = 0;
+    CHECK(!usable(broken));
+    CHECK(!usable(mode(0)));
 }
 
 CASE("CRTC assignment can move existing owners to fit a constrained connector")

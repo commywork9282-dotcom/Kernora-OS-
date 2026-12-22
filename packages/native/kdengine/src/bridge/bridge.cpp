@@ -218,6 +218,11 @@ void Bridge::deleted(uint32_t)
 {
 }
 
+void Bridge::monitor(uint32_t name, std::string_view connector, std::string_view maker, std::string_view model, uint32_t wide, uint32_t high, uint32_t rank)
+{
+    m_screens.describe(name, {std::string(connector), std::string(maker), std::string(model), static_cast<int32_t>(wide), static_cast<int32_t>(high), rank});
+}
+
 void Bridge::output(uint32_t name, float x, float y, float width, float height, float scale, uint32_t refresh)
 {
     m_screens.set({name, x, y, width, height, scale, refresh});

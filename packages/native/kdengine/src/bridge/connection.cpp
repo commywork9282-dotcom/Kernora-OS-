@@ -313,6 +313,10 @@ void Client::deleted(uint32_t)
 {
 }
 
+void Client::monitor(uint32_t, std::string_view, std::string_view, std::string_view, uint32_t, uint32_t, uint32_t)
+{
+}
+
 void Client::output(uint32_t, float, float, float, float, float, uint32_t)
 {
 }

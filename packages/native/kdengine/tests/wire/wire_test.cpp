@@ -594,6 +594,7 @@ struct ConnectionEventsLog : ConnectionEvents {
     void done(uint32_t) override { ++completions; }
     void error(uint32_t, uint32_t, std::string_view) override { ++errors; }
     void deleted(uint32_t id) override { deleted_id = id; }
+    void monitor(uint32_t, std::string_view, std::string_view, std::string_view, uint32_t, uint32_t, uint32_t) override {}
     void output(uint32_t, float, float, float, float, float, uint32_t) override {}
     void output_gone(uint32_t) override {}
     void dmabuf(uint64_t, UniqueFd, uint32_t) override {}

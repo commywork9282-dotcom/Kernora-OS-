@@ -6,12 +6,14 @@
 #include "headless.h"
 #include "loop.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -22,6 +24,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -136,6 +139,20 @@ kdengine::Snapping readSnapping(const kdengine::Settings &settings)
             number("BorderSnapZone", usual.screenZone, 1000),
             number("WindowSnapZone", usual.windowZone, 1000)};
 }
+
+kdengine::Displays readDisplays()
+{
+    const std::vector<std::string> places = kdengine::Settings::places("kwinoutputconfig.json");
+    for (auto place = places.rbegin(); place != places.rend(); ++place) {
+        if (std::ifstream file(*place); file) {
+            constexpr std::streamsize most = 1 << 20;
+            std::string text(most, '\0');
+            file.read(text.data(), most);
+            return kdengine::Displays::parse(std::string_view(text).substr(0, static_cast<size_t>(file.gcount())));
+        }
+    }
+    return {};
+}
 }
 
 int main(int count, char **words)
@@ -170,13 +187,15 @@ int main(int count, char **words)
     kdengine::Engine::Options options;
     options.directory = directory;
     options.scale = arguments->scale;
-    if (auto theme = from("XCURSOR_THEME"); !theme.empty()) {
-        options.cursorTheme = std::move(theme);
-    }
-    if (uint32_t size = 0; parse(from("XCURSOR_SIZE"), size) && size >= 1 && size <= 1024) {
+    const auto pointer = kdengine::Settings::read(kdengine::Settings::places("kcminputrc"));
+    const std::string theme = from("XCURSOR_THEME");
+    options.cursorTheme = pointer.text("Mouse", "cursorTheme", theme.empty() ? "breeze_cursors" : theme);
+    if (uint32_t size = 0; (parse(from("XCURSOR_SIZE"), size) || pointer.text("Mouse", "cursorSize")) && size <= 1024) {
+        size = static_cast<uint32_t>(std::clamp(pointer.number("Mouse", "cursorSize", size ? size : 24), 1.0, 1024.0));
         options.cursorSize = size;
     }
     options.layout = {from("XKB_DEFAULT_RULES"), from("XKB_DEFAULT_MODEL"), from("XKB_DEFAULT_LAYOUT"), from("XKB_DEFAULT_VARIANT"), from("XKB_DEFAULT_OPTIONS")};
+    options.displays = readDisplays();
     options.snapping = readSnapping(kdengine::Settings::read(kdengine::Settings::places("kwinrc")));
     int code = 0;
     {

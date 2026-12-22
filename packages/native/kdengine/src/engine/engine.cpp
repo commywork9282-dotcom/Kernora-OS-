@@ -17,9 +17,6 @@ namespace kdengine
 namespace
 {
 constexpr Nanoseconds developInterval = 1000000;
-constexpr float millimetresPerInch = 25.4f;
-constexpr float plainDensity = 96;
-constexpr float denseFrom = 140;
 
 Nanoseconds intervalOf(uint32_t refresh)
 {
@@ -131,33 +128,64 @@ Server &Engine::server()
     return m_server;
 }
 
+std::vector<std::optional<size_t>> Engine::chooseModes(std::span<const Offer> offers)
+{
+    std::vector<Monitor> monitors;
+    for (const Offer &offer : offers) {
+        monitors.push_back(offer.monitor);
+    }
+    const auto spots = m_options.displays.spots(monitors, false);
+    std::vector<std::optional<size_t>> chosen;
+    for (size_t i = 0; i < offers.size(); ++i) {
+        chosen.push_back(!spots || (*spots)[i].enabled ? m_options.displays.mode(offers[i].monitor, offers[i].modes) : std::nullopt);
+    }
+    m_offered = std::move(monitors);
+    return chosen;
+}
+
 float Engine::scaleFor(const Output &output) const
 {
-    if (m_options.scale) {
-        return *m_options.scale;
+    return m_options.scale ? *m_options.scale
+                           : m_options.displays.scale(output.monitor(), {output.width(), output.height(), output.refreshMillihertz(), true}, m_backend.hasLid());
+}
+
+void Engine::arrange()
+{
+    const auto spots = m_options.displays.spots(m_offered, false);
+    float right = 0;
+    uint32_t rank = 0;
+    for (auto &[id, head] : m_heads) {
+        const Monitor &monitor = head.output->monitor();
+        const float scale = scaleFor(*head.output);
+        uint32_t place = rank++;
+        Rect area{right, 0, static_cast<float>(head.output->width()) / scale, static_cast<float>(head.output->height()) / scale};
+        for (size_t i = 0; spots && i < m_offered.size(); ++i) {
+            if (m_offered[i].connector == monitor.connector) {
+                area.x = static_cast<float>((*spots)[i].x);
+                area.y = static_cast<float>((*spots)[i].y);
+                place = static_cast<uint32_t>((*spots)[i].priority);
+            }
+        }
+        right = std::ceil(area.right());
+        const Screen screen{id, area, scale, head.output->refreshMillihertz(), monitor.connector, monitor.maker, monitor.model, monitor.millimetresWide, monitor.millimetresHigh, place};
+        if (head.screen == screen) {
+            continue;
+        }
+        head.screen = screen;
+        std::fprintf(stderr, "kdengine: screen %s (%s %s) %dx%d at %.0f,%.0f scale %.2f, %.3f Hz\n", monitor.connector.c_str(), monitor.maker.c_str(), monitor.model.c_str(),
+                     head.output->width(), head.output->height(), static_cast<double>(area.x), static_cast<double>(area.y), static_cast<double>(scale),
+                     head.output->refreshMillihertz() / 1000.0);
+        m_desktop.addScreen(head.screen);
+        m_server.showOutput(head.screen);
     }
-    if (output.millimetresWide() <= 0) {
-        return 1;
-    }
-    const float density = static_cast<float>(output.width()) / (static_cast<float>(output.millimetresWide()) / millimetresPerInch);
-    return density < denseFrom ? 1 : std::clamp(std::round(density / plainDensity * 4) / 4, 1.0f, 4.0f);
 }
 
 void Engine::outputAdded(Output &output)
 {
-    float right = 0;
-    for (const auto &[id, head] : m_heads) {
-        right = std::max(right, head.screen.area.right());
-    }
     Head head;
     head.output = &output;
-    const float scale = scaleFor(output);
-    head.screen = {output.id(), {right, 0, static_cast<float>(output.width()) / scale, static_cast<float>(output.height()) / scale}, scale, output.refreshMillihertz()};
-    std::fprintf(stderr, "kdengine: screen %s %dx%d scale %.2f at %.3f Hz\n", output.name().c_str(), output.width(), output.height(), static_cast<double>(scale),
-                 output.refreshMillihertz() / 1000.0);
     m_heads.insert_or_assign(output.id(), head);
-    m_desktop.addScreen(head.screen);
-    m_server.showOutput(head.screen);
+    arrange();
 }
 
 void Engine::outputRemoved(Output &output)
@@ -172,6 +200,7 @@ void Engine::outputRemoved(Output &output)
     m_heads.erase(at);
     m_server.hideOutput(output.id(), m_options.clock());
     m_desktop.removeScreen(output.id());
+    arrange();
 }
 
 Nanoseconds Engine::aim(const Head &head) const

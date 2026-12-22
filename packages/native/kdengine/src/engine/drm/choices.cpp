@@ -15,44 +15,25 @@ namespace kdengine::drm
 {
 uint32_t refreshMillihertz(const drmModeModeInfo &mode)
 {
-    const uint64_t pixels = uint64_t{mode.htotal} * mode.vtotal;
-    if (pixels == 0) {
+    if (!mode.htotal || !mode.vtotal) {
         return 0;
     }
-    const uint64_t clock = uint64_t{mode.clock} * 1000000 * ((mode.flags & DRM_MODE_FLAG_INTERLACE) ? 2 : 1);
-    const uint64_t divisor = pixels * std::max<uint64_t>(mode.vscan, 1) * ((mode.flags & DRM_MODE_FLAG_DBLSCAN) ? 2 : 1);
-    return std::min<uint64_t>((clock + divisor / 2) / divisor, UINT32_MAX);
+    uint64_t rate = (uint64_t{mode.clock} * 1000000 / mode.htotal + mode.vtotal / 2) / mode.vtotal;
+    if (mode.flags & DRM_MODE_FLAG_INTERLACE) {
+        rate *= 2;
+    }
+    if (mode.flags & DRM_MODE_FLAG_DBLSCAN) {
+        rate /= 2;
+    }
+    if (mode.vscan > 1) {
+        rate /= mode.vscan;
+    }
+    return std::min<uint64_t>(rate, UINT32_MAX);
 }
 
-std::optional<size_t> chooseMode(std::span<const drmModeModeInfo> modes)
+bool usable(const drmModeModeInfo &mode)
 {
-    std::optional<size_t> size;
-    for (size_t i = 0; i < modes.size(); ++i) {
-        const auto &mode = modes[i];
-        if (!mode.hdisplay || !mode.vdisplay || mode.hdisplay > mode.htotal ||
-            mode.vdisplay > mode.vtotal || !refreshMillihertz(mode)) {
-            continue;
-        }
-        if (!size) {
-            size = i;
-        }
-        if (mode.type & DRM_MODE_TYPE_PREFERRED) {
-            size = i;
-            break;
-        }
-    }
-    if (!size) {
-        return {};
-    }
-    auto best = *size;
-    for (size_t i = 0; i < modes.size(); ++i) {
-        if (modes[i].hdisplay == modes[*size].hdisplay && modes[i].vdisplay == modes[*size].vdisplay &&
-            modes[i].hdisplay <= modes[i].htotal && modes[i].vdisplay <= modes[i].vtotal &&
-            refreshMillihertz(modes[i]) > refreshMillihertz(modes[best])) {
-            best = i;
-        }
-    }
-    return best;
+    return mode.hdisplay && mode.vdisplay && mode.hdisplay <= mode.htotal && mode.vdisplay <= mode.vtotal && refreshMillihertz(mode);
 }
 
 std::vector<std::optional<Pipeline>> assignScanout(std::span<const Route> routes, unsigned count,

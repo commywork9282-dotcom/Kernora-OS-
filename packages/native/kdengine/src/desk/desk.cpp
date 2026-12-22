@@ -216,6 +216,11 @@ void Desk::deleted(uint32_t)
 {
 }
 
+void Desk::monitor(uint32_t name, std::string_view connector, std::string_view, std::string_view, uint32_t, uint32_t, uint32_t)
+{
+    m_connectors[name] = QString::fromUtf8(connector.data(), static_cast<qsizetype>(connector.size()));
+}
+
 void Desk::output(uint32_t name, float x, float y, float width, float height, float scale, uint32_t)
 {
     m_screens.insert_or_assign(name, Screen{QRectF(x, y, width, height), scale});
@@ -334,9 +339,10 @@ void Desk::outline(uint32_t number, float x, float y, float width, float height)
     Q_EMIT outlineChanged(window(number), QRectF(x, y, width, height));
 }
 
-QString Desk::screenName(uint32_t output)
+QString Desk::screenName(uint32_t output) const
 {
-    return QStringLiteral("KDP-%1").arg(output);
+    const auto at = m_connectors.find(output);
+    return at == m_connectors.end() || at->second.isEmpty() ? QStringLiteral("KDP-%1").arg(output) : at->second;
 }
 
 QRectF Desk::roomOf(uint32_t output) const

@@ -17,9 +17,13 @@ public:
         : m_headless(headless)
         , m_id(id)
         , m_shape(shape)
+        , m_monitor(shape.monitor)
         , m_front(shape.width, shape.height, GL_RGBA8)
         , m_back(shape.width, shape.height, GL_RGBA8)
     {
+        if (m_monitor.connector.empty()) {
+            m_monitor.connector = "HEADLESS-" + std::to_string(m_id);
+        }
     }
     ~Panel() override
     {
@@ -32,9 +36,9 @@ public:
     {
         return m_id;
     }
-    std::string name() const override
+    const Monitor &monitor() const override
     {
-        return "HEADLESS-" + std::to_string(m_id);
+        return m_monitor;
     }
     int width() const override
     {
@@ -43,10 +47,6 @@ public:
     int height() const override
     {
         return m_shape.height;
-    }
-    int millimetresWide() const override
-    {
-        return 0;
     }
     uint32_t refreshMillihertz() const override
     {
@@ -90,6 +90,7 @@ private:
     Headless &m_headless;
     uint32_t m_id;
     Shape m_shape;
+    Monitor m_monitor;
     Texture m_front;
     Texture m_back;
     bool m_waiting = false;
@@ -150,6 +151,11 @@ void Headless::plug(const Shape &shape)
 {
     unplug();
     m_panel = std::make_unique<Panel>(*this, ++m_lastPanel, shape);
+    const Offer offer{m_panel->monitor(), {{shape.width, shape.height, shape.refresh, true}}};
+    if (!m_events->chooseModes({&offer, 1}).front()) {
+        m_panel.reset();
+        return;
+    }
     m_events->outputAdded(*m_panel);
 }
 

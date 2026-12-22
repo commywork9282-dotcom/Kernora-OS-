@@ -290,6 +290,13 @@ void Display::deleted(uint32_t id)
         connection_listener_->deleted(id);
 }
 
+void Display::monitor(uint32_t name, std::string_view connector, std::string_view maker, std::string_view model, uint32_t wide, uint32_t high, uint32_t rank)
+{
+    if (connection_listener_) {
+        connection_listener_->monitor(name, connector, maker, model, wide, high, rank);
+    }
+}
+
 void Display::output(uint32_t name, float x, float y, float width, float height,
                      float scale, uint32_t refresh)
 {

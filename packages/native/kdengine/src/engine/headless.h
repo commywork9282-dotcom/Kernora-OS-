@@ -21,6 +21,7 @@ public:
         int width = 1280;
         int height = 800;
         uint32_t refresh = 60000;
+        Monitor monitor{};
     };
     enum class Clock {
         Real,

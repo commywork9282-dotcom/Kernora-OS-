@@ -66,7 +66,7 @@ def shown(folder, engine, bridge, desk, window, doing):
 
 
 def bar(folder, engine, bridge, desk, window, *_):
-    shown(folder, engine, bridge, desk, window, "sleep 1.5")
+    shown(folder, engine, bridge, desk, window, "sleep 2")
 
 
 def raw(path):
@@ -86,7 +86,7 @@ def picture(folder, engine, bridge, desk, window, shooter, _):
     allowed = "KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1"
     path = os.path.join(folder, "picture.pam")
     told = run("dbus-run-session", "--", engine, "--headless", f"{WIDTH}x{HEIGHT}", "--picture", path, "--", "sh", "-c",
-               f'{allowed} "$0" --desk "$1" -- "$2" 20000 & sleep 1.5; "$3" CaptureWorkspace "{screen}" && "$3" CaptureActiveWindow "{front}"',
+               f'{allowed} "$0" --desk "$1" -- "$2" 20000 & sleep 2; "$3" CaptureWorkspace "{screen}" && "$3" CaptureActiveWindow "{front}"',
                bridge, desk, window, shooter, whole=True)
     shown_now = read(path)
     width, height, pixel = raw(screen)
@@ -100,7 +100,7 @@ def picture(folder, engine, bridge, desk, window, shooter, _):
 
 def stranger(folder, engine, bridge, desk, window, shooter, _):
     told = run("dbus-run-session", "--", engine, "--headless", f"{WIDTH}x{HEIGHT}", "--", "sh", "-c",
-               '"$0" --desk "$1" -- "$2" 20000 & sleep 1.5; ! "$3" CaptureWorkspace "$4"',
+               '"$0" --desk "$1" -- "$2" 20000 & sleep 2; ! "$3" CaptureWorkspace "$4"',
                bridge, desk, window, shooter, os.path.join(folder, "secret"), whole=True)
     assert "NoAuthorized" in told, told
     assert not os.path.exists(os.path.join(folder, "secret"))

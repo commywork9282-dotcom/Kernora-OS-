@@ -153,6 +153,11 @@ void Input::dispatch(bool deliver)
     }
 }
 
+bool Input::hasLid() const
+{
+    return !m_lids.empty();
+}
+
 void Input::key(libinput_device *device, Nanoseconds time, uint32_t code, bool down)
 {
     if (code == KEY_RESERVED || code > KEY_MAX) {
@@ -200,6 +205,9 @@ void Input::event(libinput_event *event)
     const auto type = libinput_event_get_type(event);
     switch (type) {
     case LIBINPUT_EVENT_DEVICE_ADDED:
+        if (libinput_device_has_capability(device, LIBINPUT_DEVICE_CAP_SWITCH) && libinput_device_switch_has_switch(device, LIBINPUT_SWITCH_LID) == 1) {
+            m_lids.insert(device);
+        }
         if (libinput_device_config_tap_get_finger_count(device) > 0) {
             libinput_device_config_tap_set_enabled(device, LIBINPUT_CONFIG_TAP_ENABLED);
             if (libinput_device_config_scroll_has_natural_scroll(device)) {
@@ -208,6 +216,7 @@ void Input::event(libinput_event *event)
         }
         break;
     case LIBINPUT_EVENT_DEVICE_REMOVED:
+        m_lids.erase(device);
         if (const auto item = m_deviceKeys.find(device); item != m_deviceKeys.end()) {
             const auto time = monotonicNow();
             while (!item->second.empty()) {

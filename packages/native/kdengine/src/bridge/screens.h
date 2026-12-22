@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -10,6 +11,15 @@
 
 namespace bridge
 {
+struct Monitor {
+    std::string connector;
+    std::string maker;
+    std::string model;
+    int32_t millimetresWide = 0;
+    int32_t millimetresHigh = 0;
+    uint32_t rank = 0;
+};
+
 struct Screen {
     uint32_t name = 0;
     float x = 0;
@@ -23,16 +33,18 @@ struct Screen {
 class Output
 {
 public:
-    Output(wl_display *display, const Screen &screen);
+    Output(wl_display *display, const Screen &screen, const Monitor &monitor);
     ~Output();
     wl_global *retire();
-    void set(const Screen &screen);
+    void set(const Screen &screen, const Monitor &monitor);
     const Screen &screen() const;
+    const Monitor &monitor() const;
     std::string title() const;
+    std::string description() const;
     wl_resource *seenBy(wl_client *client) const;
     const std::vector<wl_resource *> &resources() const;
-    void describe(wl_resource *resource) const;
-    void describeLogical(wl_resource *resource) const;
+    void describe(wl_resource *resource, bool first) const;
+    void describeLogical(wl_resource *resource, bool first) const;
     void addLogical(wl_resource *resource);
     void forget(wl_resource *resource);
 
@@ -40,6 +52,7 @@ private:
     static void bind(wl_client *client, void *data, uint32_t version, uint32_t id);
 
     Screen m_screen;
+    Monitor m_monitor;
     wl_global *m_global;
     std::vector<wl_resource *> m_resources;
     std::vector<wl_resource *> m_logical;
@@ -50,6 +63,7 @@ class Screens
 public:
     explicit Screens(wl_display *display);
     ~Screens();
+    void describe(uint32_t name, Monitor monitor);
     void set(const Screen &screen);
     void remove(uint32_t name);
     void clear();
@@ -65,6 +79,7 @@ private:
 
     wl_display *m_display;
     wl_global *m_logical;
+    std::map<uint32_t, Monitor> m_monitors;
     std::vector<std::unique_ptr<Output>> m_outputs;
     std::vector<std::unique_ptr<Retired>> m_retired;
 };

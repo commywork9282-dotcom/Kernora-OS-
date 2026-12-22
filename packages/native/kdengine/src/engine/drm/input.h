@@ -26,6 +26,7 @@ public:
     void suspend();
     bool resume();
     bool owns(dev_t device) const;
+    bool hasLid() const;
 
 private:
     static int openDevice(const char *path, int flags, void *data);
@@ -44,6 +45,7 @@ private:
     std::map<libinput_device *, std::set<uint32_t>> m_deviceKeys;
     std::map<uint32_t, unsigned> m_keys;
     std::set<uint32_t> m_consoleKeys;
+    std::set<libinput_device *> m_lids;
     std::set<uint32_t> m_buttons;
     std::set<int32_t> m_touches;
 };

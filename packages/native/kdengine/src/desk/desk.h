@@ -50,7 +50,7 @@ public:
     QList<KWin::Window *> stack() const;
     const std::map<uint32_t, Screen> &screens() const;
     const Screen &screenOf(const QRectF &place) const;
-    static QString screenName(uint32_t output);
+    QString screenName(uint32_t output) const;
 
     void activate(const KWin::Window &window);
     void close(const KWin::Window &window);
@@ -80,6 +80,7 @@ private:
     void done(uint32_t serial) override;
     void error(uint32_t object, uint32_t code, std::string_view message) override;
     void deleted(uint32_t id) override;
+    void monitor(uint32_t name, std::string_view connector, std::string_view maker, std::string_view model, uint32_t wide, uint32_t high, uint32_t rank) override;
     void output(uint32_t name, float x, float y, float width, float height, float scale, uint32_t refresh) override;
     void output_gone(uint32_t name) override;
     void dmabuf(uint64_t device, kdp::UniqueFd table, uint32_t count) override;
@@ -132,6 +133,7 @@ private:
     QList<uint32_t> m_stack;
     std::map<uint32_t, Screen> m_screens;
     std::map<uint32_t, QRectF> m_rooms;
+    std::map<uint32_t, QString> m_connectors;
     QHash<uint32_t, PointerTarget *> m_targets;
     uint32_t m_under = 0;
     Qt::MouseButtons m_buttons;

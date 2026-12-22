@@ -14,7 +14,7 @@
 namespace kdengine::drm
 {
 uint32_t refreshMillihertz(const drmModeModeInfo &mode);
-std::optional<size_t> chooseMode(std::span<const drmModeModeInfo> modes);
+bool usable(const drmModeModeInfo &mode);
 
 struct Route {
     uint32_t possible;

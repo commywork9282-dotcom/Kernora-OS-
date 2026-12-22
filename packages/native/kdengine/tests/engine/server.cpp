@@ -47,12 +47,18 @@ struct Directory {
 };
 
 struct World {
-    explicit World(const Headless::Shape &shape = {400, 300, 60000}, std::optional<float> scale = 1.0f)
+    explicit World(const Headless::Shape &shape = {400, 300, 60000}, std::optional<float> scale = 1.0f, const Displays &displays = {})
         : screen(shape, Headless::Clock::Stepped)
-        , engine(loop, screen, {directory.path, {"evdev", "pc105", "us", "", ""}, scale, {0, 0, 0, 1}, [this] { return now; }})
+        , engine(loop, screen, options(scale, displays))
     {
         CHECK(engine.start());
         rest();
+    }
+    Engine::Options options(std::optional<float> scale, const Displays &displays)
+    {
+        Engine::Options made{directory.path, {"evdev", "pc105", "us", "", ""}, scale, {0, 0, 0, 1}, [this] { return now; }};
+        made.displays = displays;
+        return made;
     }
     void settle()
     {
@@ -271,6 +277,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "deleted", .a = id});
     }
+    void monitor(uint32_t name, std::string_view connector, std::string_view maker, std::string_view model, uint32_t wide, uint32_t high, uint32_t) override
+    {
+        monitors[name] = std::string(connector) + '|' + std::string(maker) + '|' + std::string(model) + '|' + std::to_string(wide) + 'x' + std::to_string(high);
+    }
     void output(uint32_t name, float, float, float width, float height, float, uint32_t) override
     {
         note({.what = "output", .a = name, .x = width, .y = height});
@@ -413,6 +423,7 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     kdp::UniqueFd keys;
     std::string reason;
     std::string offered;
+    std::map<uint32_t, std::string> monitors;
     uint32_t ids = 1;
     uint32_t current = 0;
     bool open = true;
@@ -448,6 +459,22 @@ bool is(World &world, int x, int y, std::array<int, 3> wanted, int allowed = 1)
     }
     return same;
 }
+}
+
+CASE("a monitor is called by its connector, and its scale follows its size and the stored settings")
+{
+    const Monitor monitor{"DP-3", "Red Hat, Inc.", "Panel 7", "RHT 1 2 3 4 5", "aa", "", 600, 340, false};
+    Displays displays = Displays::parse(R"([{"name":"outputs","data":[{"connectorName":"DP-3","edidIdentifier":"RHT 1 2 3 4 5","edidHash":"aa","scale":1.25}]},
+        {"name":"setups","data":[{"lidClosed":false,"outputs":[{"enabled":true,"outputIndex":0,"position":{"x":50,"y":20},"priority":0}]}]}])");
+    for (const bool known : {false, true}) {
+        World world({3000, 1700, 60000, monitor}, std::nullopt, known ? displays : Displays{});
+        Peer peer(world);
+        CHECK(peer.last("output").x == (known ? 2400 : 3000 / 1.3f));
+        const uint32_t name = peer.last("output").a;
+        CHECK(peer.monitors[name] == "DP-3|Red Hat, Inc.|Panel 7|600x340");
+        CHECK(world.engine.desktop().screens().at(name).area.x == (known ? 50 : 0));
+        CHECK(world.engine.desktop().screens().at(name).area.y == (known ? 20 : 0));
+    }
 }
 
 CASE("a client is greeted, told about the screen and answered")

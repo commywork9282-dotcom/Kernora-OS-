@@ -21,6 +21,7 @@ interface connection {
   event done(serial: u32);
   event error(object: u32, code: u32, message: string);
   event deleted(id: u32);
+  event monitor(name: u32, connector: string, maker: string, model: string, wide: u32, high: u32, rank: u32);
   event output(name: u32, x: f32, y: f32, width: f32, height: f32, scale: f32, refresh: u32);
   event output_gone(name: u32);
   event dmabuf(device: u64, table: fd, count: u32);

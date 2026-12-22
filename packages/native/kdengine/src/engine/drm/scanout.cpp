@@ -3,6 +3,7 @@
 #include "scanout.h"
 
 #include "choices.h"
+#include "edid.h"
 #include "loop.h"
 #include "render/gpu.h"
 #include "session.h"
@@ -22,9 +23,14 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <set>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace kdengine::drm
 {
@@ -290,11 +296,62 @@ bool Buffer::create(gbm_device *device, Gpu &gpu, uint32_t width, uint32_t heigh
 struct Connection {
     uint32_t id;
     uint32_t crtc;
+    std::vector<drmModeModeInfo> modes;
     std::optional<drmModeModeInfo> mode;
     Route route;
-    std::string name;
-    int millimetres;
+    Monitor monitor;
 };
+
+std::vector<uint8_t> blobOf(int fd, const drmModeConnector &connector, std::string_view name)
+{
+    for (int i = 0; i < connector.count_props; ++i) {
+        const std::unique_ptr<drmModePropertyRes, decltype(&drmModeFreeProperty)> property(drmModeGetProperty(fd, connector.props[i]), drmModeFreeProperty);
+        if (!property || name != property->name || !(property->flags & DRM_MODE_PROP_BLOB) || !connector.prop_values[i]) {
+            continue;
+        }
+        const Blob blob(drmModeGetPropertyBlob(fd, static_cast<uint32_t>(connector.prop_values[i])), drmModeFreePropertyBlob);
+        if (blob && blob->data) {
+            const auto *bytes = static_cast<const uint8_t *>(blob->data);
+            return {bytes, bytes + blob->length};
+        }
+    }
+    return {};
+}
+
+Monitor monitorOf(int fd, const drmModeConnector &connector)
+{
+    Monitor monitor;
+    const char *type = drmModeGetConnectorTypeName(connector.connector_type);
+    monitor.connector = std::string(type ? type : "Unknown") + "-" + std::to_string(connector.connector_type_id);
+    monitor.model = monitor.connector + "-";
+    monitor.internal = connector.connector_type == DRM_MODE_CONNECTOR_LVDS || connector.connector_type == DRM_MODE_CONNECTOR_eDP ||
+        connector.connector_type == DRM_MODE_CONNECTOR_DSI;
+    if (connector.connection != DRM_MODE_CONNECTED) {
+        return monitor;
+    }
+    const std::vector<uint8_t> path = blobOf(fd, connector, "PATH");
+    const std::string_view place(reinterpret_cast<const char *>(path.data()), strnlen(reinterpret_cast<const char *>(path.data()), path.size()));
+    if (const size_t from = place.find('-'); place.starts_with("mst:") && from != std::string_view::npos) {
+        monitor.path = place.substr(from);
+    }
+    const std::vector<uint8_t> bytes = blobOf(fd, connector, "EDID");
+    if (!bytes.empty()) {
+        monitor.hash = md5(bytes);
+    }
+    if (const std::optional<Edid> edid = Edid::read(bytes)) {
+        std::ifstream vendors("/usr/share/hwdata/pnp.ids");
+        monitor.maker = edid->vendor(vendors);
+        monitor.model = edid->serial.empty() ? monitor.model + edid->model : edid->model;
+        monitor.identifier = edid->identifier();
+        monitor.millimetresWide = edid->millimetresWide;
+        monitor.millimetresHigh = edid->millimetresHigh;
+    }
+    if (monitor.millimetresWide <= 0 || monitor.millimetresHigh <= 0) {
+        monitor.millimetresWide = static_cast<int>(std::min<uint32_t>(connector.mmWidth, UINT16_MAX));
+        monitor.millimetresHigh = static_cast<int>(std::min<uint32_t>(connector.mmHeight, UINT16_MAX));
+    }
+    return monitor;
+}
 
 struct Primary {
     uint32_t id;
@@ -331,7 +388,7 @@ public:
     public:
         Screen(Card &owner, const Connection &connection, uint32_t crtcId, uint32_t planeId)
             : card(owner), connector(connection.id), crtc(crtcId), plane(planeId), mode(*connection.mode),
-              label(connection.name), millimetres(connection.millimetres)
+              shown(connection.monitor)
         {
         }
 
@@ -344,10 +401,9 @@ public:
         }
 
         uint32_t id() const override { return connector; }
-        std::string name() const override { return label; }
+        const Monitor &monitor() const override { return shown; }
         int width() const override { return mode.hdisplay; }
         int height() const override { return mode.vdisplay; }
-        int millimetresWide() const override { return millimetres; }
         uint32_t refreshMillihertz() const override { return drm::refreshMillihertz(mode); }
         uint32_t beginFrame() override;
         bool needsFrameFence() const override
@@ -364,8 +420,7 @@ public:
         uint32_t crtc;
         uint32_t plane;
         drmModeModeInfo mode;
-        std::string label;
-        int millimetres;
+        Monitor shown;
         uint32_t modeBlob = 0;
         uint32_t fbProperty = 0;
         uint32_t fenceProperty = 0;
@@ -383,6 +438,7 @@ public:
     bool makeCurrent() const;
     bool rebuild(bool force);
     std::optional<Layout> layout() const;
+    void choose(std::vector<Connection> &connections) const;
     std::vector<uint64_t> modifiers(const Object &plane) const;
     bool commitAtomic(const Layout &layout, const std::vector<Screen *> &screens);
     bool commitLegacy(const Layout &layout, const std::vector<Screen *> &screens);
@@ -433,7 +489,7 @@ bool Scanout::Card::Screen::allocate(std::vector<uint64_t> modifiers)
 bool Scanout::Card::Screen::matches(const Connection &connection, uint32_t wantedCrtc, uint32_t wantedPlane) const
 {
     return connector == connection.id && crtc == wantedCrtc && plane == wantedPlane &&
-        millimetres == connection.millimetres && std::memcmp(&mode, &*connection.mode, sizeof(mode)) == 0;
+        shown.hash == connection.monitor.hash && std::memcmp(&mode, &*connection.mode, sizeof(mode)) == 0;
 }
 
 uint32_t Scanout::Card::Screen::beginFrame()
@@ -486,7 +542,7 @@ void Scanout::Card::Screen::failedFlip()
     if (!failure) {
         failure = card.loop.at(monotonicNow() + flipDeadline, [this] {
             failure = 0;
-            std::fprintf(stderr, "KDEngine DRM: page flips failed for five seconds on %s\n", label.c_str());
+            std::fprintf(stderr, "KDEngine DRM: page flips failed for five seconds on %s\n", shown.connector.c_str());
             card.loop.stop(70);
         });
     }
@@ -551,10 +607,7 @@ std::optional<Layout> Scanout::Card::layout() const
             return {};
         }
 
-        const char *type = drmModeGetConnectorTypeName(connector->connector_type);
-        Connection state{id, 0, {}, {0, {}}, std::string(type ? type : "Unknown") + "-" +
-                         std::to_string(connector->connector_type_id),
-                         static_cast<int>(std::min<uint32_t>(connector->mmWidth, INT32_MAX))};
+        Connection state{id, 0, {}, {}, {0, {}}, monitorOf(fd, *connector)};
         if (atomic) {
             state.crtc = layout.objects.at(id).value("CRTC_ID");
         } else if (connector->encoder_id) {
@@ -564,10 +617,7 @@ std::optional<Layout> Scanout::Card::layout() const
             }
         }
         if (connector->connection == DRM_MODE_CONNECTED && connector->count_modes > 0) {
-            const auto chosen = chooseMode({connector->modes, static_cast<size_t>(connector->count_modes)});
-            if (chosen) {
-                state.mode = connector->modes[*chosen];
-            }
+            std::copy_if(connector->modes, connector->modes + connector->count_modes, std::back_inserter(state.modes), usable);
             for (int j = 0; j < connector->count_encoders; ++j) {
                 const Encoder encoder(drmModeGetEncoder(fd, connector->encoders[j]), drmModeFreeEncoder);
                 if (encoder) {
@@ -580,6 +630,8 @@ std::optional<Layout> Scanout::Card::layout() const
         }
         layout.connectors.push_back(std::move(state));
     }
+
+    choose(layout.connectors);
 
     if (atomic) {
         const Planes planes(drmModeGetPlaneResources(fd), drmModeFreePlaneResources);
@@ -603,6 +655,29 @@ std::optional<Layout> Scanout::Card::layout() const
         }
     }
     return layout;
+}
+
+void Scanout::Card::choose(std::vector<Connection> &connections) const
+{
+    std::vector<Offer> offers;
+    std::vector<Connection *> offered;
+    for (Connection &connection : connections) {
+        if (connection.modes.empty()) {
+            continue;
+        }
+        Offer offer{connection.monitor, {}};
+        for (const drmModeModeInfo &mode : connection.modes) {
+            offer.modes.push_back({mode.hdisplay, mode.vdisplay, refreshMillihertz(mode), (mode.type & DRM_MODE_TYPE_PREFERRED) != 0});
+        }
+        offers.push_back(std::move(offer));
+        offered.push_back(&connection);
+    }
+    const auto chosen = events.chooseModes(offers);
+    for (size_t i = 0; i < offered.size(); ++i) {
+        if (chosen[i]) {
+            offered[i]->mode = offered[i]->modes[*chosen[i]];
+        }
+    }
 }
 
 std::vector<uint64_t> Scanout::Card::modifiers(const Object &plane) const
@@ -762,7 +837,7 @@ bool Scanout::Card::rebuild(bool force)
     std::vector<std::unique_ptr<Screen>> created;
     for (size_t i = 0; i < connected.size(); ++i) {
         if (atomic ? !pipelines[i] : !legacyCrtcs[i]) {
-            std::fprintf(stderr, "KDEngine DRM: no scanout CRTC for %s\n", connected[i]->name.c_str());
+            std::fprintf(stderr, "KDEngine DRM: no scanout CRTC for %s\n", connected[i]->monitor.connector.c_str());
             continue;
         }
         const auto crtc = state->crtcs[atomic ? pipelines[i]->crtc : *legacyCrtcs[i]];
@@ -791,7 +866,7 @@ bool Scanout::Card::rebuild(bool force)
             formats = modifiers(object);
         }
         if (!screen->allocate(formats) && !screen->allocate({DRM_FORMAT_MOD_LINEAR})) {
-            std::fprintf(stderr, "KDEngine DRM: cannot allocate scanout buffers for %s\n", screen->label.c_str());
+            std::fprintf(stderr, "KDEngine DRM: cannot allocate scanout buffers for %s\n", screen->shown.connector.c_str());
             return false;
         }
         next.push_back(screen.get());

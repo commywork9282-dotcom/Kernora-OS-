@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "displays.h"
 #include "geometry.h"
 #include "motion.h"
 
 #include <cstdint>
-#include <string>
+#include <optional>
+#include <span>
+#include <vector>
 
 namespace kdengine
 {
@@ -18,10 +21,9 @@ class Output
 public:
     virtual ~Output() = default;
     virtual uint32_t id() const = 0;
-    virtual std::string name() const = 0;
+    virtual const Monitor &monitor() const = 0;
     virtual int width() const = 0;
     virtual int height() const = 0;
-    virtual int millimetresWide() const = 0;
     virtual uint32_t refreshMillihertz() const = 0;
     virtual uint32_t beginFrame() = 0;
     virtual bool needsFrameFence() const
@@ -29,6 +31,11 @@ public:
         return false;
     }
     virtual bool present(int fence = -1) = 0;
+};
+
+struct Offer {
+    Monitor monitor;
+    std::vector<Mode> modes;
 };
 
 enum class AxisSource : uint32_t {
@@ -41,6 +48,7 @@ class BackendEvents
 {
 public:
     virtual ~BackendEvents() = default;
+    virtual std::vector<std::optional<size_t>> chooseModes(std::span<const Offer> offers) = 0;
     virtual void outputAdded(Output &output) = 0;
     virtual void outputRemoved(Output &output) = 0;
     virtual void framePresented(Output &output, Nanoseconds time) = 0;
@@ -63,6 +71,10 @@ public:
     virtual ~Backend() = default;
     virtual bool start(Loop &loop, BackendEvents &events) = 0;
     virtual Gpu &gpu() = 0;
+    virtual bool hasLid() const
+    {
+        return false;
+    }
     virtual void stop() = 0;
 };
 }

@@ -20,8 +20,8 @@ run() {
     --setenv FILTER "$filter" --setenv XDG_RUNTIME_DIR /run --setenv LIBGL_ALWAYS_SOFTWARE 1 --chdir /build \
     bash -c 'set -e
       cmake -G Ninja -DCMAKE_BUILD_TYPE=Debug -DKDP_SANITIZE=ON /src > cmake.log 2>&1 || { cat cmake.log; exit 1; }
-      ninja -j4 -k 0
-      ctest --output-on-failure -j4 --timeout 60 ${FILTER:+-R "$FILTER"}'
+      ninja -j6 -k 0
+      ctest --output-on-failure -j6 --timeout 60 ${FILTER:+-R "$FILTER"}'
 }
 
 echo "build service ready"

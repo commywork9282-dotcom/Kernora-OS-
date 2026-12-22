@@ -397,6 +397,7 @@ void Demo::failed()
 void Demo::welcome(uint32_t, uint32_t, uint32_t) {}
 void Demo::done(uint32_t) {}
 void Demo::deleted(uint32_t) {}
+void Demo::monitor(uint32_t, std::string_view, std::string_view, std::string_view, uint32_t, uint32_t, uint32_t) {}
 void Demo::output(uint32_t, float, float, float, float, float, uint32_t) {}
 void Demo::output_gone(uint32_t) {}
 void Demo::dmabuf(uint64_t, kdp::UniqueFd, uint32_t) {}

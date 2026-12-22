@@ -106,6 +106,14 @@ struct Screen {
     Rect area;
     float scale = 1;
     uint32_t refresh = 60000;
+    std::string connector;
+    std::string maker;
+    std::string model;
+    int millimetresWide = 0;
+    int millimetresHigh = 0;
+    uint32_t rank = 0;
+
+    bool operator==(const Screen &) const = default;
 };
 
 class WindowOwner

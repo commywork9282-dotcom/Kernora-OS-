@@ -31,6 +31,7 @@ public:
         std::string cursorTheme = "default";
         uint32_t cursorSize = 24;
         Snapping snapping{};
+        Displays displays{};
     };
 
     Engine(Loop &loop, Backend &backend, Options options);
@@ -57,6 +58,7 @@ private:
         std::vector<std::shared_ptr<Buffer>> displayedDma;
     };
 
+    std::vector<std::optional<size_t>> chooseModes(std::span<const Offer> offers) override;
     void outputAdded(Output &output) override;
     void outputRemoved(Output &output) override;
     void framePresented(Output &output, Nanoseconds time) override;
@@ -72,6 +74,7 @@ private:
     void touchCancelled() override;
 
     float scaleFor(const Output &output) const;
+    void arrange();
     Nanoseconds aim(const Head &head) const;
     Nanoseconds nextFrame() const;
     void changed();
@@ -91,6 +94,7 @@ private:
     std::unique_ptr<Keyboard> m_keyboard;
     std::unique_ptr<Renderer> m_renderer;
     std::map<uint32_t, Head> m_heads;
+    std::vector<Monitor> m_offered;
     std::map<uint32_t, std::unique_ptr<GpuRead>> m_reads;
     std::list<Exposure> m_exposures;
     uint64_t m_developTimer = 0;

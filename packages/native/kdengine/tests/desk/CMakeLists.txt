@@ -19,4 +19,6 @@ foreach(case bar crash order picture stranger)
     COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/desk_test.py" ${case}
             $<TARGET_FILE:kdengine> $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> $<TARGET_FILE:test-window> $<TARGET_FILE:test-shooter> ${CMAKE_CURRENT_BINARY_DIR}/plugins)
   set_tests_properties(desk-${case} PROPERTIES TIMEOUT 20 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=halt_on_error=1")
+  set_tests_properties(desk-${case} PROPERTIES PROCESSORS 2)
 endforeach()
+set_tests_properties(desk-crash PROPERTIES PROCESSORS 6)

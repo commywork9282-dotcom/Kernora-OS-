@@ -22,7 +22,7 @@ namespace
 {
 using namespace drm;
 using Udev = std::unique_ptr<udev, decltype(&udev_unref)>;
-using Monitor = std::unique_ptr<udev_monitor, decltype(&udev_monitor_unref)>;
+using UdevMonitor = std::unique_ptr<udev_monitor, decltype(&udev_monitor_unref)>;
 using UdevDevice = std::unique_ptr<udev_device, decltype(&udev_device_unref)>;
 
 bool connected(int fd)
@@ -61,6 +61,7 @@ public:
 
     bool start(Loop &loop, BackendEvents &events) override;
     Gpu &gpu() override { return m_scanout->gpu(); }
+    bool hasLid() const override { return m_input && m_input->hasLid(); }
     void stop() override { close(); }
 
 private:
@@ -76,7 +77,7 @@ private:
     BackendEvents *m_events = nullptr;
     Session m_session;
     Udev m_udev{nullptr, udev_unref};
-    Monitor m_monitor{nullptr, udev_monitor_unref};
+    UdevMonitor m_monitor{nullptr, udev_monitor_unref};
     int m_monitorFd = -1;
     Fd m_card;
     dev_t m_gpuDevice = 0;

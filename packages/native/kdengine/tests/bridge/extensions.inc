@@ -33,7 +33,7 @@ void outputOrder(World &world)
 
     const auto main = world.engine.desktop().screens().begin()->first;
     const uint32_t added = main + 20;
-    const kdengine::Screen extra{added, {width, 0, width, height}, 1, 60000};
+    const kdengine::Screen extra{added, {width, 0, width, height}, 1, 60000, {}, {}, {}};
     world.engine.server().showOutput(extra);
     client.wait([&] { return reports.lists.size() == 2; });
     const auto addedName = "KDP-" + std::to_string(added);
