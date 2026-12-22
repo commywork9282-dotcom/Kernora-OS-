@@ -41,7 +41,7 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
-    void offer(const KDecoration3::Decoration &example);
+    bool offer(const KDecoration3::Decoration *example);
     void refresh(KWin::Window &window);
 
     Desk &m_desk;

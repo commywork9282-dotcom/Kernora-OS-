@@ -1083,8 +1083,15 @@ void Desktop::settle(Window &window)
     } else if (!window.shown && window.asked.width <= 0) {
         configure(window, {});
     } else {
-        const Size size = window.wanted ? *window.wanted : window.sent > window.seen ? window.asked : sizeOf(window);
-        window.wanted.reset();
+        const Borders before = window.nextBorders ? window.nextBorders->second : window.borders;
+        Size size = window.sent > window.seen ? window.asked : sizeOf(window);
+        if (window.wanted) {
+            size = *std::exchange(window.wanted, std::nullopt);
+        } else if (size.width > 0 && size.height > 0) {
+            const Borders after = bordersOf(window);
+            size.width += after.left + after.right - before.left - before.right;
+            size.height += after.top + after.bottom - before.top - before.bottom;
+        }
         configure(window, size);
     }
 }

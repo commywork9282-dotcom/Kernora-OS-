@@ -6,6 +6,7 @@
 #include <KPluginFactory>
 
 #include <QPainter>
+#include <QTimer>
 
 namespace
 {
@@ -42,6 +43,9 @@ public:
         setResizeOnlyBorders(QMarginsF(8, 8, 8, 8));
         connect(window(), &KDecoration3::DecoratedWindow::widthChanged, this, &Bar::place);
         place();
+        QTimer::singleShot(0, this, [this] {
+            setProperty("name", window()->windowClass());
+        });
         return true;
     }
     void paint(QPainter *painter, const QRectF &) override

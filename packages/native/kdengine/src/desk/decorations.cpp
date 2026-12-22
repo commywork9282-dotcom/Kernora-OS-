@@ -395,11 +395,11 @@ bool Decorations::start()
         }
     });
 
-    KWin::Window example(&m_desk, 0, 0, 2, 0);
-    example.setPlace(QRectF(0, 0, 800, 600));
-    if (const auto decoration = make(example)) {
-        offer(*decoration);
-    } else {
+    auto *example = new KWin::Window(&m_desk, 0, 0, 2, 0);
+    example->setPlace(QRectF(0, 0, 800, 600));
+    const bool good = offer(make(*example).get());
+    example->deleteLater();
+    if (!good) {
         return false;
     }
     connect(&m_desk, &Desk::windowKnown, this, [this](KWin::Window *window) {
@@ -414,12 +414,16 @@ bool Decorations::start()
     return true;
 }
 
-void Decorations::offer(const KDecoration3::Decoration &example)
+bool Decorations::offer(const KDecoration3::Decoration *example)
 {
-    const QMarginsF borders = example.borders();
+    if (!example) {
+        return false;
+    }
+    const QMarginsF borders = example->borders();
     kdp::desk::offer_frames(m_desk.channel(), m_desk.id(), static_cast<float>(borders.left()), static_cast<float>(borders.top()), static_cast<float>(borders.right()),
-                            static_cast<float>(borders.bottom()), static_cast<float>(example.resizeOnlyBorderLeft()), static_cast<float>(2 * m_settings->largeSpacing()));
+                            static_cast<float>(borders.bottom()), static_cast<float>(example->resizeOnlyBorderLeft()), static_cast<float>(2 * m_settings->largeSpacing()));
     m_desk.flushLater();
+    return true;
 }
 
 void Decorations::refresh(KWin::Window &window)

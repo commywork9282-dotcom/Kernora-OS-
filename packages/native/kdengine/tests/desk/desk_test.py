@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 WIDTH, HEIGHT = 640, 480
 RED, ORANGE, BLUE, GREEN = (255, 0, 0), (200, 100, 0), (0, 0, 255), (0, 255, 0)
@@ -18,8 +19,9 @@ def script(folder, name, text):
     return path
 
 
-def run(engine, *rest):
-    done = subprocess.run([engine, "--headless", f"{WIDTH}x{HEIGHT}", *rest], capture_output=True, text=True, timeout=18)
+def run(engine, *rest, runtime=None):
+    environment = {**os.environ, **({"XDG_RUNTIME_DIR": runtime} if runtime else {})}
+    done = subprocess.run([engine, "--headless", f"{WIDTH}x{HEIGHT}", *rest], capture_output=True, text=True, timeout=18, env=environment)
     assert done.returncode == 0, done.stderr
     return done.stderr
 
@@ -38,7 +40,13 @@ def read(path):
 def check_bar(path, told):
     pixel = read(path)
     green = [(x, y) for y in range(HEIGHT) for x in range(WIDTH) if pixel(x, y) == GREEN]
-    assert green, "the window is missing\n" + told
+    if not green:
+        seen = {}
+        for y in range(HEIGHT):
+            for x in range(WIDTH):
+                seen.setdefault(pixel(x, y), []).append((x, y))
+        places = "".join("%s: %d pixels from %s to %s\n" % (colour, len(at), at[0], at[-1]) for colour, at in seen.items())
+        raise AssertionError("the window is missing\n" + places + told)
     left, top = min(green)[0], min(y for _, y in green)
     right, bottom = max(green)[0], max(y for _, y in green)
     assert (right - left + 1, bottom - top + 1) == (400, 200), (left, top, right, bottom)
@@ -50,22 +58,29 @@ def check_bar(path, told):
     assert pixel(left + 200, top - 40) == ORANGE and pixel(left + 200, top - 42) == (0, 0, 0), "the height of the bar"
 
 
-def shown(folder, engine, bridge, desk, window, seconds):
+def shown(folder, engine, bridge, desk, window, doing):
     path = os.path.join(folder, "picture.pam")
-    told = run(engine, "--picture", path, "--", bridge, "--desk", desk, "--", "sh", "-c", f'"$0" 20000 & sleep {seconds}', window)
-    check_bar(path, told)
+    told = run(engine, "--picture", path, "--", "sh", "-c", f'"$0" --desk "$1" -- "$2" 20000 & {doing}', bridge, desk, window, runtime=folder)
+    check_bar(path, f"{doing}\n{told}")
     return told
 
 
 def bar(folder, engine, bridge, desk, window, _):
-    shown(folder, engine, bridge, desk, window, 1.5)
+    shown(folder, engine, bridge, desk, window, "sleep 1.5")
 
 
-def crash(folder, engine, bridge, desk, window, _):
-    first = os.path.join(folder, "first")
-    falling = script(folder, "falling", f'[ -e "{first}" ] && exec "{desk}"\n: > "{first}"\n"{desk}" &\nsleep 1\nkill -9 $!\nkill -9 $$\n')
-    told = shown(folder, engine, bridge, falling, window, 3)
+def crash_after(folder, engine, bridge, desk, window, seconds):
+    own = os.path.join(folder, f"after-{seconds}")
+    os.mkdir(own)
+    number = os.path.join(own, "number")
+    marked = script(own, "marked", f'[ -e "{number}" ] || echo $$ > "{number}"\nexec "{desk}"\n')
+    told = shown(own, engine, bridge, marked, window, f'until [ -s "{number}" ]; do sleep 0.01; done; sleep {seconds}; kill -9 $(cat "{number}"); sleep 2.5')
     assert "starts again" in told, told
+
+
+def crash(*programs):
+    with ThreadPoolExecutor() as pool:
+        list(pool.map(lambda seconds: crash_after(*programs[:-1], seconds), (0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 1)))
 
 
 def order(folder, engine, bridge, *_):
