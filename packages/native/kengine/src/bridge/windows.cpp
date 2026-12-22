@@ -21,6 +21,7 @@ constexpr uint32_t normalLevel = 2;
 constexpr uint32_t notInTaskBar = 1;
 constexpr uint32_t notInSwitcher = 2;
 constexpr uint32_t docked = 8;
+constexpr uint32_t special = docked | 16 | 32 | 64;
 
 enum State : uint32_t {
     Focused = 1,
@@ -148,6 +149,14 @@ uint32_t Windows::Entry::flags() const
     add(hints & notInTaskBar || level != normalLevel, ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_SKIPTASKBAR);
     add(hints & notInSwitcher || level != normalLevel, ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_SKIPSWITCHER);
     return all;
+}
+
+bool Windows::anyVisible(uint32_t except) const
+{
+    return !m_desktop && std::ranges::any_of(m_entries, [except](const auto &at) {
+        const Entry &entry = at.second;
+        return at.first != except && entry.told && !(entry.hints & special) && !(entry.states & (Minimised | Unseen));
+    });
 }
 
 bool Windows::Entry::shown() const

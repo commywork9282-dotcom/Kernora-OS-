@@ -75,6 +75,11 @@ void Region::add(int32_t x, int32_t y, int32_t width, int32_t height)
         m_boxes = {bounds().joined(box)};
         return;
     }
+    if (std::ranges::any_of(m_boxes, [&](const Box &other) {
+            return !other.cut(box).empty();
+        })) {
+        subtract(x, y, width, height);
+    }
     m_boxes.push_back(box);
 }
 
@@ -101,6 +106,11 @@ void Region::subtract(int32_t x, int32_t y, int32_t width, int32_t height)
     if (left.size() <= mostBoxes) {
         m_boxes = std::move(left);
     }
+}
+
+const std::vector<Box> &Region::boxes() const
+{
+    return m_boxes;
 }
 
 Box Region::bounds() const

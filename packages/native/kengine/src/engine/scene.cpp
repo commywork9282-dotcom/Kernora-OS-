@@ -38,6 +38,11 @@ Rect snapped(const Rect &rect)
     return {left, top, wholePixel(rect.right()) - left, wholePixel(rect.bottom()) - top};
 }
 
+bool paints(const Item &item)
+{
+    return item.buffer || item.color.alpha > 0;
+}
+
 Look blended(const Looks &looks, float lit, float scale)
 {
     const auto mix = [lit](float from, float to) {
@@ -205,6 +210,7 @@ struct Scene::Layer {
     std::vector<Layer *> children;
     int32_t order = 0;
     uint32_t hold = 0;
+    std::vector<Rect> panes;
     bool clip = false;
     Corners corners{};
     Color color;
@@ -367,6 +373,11 @@ void Scene::apply(const std::vector<Change> &changes, Nanoseconds now)
                                layer->hold = set.edges;
                            }
                        },
+                       [&](const SetPanes &set) {
+                           if (Layer *layer = find(set.layer)) {
+                               layer->panes = set.panes;
+                           }
+                       },
                        [&](const SetProperty &set) {
                            if (Layer *layer = find(set.layer)) {
                                layer->motion(set.property).jump(set.value);
@@ -390,6 +401,7 @@ void Scene::apply(const std::vector<Change> &changes, Nanoseconds now)
 Frame Scene::frame(const View &view, Nanoseconds now)
 {
     Frame frame;
+    frame.scale = view.scale;
     for (const auto &[id, layer] : m_layers) {
         for (size_t i = 0; i < propertyCount; ++i) {
             Motion &motion = layer->properties[i];
@@ -418,6 +430,7 @@ Frame Scene::frame(const View &view, Nanoseconds now)
 Frame Scene::picture(const std::vector<LayerId> &layers, const View &view, Nanoseconds now) const
 {
     Frame frame;
+    frame.scale = view.scale;
     for (const LayerId id : layers) {
         if (const Layer *layer = find(id)) {
             collect(*layer, placeOf(view), now, frame);
@@ -484,7 +497,15 @@ void Scene::collect(const Layer &layer, const Place &place, Nanoseconds now, Fra
     const float blur = layer.value(Property::Blur, now) * inside.scale;
     const float dim = layer.value(Property::Dim, now);
     if (!rect.empty() && (layer.buffer || layer.color.alpha > 0 || blur > 0 || dim > 0)) {
-        frame.items.push_back({layer.id, rect, corners, layer.color, layer.buffer, alpha, blur, layer.value(Property::Zoom, now), dim, place.clip, layer.part(), place.body});
+        std::vector<Rect> panes;
+        if (blur > 0) {
+            for (const Rect &pane : layer.panes) {
+                const Rect shown{inside.x + pane.x * inside.scale, inside.y + pane.y * inside.scale, pane.width * inside.scale, pane.height * inside.scale};
+                panes.push_back(inside.still ? snapped(shown) : shown);
+            }
+        }
+        frame.items.push_back({layer.id, rect, corners, layer.color, layer.buffer, alpha, blur, layer.value(Property::Zoom, now), dim, place.clip, layer.part(), place.body,
+                               Paint::Whole, std::move(panes)});
     }
     if (layer.clip) {
         frame.clips.push_back({rect, corners, place.clip});
@@ -516,16 +537,19 @@ void Scene::finish(const Layer &layer, const Place &inside, size_t first, Frame 
     float along = 0;
     for (size_t i = 0; i < items.size(); ++i) {
         Item &item = items[i];
+        if (!paints(item)) {
+            continue;
+        }
         across = std::max(across, body.rect.x - item.rect.x);
         along = std::max(along, body.rect.y - item.rect.y);
         const Rect within = item.rect.intersected(body.rect);
         const auto next = items.subspan(i + 1, std::min(items.size() - i - 1, mostCompared));
         if (within != item.rect && !within.empty() && std::ranges::any_of(next, [&](const Item &above) {
-                return above.rect.intersected(body.rect) == body.rect;
+                return paints(above) && above.rect.intersected(body.rect) == body.rect;
             })) {
             item.paint = Paint::Around;
         } else if (i <= mostCompared && std::ranges::none_of(items.first(i), [&](const Item &below) {
-                       return below.paint != Paint::Around && overlaps(below.rect, within);
+                       return paints(below) && below.paint != Paint::Around && overlaps(below.rect, within);
                    })) {
             item.paint = Paint::Lowest;
         }

@@ -96,6 +96,10 @@ private:
         SharedTexture texture;
         uint64_t revision = 0;
     };
+    struct Canvas {
+        std::vector<Texture> levels;
+        Nanoseconds used = 0;
+    };
     struct ClipList {
         int count = 0;
         float boxes[maxClips * 4] = {};
@@ -108,8 +112,8 @@ private:
     ClipList clipsFor(const Frame &frame, const Item &item, int width, int height) const;
     static ClipList within(ClipList clips, const Body &body);
     void fill(const Item &item, const ClipList &clips, const Color &tint, GLuint image, const Body *body);
-    void glass(const Item &item, const ClipList &clips, GLuint framebuffer, int width, int height);
-    bool prepare(int width, int height, int levels);
+    void glass(const Item &item, const ClipList &clips, float scale, GLuint framebuffer, int width, int height);
+    std::vector<Texture> *canvas(int width, int height, int levels, Nanoseconds now);
     void pass(const Program &program, const Texture &from, const Texture &to, float step, float alpha);
     GLuint textureFor(const std::shared_ptr<Buffer> &buffer, Nanoseconds now);
     void upload(Kept &kept, const Buffer &buffer);
@@ -133,7 +137,7 @@ private:
     FillPlaces m_fillAt{};
     GlassPlaces m_glassAt{};
     GLuint m_vertices = 0;
-    std::vector<Texture> m_levels;
+    std::vector<Canvas> m_canvases;
     std::unordered_map<const Buffer *, Kept> m_textures;
 };
 }

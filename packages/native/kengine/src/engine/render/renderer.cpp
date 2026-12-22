@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -16,6 +17,9 @@ namespace kengine
 namespace
 {
 constexpr double fullStrengthRadius = 10;
+constexpr float glassGrid = 32;
+constexpr float glassMargin = 64;
+constexpr size_t mostCanvases = 8;
 constexpr size_t mostFreeTextures = 8;
 constexpr size_t mostFreeBytes = 64 * 1024 * 1024;
 constexpr Nanoseconds textureLifetime = 5000000000;
@@ -145,7 +149,7 @@ void main()
 {
     vec2 p = gl_FragCoord.xy;
     vec2 middle = box.xy + box.zw * 0.5;
-    vec2 q = (p - middle) * zoom + middle - origin;
+    vec2 q = (p - middle) / zoom + middle - origin;
     q = extent - abs(extent - abs(q));
     result = vec4(texture(source, q * 0.25 / sourceSize).rgb, 1.0) * covered(p) * strength;
 }
@@ -172,6 +176,16 @@ GLuint compile(GLenum kind, const std::string &text)
 Color premultiplied(const Color &color)
 {
     return {color.red * color.alpha, color.green * color.alpha, color.blue * color.alpha, color.alpha};
+}
+
+Rect around(const Item &item, float margin, float grid)
+{
+    const float outside = (1 / item.zoom - 1) / 2;
+    const float dx = margin + item.rect.width * outside;
+    const float dy = margin + item.rect.height * outside;
+    const float left = std::round(std::floor((item.rect.x - dx) / grid) * grid);
+    const float top = std::round(std::floor((item.rect.y - dy) / grid) * grid);
+    return {left, top, std::round(std::ceil((item.rect.right() + dx) / grid) * grid) - left, std::round(std::ceil((item.rect.bottom() + dy) / grid) * grid) - top};
 }
 
 void setUpSampling(GLenum wrap)
@@ -358,13 +372,21 @@ void Renderer::fill(const Item &item, const ClipList &clips, const Color &tint, 
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
-bool Renderer::prepare(int width, int height, int levels)
+std::vector<Texture> *Renderer::canvas(int width, int height, int levels, Nanoseconds now)
 {
-    if (!m_levels.empty() && (m_levels[0].width() != width || m_levels[0].height() != height)) {
-        m_levels.clear();
+    auto at = std::ranges::find_if(m_canvases, [&](const Canvas &canvas) {
+        return canvas.levels[0].width() == width && canvas.levels[0].height() == height;
+    });
+    if (at == m_canvases.end()) {
+        if (m_canvases.size() >= mostCanvases) {
+            m_canvases.erase(std::ranges::min_element(m_canvases, {}, &Canvas::used));
+        }
+        m_canvases.emplace_back();
+        at = m_canvases.end() - 1;
     }
-    while (static_cast<int>(m_levels.size()) <= levels) {
-        const int scale = m_levels.empty() ? 1 : Kawase::inputScale << (m_levels.size() - 1);
+    at->used = now;
+    while (static_cast<int>(at->levels.size()) <= levels) {
+        const int scale = at->levels.empty() ? 1 : Kawase::inputScale << (at->levels.size() - 1);
         const int across = (width + scale - 1) / scale;
         const int along = (height + scale - 1) / scale;
         Texture level(across, along, GL_RGB10_A2);
@@ -372,12 +394,12 @@ bool Renderer::prepare(int width, int height, int levels)
             level = Texture(across, along, GL_RGBA8);
         }
         if (!level.valid()) {
-            m_levels.clear();
-            return false;
+            m_canvases.erase(at);
+            return nullptr;
         }
-        m_levels.push_back(std::move(level));
+        at->levels.push_back(std::move(level));
     }
-    return true;
+    return &at->levels;
 }
 
 void Renderer::pass(const Program &program, const Texture &from, const Texture &to, float step, float alpha)
@@ -398,34 +420,36 @@ void Renderer::pass(const Program &program, const Texture &from, const Texture &
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
-void Renderer::glass(const Item &item, const ClipList &clips, GLuint framebuffer, int width, int height)
+void Renderer::glass(const Item &item, const ClipList &clips, float scale, GLuint framebuffer, int width, int height)
 {
     const Kawase kawase(item.blur);
     if (kawase.passes < 1) {
         return;
     }
-    const float reach = static_cast<float>(kawase.reach());
-    const Rect wide = Rect{std::floor(item.rect.x - reach), std::floor(item.rect.y - reach), std::ceil(item.rect.width + 2 * reach) + 1,
-                           std::ceil(item.rect.height + 2 * reach) + 1}
-                          .intersected({0, 0, float(width), float(height)});
+    const Rect wide = around(item, std::max(static_cast<float>(kawase.reach()), glassMargin * scale), glassGrid * scale).intersected({0, 0, float(width), float(height)});
     const int across = static_cast<int>(wide.width);
     const int along = static_cast<int>(wide.height);
-    if (across <= 0 || along <= 0 || !prepare(across, along, kawase.passes + 1)) {
+    if (across <= 0 || along <= 0) {
         return;
     }
+    std::vector<Texture> *found = canvas(across, along, kawase.passes + 1, monotonicNow());
+    if (!found) {
+        return;
+    }
+    const std::vector<Texture> &levels = *found;
     const int left = static_cast<int>(wide.x);
     const int top = static_cast<int>(wide.y);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_levels[0].framebuffer());
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, levels[0].framebuffer());
     glBlitFramebuffer(left, top, left + across, top + along, 0, 0, across, along, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
     const float step = static_cast<float>(kawase.step);
-    pass(m_shrink, m_levels[0], m_levels[1], 0, 1);
+    pass(m_shrink, levels[0], levels[1], 0, 1);
     for (int i = 0; i < kawase.passes; ++i) {
-        pass(m_down, m_levels[i + 1], m_levels[i + 2], 0, 1);
+        pass(m_down, levels[i + 1], levels[i + 2], 0, 1);
     }
     for (int i = kawase.passes - 1; i >= 0; --i) {
-        pass(m_up, m_levels[i + 2], m_levels[i + 1], step, static_cast<float>(kawase.alpha[i]));
+        pass(m_up, levels[i + 2], levels[i + 1], step, static_cast<float>(kawase.alpha[i]));
     }
 
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
@@ -434,11 +458,9 @@ void Renderer::glass(const Item &item, const ClipList &clips, GLuint framebuffer
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     const float strength = static_cast<float>((1 - (1 - item.alpha) * (1 - item.alpha)) * std::min(1.0, item.blur / fullStrengthRadius));
     glUseProgram(m_glass.id);
-    glUniform4f(m_glassAt.area, clips.bounds.x / width * 2 - 1, clips.bounds.y / height * 2 - 1, clips.bounds.right() / width * 2 - 1,
-                clips.bounds.bottom() / height * 2 - 1);
     glUniform4f(m_glassAt.box, item.rect.x, item.rect.y, item.rect.width, item.rect.height);
     glUniform4fv(m_glassAt.corners, 1, item.corners.data());
-    glUniform2f(m_glassAt.sourceSize, float(m_levels[1].width()), float(m_levels[1].height()));
+    glUniform2f(m_glassAt.sourceSize, float(levels[1].width()), float(levels[1].height()));
     glUniform2f(m_glassAt.origin, wide.x, wide.y);
     glUniform2f(m_glassAt.extent, wide.width, wide.height);
     glUniform1f(m_glassAt.zoom, item.zoom);
@@ -446,8 +468,19 @@ void Renderer::glass(const Item &item, const ClipList &clips, GLuint framebuffer
     glUniform1i(m_glassAt.clipCount, clips.count);
     glUniform4fv(m_glassAt.clipBox, maxClips, clips.boxes);
     glUniform4fv(m_glassAt.clipCorners, maxClips, clips.corners);
-    glBindTexture(GL_TEXTURE_2D, m_levels[1].texture());
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glBindTexture(GL_TEXTURE_2D, levels[1].texture());
+    const auto cover = [&](const Rect &area) {
+        if (!area.empty()) {
+            glUniform4f(m_glassAt.area, area.x / width * 2 - 1, area.y / height * 2 - 1, area.right() / width * 2 - 1, area.bottom() / height * 2 - 1);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        }
+    };
+    if (item.panes.empty()) {
+        cover(clips.bounds);
+    }
+    for (const Rect &pane : item.panes) {
+        cover(pane.intersected(clips.bounds));
+    }
 }
 
 void Renderer::upload(Kept &kept, const Buffer &buffer)
@@ -541,6 +574,9 @@ void Renderer::collect(Nanoseconds now)
         m_freeBytes -= texture.bytes();
         return true;
     });
+    std::erase_if(m_canvases, [now](const Canvas &canvas) {
+        return now - canvas.used >= textureLifetime;
+    });
     std::erase_if(m_textures, [&](const auto &entry) {
         const auto &kept = entry.second;
         if (!kept.buffer.expired()) {
@@ -557,10 +593,16 @@ void Renderer::collect(Nanoseconds now)
 
 void Renderer::planCollection()
 {
-    if (!m_loop || m_collection || m_free.empty()) {
+    if (!m_loop || m_collection || (m_free.empty() && m_canvases.empty())) {
         return;
     }
-    const Nanoseconds oldest = std::ranges::min_element(m_free, {}, &SharedTexture::used)->used;
+    Nanoseconds oldest = std::numeric_limits<Nanoseconds>::max();
+    for (const SharedTexture &texture : m_free) {
+        oldest = std::min(oldest, texture.used);
+    }
+    for (const Canvas &canvas : m_canvases) {
+        oldest = std::min(oldest, canvas.used);
+    }
     m_collection = m_loop->at(oldest + textureLifetime, [this] {
         m_collection = 0;
         if (m_gpu.makeCurrent()) {
@@ -597,7 +639,7 @@ std::vector<std::shared_ptr<Buffer>> Renderer::draw(const Frame &frame, GLuint f
             continue;
         }
         if (item.blur > 0) {
-            glass(item, body ? within(clips, *body) : clips, framebuffer, width, height);
+            glass(item, body ? within(clips, *body) : clips, frame.scale, framebuffer, width, height);
         }
         if (item.dim > 0) {
             fill(item, clips, {0, 0, 0, item.dim}, 0, body);

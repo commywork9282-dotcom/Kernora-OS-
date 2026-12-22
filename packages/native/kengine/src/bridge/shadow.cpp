@@ -181,7 +181,7 @@ bool SurfaceShadow::apply()
             if (!m_layers[i]) {
                 m_layers[i] = client.makeLayer();
                 kdp::transaction::set_parent(client.change(), transaction, m_layers[i], m_surface.node());
-                kdp::transaction::set_order(client.change(), transaction, m_layers[i], std::numeric_limits<int32_t>::min());
+                kdp::transaction::set_order(client.change(), transaction, m_layers[i], std::numeric_limits<int32_t>::min() + 1);
                 kdp::transaction::set_input(client.change(), transaction, m_layers[i], 1, 0, 0, 0, 0);
             }
             kdp::transaction::set_buffer(client.change(), transaction, m_layers[i], buffer, 1);

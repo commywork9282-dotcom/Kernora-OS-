@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <set>
 #include <cmath>
+#include <cstring>
 #include <fcntl.h>
 #include <span>
 #include <sys/epoll.h>
@@ -39,6 +40,8 @@ constexpr uint32_t withCursor = 1;
 constexpr size_t mostShots = 64;
 constexpr float farthest = 1 << 20;
 constexpr size_t mostChanges = 16384;
+constexpr size_t mostPanes = 1024;
+static_assert(sizeof(Rect) == 4 * sizeof(float) && std::is_trivially_copyable_v<Rect>);
 constexpr size_t mostWaiting = 4096;
 constexpr size_t mostSharedBytes = size_t{512} << 20;
 constexpr uint32_t longestMicroseconds = 60000000;
@@ -379,6 +382,27 @@ struct Client::TransactionObject final : Object, kdp::TransactionRequests {
         }
         add(SetHold{client.global(layer), edges});
     }
+    void set_panes(uint32_t layer, std::span<const std::byte> rects) override
+    {
+        if (!known(layer)) {
+            return;
+        }
+        std::vector<Rect> panes(rects.size() / sizeof(Rect));
+        std::memcpy(panes.data(), rects.data(), panes.size() * sizeof(Rect));
+        if (rects.size() % sizeof(Rect) || panes.size() > mostPanes || !std::ranges::all_of(panes, [](const Rect &pane) {
+                return between(pane.x, -farthest, farthest) && between(pane.y, -farthest, farthest) && between(pane.width, 0, 2 * farthest)
+                    && between(pane.height, 0, 2 * farthest);
+            })) {
+            client.fail(id, BadValue, "bad panes");
+            return;
+        }
+        paneCount += panes.size();
+        if (paneCount > mostChanges) {
+            client.fail(id, TooMuch, "too many panes in one transaction");
+            return;
+        }
+        add(SetPanes{client.global(layer), std::move(panes)});
+    }
     void set_property(uint32_t layer, uint32_t number, float value) override
     {
         if (!known(layer)) {
@@ -422,10 +446,12 @@ struct Client::TransactionObject final : Object, kdp::TransactionRequests {
     }
     void commit(uint32_t serial) override
     {
+        paneCount = 0;
         client.commit(id, changes, serial);
     }
 
     std::vector<Change> changes;
+    size_t paneCount = 0;
 
 private:
     bool known(uint32_t layer)

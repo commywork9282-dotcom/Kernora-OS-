@@ -297,6 +297,16 @@ void LayerSurface::surfaceGone()
     shut();
 }
 
+void LayerSurface::number(uint32_t window)
+{
+    m_number = window;
+}
+
+uint32_t LayerSurface::number() const
+{
+    return m_number;
+}
+
 uint32_t LayerSurface::window() const
 {
     return m_window;

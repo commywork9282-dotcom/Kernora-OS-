@@ -22,6 +22,7 @@ foreach(protocol_path
     unstable/primary-selection/primary-selection-unstable-v1
     unstable/xdg-decoration/xdg-decoration-unstable-v1
     ${PROJECT_SOURCE_DIR}/protocol/wayland/wlr-data-control-unstable-v1
+    ${PLASMA_PROTOCOLS}/blur
     ${PLASMA_PROTOCOLS}/shadow
     ${PLASMA_PROTOCOLS}/kde-output-order-v1)
   get_filename_component(name "${protocol_path}" NAME)
@@ -58,5 +59,7 @@ add_test(NAME bridge-cursor-shape COMMAND test-bridge cursor-shape)
 set_tests_properties(bridge-cursor-shape PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_test(NAME bridge-shadow COMMAND test-bridge shadow)
 set_tests_properties(bridge-shadow PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+add_test(NAME bridge-blur COMMAND test-bridge blur)
+set_tests_properties(bridge-blur PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_test(NAME bridge-extensions COMMAND test-bridge extensions)
 set_tests_properties(bridge-extensions PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")

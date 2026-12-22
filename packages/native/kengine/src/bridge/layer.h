@@ -34,6 +34,7 @@ public:
     bool hidden() const override;
     void surfaceGone() override;
     uint32_t window() const override;
+    uint32_t number() const override;
 
 private:
     struct Dock {
@@ -59,7 +60,7 @@ private:
     void close() override;
     void placed(float x, float y) override;
     void place(float, float) override {}
-    void number(uint32_t) override {}
+    void number(uint32_t window) override;
     void bounds(float width, float height) override;
 
     wl_resource *m_resource;
@@ -70,6 +71,7 @@ private:
     Dock m_pending;
     std::optional<Dock> m_dock;
     uint32_t m_window = 0;
+    uint32_t m_number = 0;
     std::deque<uint32_t> m_sent;
     std::optional<uint32_t> m_answer;
     bool m_answered = false;

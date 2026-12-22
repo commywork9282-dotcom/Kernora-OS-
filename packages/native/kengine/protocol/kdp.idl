@@ -50,6 +50,7 @@ interface transaction {
   request set_clip(layer: object layer, clip: u32);
   request set_input(layer: object layer, mode: u32, x: f32, y: f32, width: f32, height: f32);
   request set_hold(layer: object layer, edges: u32);
+  request set_panes(layer: object layer, rects: bytes);
   request set_property(layer: object layer, property: u32, value: f32);
   request animate_spring(layer: object layer, property: u32, target: f32, stiffness: f32, damping_ratio: f32, velocity: f32, flags: u32, delay: u32);
   request animate_curve(layer: object layer, property: u32, target: f32, duration: u32, x1: f32, y1: f32, x2: f32, y2: f32, delay: u32);

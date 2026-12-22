@@ -94,6 +94,10 @@ struct SetHold {
     LayerId layer;
     uint32_t edges;
 };
+struct SetPanes {
+    LayerId layer;
+    std::vector<Rect> panes;
+};
 struct SetProperty {
     LayerId layer;
     Property property;
@@ -114,7 +118,7 @@ struct AnimateCurve {
     Curve curve;
     Nanoseconds delay;
 };
-using Change = std::variant<SetParent, SetOrder, SetBuffer, SetCrop, SetColor, SetCorners, SetClip, SetInput, SetLooks, SetHold, SetProperty, AnimateSpring, AnimateCurve>;
+using Change = std::variant<SetParent, SetOrder, SetBuffer, SetCrop, SetColor, SetCorners, SetClip, SetInput, SetLooks, SetHold, SetPanes, SetProperty, AnimateSpring, AnimateCurve>;
 
 struct Clip {
     Rect rect;
@@ -148,6 +152,7 @@ struct Item {
     Rect part{0, 0, 1, 1};
     int body = -1;
     Paint paint = Paint::Whole;
+    std::vector<Rect> panes;
 };
 
 struct Finished {
@@ -161,6 +166,7 @@ struct Frame {
     std::vector<Clip> clips;
     std::vector<Body> bodies;
     std::vector<Finished> finished;
+    float scale = 1;
     bool moving = false;
 };
 

@@ -32,6 +32,7 @@ public:
     bool start(const std::string &display);
     const std::string &name() const;
     bool framesWindows() const;
+    bool showsOthers(uint32_t window) const;
     bool isXwayland(const wl_client *client) const;
     float xscale(const wl_client *client) const;
     x11::Manager *xwm(const wl_client *client) const;

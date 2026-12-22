@@ -31,6 +31,23 @@ static void box(Scene &scene, LayerId id, float x, float y, float width, float h
                 0);
 }
 
+CASE("panes follow their layer")
+{
+    Scene scene;
+    for (LayerId id : {1, 2}) {
+        scene.create(id);
+    }
+    scene.showAtTop(1);
+    scene.apply({SetProperty{1, Property::X, 10}, SetParent{2, 1}, SetProperty{2, Property::X, 5}, SetProperty{2, Property::Width, 100},
+                 SetProperty{2, Property::Height, 50}, SetProperty{2, Property::Blur, 8}, SetPanes{2, {{1, 2, 30, 7}, {0, 9, 100, 41}}}},
+                0);
+    const Frame frame = scene.frame({{0, 0, 1000, 800}, 1.25f}, 0);
+    CHECK(frame.scale == 1.25f && frame.items.size() == 1 && frame.items[0].blur == 10);
+    CHECK((frame.items[0].panes == std::vector<Rect>{{20, 3, 38, 8}, {19, 11, 125, 52}}));
+    scene.apply({SetProperty{2, Property::Blur, 0}, SetProperty{2, Property::Dim, 0.5f}}, 0);
+    CHECK(scene.frame({{0, 0, 1000, 800}, 1.25f}, 0).items.at(0).panes.empty());
+}
+
 CASE("only layers under the top are drawn")
 {
     Scene scene;

@@ -31,6 +31,7 @@ public:
     void add(int32_t x, int32_t y, int32_t width, int32_t height);
     void subtract(int32_t x, int32_t y, int32_t width, int32_t height);
     Box bounds() const;
+    const std::vector<Box> &boxes() const;
 
 private:
     std::vector<Box> m_boxes;

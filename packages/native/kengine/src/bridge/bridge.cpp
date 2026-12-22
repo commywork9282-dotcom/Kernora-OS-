@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "bridge.h"
 
+#include "blur.h"
 #include "cursor_shape.h"
 #include "data_control.h"
 #include "dialog.h"
@@ -20,6 +21,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <settings.h>
 
 namespace bridge
 {
@@ -78,6 +80,9 @@ bool Bridge::start(const std::string &display)
     Shell::announce(m_wayland);
     announceIcons(m_wayland);
     announceShadow(m_wayland);
+    if (kengine::Settings::read(kengine::Settings::places("kwinrc")).flag("Plugins", "kernorablurEnabled", true)) {
+        announceBlur(m_wayland);
+    }
     m_outputOrder.announce(m_wayland);
     announceDialog(m_wayland);
     m_foreign = std::make_unique<Foreign>(m_wayland);
@@ -110,6 +115,11 @@ bool Bridge::start(const std::string &display)
         return false;
     }
     return true;
+}
+
+bool Bridge::showsOthers(uint32_t window) const
+{
+    return m_windows && m_windows->anyVisible(window);
 }
 
 bool Bridge::framesWindows() const

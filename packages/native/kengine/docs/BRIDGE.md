@@ -35,6 +35,13 @@ an order below or above 0 as `place_below` and `place_above` say.
 * The node of a window is the root layer of the KDP window. Its size is the window
   geometry, the picture lies at minus the origin of that geometry. Shadows that a
   client draws itself hang over the edge and are not part of the window.
+* `org_kde_kwin_blur_manager` puts glass under a surface: a clipping layer with the corners and in it a
+  layer with the blur. A region without marks is blurred as it is. Kernora's shell adds up to three
+  rectangles far outside (x from 2^20 on) that carry the strength, the corner and the full height; the
+  numbers are those of the effect `kernorablur`. The depth behind it is 0.05 on an empty desktop and
+  0.025 when another window can be seen, chosen when the glass appears. Glass that is taken away stays
+  for 100 ms, because the shell replaces it often. There is no manager when `[Plugins] kernorablurEnabled` in
+  `kwinrc` is false.
 * `org_kde_kwin_shadow_manager` attaches up to eight buffers to a surface. A shadow
   commit stages them for the next surface commit. The bridge places the tiles behind
   the picture with an empty input region, keeps the corner sizes and stretches the

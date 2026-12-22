@@ -884,6 +884,16 @@ Client &ShellSurface::client() const
     return m_client;
 }
 
+void ShellSurface::number(uint32_t window)
+{
+    m_number = window;
+}
+
+uint32_t ShellSurface::number() const
+{
+    return m_number;
+}
+
 uint32_t ShellSurface::window() const
 {
     return m_window;

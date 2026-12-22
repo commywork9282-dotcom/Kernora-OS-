@@ -72,6 +72,7 @@ public:
     wl_resource *resource() const;
     Client &client() const;
     uint32_t window() const override;
+    uint32_t number() const override;
     void framingChanged() override;
     Link<Surface> surface() const;
     wl_resource *toplevelResource() const;
@@ -91,7 +92,7 @@ private:
     void close() override;
     void placed(float x, float y) override;
     void place(float, float) override {}
-    void number(uint32_t) override {}
+    void number(uint32_t window) override;
     void bounds(float width, float height) override;
 
     wl_resource *m_resource;
@@ -101,6 +102,7 @@ private:
     Toplevel *m_toplevel = nullptr;
     Popup *m_popup = nullptr;
     uint32_t m_window = 0;
+    uint32_t m_number = 0;
     uint32_t m_states = 0;
     std::deque<uint32_t> m_sent;
     uint32_t m_lastSent = 0;

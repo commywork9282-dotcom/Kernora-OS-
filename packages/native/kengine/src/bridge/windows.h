@@ -30,6 +30,7 @@ public:
     void giveWindow(wl_resource *manager, uint32_t id, uint32_t window);
     void giveStack(wl_resource *manager, uint32_t id) const;
     uint32_t find(std::string_view label) const;
+    bool anyVisible(uint32_t except) const;
 
     class Row;
 

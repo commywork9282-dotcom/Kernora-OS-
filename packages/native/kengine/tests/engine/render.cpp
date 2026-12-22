@@ -336,10 +336,10 @@ CASE("blur gives the numbers of the Android filter and stays inside its shape")
         CHECK(shot.at(99, 200)[0] == 0 && shot.at(500, 301)[0] == 0 && shot.at(200, 301)[0] == 255);
         CHECK(shot.at(101, 101)[0] == 0 && shot.at(698, 101)[0] == 255);
 
-        const int reach = int(Kawase(radius).reach());
-        const int left = std::max(0, 100 - reach);
-        const int top = std::max(0, 100 - reach);
-        Plane picture(std::min(800, 701 + reach) - left, std::min(400, 301 + reach) - top);
+        const double reach = std::max(64.0, Kawase(radius).reach());
+        const int left = std::max(0, int(std::floor((100 - reach) / 32)) * 32);
+        const int top = left;
+        Plane picture(std::min(800, int(std::ceil((700 + reach) / 32)) * 32) - left, std::min(400, int(std::ceil((300 + reach) / 32)) * 32) - top);
         picture.each([&](double x, double y, double) {
             const double across = x + left;
             const double along = y + top;
@@ -360,7 +360,7 @@ CASE("blur gives the numbers of the Android filter and stays inside its shape")
     }
 }
 
-CASE("zoom enlarges what is behind around the middle")
+CASE("zoom shrinks what is behind towards the middle")
 {
     Renderer renderer(gpu());
     Item glass = box({0, 0, 400, 400}, {});
@@ -368,8 +368,49 @@ CASE("zoom enlarges what is behind around the middle")
     glass.zoom = 0.5;
     const Shot shot = shoot(renderer, of({box({250, 0, 150, 400}, {1, 1, 1, 1}), glass}), 400, 400);
     CHECK(shot.at(200, 200)[0] < 10);
-    NEAR(shot.at(300, 200)[0], 127, 30);
-    CHECK(shot.at(390, 200)[0] > 245);
+    NEAR(shot.at(225, 200)[0], 127, 30);
+    CHECK(shot.at(260, 200)[0] > 245 && shot.at(330, 200)[0] > 245);
+    CHECK(shot.at(395, 200)[0] < 10);
+}
+
+CASE("panes say where a layer has glass")
+{
+    Renderer renderer(gpu());
+    Item glass = box({100, 100, 200, 200}, {});
+    glass.blur = 40;
+    const Item edge = box({200, 0, 200, 400}, {1, 1, 1, 1});
+    const Shot whole = shoot(renderer, of({edge, glass}), 400, 400);
+    glass.panes = {{110, 110, 180, 20}, {150, 130, 100, 40}, {380, 100, 40, 40}};
+    const Shot parts = shoot(renderer, of({edge, glass}), 400, 400);
+    for (int y = 90; y < 310; ++y) {
+        for (int x = 90; x < 400; ++x) {
+            const bool inside = (x >= 110 && x < 290 && y >= 110 && y < 130) || (x >= 150 && x < 250 && y >= 130 && y < 170);
+            CHECK(parts.at(x, y)[0] == (inside ? whole.at(x, y)[0] : x < 200 ? 0 : 255));
+        }
+    }
+    CHECK(whole.at(199, 120)[0] > 100 && whole.at(200, 120)[0] < 155);
+}
+
+CASE("glass looks the same wherever it stands on the screen")
+{
+    Renderer renderer(gpu());
+    std::vector<Item> items;
+    for (int i = 0; i < 40; ++i) {
+        items.push_back(box({float(i * 37 % 700), float(i * 91 % 380), 23, 17}, {float(i % 3) / 2, float(i % 5) / 4, float(i % 7) / 6, 1}));
+    }
+    Item glass = box({310, 170, 120, 90}, {});
+    glass.blur = 34;
+    items.push_back(glass);
+    const Shot one = shoot(renderer, of(items), 800, 480);
+    items.back().rect = {317, 175, 120, 90};
+    const Shot other = shoot(renderer, of(items), 800, 480);
+    int worst = 0;
+    for (int y = 175; y < 260; ++y) {
+        for (int x = 317; x < 430; ++x) {
+            worst = std::max(worst, std::abs(int(one.at(x, y)[1]) - int(other.at(x, y)[1])));
+        }
+    }
+    CHECK(worst == 0);
 }
 
 CASE("textures of dead buffers go away")

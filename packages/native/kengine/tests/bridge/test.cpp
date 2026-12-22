@@ -6,6 +6,7 @@
 #include "loop.h"
 #include "text.h"
 
+#include <blur-client.h>
 #include <cursor-shape-v1-client.h>
 #include <fractional-scale-v1-client.h>
 #include <kde-output-order-v1-client.h>
@@ -541,6 +542,7 @@ void executable(const char *self, const char *engine, const char *bridge)
 #include "data_control.inc"
 #include "cursor_shape.inc"
 #include "shadow.inc"
+#include "blur.inc"
 #include "extensions.inc"
 #include "errors.inc"
 #include "lifecycle.inc"
@@ -570,6 +572,8 @@ int main(int argc, char **argv)
         themedCursor();
     } else if (mode == "shadow") {
         shadows();
+    } else if (mode == "blur") {
+        blurs();
     } else if (mode == "extensions") {
         World world;
         dialogs(world);

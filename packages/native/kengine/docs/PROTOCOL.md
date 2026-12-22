@@ -36,6 +36,10 @@ in nanoseconds of the monotonic clock.
   goes for 2 and 8 with y and height. So a layer follows when the engine changes the size of its
   parent, without a new commit. The layer of a window cannot be tied (error 5).
 
+* `set_panes` limits the blur of a layer to rectangles in its coordinates, four f32 each, at most
+  1024. Without any the whole layer has it. The blur and the zoom are the same as without panes; they only
+  say where it is seen. The rectangles must not overlap when the layer is not opaque.
+
 ## Buffers
 
 * Formats are DRM fourcc codes. ARGB8888 (premultiplied) and XRGB8888 always work.

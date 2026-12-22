@@ -31,6 +31,7 @@ list(TRANSFORM protocols PREPEND ${WAYLAND_PROTOCOLS}/)
 list(APPEND protocols
   ${OWN_PROTOCOLS}/wlr-data-control-unstable-v1
   ${OWN_PROTOCOLS}/wlr-layer-shell-unstable-v1
+  ${PLASMA_PROTOCOLS}/blur
   ${PLASMA_PROTOCOLS}/kde-output-order-v1
   ${PLASMA_PROTOCOLS}/org-kde-plasma-virtual-desktop
   ${PLASMA_PROTOCOLS}/plasma-shell
@@ -53,6 +54,7 @@ foreach(protocol ${protocols})
 endforeach()
 
 add_library(kdp_bridge STATIC
+  blur.cpp
   bridge.cpp
   connection.cpp
   cursor_shape.cpp
@@ -86,7 +88,7 @@ add_library(kdp_bridge STATIC
   ${generated}
 )
 target_include_directories(kdp_bridge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(kdp_bridge PUBLIC kdp_client PkgConfig::WAYLAND_SERVER PRIVATE PkgConfig::DRM PkgConfig::XCB)
+target_link_libraries(kdp_bridge PUBLIC kdp_client PkgConfig::WAYLAND_SERVER PRIVATE kengine_core PkgConfig::DRM PkgConfig::XCB)
 
 add_executable(kdp-bridge main.cpp helper.cpp)
 target_link_libraries(kdp-bridge PRIVATE kdp_bridge)

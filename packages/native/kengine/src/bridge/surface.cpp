@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "surface.h"
 
+#include "blur.h"
 #include "shadow.h"
 
 #include "bridge.h"
@@ -441,6 +442,7 @@ Surface::~Surface()
         }
     }
     m_shadow.reset();
+    m_blur.reset();
     m_client.display().destroy(m_picture);
     m_client.display().destroy(m_node);
 }
@@ -528,6 +530,9 @@ void Surface::commit()
     if (m_shadow) {
         m_shadow->cache();
     }
+    if (m_blur) {
+        m_blur->cache();
+    }
     m_cached.take(std::exchange(m_pending, {}));
     m_waiting = true;
     if (!m_role || !m_role->waits()) {
@@ -612,6 +617,9 @@ bool Surface::applyState(std::vector<Link<FrameAnswer>> &answers)
     }
     if (m_shadow && !m_shadow->apply()) {
         return false;
+    }
+    if (m_blur) {
+        m_blur->apply();
     }
     setVisible(m_content && m_kind != RoleKind::None);
     return true;
@@ -727,6 +735,14 @@ SurfaceShadow &Surface::shadow()
         m_shadow = std::make_unique<SurfaceShadow>(*this);
     }
     return *m_shadow;
+}
+
+SurfaceBlur &Surface::blur()
+{
+    if (!m_blur) {
+        m_blur = std::make_unique<SurfaceBlur>(*this);
+    }
+    return *m_blur;
 }
 
 void Surface::setFraming(std::optional<bool> wanted, std::optional<bool> Framing::*way)

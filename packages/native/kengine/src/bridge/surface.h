@@ -13,6 +13,7 @@
 namespace bridge
 {
 class Surface;
+class SurfaceBlur;
 class SurfaceShadow;
 
 enum class RoleKind {
@@ -36,6 +37,10 @@ public:
     virtual bool hidden() const = 0;
     virtual void surfaceGone() = 0;
     virtual uint32_t window() const
+    {
+        return 0;
+    }
+    virtual uint32_t number() const
     {
         return 0;
     }
@@ -149,6 +154,7 @@ public:
     uint32_t picture() const;
     State &pending();
     SurfaceShadow &shadow();
+    SurfaceBlur &blur();
 
     bool take(RoleKind kind);
     RoleKind kind() const;
@@ -201,6 +207,7 @@ private:
     bool m_visible = false;
     Copies m_copies;
     std::unique_ptr<SurfaceShadow> m_shadow;
+    std::unique_ptr<SurfaceBlur> m_blur;
     Framing m_framing;
 
     int32_t m_imageWidth = 0;
