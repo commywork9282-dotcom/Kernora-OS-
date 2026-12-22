@@ -82,6 +82,14 @@ in nanoseconds of the monotonic clock.
 
 * `set_framed` asks for a title bar that the system draws. The sizes in `configure`, `bounds` and
   `set_limits` are always those of the content; the frame comes on top of it.
+* On a bridge or shell connection, `number` gives the desk number of the window. `place(x, y)`
+  gives the screen position of its content when it is shown and whenever that position changes.
+  The desk's `place` gives the outer frame rectangle instead.
+* `set_icon` publishes a theme icon name. An empty name clears it. It also clears the previous
+  picture. `set_icon_picture` transfers an immutable memfd containing tightly packed premultiplied
+  ARGB8888, `width * 4` bytes per row, with each dimension from 1 through 512. The engine requires
+  `F_SEAL_SHRINK`, `F_SEAL_GROW` and `F_SEAL_WRITE` and checks the byte length. A picture may
+  accompany a theme name.
 
 ### For the shell
 
@@ -95,23 +103,27 @@ These need the role shell (error 6).
   edge is set, or one edge and both edges beside it. 0 stays out of the room that others
   reserve, below 0 ignores it. The answer is `configure`. The place follows from the size
   that the layer of the window really has.
-* `set_level` says in which level a window stands: 0 desktop, 1 below, 2 normal, 3 above,
+* `set_level` also accepts the bridge role. It says in which level a window stands: 0 desktop, 1 below, 2 normal, 3 above,
   4 notification, 5 active full screen, 6 popup, 7 critical, 8 on screen display, 9 overlay.
   The engine puts a full screen window with the focus into 5 and popups into 6 or into the
   level of their parent, when that is higher. A window with a parent is never below it.
   Docked windows start in 3, others in 2.
-* `set_place` puts a window at a place that the shell chose. Without it a window is opened in
+* `set_place` also accepts the bridge role. It puts a window at a place that the caller chose. Without it a window is opened in
   the middle of its parent or of the room; in level 8 at two thirds of the height.
-* `set_keys`: 0 the window never gets the focus, 1 only by a click, 2 also when it opens. In
+* `set_keys` also accepts the bridge role. Mode 0 never gives focus, 1 gives it on click, and 2 also gives it when the window opens. In
   level 3 and above a window that changes to 2 while it is shown gets the focus at once.
   Docked windows start with 0, others with 2.
-* `set_hints` are bits for the lists of the shell: 1 not in the task bar, 2 not in the window
-  switcher. Bit 4: open under the pointer.
+* `set_hints` also accepts the bridge role. Bit 1 hides the window from the task bar and bit 2
+  hides it from the switcher. Bit 4 opens it under the pointer. Bit 16 keeps the window
+  without the corners, the line and the shadow of ordinary windows. Only the bridge may set bit 32 for
+  an X11 menu or bit 64 for an X11 tooltip. These windows use the popup level and keep keyboard
+  focus on the application. Tooltips are transparent to pointer and touch input. A press outside
+  the menus or a change of focus dismisses them. The press still reaches its target.
+* The bridge may request `window.activate` to restore, raise and focus its window.
 
 ## The desk
 
-The list of windows, for the shell. `get_desk` needs the role shell (error 6); a connection has
-one at most.
+The list of windows. `get_desk` needs the shell or bridge role (error 6). A connection has one at most.
 
 * `opened` comes when a window that is not a popup is shown for the first time, and for all
   that are there when the desk is made. Then follow `title`, `app`, `parent`, `states`, `place`
@@ -121,6 +133,8 @@ one at most.
 * `states` has more bits for the shell: 32 can be resized, 64 asks for a frame, 128 was not shown yet.
   A connection that offers frames hears of windows with bit 64 already before they are shown.
 * `stack` has the numbers of all shown windows, u32 each, the lowest first.
+* `icon` reports the chosen theme name and clears a previous picture. `icon_picture` transfers
+  the same file format as `set_icon_picture`. The events follow a new entry and subsequent changes.
 * `activate` shows a window, brings it to the front and gives it the focus. `set_state` and
   `close` do what the client itself or its title bar would do. Requests with a number of a
   window that is gone are ignored.

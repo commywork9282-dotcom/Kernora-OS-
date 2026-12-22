@@ -44,6 +44,13 @@ struct Wish {
 class Toplevel;
 class Popup;
 
+struct WindowIcon {
+    std::string name;
+    kdp::UniqueFd picture;
+    uint32_t width = 0;
+    uint32_t height = 0;
+};
+
 class ShellSurface final : public Role, public Linked<ShellSurface>, private kdp::WindowEvents
 {
 public:
@@ -72,14 +79,19 @@ public:
     void setPopup(Popup *popup);
     void shut();
     void configureAgain();
+    static ShellSurface *fromToplevel(wl_resource *resource);
+    void stageIcon(std::shared_ptr<WindowIcon> icon);
     void postShellError(uint32_t code, const char *why) const;
 
 private:
     void open();
     void send(uint32_t serial);
+    void sendIcon();
     void configure(uint32_t serial, float width, float height, uint32_t states, float scale) override;
     void close() override;
     void placed(float x, float y) override;
+    void place(float, float) override {}
+    void number(uint32_t) override {}
     void bounds(float width, float height) override;
 
     wl_resource *m_resource;
@@ -99,5 +111,7 @@ private:
     std::optional<Box> m_geometryPending;
     std::optional<Box> m_geometry;
     Extent m_size;
+    std::shared_ptr<WindowIcon> m_icon;
+    std::optional<std::shared_ptr<WindowIcon>> m_pendingIcon;
 };
 }

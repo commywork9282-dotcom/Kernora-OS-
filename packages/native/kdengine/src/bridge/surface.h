@@ -23,6 +23,7 @@ enum class RoleKind {
     Popup,
     DragIcon,
     Layer,
+    Xwayland,
 };
 
 class Role
@@ -168,6 +169,7 @@ public:
     void prefer(float scale);
     float preferred() const;
     void applyCached();
+    void rescale();
 
     std::vector<Surface *> &nextStack();
     void addChild(Surface &child);

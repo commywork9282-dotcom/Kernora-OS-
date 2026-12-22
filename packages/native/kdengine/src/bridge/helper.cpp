@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <utility>
 
@@ -36,7 +37,7 @@ void keep(int fd, const char *name)
 }
 }
 
-pid_t launch(char *const *program, const std::string &display, int socket, int word)
+pid_t launch(char *const *program, const Environment &environment, int socket, int word)
 {
     const pid_t child = fork();
     if (child != 0) {
@@ -47,7 +48,13 @@ pid_t launch(char *const *program, const std::string &display, int socket, int w
     sigprocmask(SIG_SETMASK, &none, nullptr);
     std::signal(SIGPIPE, SIG_DFL);
     prctl(PR_SET_PDEATHSIG, SIGTERM);
-    setenv("WAYLAND_DISPLAY", display.c_str(), 1);
+    for (const auto &[name, value] : environment) {
+        if (value) {
+            setenv(name, value->c_str(), 1);
+        } else {
+            unsetenv(name);
+        }
+    }
     keep(socket, "KDP_SOCKET");
     keep(word, "KDP_READY");
     execvp(program[0], program);
@@ -98,7 +105,8 @@ void Helper::start()
 
     char *const program[] = {m_program.data(), nullptr};
     m_started = Clock::now();
-    m_process = launch(program, m_bridge.name(), theirs.get(), speaking.get());
+    m_process = launch(program, {{"WAYLAND_DISPLAY", m_bridge.name()}, {"DISPLAY", std::nullopt}, {"XAUTHORITY", std::nullopt}},
+                       theirs.get(), speaking.get());
     if (m_process < 0) {
         settle();
         return;
@@ -110,17 +118,16 @@ void Helper::start()
     }
 }
 
-bool Helper::ended(pid_t process)
+void Helper::reap()
 {
-    if (process != m_process) {
-        return false;
+    if (m_process <= 0 || waitpid(m_process, nullptr, WNOHANG) != m_process) {
+        return;
     }
     m_process = -1;
     m_pause = Clock::now() - m_started >= longLife ? firstPause : std::clamp(m_pause * 2, std::chrono::milliseconds(firstPause), longestPause);
     std::fprintf(stderr, "kdp-bridge: %s has ended, it starts again in %lld ms\n", m_program.c_str(), static_cast<long long>(m_pause.count()));
     settle();
     wake(m_pause);
-    return true;
 }
 
 int Helper::told(int, uint32_t, void *data)

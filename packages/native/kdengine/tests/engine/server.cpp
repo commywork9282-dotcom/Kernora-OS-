@@ -312,6 +312,8 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     void bounds(float, float) override
     {
     }
+    void place(float, float) override {}
+    void number(uint32_t) override {}
     void placed(float x, float y) override
     {
         note({.what = "placed", .x = x, .y = y});

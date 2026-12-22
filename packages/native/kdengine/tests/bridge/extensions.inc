@@ -1,5 +1,50 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
+void toplevelIcon(World &world)
+{
+    struct IconWatch : kdengine::DeskWatcher {
+        void windowChanged(kdengine::WindowId, const kdengine::WindowInfo *, const kdengine::WindowInfo &now) override
+        {
+            info = now;
+        }
+        void windowClosed(kdengine::WindowId) override {}
+        void stackChanged(const std::vector<kdengine::WindowId> &) override {}
+        void desktopShown(bool) override {}
+        void roomChanged(uint32_t, const kdengine::Rect &) override {}
+        void outlineChanged(kdengine::WindowId, const kdengine::Rect &) override {}
+        kdengine::WindowInfo info;
+    } watch;
+    world.engine.desktop().watch(watch);
+    Client client(&world);
+    Window window(client);
+    auto *manager = global<xdg_toplevel_icon_manager_v1>(client, xdg_toplevel_icon_manager_v1_interface);
+    const xdg_toplevel_icon_manager_v1_listener events{
+        [](void *, xdg_toplevel_icon_manager_v1 *, int32_t) {},
+        [](void *, xdg_toplevel_icon_manager_v1 *) {},
+    };
+    xdg_toplevel_icon_manager_v1_add_listener(manager, &events, nullptr);
+    auto *icon = client.keep(xdg_toplevel_icon_manager_v1_create_icon(manager));
+    Buffer small(client, 16, 16, blueWord);
+    Buffer large(client, 48, 48, redWord);
+    xdg_toplevel_icon_v1_set_name(icon, "sample-icon");
+    xdg_toplevel_icon_v1_add_buffer(icon, small.proxy, 1);
+    xdg_toplevel_icon_v1_add_buffer(icon, large.proxy, 1);
+    xdg_toplevel_icon_manager_v1_set_icon(manager, window.toplevel, icon);
+    window.configure(client);
+    Buffer content(client, 64, 48, blueWord);
+    content.commit(window.surface);
+    client.wait([&] { return bool(watch.info.picture); });
+    CHECK(watch.info.icon == "sample-icon");
+    CHECK(watch.info.picture->width == 48 && watch.info.picture->height == 48);
+    uint32_t pixel = 0;
+    CHECK(pread(watch.info.picture->memory.get(), &pixel, sizeof(pixel), 0) == sizeof(pixel));
+    CHECK(pixel == (redWord | 0xff000000));
+    xdg_toplevel_icon_manager_v1_set_icon(manager, window.toplevel, nullptr);
+    wl_surface_commit(window.surface);
+    client.wait([&] { return !watch.info.picture && watch.info.icon.empty(); });
+    world.engine.desktop().unwatch(watch);
+}
+
 void outputOrder(World &world)
 {
     Client client(&world);

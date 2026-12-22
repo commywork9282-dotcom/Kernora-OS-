@@ -17,6 +17,7 @@ foreach(protocol_path
     staging/ext-data-control/ext-data-control-v1
     staging/fractional-scale/fractional-scale-v1
     staging/xdg-dialog/xdg-dialog-v1
+    staging/xdg-toplevel-icon/xdg-toplevel-icon-v1
     unstable/xdg-foreign/xdg-foreign-unstable-v2
     unstable/primary-selection/primary-selection-unstable-v1
     unstable/xdg-decoration/xdg-decoration-unstable-v1

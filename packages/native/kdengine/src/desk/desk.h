@@ -96,6 +96,8 @@ private:
     void desktop_shown(uint32_t on) override;
     void room(uint32_t output, float x, float y, float width, float height) override;
     void outline(uint32_t window, float x, float y, float width, float height) override;
+    void icon(uint32_t number, std::string_view name) override;
+    void icon_picture(uint32_t number, kdp::UniqueFd memory, uint32_t width, uint32_t height) override;
 
     void capabilities(uint32_t mask) override;
     void keymap(uint32_t format, kdp::UniqueFd memory, uint32_t size) override;

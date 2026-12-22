@@ -43,6 +43,7 @@ private:
         std::string title;
         std::string app;
         std::string icon;
+        std::string explicitIcon;
         std::string program;
         int32_t x = 0;
         int32_t y = 0;
@@ -71,6 +72,8 @@ private:
     void desktop_shown(uint32_t on) override;
     void room(uint32_t output, float x, float y, float width, float height) override;
     void outline(uint32_t window, float x, float y, float width, float height) override;
+    void icon(uint32_t window, std::string_view name) override;
+    void icon_picture(uint32_t window, kdp::UniqueFd memory, uint32_t width, uint32_t height) override;
 
     kdp::Display &m_engine;
     Programs &m_programs;

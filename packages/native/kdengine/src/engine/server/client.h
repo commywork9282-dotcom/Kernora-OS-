@@ -60,6 +60,7 @@ public:
 
     void configure(uint32_t window, uint32_t serial, Size size, uint32_t states, float scale) override;
     void close(uint32_t window) override;
+    void contentPlace(uint32_t window, Point at) override;
     void placed(uint32_t window, Point at) override;
     void bounds(uint32_t window, Size room) override;
     uint32_t process() const override;

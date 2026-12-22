@@ -19,6 +19,7 @@
 #include <xdg-dialog-v1-client.h>
 #include <xdg-foreign-unstable-v2-client.h>
 #include <xdg-shell-client.h>
+#include <xdg-toplevel-icon-v1-client.h>
 
 #include <algorithm>
 #include <array>
@@ -576,6 +577,8 @@ int main(int argc, char **argv)
         foreignSurfaces(world);
         world.clean();
         outputOrder(world);
+        world.clean();
+        toplevelIcon(world);
         world.clean();
     } else if (mode == "errors") {
         errors();

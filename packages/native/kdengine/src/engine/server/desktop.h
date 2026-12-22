@@ -9,6 +9,8 @@
 #include "popup.h"
 #include "xcursor.h"
 
+#include <wire.h>
+
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -69,8 +71,11 @@ enum WindowHint : uint32_t {
     UnderPointer = 4,
     IsDocked = 8,
     Bare = 16,
+    X11Menu = 32,
+    X11Tooltip = 64,
 };
 inline constexpr uint32_t allHints = NotInTaskBar | NotInSwitcher | UnderPointer | Bare;
+inline constexpr uint32_t x11Hints = X11Menu | X11Tooltip;
 
 struct Borders {
     float left = 0;
@@ -118,12 +123,19 @@ struct Screen {
     bool operator==(const Screen &) const = default;
 };
 
+struct WindowIcon {
+    kdp::UniqueFd memory;
+    uint32_t width;
+    uint32_t height;
+};
+
 class WindowOwner
 {
 public:
     virtual ~WindowOwner() = default;
     virtual void configure(uint32_t window, uint32_t serial, Size size, uint32_t states, float scale) = 0;
     virtual void close(uint32_t window) = 0;
+    virtual void contentPlace(uint32_t, Point) {}
     virtual void placed(uint32_t window, Point at) = 0;
     virtual void bounds(uint32_t window, Size room) = 0;
     virtual uint32_t process() const = 0;
@@ -153,6 +165,8 @@ struct WindowInfo {
     WindowId parent = 0;
     uint32_t states = 0;
     Rect place;
+    std::string icon;
+    std::shared_ptr<const WindowIcon> picture;
 };
 
 class DeskWatcher
@@ -197,6 +211,8 @@ public:
     void layerGone(LayerId layer);
     void setTitle(WindowId window, std::string title);
     void setApp(WindowId window, std::string app);
+    void setIcon(WindowId window, std::string icon);
+    void setIconPicture(WindowId window, std::shared_ptr<const WindowIcon> picture);
     void setParent(WindowId window, WindowId parent);
     void setLimits(WindowId window, Size least, Size most);
     bool setPopup(WindowId window, WindowId parent, const Placement &placement, bool grab);
@@ -304,6 +320,7 @@ private:
     WindowInfo infoOf(const Window &window) const;
     void arrangeDocks();
     void arrangeStack();
+    void dismissX11Popups(WindowId under);
     Rect roomFor(const Window &parent) const;
     void put(Window &popup, Size size);
     void show(Window &window);

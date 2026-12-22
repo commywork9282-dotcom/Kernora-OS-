@@ -3,6 +3,7 @@
 #pragma once
 
 #include <QIcon>
+#include <QImage>
 #include <QObject>
 #include <QRectF>
 #include <QUuid>
@@ -137,6 +138,8 @@ public:
     void update(uint32_t level, uint32_t hints);
     void setCaption(const QString &caption);
     void setApp(const QString &app);
+    void setIconName(const QString &name);
+    void setIconPicture(const QImage &picture);
     void setParentNumber(uint32_t parent);
     void setStates(uint32_t states);
     void setPlace(const QRectF &place);
@@ -173,7 +176,11 @@ private:
     QString m_program;
     QString m_app;
     QString m_caption;
+    void chooseIcon();
+
     QIcon m_icon;
+    QString m_iconName;
+    QImage m_iconPicture;
     QRectF m_place;
     std::unique_ptr<Tile> m_tile;
     bool m_deleted = false;

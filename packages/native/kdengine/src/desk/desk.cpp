@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstring>
 #include <poll.h>
+#include <sys/mman.h>
 
 namespace desk
 {
@@ -15,6 +16,7 @@ namespace
 {
 constexpr std::chrono::seconds patience(5);
 constexpr uint32_t shellRole = 1;
+constexpr uint32_t largestIcon = 512;
 
 Qt::MouseButton buttonOf(uint32_t code)
 {
@@ -286,6 +288,27 @@ void Desk::place(uint32_t number, float x, float y, float width, float height)
     if (at != m_windows.end() && at->second.window) {
         at->second.window->setPlace(QRectF(x, y, width, height));
         check(at->second);
+    }
+}
+
+void Desk::icon(uint32_t number, std::string_view name)
+{
+    if (KWin::Window *found = window(number)) {
+        found->setIconName(QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size())));
+    }
+}
+
+void Desk::icon_picture(uint32_t number, kdp::UniqueFd memory, uint32_t width, uint32_t height)
+{
+    KWin::Window *found = window(number);
+    if (!found || !width || !height || width > largestIcon || height > largestIcon) {
+        return;
+    }
+    const size_t size = size_t{width} * height * 4;
+    void *pixels = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, memory.get(), 0);
+    if (pixels != MAP_FAILED) {
+        found->setIconPicture(QImage(static_cast<const uchar *>(pixels), static_cast<int>(width), static_cast<int>(height), static_cast<qsizetype>(width) * 4, QImage::Format_ARGB32_Premultiplied).copy());
+        munmap(pixels, size);
     }
 }
 

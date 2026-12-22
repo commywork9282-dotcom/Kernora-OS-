@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "helper.h"
+#include "x11/server.h"
 
 #include <csignal>
 #include <cstdio>
@@ -22,7 +23,8 @@ struct Running {
     void begin()
     {
         if (program) {
-            child = bridge::launch(program, bridge.name());
+            const auto &screen = bridge.xwayland().display();
+            child = bridge::launch(program, {{"WAYLAND_DISPLAY", bridge.name()}, {"DISPLAY", screen.name()}, {"XAUTHORITY", screen.authority()}});
             if (child < 0) {
                 bridge.stop(cannotStart);
             }
@@ -40,15 +42,12 @@ int childChanged(int, void *data)
 {
     auto *running = static_cast<Running *>(data);
     int status = 0;
-    pid_t ended = 0;
-    while ((ended = waitpid(-1, &status, WNOHANG)) > 0) {
-        if (running->desk && running->desk->ended(ended)) {
-            continue;
-        }
-        if (ended == running->child) {
-            running->child = -1;
-            running->bridge.stop(WIFEXITED(status) ? WEXITSTATUS(status) : 1);
-        }
+    if (running->desk) {
+        running->desk->reap();
+    }
+    if (running->child > 0 && waitpid(running->child, &status, WNOHANG) == running->child) {
+        running->child = -1;
+        running->bridge.stop(WIFEXITED(status) ? WEXITSTATUS(status) : 1);
     }
     return 0;
 }

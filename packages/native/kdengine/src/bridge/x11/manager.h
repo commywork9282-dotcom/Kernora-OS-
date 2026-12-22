@@ -1,0 +1,99 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "../connection.h"
+#include "atoms.h"
+
+#include <chrono>
+#include <functional>
+#include <map>
+#include <memory>
+#include <xcb/xcb.h>
+
+namespace bridge::x11
+{
+class Server;
+class XSurface;
+class Selections;
+class Window;
+
+class Manager final : private kdp::DeskEvents
+{
+public:
+    static std::unique_ptr<Manager> create(Server &server, Client &client, kdp::UniqueFd fd);
+    ~Manager() override;
+    bool dispatch();
+    void surfacesReady();
+    void associate(XSurface &surface);
+    void disassociate(XSurface &surface);
+    void button(uint32_t serial, bool pressed);
+    void keyboard(uint32_t window);
+    void selection(uint32_t kind, uint32_t number, std::string_view types);
+
+    using Reply = std::function<void(const void *)>;
+    void await(unsigned sequence, Reply callback);
+    xcb_connection_t *connection() const { return m_xcb; }
+    xcb_atom_t atom(Atom name) const { return m_atoms[static_cast<size_t>(name)]; }
+    Client &client() const { return m_client; }
+    xcb_window_t support() const { return m_support; }
+    xcb_window_t root() const { return m_root; }
+    float scale() const;
+    void rescale();
+    bool alive() const;
+    Window *find(xcb_window_t xid) const;
+    xcb_timestamp_t timestamp() const;
+    void restack(bool force = false);
+    void refreshParents();
+
+private:
+    Manager(Server &server, Client &client, xcb_connection_t *xcb, xcb_window_t root);
+    static int ready(int fd, uint32_t mask, void *data);
+    bool start();
+    void event(const xcb_generic_event_t &event);
+    void mapped(xcb_window_t xid, bool unmanaged);
+    void adopt(xcb_window_t xid);
+    void gone(xcb_window_t xid, bool destroyed);
+    void serial(xcb_window_t xid, uint64_t value);
+    void configure(const xcb_configure_request_event_t &request);
+    void message(const xcb_client_message_event_t &request);
+    void listClients();
+    void verifyStack();
+
+    void opened(uint32_t, uint32_t, uint32_t, uint32_t) override {}
+    void title(uint32_t, std::string_view) override {}
+    void app(uint32_t, std::string_view) override {}
+    void parent(uint32_t, uint32_t) override {}
+    void states(uint32_t, uint32_t) override {}
+    void place(uint32_t, float, float, float, float) override {}
+    void closed(uint32_t) override {}
+    void stack(std::span<const std::byte> windows) override;
+    void desktop_shown(uint32_t) override {}
+    void room(uint32_t, float, float, float, float) override {}
+    void outline(uint32_t, float, float, float, float) override {}
+    void icon(uint32_t, std::string_view) override {}
+    void icon_picture(uint32_t, kdp::UniqueFd, uint32_t, uint32_t) override {}
+
+    Server &m_server;
+    Client &m_client;
+    xcb_connection_t *m_xcb;
+    xcb_window_t m_root;
+    xcb_window_t m_support = XCB_WINDOW_NONE;
+    Atoms m_atoms{};
+    uint8_t m_selectionEvent = 0;
+    bool m_failed = false;
+    wl_event_source *m_source = nullptr;
+    uint32_t m_desk = 0;
+    uint32_t m_button = 0;
+    uint64_t m_generation = 0;
+    xcb_window_t m_focused = XCB_WINDOW_NONE;
+    std::map<xcb_window_t, std::unique_ptr<Window>> m_windows;
+    std::map<xcb_window_t, uint64_t> m_serials;
+    std::map<xcb_window_t, uint64_t> m_adopting;
+    std::vector<xcb_window_t> m_xStack;
+    bool m_checkingStack = false;
+    std::vector<uint32_t> m_stack;
+    std::map<unsigned, Reply> m_replies;
+    std::unique_ptr<Selections> m_selections;
+};
+}

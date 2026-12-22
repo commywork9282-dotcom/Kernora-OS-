@@ -125,6 +125,18 @@ const Monitor &Output::monitor() const
     return m_monitor;
 }
 
+void Output::describeClient(wl_client *client) const
+{
+    for (wl_resource *resource : m_logical) {
+        if (wl_resource_get_client(resource) == client) {
+            describeLogical(resource, false);
+        }
+    }
+    if (wl_resource *resource = seenBy(client)) {
+        describe(resource, false);
+    }
+}
+
 wl_resource *Output::seenBy(wl_client *client) const
 {
     const auto at = std::ranges::find_if(m_resources, [client](wl_resource *resource) {
@@ -151,12 +163,17 @@ std::string Output::description() const
 void Output::describe(wl_resource *resource, bool first) const
 {
     const int version = wl_resource_get_version(resource);
-    wl_output_send_geometry(resource, whole(m_screen.x), whole(m_screen.y), m_monitor.millimetresWide, m_monitor.millimetresHigh, WL_OUTPUT_SUBPIXEL_UNKNOWN, m_monitor.maker.c_str(),
-                            m_monitor.model.c_str(), WL_OUTPUT_TRANSFORM_NORMAL);
-    wl_output_send_mode(resource, WL_OUTPUT_MODE_CURRENT | WL_OUTPUT_MODE_PREFERRED, whole(m_screen.width * m_screen.scale),
-                        whole(m_screen.height * m_screen.scale), static_cast<int32_t>(m_screen.refresh));
+    wl_client *client = wl_resource_get_client(resource);
+    Bridge &bridge = Client::of(client).bridge();
+    const bool xwayland = bridge.isXwayland(client);
+    const float coordinateScale = bridge.xscale(client);
+    const float pixelScale = xwayland ? coordinateScale : m_screen.scale;
+    wl_output_send_geometry(resource, whole(m_screen.x * coordinateScale), whole(m_screen.y * coordinateScale), m_monitor.millimetresWide, m_monitor.millimetresHigh,
+                            WL_OUTPUT_SUBPIXEL_UNKNOWN, m_monitor.maker.c_str(), m_monitor.model.c_str(), WL_OUTPUT_TRANSFORM_NORMAL);
+    wl_output_send_mode(resource, WL_OUTPUT_MODE_CURRENT | WL_OUTPUT_MODE_PREFERRED, whole(m_screen.width * pixelScale),
+                        whole(m_screen.height * pixelScale), static_cast<int32_t>(m_screen.refresh));
     if (version >= WL_OUTPUT_SCALE_SINCE_VERSION) {
-        wl_output_send_scale(resource, static_cast<int32_t>(std::ceil(m_screen.scale)));
+        wl_output_send_scale(resource, xwayland ? 1 : static_cast<int32_t>(std::ceil(m_screen.scale)));
     }
     if (version >= WL_OUTPUT_NAME_SINCE_VERSION) {
         if (first) {
@@ -171,8 +188,10 @@ void Output::describe(wl_resource *resource, bool first) const
 
 void Output::describeLogical(wl_resource *resource, bool first) const
 {
-    zxdg_output_v1_send_logical_position(resource, whole(m_screen.x), whole(m_screen.y));
-    zxdg_output_v1_send_logical_size(resource, whole(m_screen.width), whole(m_screen.height));
+    wl_client *client = wl_resource_get_client(resource);
+    const float scale = Client::of(client).bridge().xscale(client);
+    zxdg_output_v1_send_logical_position(resource, whole(m_screen.x * scale), whole(m_screen.y * scale));
+    zxdg_output_v1_send_logical_size(resource, whole(m_screen.width * scale), whole(m_screen.height * scale));
     if (wl_resource_get_version(resource) >= ZXDG_OUTPUT_V1_NAME_SINCE_VERSION) {
         if (first) {
             zxdg_output_v1_send_name(resource, title().c_str());

@@ -6,8 +6,11 @@
 
 #include <chrono>
 #include <functional>
+#include <optional>
 #include <string>
 #include <sys/types.h>
+#include <utility>
+#include <vector>
 
 namespace bridge
 {
@@ -20,7 +23,7 @@ public:
     Helper &operator=(const Helper &) = delete;
 
     void start();
-    bool ended(pid_t process);
+    void reap();
 
 private:
     using Clock = std::chrono::steady_clock;
@@ -40,5 +43,7 @@ private:
     std::chrono::milliseconds m_pause{0};
 };
 
-pid_t launch(char *const *program, const std::string &display, int socket = -1, int word = -1);
+using Environment = std::vector<std::pair<const char *, std::optional<std::string>>>;
+
+pid_t launch(char *const *program, const Environment &environment, int socket = -1, int word = -1);
 }

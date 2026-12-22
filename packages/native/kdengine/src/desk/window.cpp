@@ -293,10 +293,35 @@ void Window::setApp(const QString &app)
         return;
     }
     m_app = app;
-    const QString name = iconName(app);
-    m_icon = QIcon::fromTheme(name.isEmpty() ? QStringLiteral("wayland") : name);
     Q_EMIT windowClassChanged();
     Q_EMIT desktopFileNameChanged();
+    chooseIcon();
+}
+
+void Window::setIconName(const QString &name)
+{
+    if (m_iconName != name) {
+        m_iconName = name;
+        chooseIcon();
+    }
+}
+
+void Window::setIconPicture(const QImage &picture)
+{
+    m_iconPicture = picture;
+    chooseIcon();
+}
+
+void Window::chooseIcon()
+{
+    const QString name = m_iconName.isEmpty() ? iconName(m_app) : m_iconName;
+    if (!name.isEmpty()) {
+        m_icon = QIcon::fromTheme(name);
+    } else if (!m_iconPicture.isNull()) {
+        m_icon = QIcon(QPixmap::fromImage(m_iconPicture));
+    } else {
+        m_icon = QIcon::fromTheme(QStringLiteral("wayland"));
+    }
     Q_EMIT iconChanged();
 }
 

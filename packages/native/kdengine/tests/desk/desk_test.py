@@ -143,8 +143,13 @@ def crash(*programs):
 
 def order(folder, engine, bridge, *_):
     notes = os.path.join(folder, "notes")
-    slow = script(folder, "slow", f'[ -n "$KDP_SOCKET" ] && [ -n "$WAYLAND_DISPLAY" ] || exit 1\nsleep 0.5\necho desk >> "{notes}"\neval "echo 1 >&$KDP_READY"\nexec sleep 30\n')
-    program = script(folder, "program", f'echo "program ${{KDP_SOCKET:-}}${{KDP_READY:-}}" >> "{notes}"\n')
+    os.environ.update(DISPLAY=":987", XAUTHORITY="/unused-auth")
+    slow = script(folder, "slow", f'[ -n "$KDP_SOCKET" ] && [ -n "$WAYLAND_DISPLAY" ] || exit 1\n'
+                  f'[ -z "${{DISPLAY+x}}${{XAUTHORITY+x}}" ] || exit 1\n'
+                  f'sleep 0.5\necho desk >> "{notes}"\neval "echo 1 >&$KDP_READY"\nexec sleep 30\n')
+    program = script(folder, "program", 'test "${DISPLAY#:}" != "$DISPLAY" && test "$DISPLAY" != :987 || exit 1\n'
+                     'test -f "$XAUTHORITY" && test "$(stat -c %a "$XAUTHORITY")" = 600 || exit 1\n'
+                     f'echo "program ${{KDP_SOCKET:-}}${{KDP_READY:-}}" >> "{notes}"\n')
     run(engine, "--", bridge, "--desk", slow, "--", program)
     with open(notes) as stream:
         assert stream.read().split("\n") == ["desk", "program ", ""]
