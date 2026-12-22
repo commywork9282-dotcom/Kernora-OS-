@@ -24,6 +24,8 @@ enum WindowState : uint32_t {
     Resizing = 8,
     Minimised = 16,
     Resizable = 32,
+    Framed = 64,
+    Unseen = 128,
 };
 
 enum class WindowKind : uint32_t {
@@ -58,6 +60,20 @@ enum WindowHint : uint32_t {
     IsDocked = 8,
 };
 inline constexpr uint32_t allHints = 7;
+
+struct Borders {
+    float left = 0;
+    float top = 0;
+    float right = 0;
+    float bottom = 0;
+    bool operator==(const Borders &) const = default;
+};
+
+struct FrameOffer {
+    Borders borders;
+    float grip = 0;
+    float corner = 0;
+};
 
 struct Modifiers {
     uint32_t depressed = 0;
@@ -152,6 +168,11 @@ public:
     void setPlace(WindowId window, Point at);
     void setKeys(WindowId window, Keys keys);
     void setHints(WindowId window, uint32_t hints);
+    void setFramed(WindowId window, bool on);
+    bool offerFrames(WindowOwner &framer, const FrameOffer &offer);
+    void withdrawFrames(WindowOwner &framer);
+    bool setFrame(const WindowOwner &framer, WindowId window, LayerId bar);
+    bool beginMove(const WindowOwner &framer, WindowId window, uint32_t serial);
     bool acknowledge(WindowId window, uint32_t serial);
     void committed(WindowOwner &owner);
     void setState(WindowId window, uint32_t state, bool on);
@@ -188,6 +209,12 @@ private:
         LayerId layer = 0;
         WindowId window = 0;
         Point at;
+        bool bar = false;
+    };
+    struct Grip {
+        WindowId window = 0;
+        uint32_t edges = 0;
+        bool operator==(const Grip &) const = default;
     };
     struct Grab {
         WindowId window = 0;
@@ -202,8 +229,18 @@ private:
     LayerId engineLayer();
     const Screen *screenAt(Point point) const;
     const Screen *screenOf(const Window &window) const;
+    Size contentOf(const Window &window) const;
     Size sizeOf(const Window &window) const;
+    Borders bordersOf(const Window &window) const;
+    void setBorders(Window &window, const Borders &borders);
+    void arrangeFrame(Window &window);
+    void setBar(Window &window, LayerId bar);
+    bool awaitsBar(Window &window);
+    std::optional<Grip> gripAt(Point point, WindowId below) const;
+    bool grab(Window &window, uint32_t edges, Point from, std::optional<int32_t> finger);
+    void touchWindow(WindowId window);
     WindowOwner *ownerOf(WindowId window) const;
+    WindowOwner *ownerOf(const Hit &hit) const;
     WindowId baseOf(WindowId window) const;
     bool within(WindowId window, WindowId above) const;
     bool belongs(WindowId window, WindowId above) const;
@@ -253,6 +290,10 @@ private:
     std::vector<WindowId> m_publishedStack;
     bool m_publishedDesktop = false;
     std::map<LayerId, WindowId> m_roots;
+    std::map<LayerId, WindowId> m_bars;
+    WindowOwner *m_framer = nullptr;
+    std::optional<FrameOffer> m_offer;
+    std::optional<Grip> m_grip;
     WindowId m_lastWindow = 0;
     uint32_t m_lastSerial = 0;
     uint32_t m_lastLayer = 0;
@@ -266,6 +307,7 @@ private:
     std::optional<Hit> m_under;
     uint32_t m_enterSerial = 0;
     std::map<uint32_t, uint32_t> m_buttons;
+    Point m_pressed;
     std::map<int32_t, std::pair<Hit, uint32_t>> m_fingers;
     std::map<int32_t, Point> m_fingerPlaces;
     std::set<uint32_t> m_keys;

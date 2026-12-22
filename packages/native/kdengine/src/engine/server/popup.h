@@ -8,14 +8,6 @@
 
 namespace kdengine
 {
-enum Edge : uint32_t {
-    LeftEdge = 1,
-    TopEdge = 2,
-    RightEdge = 4,
-    BottomEdge = 8,
-};
-inline constexpr uint32_t allEdges = 15;
-
 bool opposite(uint32_t edges);
 
 enum Adjust : uint32_t {

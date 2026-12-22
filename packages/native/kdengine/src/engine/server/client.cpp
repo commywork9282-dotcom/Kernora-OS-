@@ -363,6 +363,17 @@ struct Client::TransactionObject final : Object, kdp::TransactionRequests {
         }
         add(SetInput{client.global(layer), mode ? std::optional(Rect{x, y, width, height}) : std::nullopt});
     }
+    void set_hold(uint32_t layer, uint32_t edges) override
+    {
+        if (!known(layer)) {
+            return;
+        }
+        if (edges > allEdges || client.find<LayerObject>(layer)->window) {
+            client.fail(id, BadValue, "bad edges");
+            return;
+        }
+        add(SetHold{client.global(layer), edges});
+    }
     void set_property(uint32_t layer, uint32_t number, float value) override
     {
         if (!known(layer)) {
@@ -620,6 +631,10 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
         }
         client.m_desktop.setHints(window, hints);
     }
+    void set_framed(uint32_t on) override
+    {
+        client.m_desktop.setFramed(window, on != 0);
+    }
 
     uint32_t layer;
     WindowKind kind;
@@ -684,6 +699,7 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     }
     ~DeskObject() override
     {
+        client.m_desktop.withdrawFrames(client);
         client.m_desktop.unwatch(*this);
     }
     bool take(kdp::Reader &message) override
@@ -714,6 +730,33 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     void show_desktop(uint32_t on) override
     {
         client.m_desktop.showDesktop(on != 0);
+    }
+    void offer_frames(float left, float top, float right, float bottom, float grip, float corner) override
+    {
+        for (const float side : {left, top, right, bottom, grip, corner}) {
+            if (!between(side, 0, 256)) {
+                client.fail(id, BadValue, "bad border");
+                return;
+            }
+        }
+        if (!client.m_desktop.offerFrames(client, {{left, top, right, bottom}, grip, corner})) {
+            client.fail(id, WrongOrder, "someone else draws the frames");
+        }
+    }
+    void set_frame(uint32_t window, uint32_t bar) override
+    {
+        const LayerObject *layer = client.find<LayerObject>(bar);
+        if (bar && (!layer || layer->window || layer->hasParent)) {
+            client.fail(bar, BadValue, "the layer cannot be a frame");
+            return;
+        }
+        if (!client.m_desktop.setFrame(client, window, bar ? client.global(bar) : 0)) {
+            client.fail(id, WrongOrder, "no frames were offered");
+        }
+    }
+    void begin_move(uint32_t window, uint32_t serial) override
+    {
+        client.m_desktop.beginMove(client, window, serial);
     }
 
     void windowChanged(WindowId window, const WindowInfo *before, const WindowInfo &now) override

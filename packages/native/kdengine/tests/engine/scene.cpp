@@ -203,6 +203,57 @@ CASE("bad values are refused")
     CHECK(acceptable(Property::X, -5000) && acceptable(Property::Alpha, 0));
 }
 
+CASE("held layers follow the edges of their parent")
+{
+    Scene scene;
+    box(scene, 1, 100, 100, 200, 100);
+    box(scene, 2, 10, 5, 20, 20);
+    box(scene, 3, 30, 5, 40, 20);
+    box(scene, 4, 7, 9, 13, 11);
+    scene.apply({SetParent{2, 1}, SetHold{2, RightEdge | BottomEdge}, SetParent{3, 1}, SetHold{3, LeftEdge | RightEdge}, SetParent{4, 1},
+                 SetHold{4, allEdges}, SetInput{1, Rect{}}},
+                0);
+    scene.showAtTop(1);
+    const View plain{{0, 0, 1000, 800}, 1};
+    const Frame frame = scene.frame(plain, 0);
+    CHECK((frame.items[1].rect == Rect{270, 175, 20, 20}));
+    CHECK((frame.items[2].rect == Rect{130, 105, 130, 20}));
+    CHECK((frame.items[3].rect == Rect{107, 109, 180, 80}));
+    CHECK((scene.bounds(2, 0) == Rect{270, 175, 20, 20}));
+    CHECK(scene.size(3, 0)->width == 130);
+    CHECK((scene.inside(4, {110, 110}, 0)->x == 3));
+
+    scene.apply({SetProperty{1, Property::Width, 300}, SetProperty{1, Property::Height, 60}}, 0);
+    CHECK((scene.bounds(2, 0) == Rect{370, 135, 20, 20}));
+    CHECK((scene.bounds(3, 0) == Rect{130, 105, 230, 20}));
+    CHECK((scene.bounds(4, 0) == Rect{107, 109, 280, 40}));
+    CHECK(scene.hit(1, {375, 151}, 0) == 2);
+    CHECK(scene.hit(1, {355, 106}, 0) == 3);
+    CHECK(scene.hit(1, {375, 106}, 0) == 0);
+
+    scene.apply({SetProperty{1, Property::Width, 10}}, 0);
+    CHECK(scene.size(3, 0)->width == 0);
+}
+
+CASE("a held layer meets the edge of its parent at every scale")
+{
+    for (const float scale : {1.0f, 1.25f, 1.5f, 1.75f, 2.25f}) {
+        for (float width = 100; width < 112; ++width) {
+            Scene scene;
+            box(scene, 1, 33, 17, width, 48);
+            box(scene, 2, 0, 0, 31, 48);
+            box(scene, 3, 31, 0, 40, 48);
+            box(scene, 4, 0, 0, 40, 48);
+            scene.apply({SetParent{2, 1}, SetParent{3, 1}, SetHold{3, LeftEdge | RightEdge}, SetParent{4, 1}, SetHold{4, RightEdge}}, 0);
+            scene.showAtTop(1);
+            const Frame frame = scene.frame({{0, 0, 1000, 800}, scale}, 0);
+            CHECK(frame.items[3].rect.right() == frame.items[0].rect.right());
+            CHECK(frame.items[2].rect.x == frame.items[1].rect.right());
+            CHECK(frame.items[2].rect.right() == frame.items[3].rect.x);
+        }
+    }
+}
+
 CASE("four thousand nested layers are fine")
 {
     Scene scene;

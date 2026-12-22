@@ -170,6 +170,7 @@ struct WindowListener : WindowRequests {
     void set_place(float, float) override { ++calls; }
     void set_keys(uint32_t) override { ++calls; }
     void set_hints(uint32_t) override { ++calls; }
+    void set_framed(uint32_t) override { ++calls; }
 };
 
 struct ConnectionRequestsLog : ConnectionRequests {

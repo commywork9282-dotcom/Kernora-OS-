@@ -121,15 +121,34 @@ struct Scene::Layer {
         return properties[slot(property)].moving();
     }
 
-    std::optional<Point> enter(Point point, Nanoseconds now) const
+    Rect box(Nanoseconds now, Size around) const
+    {
+        const Size own = size(now);
+        Rect result{value(Property::X, now), value(Property::Y, now), own.width, own.height};
+        if (hold & RightEdge) {
+            if (hold & LeftEdge) {
+                result.width = std::max(0.0f, around.width - result.x - value(Property::Width, now));
+            } else {
+                result.x = around.width - result.x - own.width;
+            }
+        }
+        if (hold & BottomEdge) {
+            if (hold & TopEdge) {
+                result.height = std::max(0.0f, around.height - result.y - value(Property::Height, now));
+            } else {
+                result.y = around.height - result.y - own.height;
+            }
+        }
+        return result;
+    }
+
+    std::optional<Point> enter(Point point, const Rect &box, Nanoseconds now) const
     {
         const float own = value(Property::Scale, now);
         if (own <= 0) {
             return std::nullopt;
         }
-        const Size around = size(now);
-        return Point{(point.x - value(Property::X, now) - around.width * (1 - own) / 2) / own,
-                     (point.y - value(Property::Y, now) - around.height * (1 - own) / 2) / own};
+        return Point{(point.x - box.x - box.width * (1 - own) / 2) / own, (point.y - box.y - box.height * (1 - own) / 2) / own};
     }
 
     bool takes(Point point, bool covered) const
@@ -137,9 +156,8 @@ struct Scene::Layer {
         return input ? input->contains(point) : covered && (buffer || color.alpha > 0);
     }
 
-    bool covers(Point point, Nanoseconds now) const
+    bool covers(Point point, Size around, Nanoseconds now) const
     {
-        const Size around = size(now);
         if (!Rect{0, 0, around.width, around.height}.contains(point)) {
             return false;
         }
@@ -157,6 +175,7 @@ struct Scene::Layer {
     Layer *parent = nullptr;
     std::vector<Layer *> children;
     int32_t order = 0;
+    uint32_t hold = 0;
     bool clip = false;
     Corners corners{};
     Color color;
@@ -170,6 +189,9 @@ struct Scene::Layer {
 struct Scene::Place {
     float x = 0;
     float y = 0;
+    float right = 0;
+    float bottom = 0;
+    Size size;
     float scale = 1;
     float alpha = 1;
     int clip = -1;
@@ -304,6 +326,11 @@ void Scene::apply(const std::vector<Change> &changes, Nanoseconds now)
                                layer->input = set.area;
                            }
                        },
+                       [&](const SetHold &set) {
+                           if (Layer *layer = find(set.layer)) {
+                               layer->hold = set.edges;
+                           }
+                       },
                        [&](const SetProperty &set) {
                            if (Layer *layer = find(set.layer)) {
                                layer->motion(set.property).jump(set.value);
@@ -362,22 +389,33 @@ void Scene::collect(Layer &layer, const Place &place, Nanoseconds now, Frame &fr
     if (alpha <= 0 || own <= 0) {
         return;
     }
-    const Size size = layer.size(now);
+    const Rect box = layer.box(now, place.size);
     Place inside;
+    inside.size = {box.width, box.height};
     inside.scale = place.scale * own;
-    inside.x = place.x + place.scale * (layer.value(Property::X, now) + size.width * (1 - own) / 2);
-    inside.y = place.y + place.scale * (layer.value(Property::Y, now) + size.height * (1 - own) / 2);
+    inside.x = place.x + place.scale * (box.x + box.width * (1 - own) / 2);
+    inside.y = place.y + place.scale * (box.y + box.height * (1 - own) / 2);
     inside.alpha = alpha;
     inside.clip = place.clip;
     inside.still = place.still && own == 1 && !layer.moving(Property::X) && !layer.moving(Property::Y) && !layer.moving(Property::Scale)
         && !layer.moving(Property::Width) && !layer.moving(Property::Height);
 
-    Rect rect{inside.x, inside.y, size.width * inside.scale, size.height * inside.scale};
+    Rect rect{inside.x, inside.y, box.width * inside.scale, box.height * inside.scale};
     if (inside.still) {
+        if (layer.hold & RightEdge) {
+            const float right = place.right - place.scale * (place.size.width - box.right());
+            (layer.hold & LeftEdge ? rect.width : rect.x) = right - (layer.hold & LeftEdge ? rect.x : rect.width);
+        }
+        if (layer.hold & BottomEdge) {
+            const float bottom = place.bottom - place.scale * (place.size.height - box.bottom());
+            (layer.hold & TopEdge ? rect.height : rect.y) = bottom - (layer.hold & TopEdge ? rect.y : rect.height);
+        }
         rect = snapped(rect);
         inside.x = rect.x;
         inside.y = rect.y;
     }
+    inside.right = rect.right();
+    inside.bottom = rect.bottom();
 
     const float single = layer.value(Property::Corner, now);
     Corners corners = layer.corners;
@@ -406,29 +444,43 @@ void Scene::collect(Layer &layer, const Place &place, Nanoseconds now, Frame &fr
 std::optional<Rect> Scene::bounds(LayerId id, Nanoseconds now) const
 {
     const Layer *layer = find(id);
-    if (!layer) {
+    const Layer *top = layer;
+    while (top && top->parent) {
+        top = top->parent;
+    }
+    if (!layer || top != m_top.get()) {
         return std::nullopt;
     }
-    const Size size = layer->size(now);
-    Rect rect{0, 0, size.width, size.height};
-    for (const Layer *at = layer; at; at = at->parent) {
-        if (at == m_top.get()) {
-            return rect;
-        }
-        const Size around = at->size(now);
+    const std::vector<LayerId> way = path(id);
+    Rect rect;
+    float scale = 1;
+    Size around;
+    for (auto step = way.rbegin(); step != way.rend(); ++step) {
+        const Layer *at = find(*step);
+        const Rect box = at->box(now, around);
         const float own = at->value(Property::Scale, now);
-        rect.x = at->value(Property::X, now) + around.width * (1 - own) / 2 + rect.x * own;
-        rect.y = at->value(Property::Y, now) + around.height * (1 - own) / 2 + rect.y * own;
-        rect.width *= own;
-        rect.height *= own;
+        rect.x += scale * (box.x + box.width * (1 - own) / 2);
+        rect.y += scale * (box.y + box.height * (1 - own) / 2);
+        scale *= own;
+        around = {box.width, box.height};
     }
-    return std::nullopt;
+    rect.width = around.width * scale;
+    rect.height = around.height * scale;
+    return rect;
 }
 
 std::optional<Size> Scene::size(LayerId id, Nanoseconds now) const
 {
-    const Layer *layer = find(id);
-    return layer ? std::optional(layer->size(now)) : std::nullopt;
+    if (!find(id)) {
+        return std::nullopt;
+    }
+    const std::vector<LayerId> way = path(id);
+    Size around;
+    for (auto step = way.rbegin(); step != way.rend(); ++step) {
+        const Rect box = find(*step)->box(now, around);
+        around = {box.width, box.height};
+    }
+    return around;
 }
 
 std::vector<LayerId> Scene::path(LayerId id) const
@@ -442,17 +494,26 @@ std::vector<LayerId> Scene::path(LayerId id) const
 
 std::optional<Point> Scene::inside(LayerId id, Point point, Nanoseconds now) const
 {
-    const Layer *layer = find(id);
-    if (!layer) {
+    Size around;
+    return inside(id, point, around, now);
+}
+
+std::optional<Point> Scene::inside(LayerId id, Point point, Size &around, Nanoseconds now) const
+{
+    if (!find(id)) {
         return std::nullopt;
     }
     const std::vector<LayerId> way = path(id);
+    around = {};
     for (auto step = way.rbegin(); step != way.rend(); ++step) {
-        const std::optional<Point> next = find(*step)->enter(point, now);
+        const Layer *layer = find(*step);
+        const Rect box = layer->box(now, around);
+        const std::optional<Point> next = layer->enter(point, box, now);
         if (!next) {
             return std::nullopt;
         }
         point = *next;
+        around = {box.width, box.height};
     }
     return point;
 }
@@ -463,28 +524,31 @@ LayerId Scene::hit(LayerId below, Point point, Nanoseconds now) const
     if (!layer) {
         return 0;
     }
+    Size around;
     if (layer->parent && layer->parent != m_top.get()) {
-        const std::optional<Point> start = inside(layer->parent->id, point, now);
+        const std::optional<Point> start = inside(layer->parent->id, point, around, now);
         if (!start) {
             return 0;
         }
         point = *start;
     }
-    return hit(*layer, point, now);
+    return hit(*layer, point, around, now);
 }
 
-LayerId Scene::hit(const Layer &layer, Point point, Nanoseconds now)
+LayerId Scene::hit(const Layer &layer, Point point, Size around, Nanoseconds now)
 {
-    const std::optional<Point> here = layer.enter(point, now);
+    const Rect box = layer.box(now, around);
+    const std::optional<Point> here = layer.enter(point, box, now);
     if (!here || layer.value(Property::Alpha, now) <= 0) {
         return 0;
     }
-    const bool covered = layer.covers(*here, now);
+    const Size size{box.width, box.height};
+    const bool covered = layer.covers(*here, size, now);
     if (layer.clip && !covered) {
         return 0;
     }
     for (auto child = layer.children.rbegin(); child != layer.children.rend(); ++child) {
-        if (const LayerId found = hit(**child, *here, now)) {
+        if (const LayerId found = hit(**child, *here, size, now)) {
             return found;
         }
     }

@@ -67,6 +67,10 @@ struct SetInput {
     LayerId layer;
     std::optional<Rect> area;
 };
+struct SetHold {
+    LayerId layer;
+    uint32_t edges;
+};
 struct SetProperty {
     LayerId layer;
     Property property;
@@ -87,7 +91,7 @@ struct AnimateCurve {
     Curve curve;
     Nanoseconds delay;
 };
-using Change = std::variant<SetParent, SetOrder, SetBuffer, SetCrop, SetColor, SetCorners, SetClip, SetInput, SetProperty, AnimateSpring, AnimateCurve>;
+using Change = std::variant<SetParent, SetOrder, SetBuffer, SetCrop, SetColor, SetCorners, SetClip, SetInput, SetHold, SetProperty, AnimateSpring, AnimateCurve>;
 
 struct Clip {
     Rect rect;
@@ -154,7 +158,8 @@ private:
     void detach(Layer &layer);
     static void sort(Layer &parent);
     void collect(Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
-    static LayerId hit(const Layer &layer, Point point, Nanoseconds now);
+    std::optional<Point> inside(LayerId id, Point point, Size &around, Nanoseconds now) const;
+    static LayerId hit(const Layer &layer, Point point, Size around, Nanoseconds now);
 
     std::unordered_map<LayerId, std::unique_ptr<Layer>> m_layers;
     std::unique_ptr<Layer> m_top;
