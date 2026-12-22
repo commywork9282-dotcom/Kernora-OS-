@@ -106,7 +106,9 @@ vec4 shaped(vec4 color, vec2 p)
     if (paint == 4) {
         return vec4(0.0);
     }
-    if (line > 0.0 && color.a > 0.0) {
+    float corner = max(radius, line);
+    bool straight = q.x > corner && q.x < body.z - corner && min(q.y, body.w - q.y) >= line;
+    if (line > 0.0 && color.a > 0.0 && !straight) {
         float whole = paint == 2 ? 1.0 : color.a;
         vec4 lined = vec4(mix(color.rgb, lineColor.rgb * whole, lineColor.a), whole);
         color = mix(color, lined, clamp(away + line + 0.5, 0.0, 1.0));

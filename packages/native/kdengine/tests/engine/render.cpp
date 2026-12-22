@@ -476,7 +476,8 @@ struct Expected {
         const double centreY = y < radius ? radius : y > height - radius ? height - radius : y;
         const bool side = centreX != x || centreY != y;
         const double distance = side ? std::hypot(x - centreX, y - centreY) : 0;
-        const double lined = std::clamp(distance - radius + line + 0.5, 0.0, 1.0);
+        const bool straight = x >= radius && x <= width - radius && std::min(y, height - y) >= line;
+        const double lined = straight ? 0 : std::clamp(distance - radius + line + 0.5, 0.0, 1.0);
         const double outside = std::clamp(distance - radius + 0.5, 0.0, 1.0);
         const double plain = content * alpha;
         const double withLine = plain * (1 - lineAlpha) + lineAlpha;
@@ -512,10 +513,10 @@ void compare(const Shot &shot, const Expected &expected, double content, double 
             }
         }
     }
-    if (worst > 1.6) {
+    if (worst > 1.1) {
         std::cerr << "the worst pixel is " << where[0] << ' ' << where[1] << '\n';
     }
-    NEAR(worst, 0, 1.6);
+    NEAR(worst, 0, 1.1);
 }
 }
 

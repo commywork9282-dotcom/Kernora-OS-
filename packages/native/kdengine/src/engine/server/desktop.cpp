@@ -970,16 +970,57 @@ Point Desktop::firstPlace(const Window &window) const
     if (window.spot) {
         return *window.spot;
     }
-    Point at{space.x + (space.width - size.width) / 2, space.y + (space.height - size.height) / 2};
+    const auto kept = [&](Point at) {
+        return Point{kdengine::within(at.x, space.x, space.right() - size.width), kdengine::within(at.y, space.y, space.bottom() - size.height)};
+    };
     if (window.hints & UnderPointer) {
-        at = {m_pointer.x - size.width / 2, m_pointer.y - size.height / 2};
-    } else if (window.level == OnScreenLevel) {
-        at.y = space.y + 2 * space.height / 3 - size.height / 2;
-    } else if (const Window *parent = find(window.parent); parent && parent->shown) {
-        const Size above = sizeOf(*parent);
-        at = {parent->at.x + (above.width - size.width) / 2, parent->at.y + (above.height - size.height) / 2};
+        return kept(m_pointer);
     }
-    return {std::round(kdengine::within(at.x, space.x, space.right() - size.width)), std::round(kdengine::within(at.y, space.y, space.bottom() - size.height))};
+    if (window.level == OnScreenLevel || window.level == NotificationLevel || window.level == CriticalLevel) {
+        return {std::trunc(space.x + (space.width - size.width) / 2), std::trunc(space.y + std::trunc(2 * space.height / 3) - size.height / 2)};
+    }
+    if (const Window *parent = find(window.parent); parent && parent->shown && parent->level != DesktopLevel) {
+        const Size above = sizeOf(*parent);
+        return kept({std::round(parent->at.x + above.width / 2) - size.width / 2, std::round(parent->at.y + above.height / 2) - size.height / 2});
+    }
+    const Point centre{std::trunc(std::max(space.x + (space.width - size.width) / 2, space.x)),
+                       std::trunc(std::max(space.y + (space.height - size.height) / 2, space.y))};
+    return cascaded({centre.x, centre.y, size.width, size.height}, space);
+}
+
+Point Desktop::cascaded(const Rect &wanted, const Rect &space) const
+{
+    const Point step{std::trunc(space.width / 48), std::trunc(space.height / 48)};
+    const auto holds = [](const Rect &outer, const Rect &inner) {
+        return !outer.empty() && !inner.empty() && outer.x <= inner.x && outer.y <= inner.y && outer.right() >= inner.right() && outer.bottom() >= inner.bottom();
+    };
+    Rect place = wanted;
+    for (bool again = step.x > 0 || step.y > 0; again;) {
+        again = false;
+        Rect covered;
+        for (auto id = m_order.rbegin(); id != m_order.rend(); ++id) {
+            const Window &other = *find(*id);
+            const Size size = sizeOf(other);
+            const Rect taken{other.at.x, other.at.y, size.width, size.height};
+            if (!other.shown || other.level == DesktopLevel || taken.intersected(place).empty()) {
+                continue;
+            }
+            if (holds(place, taken) && !holds(covered, taken)) {
+                place.x = taken.x + step.x;
+                place.y = taken.y + step.y;
+                if (place.right() > space.right() || place.bottom() > space.bottom()) {
+                    return {wanted.x, wanted.y};
+                }
+                again = true;
+                break;
+            }
+            covered = covered.united(taken);
+            if (holds(covered, space)) {
+                break;
+            }
+        }
+    }
+    return {place.x, place.y};
 }
 
 void Desktop::show(Window &window)

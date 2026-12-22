@@ -300,6 +300,7 @@ private:
     bool coversDocks(const Window &window) const;
     bool takesKeys(const Window &window, Keys least) const;
     Point firstPlace(const Window &window) const;
+    Point cascaded(const Rect &wanted, const Rect &space) const;
     WindowInfo infoOf(const Window &window) const;
     void arrangeDocks();
     void arrangeStack();

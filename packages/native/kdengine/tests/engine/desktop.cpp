@@ -371,7 +371,7 @@ CASE("a minimised window hides, gives the focus on and comes back")
     room.desktop.committed(two);
     CHECK(!room.desktop.place(second));
     room.desktop.setState(second, Minimised, false);
-    CHECK(room.at(second, 350, 250, 300, 300));
+    CHECK(room.at(second, 420, 316, 300, 300));
     CHECK(room.desktop.focused() == second);
     CHECK(two.last("configure").states == Focused);
 }
@@ -763,6 +763,37 @@ public:
     int opened = 0;
     bool desktop = false;
 };
+}
+
+CASE("a new window stands in the middle and steps aside when it would hide another")
+{
+    Room room;
+    Owner owner;
+    const WindowId first = room.window(owner, room.layer(0, 0, 401, 301), 1);
+    CHECK(room.at(first, 299, 249, 401, 301));
+    const WindowId second = room.window(owner, room.layer(0, 0, 401, 301), 2);
+    CHECK(room.at(second, 319, 265, 401, 301));
+    const WindowId third = room.window(owner, room.layer(0, 0, 401, 301), 3);
+    CHECK(room.at(third, 339, 281, 401, 301));
+    const WindowId small = room.window(owner, room.layer(0, 0, 100, 100), 4);
+    CHECK(room.at(small, 450, 350, 100, 100));
+    const WindowId large = room.window(owner, room.layer(0, 0, 900, 700), 5);
+    CHECK(room.at(large, 50, 50, 900, 700));
+}
+
+CASE("a window that opens at the pointer has its corner there and stays on the screen")
+{
+    Room room;
+    Owner owner;
+    const auto open = [&](float x, float y, uint32_t object) {
+        room.point(x, y);
+        const WindowId id = room.desktop.open(owner, object, room.layer(0, 0, 200, 100), WindowKind::Normal);
+        room.desktop.setHints(id, UnderPointer);
+        room.obey(owner, id);
+        return id;
+    };
+    CHECK(room.at(open(123, 234, 1), 123, 234, 200, 100));
+    CHECK(room.at(open(950, 790, 2), 800, 700, 200, 100));
 }
 
 CASE("the desk hears of windows, their order and their end")

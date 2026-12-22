@@ -59,6 +59,19 @@ struct Rect {
         return {left, top, std::max(0.0f, std::min(right(), other.right()) - left), std::max(0.0f, std::min(bottom(), other.bottom()) - top)};
     }
 
+    Rect united(const Rect &other) const
+    {
+        if (empty()) {
+            return other;
+        }
+        if (other.empty()) {
+            return *this;
+        }
+        const float left = std::min(x, other.x);
+        const float top = std::min(y, other.y);
+        return {left, top, std::max(right(), other.right()) - left, std::max(bottom(), other.bottom()) - top};
+    }
+
     bool operator==(const Rect &) const = default;
 };
 
