@@ -9,7 +9,8 @@ quietly build something else.
 * Do not commit, push, install packages, use the network or change the host.
 * Build and test with `dev/check` (optionally `dev/check NAME` for one test). It
   runs cmake, ninja and ctest with sanitizers in a Debian 13 container and prints
-  the result. No other compiler has the libraries.
+  the result. No other compiler has the libraries. The build service is already
+  running outside your sandbox; never start `dev/build-service` yourself.
 * C++20 or C11 as the contract says. No Qt, no boost, no new dependency.
 * Every file starts with the two SPDX lines. No other comments in the code: names
   and structure must say it.

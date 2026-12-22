@@ -1,0 +1,67 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <cmath>
+#include <functional>
+#include <iostream>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace check
+{
+inline int failures = 0;
+
+inline std::vector<std::pair<std::string, std::function<void()>>> &cases()
+{
+    static std::vector<std::pair<std::string, std::function<void()>>> all;
+    return all;
+}
+
+struct Case {
+    Case(std::string name, std::function<void()> run)
+    {
+        cases().emplace_back(std::move(name), std::move(run));
+    }
+};
+
+inline void fail(const char *file, int line, const std::string &what)
+{
+    ++failures;
+    std::cerr << file << ':' << line << ": " << what << '\n';
+}
+
+inline int run()
+{
+    for (const auto &[name, body] : cases()) {
+        const int before = failures;
+        body();
+        std::cerr << (failures == before ? "ok   " : "FAIL ") << name << '\n';
+    }
+    return failures ? 1 : 0;
+}
+}
+
+#define CHECK_JOIN_(a, b) a##b
+#define CHECK_JOIN(a, b) CHECK_JOIN_(a, b)
+#define CASE(name) \
+    static void CHECK_JOIN(case_, __LINE__)(); \
+    static const check::Case CHECK_JOIN(entry_, __LINE__){name, CHECK_JOIN(case_, __LINE__)}; \
+    static void CHECK_JOIN(case_, __LINE__)()
+#define CHECK(condition) \
+    do { \
+        if (!(condition)) \
+            check::fail(__FILE__, __LINE__, #condition); \
+    } while (false)
+#define NEAR(actual, wanted, allowed) \
+    do { \
+        const double got_ = (actual), want_ = (wanted); \
+        if (!(std::abs(got_ - want_) <= (allowed))) \
+            check::fail(__FILE__, __LINE__, std::string(#actual) + " = " + std::to_string(got_) + ", wanted " + std::to_string(want_)); \
+    } while (false)
+#define CHECK_MAIN \
+    int main() \
+    { \
+        return check::run(); \
+    }

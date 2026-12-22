@@ -1,0 +1,368 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "scene.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace kdengine
+{
+namespace
+{
+constexpr std::array<double, propertyCount> restingValues = {0, 0, 1, 1, 0, 0, 0, 0, 0};
+constexpr std::array<double, propertyCount> thresholds = {0.1, 0.1, 0.0005, 0.002, 0.1, 0.1, 0.1, 0.1, 0.002};
+constexpr float largest = 1 << 20;
+
+size_t slot(Property property)
+{
+    return static_cast<size_t>(property) - 1;
+}
+
+template<typename... Kinds>
+struct Overloaded : Kinds... {
+    using Kinds::operator()...;
+};
+
+Rect snapped(const Rect &rect)
+{
+    const float left = std::round(rect.x);
+    const float top = std::round(rect.y);
+    return {left, top, std::round(rect.right()) - left, std::round(rect.bottom()) - top};
+}
+}
+
+std::optional<Property> propertyFrom(uint32_t number)
+{
+    if (number < 1 || number > propertyCount) {
+        return std::nullopt;
+    }
+    return static_cast<Property>(number);
+}
+
+bool acceptable(Property property, float value)
+{
+    if (!std::isfinite(value) || std::abs(value) > largest) {
+        return false;
+    }
+    switch (property) {
+    case Property::X:
+    case Property::Y:
+        return true;
+    case Property::Alpha:
+    case Property::Dim:
+        return value >= 0 && value <= 1;
+    case Property::Scale:
+        return value >= 0 && value <= 64;
+    case Property::Blur:
+        return value >= 0 && value <= 256;
+    case Property::Corner:
+    case Property::Width:
+    case Property::Height:
+        return value >= 0;
+    }
+    return false;
+}
+
+struct Scene::Layer {
+    explicit Layer(LayerId number)
+        : id(number)
+    {
+        for (size_t i = 0; i < propertyCount; ++i) {
+            properties[i].jump(restingValues[i]);
+        }
+    }
+
+    Motion &motion(Property property)
+    {
+        return properties[slot(property)];
+    }
+
+    float value(Property property, Nanoseconds now) const
+    {
+        const double at = properties[slot(property)].at(now).value;
+        switch (property) {
+        case Property::Alpha:
+        case Property::Dim:
+            return static_cast<float>(std::clamp(at, 0.0, 1.0));
+        case Property::X:
+        case Property::Y:
+            return static_cast<float>(at);
+        default:
+            return static_cast<float>(std::max(at, 0.0));
+        }
+    }
+
+    Size size(Nanoseconds now) const
+    {
+        Size result{value(Property::Width, now), value(Property::Height, now)};
+        if (buffer && result.width <= 0 && result.height <= 0 && bufferScale > 0) {
+            result = {buffer->width() / bufferScale, buffer->height() / bufferScale};
+        }
+        return result;
+    }
+
+    bool moving(Property property) const
+    {
+        return properties[slot(property)].moving();
+    }
+
+    LayerId id;
+    Layer *parent = nullptr;
+    std::vector<Layer *> children;
+    int32_t order = 0;
+    bool clip = false;
+    Corners corners{};
+    Color color;
+    std::shared_ptr<Buffer> buffer;
+    float bufferScale = 1;
+    std::array<Motion, propertyCount> properties;
+};
+
+struct Scene::Place {
+    float x = 0;
+    float y = 0;
+    float scale = 1;
+    float alpha = 1;
+    int clip = -1;
+    bool still = true;
+};
+
+Scene::Scene()
+    : m_top(std::make_unique<Layer>(0))
+{
+}
+
+Scene::~Scene() = default;
+
+bool Scene::create(LayerId id)
+{
+    if (id == 0) {
+        return false;
+    }
+    const auto [at, added] = m_layers.try_emplace(id);
+    if (added) {
+        at->second = std::make_unique<Layer>(id);
+    }
+    return added;
+}
+
+void Scene::destroy(LayerId id)
+{
+    Layer *layer = find(id);
+    if (!layer) {
+        return;
+    }
+    detach(*layer);
+    for (Layer *child : layer->children) {
+        child->parent = nullptr;
+    }
+    m_layers.erase(id);
+}
+
+bool Scene::exists(LayerId id) const
+{
+    return find(id) != nullptr;
+}
+
+void Scene::showAtTop(LayerId id)
+{
+    if (Layer *layer = find(id)) {
+        attach(*layer, m_top.get());
+    }
+}
+
+Scene::Layer *Scene::find(LayerId id) const
+{
+    const auto at = m_layers.find(id);
+    return at == m_layers.end() ? nullptr : at->second.get();
+}
+
+void Scene::detach(Layer &layer)
+{
+    if (layer.parent) {
+        std::erase(layer.parent->children, &layer);
+        layer.parent = nullptr;
+    }
+}
+
+void Scene::attach(Layer &layer, Layer *parent)
+{
+    for (const Layer *above = parent; above; above = above->parent) {
+        if (above == &layer) {
+            return;
+        }
+    }
+    detach(layer);
+    if (parent) {
+        layer.parent = parent;
+        parent->children.push_back(&layer);
+        sort(*parent);
+    }
+}
+
+void Scene::sort(Layer &parent)
+{
+    std::ranges::stable_sort(parent.children, {}, &Layer::order);
+}
+
+void Scene::apply(const std::vector<Change> &changes, Nanoseconds now)
+{
+    for (const Change &change : changes) {
+        std::visit(Overloaded{
+                       [&](const SetParent &set) {
+                           Layer *layer = find(set.layer);
+                           Layer *parent = set.parent ? find(*set.parent) : nullptr;
+                           if (layer && (parent || !set.parent)) {
+                               attach(*layer, parent);
+                           }
+                       },
+                       [&](const SetOrder &set) {
+                           if (Layer *layer = find(set.layer)) {
+                               layer->order = set.order;
+                               if (layer->parent) {
+                                   sort(*layer->parent);
+                               }
+                           }
+                       },
+                       [&](const SetBuffer &set) {
+                           if (Layer *layer = find(set.layer)) {
+                               layer->buffer = set.buffer;
+                               layer->bufferScale = set.scale;
+                           }
+                       },
+                       [&](const SetColor &set) {
+                           if (Layer *layer = find(set.layer)) {
+                               layer->color = set.color;
+                           }
+                       },
+                       [&](const SetCorners &set) {
+                           if (Layer *layer = find(set.layer)) {
+                               layer->corners = set.corners;
+                           }
+                       },
+                       [&](const SetClip &set) {
+                           if (Layer *layer = find(set.layer)) {
+                               layer->clip = set.clip;
+                           }
+                       },
+                       [&](const SetProperty &set) {
+                           if (Layer *layer = find(set.layer)) {
+                               layer->motion(set.property).jump(set.value);
+                           }
+                       },
+                       [&](const AnimateSpring &set) {
+                           if (Layer *layer = find(set.layer)) {
+                               layer->motion(set.property).spring(set.spring, set.target, set.velocity, now, set.delay);
+                           }
+                       },
+                       [&](const AnimateCurve &set) {
+                           if (Layer *layer = find(set.layer)) {
+                               layer->motion(set.property).curve(set.curve, set.target, now, set.delay);
+                           }
+                       },
+                   },
+                   change);
+    }
+}
+
+Frame Scene::frame(const View &view, Nanoseconds now)
+{
+    Frame frame;
+    for (const auto &[id, layer] : m_layers) {
+        for (size_t i = 0; i < propertyCount; ++i) {
+            Motion &motion = layer->properties[i];
+            if (!motion.moving()) {
+                continue;
+            }
+            if (motion.settled(now, thresholds[i])) {
+                motion.finish();
+                frame.finished.push_back({id, static_cast<Property>(i + 1), static_cast<float>(motion.target())});
+            } else {
+                frame.moving = true;
+            }
+        }
+    }
+    std::ranges::sort(frame.finished, [](const Finished &a, const Finished &b) {
+        return a.layer != b.layer ? a.layer < b.layer : a.property < b.property;
+    });
+
+    Place place;
+    place.x = -view.area.x * view.scale;
+    place.y = -view.area.y * view.scale;
+    place.scale = view.scale;
+    for (Layer *child : m_top->children) {
+        collect(*child, place, now, frame);
+    }
+    return frame;
+}
+
+void Scene::collect(Layer &layer, const Place &place, Nanoseconds now, Frame &frame)
+{
+    const float alpha = place.alpha * layer.value(Property::Alpha, now);
+    const float own = layer.value(Property::Scale, now);
+    if (alpha <= 0 || own <= 0) {
+        return;
+    }
+    const Size size = layer.size(now);
+    Place inside;
+    inside.scale = place.scale * own;
+    inside.x = place.x + place.scale * (layer.value(Property::X, now) + size.width * (1 - own) / 2);
+    inside.y = place.y + place.scale * (layer.value(Property::Y, now) + size.height * (1 - own) / 2);
+    inside.alpha = alpha;
+    inside.clip = place.clip;
+    inside.still = place.still && own == 1 && !layer.moving(Property::X) && !layer.moving(Property::Y) && !layer.moving(Property::Scale)
+        && !layer.moving(Property::Width) && !layer.moving(Property::Height);
+
+    Rect rect{inside.x, inside.y, size.width * inside.scale, size.height * inside.scale};
+    if (inside.still) {
+        rect = snapped(rect);
+        inside.x = rect.x;
+        inside.y = rect.y;
+    }
+
+    const float single = layer.value(Property::Corner, now);
+    Corners corners = layer.corners;
+    if (single > 0) {
+        corners.fill(single);
+    }
+    const float limit = std::min(rect.width, rect.height) / 2;
+    for (float &corner : corners) {
+        corner = std::clamp(corner * inside.scale, 0.0f, std::max(limit, 0.0f));
+    }
+
+    const float blur = layer.value(Property::Blur, now) * inside.scale;
+    const float dim = layer.value(Property::Dim, now);
+    if (!rect.empty() && (layer.buffer || layer.color.alpha > 0 || blur > 0 || dim > 0)) {
+        frame.items.push_back({layer.id, rect, corners, layer.color, layer.buffer, alpha, blur, dim, place.clip});
+    }
+    if (layer.clip) {
+        frame.clips.push_back({rect, corners, place.clip});
+        inside.clip = static_cast<int>(frame.clips.size()) - 1;
+    }
+    for (Layer *child : layer.children) {
+        collect(*child, inside, now, frame);
+    }
+}
+
+std::optional<Rect> Scene::bounds(LayerId id, Nanoseconds now) const
+{
+    const Layer *layer = find(id);
+    if (!layer) {
+        return std::nullopt;
+    }
+    const Size size = layer->size(now);
+    Rect rect{0, 0, size.width, size.height};
+    for (const Layer *at = layer; at; at = at->parent) {
+        if (at == m_top.get()) {
+            return rect;
+        }
+        const Size around = at->size(now);
+        const float own = at->value(Property::Scale, now);
+        rect.x = at->value(Property::X, now) + around.width * (1 - own) / 2 + rect.x * own;
+        rect.y = at->value(Property::Y, now) + around.height * (1 - own) / 2 + rect.y * own;
+        rect.width *= own;
+        rect.height *= own;
+    }
+    return std::nullopt;
+}
+}

@@ -1,0 +1,153 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "geometry.h"
+#include "motion.h"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <unordered_map>
+#include <variant>
+#include <vector>
+
+namespace kdengine
+{
+enum class Property : uint32_t {
+    X = 1,
+    Y,
+    Scale,
+    Alpha,
+    Blur,
+    Corner,
+    Width,
+    Height,
+    Dim,
+};
+inline constexpr size_t propertyCount = 9;
+
+std::optional<Property> propertyFrom(uint32_t number);
+bool acceptable(Property property, float value);
+
+class Buffer
+{
+public:
+    virtual ~Buffer() = default;
+    virtual uint32_t width() const = 0;
+    virtual uint32_t height() const = 0;
+};
+
+using LayerId = uint64_t;
+
+struct SetParent {
+    LayerId layer;
+    std::optional<LayerId> parent;
+};
+struct SetOrder {
+    LayerId layer;
+    int32_t order;
+};
+struct SetBuffer {
+    LayerId layer;
+    std::shared_ptr<Buffer> buffer;
+    float scale;
+};
+struct SetColor {
+    LayerId layer;
+    Color color;
+};
+struct SetCorners {
+    LayerId layer;
+    Corners corners;
+};
+struct SetClip {
+    LayerId layer;
+    bool clip;
+};
+struct SetProperty {
+    LayerId layer;
+    Property property;
+    float value;
+};
+struct AnimateSpring {
+    LayerId layer;
+    Property property;
+    float target;
+    Spring spring;
+    std::optional<float> velocity;
+    Nanoseconds delay;
+};
+struct AnimateCurve {
+    LayerId layer;
+    Property property;
+    float target;
+    Curve curve;
+    Nanoseconds delay;
+};
+using Change = std::variant<SetParent, SetOrder, SetBuffer, SetColor, SetCorners, SetClip, SetProperty, AnimateSpring, AnimateCurve>;
+
+struct Clip {
+    Rect rect;
+    Corners corners;
+    int outer = -1;
+};
+
+struct Item {
+    LayerId layer = 0;
+    Rect rect;
+    Corners corners{};
+    Color color;
+    std::shared_ptr<Buffer> buffer;
+    float alpha = 1;
+    float blur = 0;
+    float dim = 0;
+    int clip = -1;
+};
+
+struct Finished {
+    LayerId layer;
+    Property property;
+    float value;
+};
+
+struct Frame {
+    std::vector<Item> items;
+    std::vector<Clip> clips;
+    std::vector<Finished> finished;
+    bool moving = false;
+};
+
+struct View {
+    Rect area;
+    float scale = 1;
+};
+
+class Scene
+{
+public:
+    Scene();
+    ~Scene();
+
+    bool create(LayerId id);
+    void destroy(LayerId id);
+    bool exists(LayerId id) const;
+    void showAtTop(LayerId id);
+    void apply(const std::vector<Change> &changes, Nanoseconds now);
+    Frame frame(const View &view, Nanoseconds now);
+    std::optional<Rect> bounds(LayerId id, Nanoseconds now) const;
+
+private:
+    struct Layer;
+    struct Place;
+
+    Layer *find(LayerId id) const;
+    void attach(Layer &layer, Layer *parent);
+    void detach(Layer &layer);
+    static void sort(Layer &parent);
+    void collect(Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
+
+    std::unordered_map<LayerId, std::unique_ptr<Layer>> m_layers;
+    std::unique_ptr<Layer> m_top;
+};
+}
