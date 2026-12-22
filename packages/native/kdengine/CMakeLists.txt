@@ -19,7 +19,7 @@ if(KDP_SANITIZE)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
-foreach(part wire client engine bridge rescue)
+foreach(part wire client engine bridge rescue demo)
   if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/${part}/CMakeLists.txt")
     add_subdirectory(src/${part})
   endif()
