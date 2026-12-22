@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 #include <xcb/composite.h>
 #include <xcb/xcbext.h>
 #include <xcb/xfixes.h>
@@ -173,6 +174,7 @@ void Manager::await(unsigned sequence, Reply callback)
 {
     if (m_replies.size() >= mostReplies) {
         xcb_discard_reply(m_xcb, sequence);
+        callback(nullptr);
         return;
     }
     m_replies.emplace(sequence, std::move(callback));
@@ -214,12 +216,17 @@ bool Manager::dispatch()
 void Manager::event(const xcb_generic_event_t &raw)
 {
     const auto type = raw.response_type & 0x7f;
+    if ((raw.response_type & 0x80) && type != XCB_CLIENT_MESSAGE && type != XCB_SELECTION_NOTIFY) {
+        return;
+    }
     if (m_selections && m_selections->event(type, raw, m_selectionEvent)) {
         return;
     }
     switch (type) {
     case XCB_MAP_REQUEST:
-        mapped(as<xcb_map_request_event_t>(raw).window, false);
+        if (const auto &request = as<xcb_map_request_event_t>(raw); request.parent == m_root) {
+            mapped(request.window, false);
+        }
         break;
     case XCB_MAP_NOTIFY: {
         const auto &notice = as<xcb_map_notify_event_t>(raw);
@@ -229,13 +236,16 @@ void Manager::event(const xcb_generic_event_t &raw)
         break;
     }
     case XCB_CONFIGURE_REQUEST:
-        configure(as<xcb_configure_request_event_t>(raw));
+        if (const auto &request = as<xcb_configure_request_event_t>(raw); request.parent == m_root) {
+            configure(request);
+        }
         break;
     case XCB_CONFIGURE_NOTIFY: {
         const auto &notice = as<xcb_configure_notify_event_t>(raw);
-        if (!(raw.response_type & 0x80)) {
+        if (notice.event == m_root) {
             if (Window *window = find(notice.window); window && window->unmanaged()) {
                 window->geometry(notice);
+                verifyStack();
             }
         }
         break;
@@ -265,8 +275,15 @@ void Manager::event(const xcb_generic_event_t &raw)
 
 void Manager::adopt(xcb_window_t xid)
 {
+    const auto generation = ++m_generation;
+    m_adopting.insert_or_assign(xid, generation);
     const auto query = xcb_get_window_attributes(m_xcb, xid);
-    await(query.sequence, [this, xid](const void *data) {
+    await(query.sequence, [this, xid, generation](const void *data) {
+        const auto now = m_adopting.find(xid);
+        if (now == m_adopting.end() || now->second != generation) {
+            return;
+        }
+        m_adopting.erase(now);
         const auto *attributes = static_cast<const xcb_get_window_attributes_reply_t *>(data);
         if (attributes && attributes->map_state != XCB_MAP_STATE_UNMAPPED && attributes->_class == XCB_WINDOW_CLASS_INPUT_OUTPUT) {
             mapped(xid, attributes->override_redirect);
@@ -294,7 +311,10 @@ void Manager::mapped(xcb_window_t xid, bool unmanaged)
 
 void Manager::gone(xcb_window_t xid, bool destroyed)
 {
-    m_selections ? m_selections->gone(xid) : void();
+    if (destroyed && m_selections) {
+        m_selections->gone(xid);
+    }
+    m_adopting.erase(xid);
     m_serials.erase(xid);
     if (auto old = m_windows.extract(xid)) {
         if (!destroyed && !old.mapped()->unmanaged()) {
@@ -314,8 +334,12 @@ void Manager::serial(xcb_window_t xid, uint64_t value)
     if (!value || !xid || (m_serials.size() >= mostWindows && !m_serials.contains(xid))) {
         return;
     }
+    const Window *window = find(xid);
+    if (window && window->surface()) {
+        return;
+    }
     m_serials.insert_or_assign(xid, value);
-    if (Window *window = find(xid); window && !window->surface()) {
+    if (window) {
         for (Surface *surface : m_client.surfaces) {
             if (surface->kind() == RoleKind::Xwayland) {
                 auto &role = *static_cast<XSurface *>(surface->role());
@@ -345,8 +369,8 @@ void Manager::associate(XSurface &surface)
     for (const auto &[xid, value] : m_serials) {
         if (value == surface.serial()) {
             if (Window *window = find(xid); window && !window->surface() && !surface.window()) {
-                window->pair(surface);
                 m_serials.erase(xid);
+                window->pair(surface);
             }
             return;
         }
@@ -355,13 +379,13 @@ void Manager::associate(XSurface &surface)
 
 void Manager::disassociate(XSurface &surface)
 {
+    std::erase_if(m_serials, [&](const auto &pair) { return pair.second == surface.serial(); });
     for (const auto &[xid, window] : m_windows) {
         if (window->surface() == &surface) {
             window->unpair();
             return;
         }
     }
-    std::erase_if(m_serials, [&](const auto &pair) { return pair.second == surface.serial(); });
 }
 
 void Manager::configure(const xcb_configure_request_event_t &request)
@@ -409,17 +433,13 @@ void Manager::message(const xcb_client_message_event_t &request)
     }
 }
 
-void Manager::button(uint32_t serial, uint64_t time, bool pressed)
+void Manager::button(uint32_t serial, bool pressed)
 {
     m_button = pressed ? serial : 0;
-    m_time = static_cast<xcb_timestamp_t>(time / 1000000);
 }
 
 xcb_timestamp_t Manager::timestamp() const
 {
-    if (m_time != XCB_CURRENT_TIME) {
-        return m_time;
-    }
     return static_cast<xcb_timestamp_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count());
 }
@@ -457,6 +477,17 @@ float Manager::scale() const
     return m_server.scale();
 }
 
+void Manager::rescale()
+{
+    for (Surface *surface : m_client.surfaces) {
+        surface->rescale();
+    }
+    for (const auto &[xid, window] : m_windows) {
+        window->rescale();
+    }
+    m_client.commit({}, false);
+}
+
 void Manager::stack(std::span<const std::byte> windows)
 {
     m_stack.resize(windows.size() / sizeof(uint32_t));
@@ -483,7 +514,33 @@ void Manager::listClients()
     restack();
 }
 
-void Manager::restack()
+void Manager::verifyStack()
+{
+    if (m_checkingStack || m_replies.size() >= mostReplies) {
+        return;
+    }
+    m_checkingStack = true;
+    const auto request = xcb_query_tree(m_xcb, m_root);
+    await(request.sequence, [this, expected = m_xStack](const void *data) {
+        m_checkingStack = false;
+        if (!data || expected != m_xStack) {
+            return;
+        }
+        const auto *tree = static_cast<const xcb_query_tree_reply_t *>(data);
+        const auto *children = xcb_query_tree_children(tree);
+        auto next = expected.begin();
+        for (size_t i = 0; i < tree->children_len; ++i) {
+            if (find(children[i])) {
+                if (next == expected.end() || *next++ != children[i]) {
+                    restack(true);
+                    return;
+                }
+            }
+        }
+    });
+}
+
+void Manager::restack(bool force)
 {
     std::map<uint32_t, const Window *> globals;
     std::vector<const Window *> remaining;
@@ -495,9 +552,10 @@ void Manager::restack()
     }
     std::ranges::sort(remaining, {}, &Window::generation);
     std::vector<xcb_window_t> order;
+    std::set<xcb_window_t> added;
     const auto append = [&](bool unmanaged) {
         for (const Window *window : remaining) {
-            if (window->unmanaged() == unmanaged && std::ranges::find(order, window->xid()) == order.end()) {
+            if (window->unmanaged() == unmanaged && added.insert(window->xid()).second) {
                 order.push_back(window->xid());
             }
         }
@@ -506,6 +564,7 @@ void Manager::restack()
         const auto at = globals.find(id);
         if (at != globals.end() && !at->second->unmanaged()) {
             order.push_back(at->second->xid());
+            added.insert(at->second->xid());
         }
     }
     append(false);
@@ -514,9 +573,14 @@ void Manager::restack()
         const auto at = globals.find(id);
         if (at != globals.end() && at->second->unmanaged()) {
             order.push_back(at->second->xid());
+            added.insert(at->second->xid());
         }
     }
     append(true);
+    if (!force && m_xStack == order) {
+        return;
+    }
+    m_xStack = order;
     xcb_window_t previous = XCB_WINDOW_NONE;
     for (xcb_window_t xid : order) {
         const uint32_t values[] = {previous, XCB_STACK_MODE_ABOVE};

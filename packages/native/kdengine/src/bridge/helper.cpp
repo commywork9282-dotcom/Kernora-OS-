@@ -49,7 +49,11 @@ pid_t launch(char *const *program, const Environment &environment, int socket, i
     std::signal(SIGPIPE, SIG_DFL);
     prctl(PR_SET_PDEATHSIG, SIGTERM);
     for (const auto &[name, value] : environment) {
-        setenv(name, value.c_str(), 1);
+        if (value) {
+            setenv(name, value->c_str(), 1);
+        } else {
+            unsetenv(name);
+        }
     }
     keep(socket, "KDP_SOCKET");
     keep(word, "KDP_READY");
@@ -101,7 +105,8 @@ void Helper::start()
 
     char *const program[] = {m_program.data(), nullptr};
     m_started = Clock::now();
-    m_process = launch(program, {{"WAYLAND_DISPLAY", m_bridge.name()}}, theirs.get(), speaking.get());
+    m_process = launch(program, {{"WAYLAND_DISPLAY", m_bridge.name()}, {"DISPLAY", std::nullopt}, {"XAUTHORITY", std::nullopt}},
+                       theirs.get(), speaking.get());
     if (m_process < 0) {
         settle();
         return;

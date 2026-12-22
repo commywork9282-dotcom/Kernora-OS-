@@ -62,9 +62,9 @@ Selections::Selections(Manager &manager)
         xcb_xfixes_select_selection_input(xcb, m_manager.support(), offer.atom, XCB_XFIXES_SELECTION_EVENT_MASK_SET_SELECTION_OWNER
             | XCB_XFIXES_SELECTION_EVENT_MASK_SELECTION_WINDOW_DESTROY | XCB_XFIXES_SELECTION_EVENT_MASK_SELECTION_CLIENT_CLOSE);
         const auto query = xcb_get_selection_owner(xcb, offer.atom);
-        m_manager.await(query.sequence, [this, atom = offer.atom](const void *data) {
-            if (data) {
-                owner(atom, static_cast<const xcb_get_selection_owner_reply_t *>(data)->owner, XCB_CURRENT_TIME);
+        m_manager.await(query.sequence, [this, &offer](const void *data) {
+            if (data && !offer.generation) {
+                owner(offer.atom, static_cast<const xcb_get_selection_owner_reply_t *>(data)->owner, XCB_CURRENT_TIME);
             }
         });
     }
@@ -93,14 +93,14 @@ void Selections::owner(xcb_atom_t atom, xcb_window_t xid, xcb_timestamp_t time)
         }
         offer.owner = xid;
         offer.time = time;
+        ++offer.generation;
         if (xid == m_manager.support()) {
             continue;
         }
         offer.owns = false;
+        cancel(offer);
         if (xid != XCB_WINDOW_NONE) {
             read(offer, m_manager.atom(Atom::TARGETS), {}, true);
-        } else {
-            cancel(offer);
         }
     }
 }
@@ -137,6 +137,7 @@ void Selections::native(uint32_t kind, uint32_t number, std::string_view types)
     if (!offer.mime.empty()) {
         offer.owns = true;
         offer.owner = m_manager.support();
+        ++offer.generation;
         xcb_set_selection_owner(m_manager.connection(), m_manager.support(), offer.atom, XCB_CURRENT_TIME);
     } else if (offer.owns) {
         offer.owns = false;
@@ -154,7 +155,7 @@ void Selections::read(Offer &offer, xcb_atom_t target, kdp::UniqueFd to, bool as
     const uint32_t events = XCB_EVENT_MASK_PROPERTY_CHANGE;
     xcb_create_window(xcb, XCB_COPY_FROM_PARENT, proxy, m_manager.support(), 0, 0, 1, 1, 0, XCB_WINDOW_CLASS_INPUT_ONLY,
                       XCB_COPY_FROM_PARENT, XCB_CW_EVENT_MASK, &events);
-    m_reads.emplace(proxy, Read{offer.kind, offer.owner, target, std::move(to), std::chrono::steady_clock::now() + patience,
+    m_reads.emplace(proxy, Read{offer.kind, offer.owner, offer.generation, target, std::move(to), std::chrono::steady_clock::now() + patience,
                                {}, 0, asking});
     xcb_convert_selection(xcb, proxy, offer.atom, target, m_manager.atom(Atom::KDP_CLIPBOARD), offer.time);
     schedule();
@@ -167,8 +168,9 @@ void Selections::fetch(xcb_window_t window, bool initial)
         return;
     }
     at->second.fetching = true;
+    const size_t limit = at->second.targets ? 16384 : largestProperty;
     const auto query = xcb_get_property(m_manager.connection(), 0, window, m_manager.atom(Atom::KDP_CLIPBOARD),
-                                        XCB_GET_PROPERTY_TYPE_ANY, 0, largestProperty / 4);
+                                        XCB_GET_PROPERTY_TYPE_ANY, 0, limit / 4);
     m_manager.await(query.sequence, [this, window, initial](const void *data) {
         fetched(window, initial, static_cast<const xcb_get_property_reply_t *>(data));
     });
@@ -189,6 +191,7 @@ void Selections::fetched(xcb_window_t window, bool initial, const xcb_get_proper
     const auto property = m_manager.atom(Atom::KDP_CLIPBOARD);
     if (initial && reply->type == m_manager.atom(Atom::INCR) && reply->format == 32 && reply->value_len == 1) {
         read.incr = true;
+        read.timeout = std::chrono::steady_clock::now() + patience;
         xcb_delete_property(m_manager.connection(), window, property);
         return;
     }
@@ -201,13 +204,14 @@ void Selections::fetched(xcb_window_t window, bool initial, const xcb_get_proper
         read.bytes.insert(read.bytes.end(), data, data + reply->value_len * 4);
         if (!read.incr || !reply->value_len) {
             Offer &offer = m_offers[read.kind - 1];
-            if (offer.owner == read.owner) {
+            if (offer.generation == read.generation && offer.owner == read.owner) {
                 std::vector<uint32_t> available(read.bytes.size() / 4);
                 std::copy(read.bytes.begin(), read.bytes.end(), reinterpret_cast<char *>(available.data()));
                 targets(offer, available);
             }
             drop(window);
         } else {
+            read.timeout = std::chrono::steady_clock::now() + patience;
             xcb_delete_property(m_manager.connection(), window, property);
         }
         return;
@@ -293,11 +297,12 @@ void Selections::request(const xcb_selection_request_event_t &request)
     const auto targetsAtom = m_manager.atom(Atom::TARGETS);
     const auto time = m_manager.atom(Atom::TIMESTAMP);
     auto *xcb = m_manager.connection();
-    if (request.owner != m_manager.support() || at == m_offers.end() || !at->owns || !at->number || at->mime.empty() || !property) {
+    if (request.owner != m_manager.support() || at == m_offers.end() || !at->owns || !at->number || at->mime.empty() || !property
+        || request.requestor == m_manager.root() || request.requestor == m_manager.support() || m_reads.contains(request.requestor)) {
         notify(request, XCB_ATOM_NONE);
     } else if (request.target == targetsAtom) {
-        const std::array<xcb_atom_t, 5> names{targetsAtom, time, text, unicode, XCB_ATOM_STRING};
-        xcb_change_property(xcb, XCB_PROP_MODE_REPLACE, request.requestor, property, XCB_ATOM_ATOM, 32, at->latin ? 3 : names.size(), names.data());
+        const std::array<xcb_atom_t, 5> names{targetsAtom, time, text, XCB_ATOM_STRING, unicode};
+        xcb_change_property(xcb, XCB_PROP_MODE_REPLACE, request.requestor, property, XCB_ATOM_ATOM, 32, at->latin ? 4 : names.size(), names.data());
         notify(request, property);
     } else if (request.target == time) {
         xcb_change_property(xcb, XCB_PROP_MODE_REPLACE, request.requestor, property, XCB_ATOM_INTEGER, 32, 1, &at->time);
@@ -444,6 +449,13 @@ bool Selections::event(uint8_t type, const xcb_generic_event_t &raw, uint8_t sel
 
 void Selections::gone(xcb_window_t xid)
 {
+    m_reads.erase(xid);
+    for (auto at = m_reads.begin(); at != m_reads.end();) {
+        const auto proxy = at->first;
+        if ((at++)->second.owner == xid) {
+            drop(proxy);
+        }
+    }
     std::erase_if(m_writes, [&](const auto &at) { return at.first.first == xid; });
 }
 

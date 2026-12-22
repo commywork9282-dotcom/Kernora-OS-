@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <functional>
+#include <optional>
 #include <string>
 #include <sys/types.h>
 #include <utility>
@@ -42,7 +43,7 @@ private:
     std::chrono::milliseconds m_pause{0};
 };
 
-using Environment = std::vector<std::pair<const char *, std::string>>;
+using Environment = std::vector<std::pair<const char *, std::optional<std::string>>>;
 
 pid_t launch(char *const *program, const Environment &environment, int socket = -1, int word = -1);
 }

@@ -16,6 +16,7 @@ public:
     void pair(XSurface &surface);
     void unpair();
     void painted();
+    void rescale();
     void configureRequest(const xcb_configure_request_event_t &request);
     void geometry(const xcb_configure_notify_event_t &geometry);
     void focus();
@@ -49,6 +50,7 @@ private:
     void setState(uint32_t state, bool on);
     void publishState();
     void sendProtocol(Atom protocol);
+    uint32_t popupHint() const;
     void applyGeometry(uint16_t mask);
     void notifyGeometry();
 
@@ -67,6 +69,7 @@ private:
     uint32_t m_global = 0;
     bool m_configured = false;
     bool m_loaded = false;
+    uint16_t m_geometryChanged = 0;
     int16_t m_x = 0;
     int16_t m_y = 0;
     uint16_t m_width = 1;
@@ -80,17 +83,17 @@ private:
     bool m_delete = false;
     bool m_takeFocus = false;
     bool m_decorate = true;
-    bool m_placed = false;
-    float m_dpX = 0;
-    float m_dpY = 0;
+    bool m_iconPending = false;
+    bool m_iconDirty = false;
     std::array<uint32_t, 4> m_limits{};
     std::string m_title;
     std::string m_legacyTitle;
     std::string m_app;
     std::string m_gtkApp;
     std::string m_class;
-    std::vector<uint32_t> m_icon;
+    kdp::UniqueFd m_icon;
     uint32_t m_iconWidth = 0;
     uint32_t m_iconHeight = 0;
+    std::optional<std::array<float, 2>> m_contentPlace;
 };
 }

@@ -76,6 +76,7 @@ struct Desktop::Window {
     std::optional<Placement> placement;
     bool grabs = false;
     bool shown = false;
+    bool dismissed = false;
     WindowId parent = 0;
     Point at;
     uint32_t states = 0;
@@ -591,7 +592,7 @@ void Desktop::setIconPicture(WindowId id, std::shared_ptr<const WindowIcon> pict
 void Desktop::setParent(WindowId id, WindowId parent)
 {
     Window *window = find(id);
-    if (window && !window->popup() && !(parent && belongs(parent, id))) {
+    if (window && window->parent != parent && !window->popup() && !(parent && belongs(parent, id))) {
         window->parent = parent;
         arrangeStack();
     }
@@ -663,7 +664,15 @@ void Desktop::setKeys(WindowId id, Keys keys)
 void Desktop::setHints(WindowId id, uint32_t hints)
 {
     if (Window *window = find(id)) {
+        const bool changedPopup = (window->hints ^ hints) & x11Hints;
         window->hints = hints;
+        if (window->shown && changedPopup) {
+            if (m_focused == id && (hints & x11Hints)) {
+                focusNext();
+            }
+            arrangeStack();
+            refreshPointer(frameTime());
+        }
         changed();
     }
 }
@@ -729,7 +738,7 @@ bool Desktop::coversDocks(const Window &window) const
 
 uint32_t Desktop::levelOf(const Window &window) const
 {
-    uint32_t level = window.popup() ? uint32_t{PopupLevel} : window.level;
+    uint32_t level = window.popup() || (window.hints & x11Hints) ? uint32_t{PopupLevel} : window.level;
     if (level == NormalLevel && coversDocks(window)) {
         level = ActiveLevel;
     }
@@ -769,7 +778,20 @@ void Desktop::arrangeStack()
 
 bool Desktop::takesKeys(const Window &window, Keys least) const
 {
-    return window.popup() || window.keys >= least;
+    return !(window.hints & x11Hints) && (window.popup() || window.keys >= least);
+}
+
+void Desktop::dismissX11Popups(WindowId under)
+{
+    const Window *target = find(under);
+    const bool inMenu = target && (target->hints & X11Menu);
+    for (const auto &[id, window] : m_windows) {
+        if (window->shown && (window->hints & (inMenu ? uint32_t{X11Tooltip} : x11Hints))) {
+            window->dismissed = true;
+            hide(*window);
+            window->owner->close(window->object);
+        }
+    }
 }
 
 bool Desktop::setPopup(WindowId id, WindowId parent, const Placement &placement, bool grab)
@@ -897,7 +919,8 @@ void Desktop::committed(WindowOwner &owner)
         if (window->wanted && window->seen >= window->sent) {
             configure(*window, *std::exchange(window->wanted, std::nullopt));
         }
-        const bool ready = !window->shown && visible && window->seen && !(window->states & Minimised) && (!window->popup() || window->placement)
+        const bool ready = !window->shown && !window->dismissed && visible && window->seen && !(window->states & Minimised)
+            && (!window->popup() || window->placement)
             && (window->kind != WindowKind::Docked || window->dock);
         if (ready && !awaitsBar(*window)) {
             show(*window);
@@ -1069,6 +1092,9 @@ void Desktop::focus(WindowId id)
     if (const Window *now = find(id); now && now->owner) {
         now->owner->keyboardEnter(serial(), now->object, {m_keys.begin(), m_keys.end()});
         now->owner->modifiers(serial(), m_modifiers);
+    }
+    if (before != after) {
+        dismissX11Popups(0);
     }
 }
 
@@ -1506,7 +1532,23 @@ void Desktop::endGrab()
 
 std::optional<Desktop::Hit> Desktop::hit(Point point) const
 {
-    const LayerId layer = m_scene.hit(m_windowSpace, point, frameTime());
+    LayerId layer = m_scene.hit(m_windowSpace, point, frameTime());
+    if (layer) {
+        const auto path = m_scene.path(layer);
+        const bool tooltip = std::ranges::any_of(path, [this](LayerId step) {
+            const auto root = m_roots.find(step);
+            return root != m_roots.end() && (find(root->second)->hints & X11Tooltip);
+        });
+        if (tooltip) {
+            layer = 0;
+            for (auto id = m_order.rbegin(); id != m_order.rend() && !layer; ++id) {
+                const Window &window = *find(*id);
+                if (!(window.hints & X11Tooltip)) {
+                    layer = m_scene.hit(window.frame, point, frameTime());
+                }
+            }
+        }
+    }
     if (!layer) {
         return std::nullopt;
     }
@@ -1672,6 +1714,10 @@ void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
     if (m_grab) {
         return;
     }
+    if (m_buttons.empty()) {
+        dismissX11Popups(m_under ? m_under->window : 0);
+        refreshPointer(time);
+    }
     if (const WindowId popup = topPopup(); popup && m_buttons.empty()) {
         const WindowId base = baseOf(popup);
         if (!m_under || !within(m_under->window, popup)) {
@@ -1751,6 +1797,7 @@ void Desktop::touchDown(Nanoseconds time, int32_t finger, float across, float al
     const Point point{area.x + across * area.width, area.y + along * area.height};
     m_fingerPlaces.insert_or_assign(finger, point);
     const std::optional<Hit> under = hit(point);
+    dismissX11Popups(under ? under->window : 0);
     if (const WindowId popup = topPopup(); popup && !(under && within(under->window, popup))) {
         closePopups(baseOf(popup));
         return;

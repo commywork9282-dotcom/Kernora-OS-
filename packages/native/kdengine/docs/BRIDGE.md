@@ -1,12 +1,12 @@
 # KDP Bridge
 
-`kdp-bridge` lets Wayland applications run on KDEngine without a change. It is a
+`kdp-bridge` lets Wayland and X11 applications run on KDEngine without a change. It is a
 Wayland server (libwayland-server) on one side and a KDP client (`src/client`) on the
 other. It draws nothing and decides nothing about windows: where they are, what has
 the focus and how they move is the work of the engine.
 
-C++20, libwayland-server, wayland-scanner, `kdp_client`. No Qt, no GL, no other
-library. One process, one thread, one `wl_event_loop`; the KDP sockets are in that
+C++20, libwayland-server, wayland-scanner, `kdp_client` and XCB for the X11 window manager.
+The bridge uses one thread and one `wl_event_loop`. The KDP sockets are in that
 loop. It never blocks and never waits for an answer.
 
 ## Connections
@@ -92,7 +92,7 @@ First: `wl_compositor` 6, `wl_subcompositor` 1, `wl_shm` 1, `wl_output` 4, `wl_s
 `wp_fractional_scale_manager_v1` 1, `wp_presentation` 1, `zwp_linux_dmabuf_v1` 4,
 `zwp_primary_selection_device_manager_v1` 1, `wp_cursor_shape_manager_v1` 1,
 `org_kde_kwin_shadow_manager` 2, `kde_output_order_v1` 1, `xdg_wm_dialog_v1` 1,
-`zxdg_exporter_v2` 1 and `zxdg_importer_v2` 1.
+`zxdg_exporter_v2` 1, `zxdg_importer_v2` 1 and `xdg_toplevel_icon_manager_v1` 1.
 
 With the shell role, the bridge also offers `zwlr_layer_shell_v1` 5,
 `org_kde_plasma_shell` 8, `zwlr_data_control_manager_v1` 2 and
@@ -105,11 +105,45 @@ parenting in the engine needs a KDP request.
 
 Later, because KDP needs more for them, the bridge can add text input, pointer
 constraints and relative motion, activation tokens, idle inhibition, screen capture
-and Xwayland.
+and drag and drop.
+
+## X11
+
+* The bridge reserves a display with an X lock file and both local listening sockets,
+  the path under `/tmp/.X11-unix` and its abstract counterpart. It writes a mode-0600
+  Xauthority file in `XDG_RUNTIME_DIR`. The first connection starts rootless Xwayland
+  on those sockets. After Xwayland exits, the bridge keeps the reservation and the next
+  connection starts a fresh server. `xwayland_shell_v1` is private to its inherited
+  Wayland connection.
+* The XCB window manager claims `WM_S0`, publishes the EWMH support properties and
+  redirects root children with Composite. `WL_SURFACE_SERIAL` pairs an X window with
+  its Wayland surface in either arrival order. The bridge maps title, class and desktop
+  IDs, transient parent, size hints, state, Motif decorations and window type to KDP.
+  The engine owns placement, stacking and focus. The bridge sends X ConfigureNotify
+  with content coordinates and uses the ICCCM input and focus protocols.
+* Override-redirect windows use their X positions and sit above normal windows. Menus
+  and tooltips use the engine’s popup handling. A tooltip leaves input with the window
+  underneath. An outside press dismisses menus and can focus the clicked window.
+* X11 geometry and input use the largest output scale. A 96-pixel X11 buffer occupies
+  64 dp at scale 1.5, preserving its pixel dimensions on that output. Outputs with a
+  lower scale necessarily sample that buffer at their own pixel density.
+* `_NET_WM_ICON` supplies a premultiplied picture chosen for 48 dp at the X11 scale.
+  The Wayland icon protocol supplies a name and a shared-memory picture. Both reach
+  KDP desk clients. Plasma rows report `themed_icon_name_changed`. The
+  `org_kde_plasma_window.get_icon` wire request supplies an fd for a `QIcon` serialized
+  with `QDataStream`. The protocol defines neither the stream version nor a byte layout
+  that the Qt-free bridge can implement. The bridge leaves this picture export pending
+  until there is a compatible encoder.
+* XFixes tracks CLIPBOARD and PRIMARY ownership. The bridge negotiates TARGETS and
+  translates UTF8_STRING, STRING and TEXT that resolves to either format to KDP text MIME types. Both
+  directions support INCR. Pipe I/O and property replies are asynchronous, with
+  bounded chunks, concurrent transfers and idle deadlines.
 
 ## Start
 
 `kdp-bridge [--display NAME] [-- PROGRAM [ARGUMENT...]]` makes the first free
 `wayland-N` in `$XDG_RUNTIME_DIR`, prints its name on stdout as one line when it is
-ready and starts the program with `WAYLAND_DISPLAY`, without `KDP_SOCKET`. It ends with
+ready and starts the program with `WAYLAND_DISPLAY`, `DISPLAY` and `XAUTHORITY`. The
+session program receives no `KDP_SOCKET`. `--desk PROGRAM` starts the decoration helper
+with its own KDP socket and removes `DISPLAY` and `XAUTHORITY` from its environment. The bridge ends with
 the code of the program, or with 0 on SIGTERM.

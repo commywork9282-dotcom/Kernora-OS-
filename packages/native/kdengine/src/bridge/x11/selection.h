@@ -27,6 +27,7 @@ private:
         xcb_atom_t atom;
         xcb_window_t owner = XCB_WINDOW_NONE;
         xcb_timestamp_t time = XCB_CURRENT_TIME;
+        uint64_t generation = 0;
         xcb_atom_t target = XCB_ATOM_NONE;
         uint32_t source = 0;
         uint32_t number = 0;
@@ -40,6 +41,7 @@ private:
     struct Read {
         uint32_t kind;
         xcb_window_t owner;
+        uint64_t generation;
         xcb_atom_t target;
         kdp::UniqueFd to;
         Time timeout;

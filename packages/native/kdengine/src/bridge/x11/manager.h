@@ -27,7 +27,7 @@ public:
     void surfacesReady();
     void associate(XSurface &surface);
     void disassociate(XSurface &surface);
-    void button(uint32_t serial, uint64_t time, bool pressed);
+    void button(uint32_t serial, bool pressed);
     void keyboard(uint32_t window);
     void selection(uint32_t kind, uint32_t number, std::string_view types);
 
@@ -37,11 +37,13 @@ public:
     xcb_atom_t atom(Atom name) const { return m_atoms[static_cast<size_t>(name)]; }
     Client &client() const { return m_client; }
     xcb_window_t support() const { return m_support; }
+    xcb_window_t root() const { return m_root; }
     float scale() const;
+    void rescale();
     bool alive() const;
     Window *find(xcb_window_t xid) const;
     xcb_timestamp_t timestamp() const;
-    void restack();
+    void restack(bool force = false);
     void refreshParents();
 
 private:
@@ -56,6 +58,7 @@ private:
     void configure(const xcb_configure_request_event_t &request);
     void message(const xcb_client_message_event_t &request);
     void listClients();
+    void verifyStack();
 
     void opened(uint32_t, uint32_t, uint32_t, uint32_t) override {}
     void title(uint32_t, std::string_view) override {}
@@ -80,11 +83,13 @@ private:
     wl_event_source *m_source = nullptr;
     uint32_t m_desk = 0;
     uint32_t m_button = 0;
-    xcb_timestamp_t m_time = XCB_CURRENT_TIME;
     uint64_t m_generation = 0;
     xcb_window_t m_focused = XCB_WINDOW_NONE;
     std::map<xcb_window_t, std::unique_ptr<Window>> m_windows;
     std::map<xcb_window_t, uint64_t> m_serials;
+    std::map<xcb_window_t, uint64_t> m_adopting;
+    std::vector<xcb_window_t> m_xStack;
+    bool m_checkingStack = false;
     std::vector<uint32_t> m_stack;
     std::map<unsigned, Reply> m_replies;
     std::unique_ptr<Selections> m_selections;

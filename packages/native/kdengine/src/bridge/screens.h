@@ -27,6 +27,7 @@ public:
     ~Output();
     wl_global *retire();
     void set(const Screen &screen);
+    void describeClient(wl_client *client) const;
     const Screen &screen() const;
     std::string title() const;
     wl_resource *seenBy(wl_client *client) const;

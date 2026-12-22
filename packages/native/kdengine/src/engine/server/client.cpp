@@ -626,7 +626,8 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
         if (!client.allowed(shellRole | bridgeRole, id)) {
             return;
         }
-        if (hints & ~allHints) {
+        const uint32_t allowed = allHints | ((client.m_roles & bridgeRole) ? x11Hints : 0u);
+        if ((hints & ~allowed) || (hints & x11Hints) == x11Hints) {
             client.fail(id, BadValue, "bad hints");
             return;
         }
@@ -645,7 +646,7 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
     }
     void set_icon_picture(kdp::UniqueFd memory, uint32_t width, uint32_t height) override
     {
-        constexpr int required = F_SEAL_SHRINK | F_SEAL_WRITE;
+        constexpr int required = F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE;
         const int seals = fcntl(memory.get(), F_GET_SEALS);
         struct stat info {};
         if (!width || !height || width > 512 || height > 512 || seals < 0 || (seals & required) != required
@@ -980,7 +981,7 @@ void Client::remove(uint32_t id)
         }
     }
     --m_counts[at->second->sort];
-    const std::unique_ptr<Object> object = std::move(at->second);
+    std::unique_ptr<Object> object = std::move(at->second);
     m_objects.erase(at);
     std::erase_if(m_waiting, [id](const Shown &shown) {
         return shown.transaction == id;
@@ -991,6 +992,7 @@ void Client::remove(uint32_t id)
     std::erase_if(m_animations, [&](const auto &animation) {
         return animation.second == id || animation.first.first == global(id);
     });
+    object.reset();
     kdp::connection_event::deleted(m_channel, connectionId, id);
 }
 

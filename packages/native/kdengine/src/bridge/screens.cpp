@@ -118,6 +118,18 @@ const Screen &Output::screen() const
     return m_screen;
 }
 
+void Output::describeClient(wl_client *client) const
+{
+    for (wl_resource *resource : m_logical) {
+        if (wl_resource_get_client(resource) == client) {
+            describeLogical(resource);
+        }
+    }
+    if (wl_resource *resource = seenBy(client)) {
+        describe(resource);
+    }
+}
+
 wl_resource *Output::seenBy(wl_client *client) const
 {
     const auto at = std::ranges::find_if(m_resources, [client](wl_resource *resource) {

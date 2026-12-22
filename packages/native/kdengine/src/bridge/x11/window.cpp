@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <fcntl.h>
 #include <limits>
 
 namespace bridge::x11
@@ -19,6 +20,8 @@ constexpr uint32_t focused = 1;
 constexpr uint32_t maximised = 2;
 constexpr uint32_t fullscreen = 4;
 constexpr uint32_t minimised = 16;
+constexpr uint32_t menuHint = 16;
+constexpr uint32_t tooltipHint = 32;
 
 std::string_view bytes(const xcb_get_property_reply_t &reply)
 {
@@ -78,18 +81,25 @@ void Window::read()
         auto *window = manager->find(xid);
         if (window && window->generation() == generation && data) {
             const auto &geo = *static_cast<const xcb_get_geometry_reply_t *>(data);
-            window->m_x = geo.x;
-            window->m_y = geo.y;
-            window->m_width = geo.width;
-            window->m_height = geo.height;
+            if (!(window->m_geometryChanged & XCB_CONFIG_WINDOW_X)) {
+                window->m_x = geo.x;
+                window->m_y = geo.y;
+            }
+            if (!(window->m_geometryChanged & XCB_CONFIG_WINDOW_WIDTH)) {
+                window->m_width = geo.width;
+            }
+            if (!(window->m_geometryChanged & XCB_CONFIG_WINDOW_HEIGHT)) {
+                window->m_height = geo.height;
+            }
         }
     });
+    property(m_manager.atom(Atom::_NET_WM_WINDOW_TYPE));
     if (!m_unmanaged) {
         for (const auto atom : {XCB_ATOM_WM_NAME, XCB_ATOM_WM_CLASS, XCB_ATOM_WM_TRANSIENT_FOR, XCB_ATOM_WM_NORMAL_HINTS, XCB_ATOM_WM_HINTS}) {
             property(atom);
         }
         for (const auto atom : {Atom::_NET_WM_NAME, Atom::_KDE_NET_WM_DESKTOP_FILE, Atom::_GTK_APPLICATION_ID, Atom::WM_PROTOCOLS, Atom::_MOTIF_WM_HINTS,
-                                Atom::_NET_WM_WINDOW_TYPE, Atom::_NET_WM_STATE, Atom::_NET_WM_ICON}) {
+                                Atom::_NET_WM_STATE, Atom::_NET_WM_ICON}) {
             property(m_manager.atom(atom));
         }
     }
@@ -106,7 +116,7 @@ void Window::read()
 void Window::property(xcb_atom_t name)
 {
     const auto atom = [&](Atom key) { return m_manager.atom(key); };
-    if (m_unmanaged || (m_loaded && name == atom(Atom::_NET_WM_STATE))) {
+    if ((m_unmanaged && name != atom(Atom::_NET_WM_WINDOW_TYPE)) || (m_loaded && name == atom(Atom::_NET_WM_STATE))) {
         return;
     }
     const bool icon = name == atom(Atom::_NET_WM_ICON);
@@ -116,10 +126,25 @@ void Window::property(xcb_atom_t name)
         && name != atom(Atom::_MOTIF_WM_HINTS) && name != atom(Atom::_NET_WM_WINDOW_TYPE) && name != atom(Atom::_NET_WM_STATE)) {
         return;
     }
+    if (icon && m_iconPending) {
+        m_iconDirty = true;
+        return;
+    }
     const auto query = xcb_get_property(m_manager.connection(), 0, m_xid, name, XCB_GET_PROPERTY_TYPE_ANY, 0, icon ? 1048576 : 1024);
-    m_manager.await(query.sequence, [manager = &m_manager, xid = m_xid, generation = m_generation, name](const void *data) {
+    m_iconPending |= icon;
+    m_manager.await(query.sequence, [manager = &m_manager, xid = m_xid, generation = m_generation, name, icon](const void *data) {
         auto *window = manager->find(xid);
-        if (window && window->generation() == generation && data) {
+        if (!window || window->generation() != generation) {
+            return;
+        }
+        if (icon) {
+            window->m_iconPending = false;
+            if (std::exchange(window->m_iconDirty, false)) {
+                window->property(name);
+                return;
+            }
+        }
+        if (data) {
             window->got(name, static_cast<const xcb_get_property_reply_t *>(data));
         }
     });
@@ -130,7 +155,7 @@ void Window::got(xcb_atom_t name, const xcb_get_property_reply_t *data)
     const auto &reply = *data;
     const auto atom = [&](Atom key) { return m_manager.atom(key); };
     const auto string = [&]() {
-        if (reply.format != 8 || (reply.type != XCB_ATOM_STRING && reply.type != atom(Atom::UTF8_STRING))) {
+        if (reply.bytes_after || reply.format != 8 || (reply.type != XCB_ATOM_STRING && reply.type != atom(Atom::UTF8_STRING))) {
             return std::string{};
         }
         auto text = bytes(reply);
@@ -142,7 +167,7 @@ void Window::got(xcb_atom_t name, const xcb_get_property_reply_t *data)
         setTitle();
     } else if (name == XCB_ATOM_WM_CLASS) {
         m_class.clear();
-        if (reply.type == XCB_ATOM_STRING && reply.format == 8) {
+        if (reply.type == XCB_ATOM_STRING && reply.format == 8 && !reply.bytes_after) {
             auto text = bytes(reply);
             if (const size_t split = text.find('\0'); split != text.npos) {
                 text.remove_prefix(split + 1);
@@ -238,7 +263,7 @@ void Window::unpair()
     m_window = 0;
     m_global = 0;
     m_configured = false;
-    m_placed = false;
+    m_contentPlace.reset();
 }
 
 void Window::open()
@@ -261,7 +286,7 @@ void Window::open()
     setHints();
     setFraming();
     sendIcon();
-    if (m_unmanaged) {
+    if (m_unmanaged || popupHint()) {
         kdp::window::set_place(client.channel(), m_window, m_x / m_manager.scale(), m_y / m_manager.scale());
     }
     for (uint32_t state : {maximised, fullscreen, minimised}) {
@@ -277,6 +302,21 @@ void Window::painted()
     const Extent dimensions = m_surface->surface().size();
     const float factor = m_manager.scale();
     kdp::transaction::set_size(client.change(), client.transaction(), m_surface->surface().node(), dimensions.width / factor, dimensions.height / factor);
+}
+
+void Window::rescale()
+{
+    setLimits();
+    property(m_manager.atom(Atom::_NET_WM_ICON));
+    if (!m_window) {
+        return;
+    }
+    if (m_unmanaged) {
+        kdp::window::set_place(m_manager.client().channel(), m_window, m_x / m_manager.scale(), m_y / m_manager.scale());
+    } else if (m_contentPlace) {
+        const auto [x, y] = *m_contentPlace;
+        place(x, y);
+    }
 }
 
 void Window::setTitle()
@@ -324,7 +364,8 @@ void Window::setHints()
     uint32_t level = 2;
     bool skip = m_skip;
     bool keys = m_input || m_takeFocus;
-    if (m_unmanaged) {
+    const uint32_t popup = popupHint();
+    if (m_unmanaged || popup || m_type == atom(Atom::_NET_WM_WINDOW_TYPE_DND)) {
         level = 6;
         skip = true;
         keys = false;
@@ -333,16 +374,21 @@ void Window::setHints()
         level = m_type == atom(Atom::_NET_WM_WINDOW_TYPE_DESKTOP) ? 0 : (m_type == atom(Atom::_NET_WM_WINDOW_TYPE_DOCK) ? 3 : 4);
         keys = false;
         skip = true;
-    } else if (m_type == atom(Atom::_NET_WM_WINDOW_TYPE_DROPDOWN_MENU) || m_type == atom(Atom::_NET_WM_WINDOW_TYPE_POPUP_MENU)
-               || m_type == atom(Atom::_NET_WM_WINDOW_TYPE_TOOLTIP) || m_type == atom(Atom::_NET_WM_WINDOW_TYPE_DND)) {
-        level = 6;
-        keys = false;
-        skip = true;
     }
     auto &channel = m_manager.client().channel();
     kdp::window::set_level(channel, m_window, level);
     kdp::window::set_keys(channel, m_window, keys ? 2 : 0);
-    kdp::window::set_hints(channel, m_window, skip ? (level == 2 ? 1 : 3) : 0);
+    kdp::window::set_hints(channel, m_window, popup | (skip ? (level == 2 ? 1 : 3) : 0));
+}
+
+uint32_t Window::popupHint() const
+{
+    const auto atom = [&](Atom key) { return m_manager.atom(key); };
+    if (m_type == atom(Atom::_NET_WM_WINDOW_TYPE_TOOLTIP)) {
+        return tooltipHint;
+    }
+    return m_type == atom(Atom::_NET_WM_WINDOW_TYPE_DROPDOWN_MENU) || m_type == atom(Atom::_NET_WM_WINDOW_TYPE_POPUP_MENU)
+        || (m_unmanaged && m_type == atom(Atom::_NET_WM_WINDOW_TYPE_MENU)) ? menuHint : 0;
 }
 
 void Window::setFraming()
@@ -377,12 +423,18 @@ void Window::setIcon(const xcb_get_property_reply_t &reply)
         }
         data = data.subspan(static_cast<size_t>(pixels) + 2);
     }
-    m_icon.assign(best.begin(), best.end());
-    for (uint32_t &pixel : m_icon) {
+    if (best.empty()) {
+        m_icon = {};
+        sendIcon();
+        return;
+    }
+    std::vector<uint32_t> pixels(best.begin(), best.end());
+    for (uint32_t &pixel : pixels) {
         const uint32_t alpha = pixel >> 24;
         const auto component = [&](unsigned shift) { return ((((pixel >> shift) & 255) * alpha + 127) / 255) << shift; };
         pixel = (alpha << 24) | component(16) | component(8) | component(0);
     }
+    m_icon = iconMemory(std::as_bytes(std::span(pixels)));
     sendIcon();
 }
 
@@ -392,9 +444,9 @@ void Window::sendIcon()
         return;
     }
     auto &channel = m_manager.client().channel();
-    if (m_icon.empty()) {
+    if (!m_icon) {
         kdp::window::set_icon(channel, m_window, "");
-    } else if (auto memory = iconMemory(std::as_bytes(std::span(m_icon)))) {
+    } else if (auto memory = kdp::UniqueFd(fcntl(m_icon.get(), F_DUPFD_CLOEXEC, 3))) {
         kdp::window::set_icon_picture(channel, m_window, std::move(memory), m_iconWidth, m_iconHeight);
     }
 }
@@ -496,7 +548,9 @@ void Window::activate()
 
 void Window::close()
 {
-    if (m_delete) {
+    if (m_unmanaged || popupHint()) {
+        xcb_unmap_window(m_manager.connection(), m_xid);
+    } else if (m_delete) {
         sendProtocol(Atom::WM_DELETE_WINDOW);
     } else {
         xcb_kill_client(m_manager.connection(), m_xid);
@@ -549,6 +603,7 @@ void Window::notifyGeometry()
 void Window::configureRequest(const xcb_configure_request_event_t &request)
 {
     if (m_unmanaged || !(m_states & (maximised | fullscreen))) {
+        m_geometryChanged |= request.value_mask & (XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT);
         if (request.value_mask & XCB_CONFIG_WINDOW_WIDTH) {
             m_width = std::max<uint16_t>(1, request.width);
         }
@@ -562,6 +617,7 @@ void Window::configureRequest(const xcb_configure_request_event_t &request)
 
 void Window::geometry(const xcb_configure_notify_event_t &geometry)
 {
+    m_geometryChanged = XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y | XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT;
     const bool moved = geometry.x != m_x || geometry.y != m_y;
     m_x = geometry.x;
     m_y = geometry.y;
@@ -607,9 +663,7 @@ void Window::place(float x, float y)
     if (m_unmanaged) {
         return;
     }
-    m_placed = true;
-    m_dpX = x;
-    m_dpY = y;
+    m_contentPlace = std::array{x, y};
     const int16_t left = coordinate(x * m_manager.scale());
     const int16_t top = coordinate(y * m_manager.scale());
     if (left != m_x || top != m_y) {

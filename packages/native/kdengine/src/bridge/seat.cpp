@@ -194,8 +194,8 @@ Link<Surface> Seat::byPicture(uint32_t layer) const
 Link<Surface> Seat::byWindow(uint32_t window) const
 {
     for (Surface *surface : m_client.surfaces) {
-        const auto *shell = dynamic_cast<const ShellSurface *>(surface->role());
-        if (shell && shell->window() == window) {
+        const Role *role = surface->role();
+        if (role && role->window() == window) {
             return surface->link();
         }
     }
@@ -339,7 +339,7 @@ void Seat::pointer_motion(uint64_t time, float x, float y)
 void Seat::pointer_button(uint32_t serial, uint64_t time, uint32_t button, uint32_t pressed)
 {
     if (auto *xwm = m_client.bridge().xwm(m_client.wayland())) {
-        xwm->button(serial, time, pressed != 0);
+        xwm->button(serial, pressed != 0);
     }
     finishFrames();
     if (!m_under || !m_under->surface) {
@@ -452,8 +452,9 @@ void Seat::touch_down(uint32_t serial, uint64_t time, uint32_t layer, int32_t id
     }
     m_touchTime = time;
     m_fingers.insert_or_assign(id, surface);
+    const float scale = m_client.bridge().xscale(m_client.wayland());
     for (wl_resource *touch : m_touches) {
-        wl_touch_send_down(touch, serial, milliseconds(time), surface->resource(), id, fixed(x), fixed(y));
+        wl_touch_send_down(touch, serial, milliseconds(time), surface->resource(), id, fixed(x * scale), fixed(y * scale));
     }
 }
 
@@ -467,8 +468,9 @@ void Seat::touch_motion(uint64_t time, int32_t id, float x, float y)
         return;
     }
     m_touchTime = time;
+    const float scale = m_client.bridge().xscale(m_client.wayland());
     for (wl_resource *touch : m_touches) {
-        wl_touch_send_motion(touch, milliseconds(time), id, fixed(x), fixed(y));
+        wl_touch_send_motion(touch, milliseconds(time), id, fixed(x * scale), fixed(y * scale));
     }
 }
 

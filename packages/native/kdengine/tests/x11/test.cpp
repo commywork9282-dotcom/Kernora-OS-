@@ -10,11 +10,13 @@
 #include <source_location>
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fcntl.h>
 #include <fstream>
 #include <functional>
 #include <linux/input-event-codes.h>
@@ -230,22 +232,31 @@ struct X {
     }
 
     template<typename T>
-    T wait(uint8_t kind, const std::function<bool(const T &)> &matches)
+    bool take(uint8_t kind, const std::function<bool(const T &)> &matches)
+    {
+        while (auto *raw = xcb_poll_for_event(connection)) {
+            Reply<xcb_generic_event_t> event(raw, free);
+            if ((raw->response_type & 0x7f) == kind && matches(*reinterpret_cast<const T *>(raw))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    template<typename T>
+    T wait(uint8_t kind, const std::function<bool(const T &)> &matches,
+           const std::source_location &location = std::source_location::current())
     {
         T value{};
         world.until([&] {
-            while (auto *raw = xcb_poll_for_event(connection)) {
-                Reply<xcb_generic_event_t> event(raw, free);
-                if ((raw->response_type & 0x7f) == kind) {
-                    const auto &now = *reinterpret_cast<const T *>(raw);
-                    if (matches(now)) {
-                        value = now;
-                        return true;
-                    }
+            return take<T>(kind, [&](const T &now) {
+                if (!matches(now)) {
+                    return false;
                 }
-            }
-            return false;
-        });
+                value = now;
+                return true;
+            });
+        }, location);
         return value;
     }
 
@@ -255,7 +266,7 @@ struct X {
     std::map<std::string, xcb_atom_t, std::less<>> atoms;
 };
 
-xcb_window_t window(X &x, std::string_view title)
+xcb_window_t window(X &x, std::string_view title, xcb_window_t parent = XCB_WINDOW_NONE)
 {
     const auto id = x.make(0, 0, 96, 72);
     const auto name = x.atom("_NET_WM_NAME");
@@ -268,15 +279,20 @@ xcb_window_t window(X &x, std::string_view title)
     const auto motif = x.atom("_MOTIF_WM_HINTS");
     const uint32_t hints[] = {2, 0, 0, 0, 0};
     xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, motif, motif, 32, 5, hints);
-    const uint32_t icon[] = {1, 1, 0x80ff5020};
-    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, x.atom("_NET_WM_ICON"), XCB_ATOM_CARDINAL, 32, 3, icon);
+    std::vector<uint32_t> icon{1, 1, 0xffffffff, 72, 72};
+    icon.resize(icon.size() + 72 * 72, 0x80ff5020);
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, x.atom("_NET_WM_ICON"), XCB_ATOM_CARDINAL, 32, icon.size(), icon.data());
+    if (parent) {
+        xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, XCB_ATOM_WM_TRANSIENT_FOR, XCB_ATOM_WINDOW, 32, 1, &parent);
+    }
     x.map(id);
     return id;
 }
 
 void windows(World &world, X &x)
 {
-    CHECK(x.owner(x.atom("WM_S0")));
+    const auto wmSelection = x.atom("WM_S0");
+    world.until([&] { return x.owner(wmSelection) != 0; });
     const auto root = x.geometry(x.root);
     CHECK(root && root->width == 300 && root->height == 210);
     const auto main = window(x, "Raw editor");
@@ -286,6 +302,7 @@ void windows(World &world, X &x)
     CHECK(world.watch.windows.at(id).app == "exampleeditor");
     CHECK(!(world.watch.windows.at(id).states & 64));
     CHECK(world.watch.windows.at(id).picture);
+    CHECK(world.watch.windows.at(id).picture->width == 72 && world.watch.windows.at(id).picture->height == 72);
     uint32_t pixel = 0;
     CHECK(pread(world.watch.windows.at(id).picture->memory.get(), &pixel, sizeof(pixel), 0) == sizeof(pixel));
     CHECK(pixel == 0x80802810);
@@ -295,8 +312,40 @@ void windows(World &world, X &x)
         return event.window == main && (event.response_type & 0x80)
             && event.x == std::lround(place->x * 1.5f) && event.y == std::lround(place->y * 1.5f);
     });
+    const auto child = window(x, "Transient", main);
+    world.until([&] { return world.watch.title("Transient") != 0; });
+    const auto childId = world.watch.title("Transient");
+    CHECK(world.watch.windows.at(childId).parent == id);
+    CHECK(world.watch.stack.back() == childId);
+    xcb_destroy_window(x.connection, child);
+    xcb_flush(x.connection);
+    world.until([&] { return world.watch.stack.size() == 1 && desktop.focused() == id; });
+
+    const auto peer = window(x, "Another editor");
+    world.until([&] { return world.watch.title("Another editor") != 0; });
+    x.message(main, x.atom("_NET_ACTIVE_WINDOW"), 1);
+    world.until([&] { return desktop.focused() == id && world.watch.stack.back() == id; });
+    world.until([&] {
+        const auto stacking = x.property(x.root, x.atom("_NET_CLIENT_LIST_STACKING"));
+        if (!stacking || stacking->format != 32 || stacking->value_len != 2) {
+            return false;
+        }
+        const auto *order = static_cast<const xcb_window_t *>(xcb_get_property_value(stacking.get()));
+        return order[0] == peer && order[1] == main;
+    });
+    xcb_destroy_window(x.connection, peer);
+    xcb_flush(x.connection);
+    world.until([&] { return world.watch.stack.size() == 1; });
+
+    const uint32_t badIcon[] = {UINT32_MAX, UINT32_MAX, 0};
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, main, x.atom("_NET_WM_ICON"), XCB_ATOM_CARDINAL, 32, 3, badIcon);
+    xcb_flush(x.connection);
+    world.until([&] { return !world.watch.windows.at(id).picture; });
 
     const auto menu = x.make(45, 30, 24, 24, true);
+    const auto windowType = x.atom("_NET_WM_WINDOW_TYPE");
+    const auto menuType = x.atom("_NET_WM_WINDOW_TYPE_POPUP_MENU");
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, menu, windowType, XCB_ATOM_ATOM, 32, 1, &menuType);
     x.map(menu);
     world.until([&] { return world.watch.stack.size() == 2; });
     const auto menuId = world.watch.stack.back();
@@ -311,11 +360,26 @@ void windows(World &world, X &x)
         const auto moved = desktop.place(menuId);
         return moved && moved->x == 40 && moved->y == 30;
     });
-    xcb_destroy_window(x.connection, menu);
-    xcb_flush(x.connection);
+    auto &input = world.screen.input();
+    input.pointerPlaced(world.time, (place->x + 5) / 200, (place->y + 5) / 140);
+    input.pointerButton(world.time, BTN_LEFT, true);
+    input.pointerButton(world.time, BTN_LEFT, false);
+    x.wait<xcb_unmap_notify_event_t>(XCB_UNMAP_NOTIFY, [&](const auto &event) { return event.window == menu; });
+    world.until([&] { return world.watch.stack.size() == 1; });
+    CHECK(desktop.focused() == id);
+
+    const auto tooltip = x.make(std::lround((place->x + 5) * 1.5f), std::lround((place->y + 5) * 1.5f), 24, 24, true);
+    const auto tooltipType = x.atom("_NET_WM_WINDOW_TYPE_TOOLTIP");
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, tooltip, windowType, XCB_ATOM_ATOM, 32, 1, &tooltipType);
+    x.map(tooltip);
+    world.until([&] { return world.watch.stack.size() == 2; });
+    CHECK(desktop.focused() == id);
+    input.pointerPlaced(world.time, (place->x + 10) / 200, (place->y + 10) / 140);
+    input.pointerButton(world.time, BTN_LEFT, true);
+    input.pointerButton(world.time, BTN_LEFT, false);
+    x.wait<xcb_unmap_notify_event_t>(XCB_UNMAP_NOTIFY, [&](const auto &event) { return event.window == tooltip; });
     world.until([&] { return world.watch.stack.size() == 1; });
 
-    auto &input = world.screen.input();
     input.keyChanged(world.time, KEY_A, true);
     input.keyChanged(world.time, KEY_A, false);
     x.wait<xcb_key_press_event_t>(XCB_KEY_PRESS, [&](const auto &event) {
@@ -344,6 +408,228 @@ void windows(World &world, X &x)
     });
 }
 
+constexpr std::string_view utf8 = "text/plain;charset=utf-8";
+constexpr uint32_t selectionSeat = 2;
+constexpr uint32_t selectionSource = 3;
+
+uint32_t offer(World &world, kdp::Channel &peer, uint32_t kind)
+{
+    uint32_t found = 0;
+    world.until([&] {
+        CHECK(peer.receive());
+        while (auto event = peer.next()) {
+            if (event->object() == selectionSeat && event->opcode() == kdp::SeatEvent::selection) {
+                uint32_t changed = 0;
+                uint32_t number = 0;
+                std::string_view types;
+                CHECK(event->read(changed) && event->read(number) && event->read(types) && event->done());
+                if (changed == kind && number) {
+                    CHECK(types.starts_with(utf8));
+                    found = number;
+                }
+            }
+        }
+        return found != 0;
+    });
+    return found;
+}
+
+void property(X &x, xcb_window_t window, xcb_atom_t name, xcb_atom_t type, uint8_t format, uint32_t length, const void *bytes)
+{
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, window, name, type, format, length, bytes);
+    xcb_flush(x.connection);
+}
+
+void selectionReply(X &x, const xcb_selection_request_event_t &request)
+{
+    xcb_selection_notify_event_t event{};
+    event.response_type = XCB_SELECTION_NOTIFY;
+    event.time = request.time;
+    event.requestor = request.requestor;
+    event.selection = request.selection;
+    event.target = request.target;
+    event.property = request.property;
+    xcb_send_event(x.connection, false, request.requestor, 0, reinterpret_cast<const char *>(&event));
+    xcb_flush(x.connection);
+}
+
+void readPipe(int pipe, std::string &bytes, bool &eof)
+{
+    char part[16384];
+    for (;;) {
+        const ssize_t count = read(pipe, part, sizeof(part));
+        if (count <= 0) {
+            CHECK(count == 0 || errno == EAGAIN);
+            eof = count == 0;
+            return;
+        }
+        bytes.append(part, count);
+    }
+}
+
+void fromX(World &world, X &x, kdp::Channel &peer, uint32_t kind, xcb_atom_t selection, std::string_view payload)
+{
+    const auto owner = x.make(0, 0, 1, 1);
+    const auto targets = x.atom("TARGETS");
+    const auto unicode = x.atom("UTF8_STRING");
+    xcb_set_selection_owner(x.connection, owner, selection, XCB_CURRENT_TIME);
+    xcb_flush(x.connection);
+    const auto request = [&](xcb_atom_t target) {
+        return x.wait<xcb_selection_request_event_t>(XCB_SELECTION_REQUEST, [&](const auto &event) {
+            return event.selection == selection && event.owner == owner && event.target == target;
+        });
+    };
+    const auto list = request(targets);
+    property(x, list.requestor, list.property, XCB_ATOM_ATOM, 32, 1, &unicode);
+    selectionReply(x, list);
+    const uint32_t number = offer(world, peer, kind);
+
+    int pipe[2];
+    CHECK(pipe2(pipe, O_CLOEXEC | O_NONBLOCK) == 0);
+    kdp::UniqueFd sink(pipe[0]);
+    kdp::seat::receive(peer, selectionSeat, kind, number, utf8, kdp::UniqueFd(pipe[1]));
+    CHECK(peer.flush());
+    const auto text = request(unicode);
+    const uint32_t events = XCB_EVENT_MASK_PROPERTY_CHANGE;
+    xcb_change_window_attributes(x.connection, text.requestor, XCB_CW_EVENT_MASK, &events);
+    const uint32_t length = payload.size();
+    property(x, text.requestor, text.property, x.atom("INCR"), 32, 1, &length);
+    selectionReply(x, text);
+
+    std::string received;
+    bool eof = false;
+    auto deleted = [&](const std::source_location &location = std::source_location::current()) {
+        world.until([&] {
+            readPipe(sink.get(), received, eof);
+            return x.take<xcb_property_notify_event_t>(XCB_PROPERTY_NOTIFY, [&](const auto &event) {
+                return event.window == text.requestor && event.atom == text.property && event.state == XCB_PROPERTY_DELETE;
+            });
+        }, location);
+    };
+    deleted();
+    const auto transient = window(x, "While X selection is stalled");
+    world.until([&] { return world.watch.title("While X selection is stalled") != 0; });
+    xcb_destroy_window(x.connection, transient);
+    for (size_t offset = 0; offset < payload.size();) {
+        const size_t count = std::min(size_t{32768}, payload.size() - offset);
+        property(x, text.requestor, text.property, unicode, 8, count, payload.data() + offset);
+        deleted();
+        offset += count;
+    }
+    property(x, text.requestor, text.property, unicode, 8, 0, nullptr);
+    world.until([&] {
+        readPipe(sink.get(), received, eof);
+        return eof;
+    });
+    CHECK(received == payload);
+    xcb_destroy_window(x.connection, owner);
+    xcb_flush(x.connection);
+}
+
+void toX(World &world, X &x, kdp::Channel &peer, uint32_t kind, xcb_atom_t selection, uint32_t source, std::string_view payload)
+{
+    const std::string_view original = payload;
+    kdp::connection::create_source(peer, 1, source);
+    kdp::source::add_type(peer, source, utf8);
+    kdp::seat::set_selection(peer, selectionSeat, kind, 0, source);
+    CHECK(peer.flush());
+    const auto manager = x.owner(x.atom("WM_S0"));
+    world.until([&] { return x.owner(selection) == manager; });
+    const auto requestor = x.make(0, 0, 1, 1);
+    const auto name = x.atom("TEST_SELECTION");
+    const auto unicode = x.atom("UTF8_STRING");
+    const auto targets = x.atom("TARGETS");
+    const auto convert = [&](xcb_atom_t target) {
+        xcb_convert_selection(x.connection, requestor, selection, target, name, XCB_CURRENT_TIME);
+        xcb_flush(x.connection);
+    };
+    const auto notified = [&](xcb_atom_t target) {
+        const auto notice = x.wait<xcb_selection_notify_event_t>(XCB_SELECTION_NOTIFY, [&](const auto &event) {
+            return event.requestor == requestor && event.target == target && event.selection == selection;
+        });
+        CHECK(notice.property == name);
+    };
+    convert(targets);
+    notified(targets);
+    const auto list = x.property(requestor, name, true);
+    CHECK(list && list->type == XCB_ATOM_ATOM && list->format == 32);
+    const auto *names = static_cast<const xcb_atom_t *>(xcb_get_property_value(list.get()));
+    CHECK(std::find(names, names + list->value_len, unicode) != names + list->value_len);
+    convert(unicode);
+
+    kdp::UniqueFd from;
+    world.until([&] {
+        CHECK(peer.receive());
+        while (auto event = peer.next()) {
+            if (event->object() == source && event->opcode() == kdp::SourceEvent::send) {
+                std::string_view type;
+                CHECK(event->read(type) && type == utf8 && event->read(from) && event->done());
+            }
+        }
+        return static_cast<bool>(from);
+    });
+    CHECK(fcntl(from.get(), F_SETFL, O_NONBLOCK) == 0);
+    const auto writePart = [&] {
+        if (from) {
+            const ssize_t count = write(from.get(), payload.data(), payload.size());
+            CHECK(count > 0 || (count < 0 && errno == EAGAIN));
+            if (count > 0) {
+                payload.remove_prefix(count);
+            }
+            if (payload.empty()) {
+                from = {};
+            }
+        }
+    };
+    world.until([&] {
+        writePart();
+        return x.take<xcb_selection_notify_event_t>(XCB_SELECTION_NOTIFY, [&](const auto &event) {
+            return event.requestor == requestor && event.property == name && event.target == unicode;
+        });
+    });
+    const auto header = x.property(requestor, name, true);
+    CHECK(header && header->type == x.atom("INCR") && header->format == 32 && header->value_len == 1);
+    std::string received;
+    bool eof = false;
+    while (!eof) {
+        world.until([&] {
+            writePart();
+            return x.take<xcb_property_notify_event_t>(XCB_PROPERTY_NOTIFY, [&](const auto &event) {
+                return event.window == requestor && event.atom == name && event.state == XCB_PROPERTY_NEW_VALUE;
+            });
+        });
+        const auto part = x.property(requestor, name, true);
+        CHECK(part && part->type == unicode && part->format == 8 && !part->bytes_after);
+        const auto *bytes = static_cast<const char *>(xcb_get_property_value(part.get()));
+        received.append(bytes, part->value_len);
+        eof = part->value_len == 0;
+    }
+    CHECK(received == original);
+    xcb_destroy_window(x.connection, requestor);
+    xcb_flush(x.connection);
+}
+
+void selections(World &world, X &x)
+{
+    int pair[2];
+    CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
+    CHECK(world.engine.server().adopt(kdp::UniqueFd(pair[0]), 1));
+    kdp::Channel peer{kdp::UniqueFd(pair[1])};
+    kdp::connection::hello(peer, 1, 1, "x11-selection-test");
+    kdp::connection::get_seat(peer, 1, selectionSeat);
+    kdp::seat::watch_selection(peer, selectionSeat, 1);
+    CHECK(peer.flush());
+    std::string payload(150000, '\0');
+    for (size_t i = 0; i < payload.size(); ++i) {
+        payload[i] = ' ' + i % 90;
+    }
+    for (const uint32_t kind : {1u, 2u}) {
+        const auto selection = kind == 1 ? x.atom("CLIPBOARD") : static_cast<xcb_atom_t>(XCB_ATOM_PRIMARY);
+        fromX(world, x, peer, kind, selection, payload);
+        toX(world, x, peer, kind, selection, selectionSource + kind, payload);
+    }
+}
+
 void restart(World &world, X &x)
 {
     const pid_t old = world.child();
@@ -352,10 +638,17 @@ void restart(World &world, X &x)
         free(xcb_poll_for_event(x.connection));
         return xcb_connection_has_error(x.connection) && world.watch.windows.empty() && world.child() == 0;
     });
-    X fresh(world);
-    CHECK(world.child() > 0 && world.child() != old);
-    window(fresh, "After restart");
-    world.until([&] { return world.watch.title("After restart"); });
+    {
+        X fresh(world);
+        CHECK(world.child() > 0 && world.child() != old);
+        window(fresh, "After restart");
+        world.until([&] { return world.watch.title("After restart"); });
+        CHECK(kill(world.child(), SIGTERM) == 0);
+        world.until([&] { return world.watch.windows.empty() && world.child() == 0; });
+    }
+    X last(world);
+    window(last, "After termination");
+    world.until([&] { return world.watch.title("After termination"); });
 }
 }
 
@@ -365,5 +658,7 @@ int main()
     World world;
     X x(world);
     windows(world, x);
+    selections(world, x);
     restart(world, x);
+    return check::failures ? 1 : 0;
 }

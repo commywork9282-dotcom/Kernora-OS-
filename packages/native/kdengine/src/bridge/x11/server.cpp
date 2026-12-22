@@ -181,10 +181,16 @@ int Server::started(int fd, uint32_t, void *data)
     if (count < 0 && (errno == EINTR || errno == EAGAIN)) {
         return 0;
     }
+    const std::string expected = std::to_string(server.m_display.number()) + "\n";
+    if (count > 0) {
+        server.m_readyText.append(bytes, static_cast<size_t>(count));
+        if (server.m_readyText.size() < expected.size() && expected.starts_with(server.m_readyText)) {
+            return 0;
+        }
+    }
     remove(server.m_starting);
     server.m_ready = {};
-    const std::string expected = std::to_string(server.m_display.number()) + "\n";
-    if (count <= 0 || std::string_view(bytes, static_cast<size_t>(count)) != expected || !server.m_client) {
+    if (count <= 0 || server.m_readyText != expected || !server.m_client) {
         server.stop();
         return 0;
     }
@@ -203,6 +209,7 @@ void Server::disconnected(wl_listener *listener, void *)
     auto &server = *reinterpret_cast<ClientWatch *>(listener)->server;
     server.m_client = nullptr;
     wl_list_remove(&listener->link);
+    server.stop();
 }
 
 int Server::timer(void *data)
@@ -260,6 +267,7 @@ void Server::cleanup()
     remove(m_exit);
     m_pidfd = {};
     m_ready = {};
+    m_readyText.clear();
     m_wm = {};
 }
 
@@ -277,9 +285,18 @@ float Server::scale() const
 
 void Server::outputsChanged()
 {
-    m_scale = 1;
+    const float before = m_scale;
+    m_scale = m_bridge.screens().outputs().empty() ? 1.f : 0.f;
     for (const auto &output : m_bridge.screens().outputs()) {
         m_scale = std::max(m_scale, output->screen().scale);
+    }
+    if (m_client && m_scale != before) {
+        for (const auto &output : m_bridge.screens().outputs()) {
+            output->describeClient(m_client);
+        }
+        if (m_manager) {
+            m_manager->rescale();
+        }
     }
 }
 }

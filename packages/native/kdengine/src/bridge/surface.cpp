@@ -677,6 +677,19 @@ void Surface::sendInput()
                                 box.top / scale, box.width() / scale, box.height() / scale);
 }
 
+void Surface::rescale()
+{
+    if (!m_content) {
+        return;
+    }
+    const float scale = m_client.bridge().xscale(m_client.wayland());
+    kdp::transaction::set_size(m_client.change(), m_client.transaction(), m_picture, m_size.width / scale, m_size.height / scale);
+    sendInput();
+    if (m_kind == RoleKind::Xwayland && m_role) {
+        m_role->applied();
+    }
+}
+
 void Surface::setVisible(bool visible)
 {
     if (visible == m_visible) {

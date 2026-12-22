@@ -61,8 +61,11 @@ enum WindowHint : uint32_t {
     NotInSwitcher = 2,
     UnderPointer = 4,
     IsDocked = 8,
+    X11Menu = 16,
+    X11Tooltip = 32,
 };
 inline constexpr uint32_t allHints = 7;
+inline constexpr uint32_t x11Hints = X11Menu | X11Tooltip;
 
 struct Borders {
     float left = 0;
@@ -270,6 +273,7 @@ private:
     WindowInfo infoOf(const Window &window) const;
     void arrangeDocks();
     void arrangeStack();
+    void dismissX11Popups(WindowId under);
     Rect roomFor(const Window &parent) const;
     void put(Window &popup, Size size);
     void show(Window &window);

@@ -54,6 +54,7 @@ private:
     wl_event_source *m_exit = nullptr;
     kdp::UniqueFd m_pidfd;
     kdp::UniqueFd m_ready;
+    std::string m_readyText;
     kdp::UniqueFd m_wm;
     wl_client *m_client = nullptr;
     ClientWatch m_watch{};
