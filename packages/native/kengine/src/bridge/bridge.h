@@ -23,6 +23,7 @@ namespace x11 { class Server; class Manager; }
 
 inline constexpr uint32_t shellRole = 1;
 inline constexpr uint32_t captureRole = 4;
+inline constexpr uint32_t launchRole = 64;
 
 class Bridge final : private kdp::ConnectionEvents
 {

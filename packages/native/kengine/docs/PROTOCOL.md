@@ -127,15 +127,18 @@ These need the role shell (error 6).
 
 ## Activation
 
-* `create_activation` issues a random, single-use token through its new object's
-  `token` event. A focused client's recent key, button or touch serial
-  authorizes activation, and the shell role always does. The optional layer identifies the focused window's root.
-  The app ID is launcher metadata. Tokens expire ten seconds after issuance.
-* `activate_layer` consumes the token and applies it to the window on that root
-  layer, including a window created later. A valid token restores, raises and
-  focuses the window or grants focus on its first show. An invalid, expired or
-  used token requests attention. A window that is shown for the first time
-  takes the focus as usual, whatever its token.
+* `create_activation` answers with a random token through its new object's `token` event. The token
+  counts when the given root layer belongs to the focused window, when no window has the focus, or
+  when the connection has the role launch or lock overlay. Otherwise the answer looks the same but
+  is worth nothing. Only the newest token of the session counts.
+* `activate_layer` applies the token to the window on that root layer, including a window created
+  later. A token that counts restores, raises and focuses the window or grants focus on its first
+  show. Any other one requests attention. A token of the role launch or lock overlay is always
+  followed. Another one is refused when its own window has lost the focus and the person has pressed
+  something in the focused window since the serial that the token was asked with.
+* A token ends when a window with its app ID gets the focus, or a window that was used after its
+  serial. It does not expire by time. A window that is shown for the first time takes the focus as
+  usual, whatever its token.
 * The bridge may pass an X11 activation request with a server timestamp in
   monotonic milliseconds. The focused window may activate itself. Other requests
   require a timestamp newer than the focused window's last input and no later
@@ -252,7 +255,7 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
 
 ## Roles
 
-Bits: 1 shell, 2 bridge, 4 capture, 8 lock. They are given to the connection by the
+Bits: 1 shell, 2 bridge, 4 capture, 8 lock, 16 greeter, 32 lock overlay, 64 launch. They are given to the connection by the
 engine and are never asked for. A connection with a role can open another one:
 `open_connection` gives the engine a connected `AF_UNIX` stream socket, a part of its
 own roles and the number of the process that will use it, 0 when it is not known. Without a role, or with a role it does not have, it is error 6.

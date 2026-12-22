@@ -12,6 +12,7 @@ void interruptedClient(std::string_view stage, const char *ready)
     std::optional<Buffer> extra;
     std::optional<Popup> popup;
     std::optional<Frame> callback;
+    std::optional<Transfer> transfer;
     if (stage != "configure") {
         painted(client, window.surface, memory.emplace(client, 40, 32, redWord, stage != "shm"));
     }
@@ -49,8 +50,7 @@ void interruptedClient(std::string_view stage, const char *ready)
         client.wait([&] { return input.focus == window.surface; });
         selections.offer(input.keySerial);
         client.wait([&] { return selections.clipboardOffer && selections.primaryOffer; });
-        Transfer transfer;
-        selections.receive(1, transfer);
+        selections.receive(1, transfer.emplace());
         client.sync();
     } else if (stage == "frame") {
         xdg_toplevel_set_minimized(window.toplevel);

@@ -80,7 +80,7 @@ private:
                 }
                 m_locker.setWaylandFd(message.descriptor.release());
                 if (m_state == 2) {
-                    QMetaObject::invokeMethod(&m_locker, &ScreenLocker::KSldApp::lockScreenShown, Qt::QueuedConnection);
+                    QMetaObject::invokeMethod(this, [this] { m_locker.lockScreenShown(); }, Qt::QueuedConnection);
                 }
                 return;
             }

@@ -7,6 +7,7 @@
 #include "loop.h"
 #include "text.h"
 #include "x11/server.h"
+#include "../lock/ipc.h"
 
 #include <blur-client.h>
 #include <cursor-shape-v1-client.h>
@@ -57,6 +58,7 @@
 #include <vector>
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
+#include <map>
 #include <xcb/xcb.h>
 
 namespace
@@ -331,6 +333,18 @@ struct Client {
         wait([&] { return done; }, present);
         wl_callback_destroy(callback);
     }
+    void answered()
+    {
+        auto *request = xdg_activation_v1_get_activation_token(activation);
+        bool done = false;
+        static const xdg_activation_token_v1_listener listener{
+            [](void *data, xdg_activation_token_v1 *, const char *) { *static_cast<bool *>(data) = true; },
+        };
+        xdg_activation_token_v1_add_listener(request, &listener, &done);
+        xdg_activation_token_v1_commit(request);
+        wait([&] { return done; });
+        xdg_activation_token_v1_destroy(request);
+    }
 
     World *world;
     wl_display *display;
@@ -562,13 +576,9 @@ void executable(const char *self, const char *engine, const char *bridge)
     CHECK(at(26, 54) == black && at(118, 54) == black);
 }
 
-void screenSaverLocks(const char *locker)
-{
-    World world(false, "default", locker);
-    bool available = false;
-    bool called = false;
-    pid_t process = -1;
-    world.until([&] {
+struct ScreenSaverCall {
+    bool locked()
+    {
         if (process < 0) {
             process = fork();
             CHECK(process >= 0);
@@ -590,17 +600,63 @@ void screenSaverLocks(const char *locker)
         int status = 0;
         if (waitpid(process, &status, WNOHANG) == process) {
             const bool good = WIFEXITED(status) && WEXITSTATUS(status) == 0;
-            if (available) {
-                CHECK(good);
-                called = true;
-            }
+            CHECK(good || !available);
+            called = available;
             available = good;
             process = -1;
         }
         return called;
-    }, true, 5s);
+    }
+    bool available = false;
+    bool called = false;
+    pid_t process = -1;
+};
+
+void screenSaverLocks(const char *locker)
+{
+    World world(false, "default", locker);
+    ScreenSaverCall call;
+    world.until([&] { return call.locked(); }, true, 5s);
     world.until([&] { return world.engine.desktop().lockState() == 2; }, true, 5s);
     CHECK(world.screen.pixel(40, 40) == black);
+}
+
+void lockedBeforeGreeter(const char *locker)
+{
+    World world;
+    int pair[2];
+    CHECK(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair) == 0);
+    const kdp::UniqueFd ours(pair[0]);
+    kdp::UniqueFd theirs(pair[1]);
+    const auto number = std::to_string(theirs.get());
+    const pid_t child = fork();
+    CHECK(child >= 0);
+    if (!child) {
+        CHECK(fcntl(theirs.get(), F_SETFD, 0) == 0);
+        execl(locker, locker, number.c_str(), static_cast<const char *>(nullptr));
+        _exit(127);
+    }
+    theirs.reset();
+    CHECK(session_lock::send(ours.get(), '0'));
+    ScreenSaverCall call;
+    world.until([&] {
+        pollfd ready{ours.get(), POLLIN, 0};
+        if (poll(&ready, 1, 0) > 0) {
+            const char request = session_lock::receive(ours.get()).type;
+            CHECK(request == '+' || request == 'g');
+            if (request == 'g') {
+                int greeter[2];
+                CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, greeter) == 0);
+                const kdp::UniqueFd kept(greeter[0]);
+                const kdp::UniqueFd given(greeter[1]);
+                CHECK(session_lock::send(ours.get(), '2'));
+                CHECK(session_lock::send(ours.get(), 'g', given.get()));
+            }
+        }
+        return call.locked();
+    }, true, 5s);
+    CHECK(kill(child, SIGKILL) == 0);
+    CHECK(waitpid(child, nullptr, 0) == child);
 }
 
 void supervisedLocker(const std::string &first)
@@ -703,6 +759,9 @@ int main(int argc, char **argv)
     } else if (mode == "screen-saver") {
         CHECK(argc == 3);
         screenSaverLocks(argv[2]);
+    } else if (mode == "locked-before-greeter") {
+        CHECK(argc == 3);
+        lockedBeforeGreeter(argv[2]);
     } else if (mode == "picture-client") {
         CHECK(argc == 3);
         pictureClient(argv[2]);
@@ -731,6 +790,8 @@ int main(int argc, char **argv)
         shortcutInhibitor();
     } else if (mode == "activation") {
         activationTest();
+    } else if (mode == "trusted-activation") {
+        trustedActivationTest();
     } else if (mode == "cursor-shape") {
         themedCursor();
     } else if (mode == "shadow") {

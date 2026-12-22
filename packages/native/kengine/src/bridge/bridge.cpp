@@ -227,8 +227,9 @@ void Bridge::introduce(kdp::UniqueFd socket, pid_t process, uint32_t roles)
     }
     uint32_t granted = m_creatingXwayland ? bridgeRole : m_roles & roles;
     if (!m_creatingXwayland && process > 0) {
-        if (const auto program = Programs::running(process); program && mayUseLockOverlay(*program)) {
-            granted |= lockOverlayRole;
+        if (const auto program = Programs::running(process)) {
+            granted |= mayUseLockOverlay(*program) ? lockOverlayRole : 0;
+            granted |= m_programs.mayUse(*program, Windows::name) ? launchRole : 0;
         }
     }
     kdp::connection::open_connection(m_engine->channel(), Client::home, std::move(socket), granted, static_cast<uint32_t>(process));

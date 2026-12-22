@@ -192,6 +192,7 @@ struct Desktop::Window {
     std::string app;
     bool invited = false;
     uint32_t lastInput = 0;
+    uint32_t usedAt = 0;
     std::optional<bool> suits;
     std::optional<bool> lit;
     std::optional<Looks> looks;
@@ -1617,6 +1618,7 @@ void Desktop::focus(WindowId id)
         if (Window *base = find(after)) {
             base->states = (base->states | Focused) & ~DemandsAttention;
             settle(*base);
+            outliveActivation(*base);
         }
         arrangeStack();
     }
@@ -1654,6 +1656,7 @@ void Desktop::holdKeys(WindowOwner &owner, KeyHold hold)
             m_keyHold = KeyHold::None;
             m_theatre.quieten(false);
             tellFocus(true);
+            updatePointerConstraint();
         }
         return;
     }
@@ -1668,6 +1671,7 @@ void Desktop::holdKeys(WindowOwner &owner, KeyHold hold)
         m_keyHolder = &owner;
         owner.keyboardEnter(serial(), 0, {m_keys.begin(), m_keys.end()});
         owner.modifiers(serial(), m_modifiers);
+        updatePointerConstraint();
     }
 }
 
@@ -2316,6 +2320,43 @@ void Desktop::activate(WindowId id, bool authorized)
     changed();
 }
 
+std::string Desktop::grantActivation(WindowId origin, uint32_t serial, std::string_view app, bool trusted)
+{
+    std::string text = activationText();
+    const WindowId focused = baseOf(m_focused);
+    if (!text.empty() && (trusted || !focused || origin == focused)) {
+        m_activation = {text, std::string(app), origin, std::min(serial, m_lastSerial), trusted};
+    }
+    return text;
+}
+
+bool Desktop::honoursActivation(std::string_view token)
+{
+    if (!m_activation || m_activation->text != token) {
+        return false;
+    }
+    const Window *focused = find(baseOf(m_focused));
+    if (m_activation->trusted || !focused || focused->id == m_activation->owner || focused->usedAt < m_activation->serial) {
+        return true;
+    }
+    m_activation.reset();
+    return false;
+}
+
+void Desktop::outliveActivation(const Window &window)
+{
+    if (m_activation && (window.app == m_activation->app || window.usedAt >= m_activation->serial)) {
+        m_activation.reset();
+    }
+}
+
+void Desktop::noteUse()
+{
+    if (Window *window = find(baseOf(m_focused))) {
+        window->usedAt = m_lastSerial;
+    }
+}
+
 void Desktop::requestX11Activation(WindowId id, uint32_t timestamp)
 {
     const Window *window = find(baseOf(m_focused));
@@ -2954,6 +2995,9 @@ void Desktop::touchWindow(WindowId id)
 
 void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
 {
+    if (pressed) {
+        noteUse();
+    }
     if (m_shortcuts.button(button, pressed, m_modifiers, shortcutsBlocked() || m_drag.active() || m_grab.has_value())) {
         return;
     }
@@ -3064,6 +3108,9 @@ void Desktop::inhibitShortcuts(LayerId layer, bool on)
 
 void Desktop::key(Nanoseconds time, uint32_t code, bool pressed)
 {
+    if (pressed) {
+        noteUse();
+    }
     if (m_shortcuts.key(time, code, pressed, m_modifiers, shortcutsBlocked() || m_drag.active() || m_grab.has_value())) {
         return;
     }
@@ -3109,6 +3156,7 @@ void Desktop::setModifiers(const Modifiers &modifiers)
 
 void Desktop::touchDown(Nanoseconds time, int32_t finger, float across, float along)
 {
+    noteUse();
     m_shortcuts.interrupt();
     if (m_screens.empty() || m_fingerPlaces.contains(finger)) {
         return;

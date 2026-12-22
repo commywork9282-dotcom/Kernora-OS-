@@ -1251,6 +1251,9 @@ CASE("copied text goes from one client to another")
     };
     CHECK(ask(number, "text/html") == "hello");
     CHECK(from.peer.count("send text/html") == 1);
+    kdp::connection::sync(from.peer.channel, home, 77);
+    CHECK(from.peer.channel.flush());
+    CHECK(ask(number, "text/html") == "hello");
     CHECK(ask(number, "image/png").empty());
     CHECK(ask(number + 1, "text/html").empty());
 

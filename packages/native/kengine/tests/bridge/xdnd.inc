@@ -70,6 +70,12 @@ struct XdndPeer {
             }
         }
     }
+    bool standsAt(int x, int y)
+    {
+        const std::unique_ptr<xcb_get_geometry_reply_t, decltype(&free)> place(
+            xcb_get_geometry_reply(connection, xcb_get_geometry(connection, window), nullptr), free);
+        return place && place->x == x && place->y == y;
+    }
     xcb_window_t proxy()
     {
         const auto tree = xcb_query_tree(connection, root);
@@ -125,6 +131,7 @@ void xdndTest(std::string_view mode)
     world.until([&] { return world.engine.desktop().focused() && world.engine.desktop().focused() != nativeId; }, true, 5s);
     const auto xid = world.engine.desktop().focused();
     world.engine.desktop().setPlace(xid, {90, 20});
+    world.until([&] { return x.standsAt(90, 20); }, true, 5s);
     const auto selection = x.atom("XdndSelection");
     const auto plain = x.atom(textType);
     const auto copy = x.atom("XdndActionCopy");
@@ -155,7 +162,8 @@ void xdndTest(std::string_view mode)
         pump([&] { return world.engine.desktop().focused() == xid; });
         world.click(16, 32);
         wayland.wait([&] { return input.focus == native.surface; });
-        x.property(x.window, x.atom("_NET_STARTUP_ID"), x.atom("UTF8_STRING"), 8, token.size(), token.data());
+        constexpr std::string_view worthless = "worthless";
+        x.property(x.window, x.atom("_NET_STARTUP_ID"), x.atom("UTF8_STRING"), 8, worthless.size(), worthless.data());
         pump([&] {
             const auto state = x.read(x.window, x.atom("_NET_WM_STATE"), false);
             if (!state || state->format != 32) {

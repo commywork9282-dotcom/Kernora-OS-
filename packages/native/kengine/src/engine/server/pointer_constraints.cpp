@@ -68,7 +68,7 @@ bool Desktop::inPointerRegion(const PointerArea &area, Point point) const
 void Desktop::updatePointerConstraint()
 {
     const LayerId focused = m_under && !m_under->bar && m_focused && baseOf(m_under->window) == baseOf(m_focused)
-        && !locked() && m_pointerSessionActive && !m_grab && !m_drag.active() ? m_under->layer : 0;
+        && !locked() && !m_keyHolder && m_pointerSessionActive && !m_grab && !m_drag.active() ? m_under->layer : 0;
     auto entry = m_pointerConstraints.find(focused);
     const LayerId next = focused && entry != m_pointerConstraints.end() && ownerOf(*m_under) == entry->second.owner
         && inPointerRegion(entry->second.area, m_pointer) ? focused : 0;

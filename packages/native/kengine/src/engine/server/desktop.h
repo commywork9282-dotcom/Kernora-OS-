@@ -291,7 +291,8 @@ public:
     void activate(WindowId window);
     void activate(WindowId window, bool authorized);
     void requestX11Activation(WindowId window, uint32_t timestamp);
-    ActivationTokens &activationTokens() { return m_activationTokens; }
+    std::string grantActivation(WindowId origin, uint32_t serial, std::string_view app, bool trusted);
+    bool honoursActivation(std::string_view token);
     Drag &dataDrag() { return m_drag; }
     void askToClose(WindowId window);
     void showDesktop(bool on);
@@ -428,6 +429,8 @@ private:
     void deliverKey(Nanoseconds time, uint32_t code, bool pressed);
     void focusNext();
     WindowOwner *keyOwner() const;
+    void noteUse();
+    void outliveActivation(const Window &window);
     void tellFocus(bool on);
     void closePopups(WindowId above);
     WindowId topPopup() const;
@@ -493,7 +496,7 @@ private:
     uint32_t m_lastSerial = 0;
     uint32_t m_lastLayer = 0;
     WindowId m_focused = 0;
-    ActivationTokens m_activationTokens;
+    std::optional<ActivationToken> m_activation;
     Drag m_drag;
     LayerId m_windowSpace = 0;
     LayerId m_cursorSpace = 0;

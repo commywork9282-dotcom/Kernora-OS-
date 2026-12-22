@@ -35,6 +35,8 @@ private:
         xcb_atom_t target = XCB_ATOM_NONE;
         uint32_t source = 0;
         uint32_t number = 0;
+        std::pair<uint32_t, std::string> latest;
+        unsigned settling = 0;
         std::string mime;
         bool latin = false;
         bool owns = false;
@@ -81,6 +83,8 @@ private:
     void fetched(xcb_window_t window, bool initial, const xcb_get_property_reply_t *reply);
     void targets(Offer &offer, std::span<const uint32_t> available);
     void cancel(Offer &offer);
+    void take(Offer &offer);
+    void release(Offer &offer);
     void drop(xcb_window_t window);
     void request(const xcb_selection_request_event_t &request);
     void requestDrag(const xcb_selection_request_event_t &request, xcb_atom_t property);
@@ -97,5 +101,6 @@ private:
     std::map<xcb_window_t, Read> m_reads;
     std::map<std::pair<xcb_window_t, xcb_atom_t>, Write> m_writes;
     wl_event_source *m_timer;
+    std::shared_ptr<Selections *> m_self = std::make_shared<Selections *>(this);
 };
 }

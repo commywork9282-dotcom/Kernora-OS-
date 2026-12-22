@@ -41,6 +41,7 @@ constexpr uint32_t bridgeRole = 2;
 constexpr uint32_t captureRole = 4;
 constexpr uint32_t lockRole = 8;
 constexpr uint32_t lockOverlayRole = 32;
+constexpr uint32_t launchRole = 64;
 constexpr uint32_t withCursor = 1;
 constexpr uint32_t sharedMemoryOfGpu = 2;
 constexpr float largestStream = 16384;
@@ -2289,7 +2290,7 @@ void Client::create_source(uint32_t id)
     make<SourceObject>(id);
 }
 
-void Client::create_activation(uint32_t id, uint32_t serial, uint32_t origin, std::string_view)
+void Client::create_activation(uint32_t id, uint32_t serial, uint32_t origin, std::string_view app)
 {
     const LayerObject *layer = origin ? find<LayerObject>(origin) : nullptr;
     if (origin && !layer) {
@@ -2302,22 +2303,15 @@ void Client::create_activation(uint32_t id, uint32_t serial, uint32_t origin, st
     if (!make<ActivationObject>(id)) {
         return;
     }
-    const auto now = m_desktop.frameTime();
-    const auto focused = m_desktop.focused();
     const WindowObject *window = layer && layer->window ? find<WindowObject>(layer->window) : nullptr;
-    const bool recent = serial && m_desktop.focusedOwner() == this && (!origin || (window && window->window == focused))
-        && std::ranges::any_of(m_activationInputs, [&](const ActivationInput &input) {
-            return input.serial == serial && input.window == focused && input.time <= now && now - input.time < activationLifetime;
-        });
-    const bool authorized = m_roles & shellRole || recent;
-    kdp::activation_event::token(m_channel, id, m_desktop.activationTokens().issue(now, authorized));
+    kdp::activation_event::token(m_channel, id, m_desktop.grantActivation(window ? window->window : 0, serial, app, m_roles & (launchRole | lockOverlayRole)));
     send();
 }
 
 void Client::activate_layer(uint32_t id, std::string_view token)
 {
     if (LayerObject *layer = find<LayerObject>(id)) {
-        const bool authorized = m_desktop.activationTokens().consume(m_desktop.frameTime(), token);
+        const bool authorized = m_desktop.honoursActivation(token);
         if (layer->window) {
             if (const WindowObject *window = find<WindowObject>(layer->window)) {
                 m_desktop.activate(window->window, authorized);
@@ -2330,7 +2324,7 @@ void Client::activate_layer(uint32_t id, std::string_view token)
 
 void Client::open_connection(kdp::UniqueFd socket, uint32_t roles, uint32_t process)
 {
-    const uint32_t delegable = m_roles | (m_roles & bridgeRole ? lockOverlayRole : 0);
+    const uint32_t delegable = m_roles | (m_roles & bridgeRole ? lockOverlayRole | launchRole : 0);
     if (!m_roles || (m_roles & greeterRole) || roles & ~delegable) {
         fail(connectionId, NotAllowed, "this connection cannot give these roles");
         return;
@@ -2393,11 +2387,12 @@ bool Client::allowed(uint32_t role, uint32_t object)
 
 void Client::selectionWanted(uint32_t source, std::string_view type, kdp::UniqueFd to)
 {
+    m_channel.flush();
     if (!m_channel.pending()) {
         kdp::source_event::send(m_channel, source, type, std::move(to));
         m_channel.flush();
-        send();
     }
+    send();
 }
 
 void Client::selectionCancelled(uint32_t source)
@@ -2412,13 +2407,6 @@ void Client::showSelection(Clipboard::Kind kind)
         const Clipboard::Offer offer = m_desktop.locked() ? Clipboard::Offer{} : m_clipboard.offer(kind);
         kdp::seat_event::selection(m_channel, m_seat, kind, offer.number, offer.types);
         send();
-    }
-}
-
-void Client::rememberActivation(uint32_t serial)
-{
-    if (m_seat && m_desktop.focusedOwner() == this) {
-        m_activationInputs[m_nextActivationInput++ % m_activationInputs.size()] = {serial, m_desktop.focused(), m_desktop.frameTime()};
     }
 }
 
@@ -2692,7 +2680,6 @@ void Client::pointerMotion(Nanoseconds time, Point at)
 
 void Client::pointerButton(uint32_t serial, Nanoseconds time, uint32_t button, bool pressed)
 {
-    rememberActivation(serial);
     remember(serial);
     if (m_seat) {
         kdp::seat_event::pointer_button(m_channel, m_seat, serial, static_cast<uint64_t>(time), button, pressed);
@@ -2730,7 +2717,6 @@ void Client::keyboardLeave(uint32_t serial, uint32_t window)
 
 void Client::key(uint32_t serial, Nanoseconds time, uint32_t code, bool pressed)
 {
-    rememberActivation(serial);
     remember(serial);
     if (m_seat) {
         kdp::seat_event::key(m_channel, m_seat, serial, static_cast<uint64_t>(time), code, pressed);
@@ -2748,7 +2734,6 @@ void Client::modifiers(uint32_t serial, const Modifiers &modifiers)
 
 void Client::touchDown(uint32_t serial, Nanoseconds time, LayerId layer, int32_t finger, Point at)
 {
-    rememberActivation(serial);
     remember(serial);
     if (m_seat) {
         kdp::seat_event::touch_down(m_channel, m_seat, serial, static_cast<uint64_t>(time), local(layer), finger, at.x, at.y);
@@ -2766,7 +2751,6 @@ void Client::touchMotion(Nanoseconds time, int32_t finger, Point at)
 
 void Client::touchUp(uint32_t serial, Nanoseconds time, int32_t finger)
 {
-    rememberActivation(serial);
     if (m_seat) {
         kdp::seat_event::touch_up(m_channel, m_seat, serial, static_cast<uint64_t>(time), finger);
         send();

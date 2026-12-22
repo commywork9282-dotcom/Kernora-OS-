@@ -175,7 +175,6 @@ private:
     int unfinished(const std::vector<Change> &changes) const;
     void remember(uint32_t serial);
     bool remembers(uint32_t serial) const;
-    void rememberActivation(uint32_t serial);
     LayerId global(uint32_t layer) const;
     uint32_t local(LayerId layer) const;
 
@@ -209,13 +208,6 @@ private:
     bool m_watchesSelection = false;
     std::array<uint32_t, 64> m_inputs{};
     size_t m_nextInput = 0;
-    struct ActivationInput {
-        uint32_t serial = 0;
-        WindowId window = 0;
-        Nanoseconds time = 0;
-    };
-    std::array<ActivationInput, 64> m_activationInputs{};
-    size_t m_nextActivationInput = 0;
     std::deque<Submission> m_submissions;
     size_t m_pendingChanges = 0;
     int m_awaited = -1;

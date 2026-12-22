@@ -80,9 +80,16 @@ Selections::~Selections()
 
 void Selections::cancel(Offer &offer)
 {
-    if (offer.source) {
-        m_manager.client().display().destroy(std::exchange(offer.source, 0));
+    if (!offer.source) {
+        return;
     }
+    m_manager.client().display().destroy(std::exchange(offer.source, 0));
+    ++offer.settling;
+    m_manager.client().after([self = std::weak_ptr(m_self), &offer] {
+        if (const auto selections = self.lock(); selections && !--offer.settling && !offer.source) {
+            (*selections)->take(offer);
+        }
+    });
 }
 
 void Selections::owner(xcb_atom_t atom, xcb_window_t xid, xcb_timestamp_t time)
@@ -102,6 +109,9 @@ void Selections::owner(xcb_atom_t atom, xcb_window_t xid, xcb_timestamp_t time)
             continue;
         }
         if (xid == m_manager.support()) {
+            if (!offer.owns) {
+                release(offer);
+            }
             continue;
         }
         offer.owns = false;
@@ -118,13 +128,27 @@ void Selections::native(uint32_t kind, uint32_t number, std::string_view types)
         return;
     }
     Offer &offer = m_offers[kind - 1];
-    if (offer.source || offer.number == number) {
+    offer.latest = {number, std::string(types)};
+    if (!offer.source && !offer.settling) {
+        take(offer);
+    }
+}
+
+void Selections::release(Offer &offer)
+{
+    xcb_set_selection_owner(m_manager.connection(), XCB_WINDOW_NONE, offer.atom, offer.time);
+}
+
+void Selections::take(Offer &offer)
+{
+    const auto &[number, types] = offer.latest;
+    if (offer.number == number) {
         return;
     }
     offer.number = number;
     offer.mime.clear();
     for (auto name : {utf8, plain, latin1}) {
-        auto rest = types;
+        std::string_view rest = types;
         while (!rest.empty()) {
             const auto end = rest.find('\n');
             if (rest.substr(0, end) == name) {
@@ -148,7 +172,7 @@ void Selections::native(uint32_t kind, uint32_t number, std::string_view types)
         xcb_set_selection_owner(m_manager.connection(), m_manager.support(), offer.atom, XCB_CURRENT_TIME);
     } else if (offer.owns) {
         offer.owns = false;
-        xcb_set_selection_owner(m_manager.connection(), XCB_WINDOW_NONE, offer.atom, XCB_CURRENT_TIME);
+        release(offer);
     }
 }
 

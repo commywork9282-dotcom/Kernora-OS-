@@ -14,34 +14,19 @@ uint32_t activationTimestamp()
         std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
-std::string ActivationTokens::issue(Nanoseconds now, bool authorized)
+std::string activationText()
 {
-    std::erase_if(m_live, [&](const auto &entry) { return entry.second <= now; });
     std::array<unsigned char, 24> bytes;
     if (getrandom(bytes.data(), bytes.size(), GRND_NONBLOCK) != static_cast<ssize_t>(bytes.size())) {
         return {};
     }
     constexpr std::string_view hex = "0123456789abcdef";
-    std::string token;
-    token.reserve(bytes.size() * 2);
+    std::string text;
+    text.reserve(bytes.size() * 2);
     for (unsigned char byte : bytes) {
-        token += hex[byte >> 4];
-        token += hex[byte & 15];
+        text += hex[byte >> 4];
+        text += hex[byte & 15];
     }
-    if (authorized && m_live.size() < 4096 && !m_live.emplace(token, now + activationLifetime).second) {
-        return {};
-    }
-    return token;
-}
-
-bool ActivationTokens::consume(Nanoseconds now, std::string_view token)
-{
-    const auto found = m_live.find(token);
-    if (found == m_live.end()) {
-        return false;
-    }
-    const auto expires = found->second;
-    m_live.erase(found);
-    return now < expires;
+    return text;
 }
 }
