@@ -30,6 +30,7 @@ public:
     bool replace(DeskWatcher &desk, Loop &loop, int keymap, uint32_t size, uint32_t delay, uint32_t interval,
                  std::span<const std::byte> table);
     void remove(const DeskWatcher &desk);
+    void keyboardChanged(int keymap, uint32_t size, uint32_t delay, uint32_t interval);
     bool key(Nanoseconds time, uint32_t code, bool pressed, const Modifiers &modifiers, bool blocked);
     bool button(uint32_t code, bool pressed, const Modifiers &modifiers, bool blocked);
     bool axis(bool horizontal, float value, const Modifiers &modifiers, bool blocked);

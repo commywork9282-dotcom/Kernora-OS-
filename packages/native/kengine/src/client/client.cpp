@@ -88,6 +88,7 @@ Display::EventListener empty_listener(ObjectType type)
     case ObjectType::idle: return static_cast<IdleEvents *>(nullptr);
     case ObjectType::lock: return static_cast<LockEvents *>(nullptr);
     case ObjectType::stream: return static_cast<StreamEvents *>(nullptr);
+    case ObjectType::input_settings: return static_cast<InputSettingsEvents *>(nullptr);
     }
     return static_cast<ConnectionEvents *>(nullptr);
 }
@@ -257,6 +258,7 @@ bool Display::destroy(uint32_t id)
     case ObjectType::idle: idle::destroy(channel_, id); break;
     case ObjectType::lock: lock::destroy(channel_, id); break;
     case ObjectType::stream: stream::destroy(channel_, id); break;
+    case ObjectType::input_settings: input_settings::destroy(channel_, id); break;
     }
     object->second.retired = true;
     object->second.listener = empty_listener(object->second.type);

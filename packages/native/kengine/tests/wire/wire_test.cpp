@@ -212,6 +212,7 @@ struct ConnectionRequestsLog : ConnectionRequests {
     void get_idle(uint32_t) override { ++calls; }
     void get_lock(uint32_t) override { ++calls; }
     void allow_lock_overlay(uint32_t) override { ++calls; }
+    void get_input_settings(uint32_t) override { ++calls; }
 };
 
 struct SeatRequestsLog : SeatRequests {

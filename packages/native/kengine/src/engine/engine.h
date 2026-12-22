@@ -6,6 +6,7 @@
 #include "keyboard.h"
 #include "projector.h"
 #include "server/desktop.h"
+#include "server/input_devices.h"
 #include "server/server.h"
 
 #include <functional>
@@ -21,7 +22,7 @@ namespace kengine
 class Loop;
 class Renderer;
 
-class Engine final : public BackendEvents, private PanelKeeper, public SeatActivity
+class Engine final : public BackendEvents, private PanelKeeper, public SeatActivity, public InputDeviceObserver
 {
 public:
     struct Options {
@@ -143,6 +144,15 @@ private:
     std::set<uint32_t> m_wakeButtons;
     std::set<int32_t> m_wakeTouches;
     std::shared_ptr<Engine *> m_self = std::make_shared<Engine *>(this);
+    void deviceAdded(InputDevice device) override;
+    void deviceRemoved(std::string_view sysname) override;
+    bool loadKeyboard();
+
+    InputDevices m_inputDevices;
+    Keyboard::Layout m_loadedLayout;
+    std::optional<bool> m_numLock;
+    std::set<uint32_t> m_keyboardDown;
+    bool m_keyboardReload = false;
     Desktop m_desktop;
     Projector m_projector;
     Server m_server;

@@ -6,6 +6,7 @@
 #include "charging.h"
 #include "decorations.h"
 #include "desk.h"
+#include "input_settings.h"
 #include "keyboard_layouts.h"
 #include "keys.h"
 #include "launch.h"
@@ -101,6 +102,10 @@ int main(int count, char **words)
     QDBusConnection bus = QDBusConnection::sessionBus();
     desk::KeyboardLayouts keyboardLayouts(desk);
     keyboardLayouts.publish(bus);
+    desk::InputSettings inputSettings(desk, bus);
+    if (!inputSettings.publish()) {
+        qWarning("kdp-desk: could not publish input settings");
+    }
     bus.registerObject(QStringLiteral("/KWin"), &actions, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals);
     bus.registerObject(QStringLiteral("/org/kde/KWin/ScreenShot2"), &screenshot, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
     bus.registerObject(desk::NightLight::path(), &nightLight, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);

@@ -63,4 +63,18 @@ int main(int argc, char **argv)
     CHECK(session.until([&] { return call(session, QStringLiteral("getLayout")).arguments().front().toUInt() == 1; }));
     call(session, QStringLiteral("switchToNextLayout"));
     CHECK(session.until([&] { return call(session, QStringLiteral("getLayout")).arguments().front().toUInt() == 0; }));
+    folder.write(QStringLiteral("kxkbrc"), "[Layout]\nUse=true\nLayoutList=fr\n");
+    CHECK(session.until([&] {
+        const auto reply = call(session, QStringLiteral("getLayoutsList"));
+        const auto layouts = qvariant_cast<QDBusArgument>(reply.arguments().front());
+        layouts.beginArray();
+        CHECK(!layouts.atEnd());
+        QString code, label, description;
+        layouts.beginStructure();
+        layouts >> code >> label >> description;
+        layouts.endStructure();
+        const bool replaced = layouts.atEnd() && code == QStringLiteral("fr");
+        layouts.endArray();
+        return replaced;
+    }));
 }

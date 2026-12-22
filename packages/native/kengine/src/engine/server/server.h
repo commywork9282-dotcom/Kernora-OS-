@@ -38,6 +38,7 @@ public:
     void animationsFinished(const std::vector<Finished> &finished);
     void seatChanged();
     void layoutsChanged();
+    void keyboardChanged();
 
 private:
     bool listenAt(const std::string &path);

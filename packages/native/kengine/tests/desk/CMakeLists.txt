@@ -61,3 +61,12 @@ add_dependencies(test-desk-keyboard-layouts kdp-bridge kdp-desk test-bar)
 add_test(NAME desk-keyboard-layouts COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-keyboard-layouts>
          $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins)
 set_tests_properties(desk-keyboard-layouts PROPERTIES TIMEOUT 10 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+
+add_executable(test-desk-input-settings input_settings.cpp)
+set_target_properties(test-desk-input-settings PROPERTIES AUTOMOC ON)
+target_include_directories(test-desk-input-settings PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../support)
+target_link_libraries(test-desk-input-settings PRIVATE kengine_engine Qt6::Gui Qt6::DBus)
+add_dependencies(test-desk-input-settings kdp-bridge kdp-desk test-bar)
+add_test(NAME desk-input-settings COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-input-settings>
+         $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins)
+set_tests_properties(desk-input-settings PROPERTIES TIMEOUT 10 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")

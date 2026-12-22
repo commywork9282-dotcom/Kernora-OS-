@@ -187,3 +187,38 @@ DeviceHabits DeviceHabits::read(const Settings &input, DeviceKind kind, uint32_t
     return result;
 }
 }
+
+namespace kengine
+{
+bool validDeviceSysname(std::string_view sysname)
+{
+    return sysname.starts_with("event") && sysname.size() > 5 && sysname.size() <= 15
+        && std::ranges::all_of(sysname.substr(5), [](char digit) { return digit >= '0' && digit <= '9'; });
+}
+
+bool DeviceProperty::accepts(DeviceSetting setting, float candidate) const
+{
+    if (!supported || !std::isfinite(candidate)) {
+        return false;
+    }
+    switch (setting) {
+    case DeviceSetting::Acceleration:
+        return candidate >= -1 && candidate <= 1;
+    case DeviceSetting::ScrollFactor:
+        return candidate > 0 && candidate <= 100;
+    case DeviceSetting::ScrollButton:
+        return candidate >= 1 && candidate <= 65535 && std::floor(candidate) == candidate;
+    case DeviceSetting::ScrollMethod:
+    case DeviceSetting::ClickMethod:
+        if (candidate == 0) {
+            return true;
+        }
+        [[fallthrough]];
+    case DeviceSetting::AccelerationProfile:
+        return (candidate == 1 || candidate == 2 || candidate == 4)
+            && (supported & static_cast<uint32_t>(candidate));
+    default:
+        return candidate == 0 || candidate == 1;
+    }
+}
+}
