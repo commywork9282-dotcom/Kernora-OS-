@@ -372,17 +372,34 @@ Frame Scene::frame(const View &view, Nanoseconds now)
         return a.layer != b.layer ? a.layer < b.layer : a.property < b.property;
     });
 
-    Place place;
-    place.x = -view.area.x * view.scale;
-    place.y = -view.area.y * view.scale;
-    place.scale = view.scale;
-    for (Layer *child : m_top->children) {
+    const Place place = placeOf(view);
+    for (const Layer *child : m_top->children) {
         collect(*child, place, now, frame);
     }
     return frame;
 }
 
-void Scene::collect(Layer &layer, const Place &place, Nanoseconds now, Frame &frame)
+Frame Scene::picture(const std::vector<LayerId> &layers, const View &view, Nanoseconds now) const
+{
+    Frame frame;
+    for (const LayerId id : layers) {
+        if (const Layer *layer = find(id)) {
+            collect(*layer, placeOf(view), now, frame);
+        }
+    }
+    return frame;
+}
+
+Scene::Place Scene::placeOf(const View &view)
+{
+    Place place;
+    place.x = -view.area.x * view.scale;
+    place.y = -view.area.y * view.scale;
+    place.scale = view.scale;
+    return place;
+}
+
+void Scene::collect(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame)
 {
     const float alpha = place.alpha * layer.value(Property::Alpha, now);
     const float own = layer.value(Property::Scale, now);
@@ -436,7 +453,7 @@ void Scene::collect(Layer &layer, const Place &place, Nanoseconds now, Frame &fr
         frame.clips.push_back({rect, corners, place.clip});
         inside.clip = static_cast<int>(frame.clips.size()) - 1;
     }
-    for (Layer *child : layer.children) {
+    for (const Layer *child : layer.children) {
         collect(*child, inside, now, frame);
     }
 }

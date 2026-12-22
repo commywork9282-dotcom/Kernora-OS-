@@ -143,6 +143,7 @@ public:
     void showAtTop(LayerId id);
     void apply(const std::vector<Change> &changes, Nanoseconds now);
     Frame frame(const View &view, Nanoseconds now);
+    Frame picture(const std::vector<LayerId> &layers, const View &view, Nanoseconds now) const;
     std::optional<Rect> bounds(LayerId id, Nanoseconds now) const;
     std::optional<Point> inside(LayerId id, Point point, Nanoseconds now) const;
     std::optional<Size> size(LayerId id, Nanoseconds now) const;
@@ -157,7 +158,8 @@ private:
     void attach(Layer &layer, Layer *parent);
     void detach(Layer &layer);
     static void sort(Layer &parent);
-    void collect(Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
+    static void collect(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
+    static Place placeOf(const View &view);
     std::optional<Point> inside(LayerId id, Point point, Size &around, Nanoseconds now) const;
     static LayerId hit(const Layer &layer, Point point, Size around, Nanoseconds now);
 

@@ -8,7 +8,7 @@ root="$work/root"
 mkdir -p "$work"
 if [[ ! -e "$root/.ready" ]]; then
   mkdir -p "$root"
-  tar -xJf "$cache" -C "$root" --no-same-owner --exclude='./dev/*' && mkdir -p "$root/src" "$root/build" && touch "$root/.ready" || exit 1
+  tar -xJf "$cache" -C "$root" --no-same-owner --exclude='./dev/*' && echo "builder:x:$(id -u):$(id -g)::/tmp:/bin/sh" >> "$root/etc/passwd" && mkdir -p "$root/src" "$root/build" && touch "$root/.ready" || exit 1
 fi
 
 run() {

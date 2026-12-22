@@ -334,6 +334,11 @@ void Desk::outline(uint32_t number, float x, float y, float width, float height)
     Q_EMIT outlineChanged(window(number), QRectF(x, y, width, height));
 }
 
+QString Desk::screenName(uint32_t output)
+{
+    return QStringLiteral("KDP-%1").arg(output);
+}
+
 QRectF Desk::roomOf(uint32_t output) const
 {
     const auto at = m_rooms.find(output);

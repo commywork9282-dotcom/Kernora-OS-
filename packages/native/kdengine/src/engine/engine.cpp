@@ -16,6 +16,7 @@ namespace kdengine
 {
 namespace
 {
+constexpr Nanoseconds developInterval = 1000000;
 constexpr float millimetresPerInch = 25.4f;
 constexpr float plainDensity = 96;
 constexpr float denseFrom = 140;
@@ -30,6 +31,14 @@ struct Engine::GpuRead {
     kdp::UniqueFd fence;
     GLsync sync = nullptr;
     uint64_t timer = 0;
+    std::vector<std::shared_ptr<Buffer>> buffers;
+};
+
+struct Engine::Exposure {
+    Shot shot;
+    GLuint pixels = 0;
+    GLsync sync = nullptr;
+    Nanoseconds time = 0;
     std::vector<std::shared_ptr<Buffer>> buffers;
 };
 
@@ -50,6 +59,9 @@ Engine::Engine(Loop &loop, Backend &backend, Options options)
         m_options.clock = monotonicNow;
     }
     m_desktop.setSnapping(m_options.snapping);
+    m_desktop.setCamera([this](Shot shot) {
+        shoot(std::move(shot));
+    });
 }
 
 Engine::~Engine()
@@ -66,6 +78,14 @@ Engine::~Engine()
             glDeleteSync(read->sync);
         }
     }
+    if (m_developTimer) {
+        m_loop.cancel(m_developTimer);
+    }
+    for (const Exposure &exposure : m_exposures) {
+        glDeleteBuffers(1, &exposure.pixels);
+        glDeleteSync(exposure.sync);
+    }
+    m_exposures.clear();
     m_renderer.reset();
     m_backend.stop();
     m_reads.clear();
@@ -297,6 +317,70 @@ void Engine::finishRead(uint32_t id)
     }
     if (const auto at = m_heads.find(id); at != m_heads.end() && at->second.dirty) {
         plan(id);
+    }
+}
+
+void Engine::shoot(Shot shot)
+{
+    if (!m_renderer || !m_backend.gpu().makeCurrent()) {
+        shot.done(false, 0);
+        return;
+    }
+    const int width = shot.canvas->width();
+    const int height = shot.canvas->height();
+    const Nanoseconds time = nextFrame();
+    const Texture target(width, height, GL_RGBA8);
+    if (!target.valid()) {
+        shot.done(false, 0);
+        return;
+    }
+    Exposure exposure;
+    exposure.time = time;
+    exposure.buffers = m_renderer->draw(m_desktop.scene().picture(shot.layers, shot.view, time), target.framebuffer(), width, height, {});
+    glGenBuffers(1, &exposure.pixels);
+    glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer());
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, exposure.pixels);
+    glBufferData(GL_PIXEL_PACK_BUFFER, GLsizeiptr{width} * height * 4, nullptr, GL_STREAM_READ);
+    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    exposure.sync = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    glFlush();
+    exposure.shot = std::move(shot);
+    m_exposures.push_back(std::move(exposure));
+    if (!m_developTimer) {
+        m_developTimer = m_loop.at(monotonicNow() + developInterval, [this] { develop(); });
+    }
+}
+
+void Engine::develop()
+{
+    m_developTimer = 0;
+    std::list<Exposure> ready;
+    const bool current = m_backend.gpu().makeCurrent();
+    for (auto at = m_exposures.begin(); at != m_exposures.end();) {
+        const auto next = std::next(at);
+        if (!current || glClientWaitSync(at->sync, 0, 0) != GL_TIMEOUT_EXPIRED) {
+            ready.splice(ready.end(), m_exposures, at);
+        }
+        at = next;
+    }
+    if (!m_exposures.empty()) {
+        m_developTimer = m_loop.at(monotonicNow() + developInterval, [this] { develop(); });
+    }
+    for (Exposure &exposure : ready) {
+        SharedCanvas &canvas = *exposure.shot.canvas;
+        const size_t bytes = size_t(canvas.width()) * canvas.height() * 4;
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, exposure.pixels);
+        const void *pixels = current ? glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr>(bytes), GL_MAP_READ_BIT) : nullptr;
+        if (pixels) {
+            canvas.fill({static_cast<const uint8_t *>(pixels), bytes});
+            glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+        }
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        glDeleteBuffers(1, &exposure.pixels);
+        glDeleteSync(exposure.sync);
+        exposure.shot.done(pixels != nullptr, exposure.time);
     }
 }
 

@@ -19,9 +19,9 @@ def script(folder, name, text):
     return path
 
 
-def run(engine, *rest, runtime=None):
+def run(engine, *rest, runtime=None, whole=False):
     environment = {**os.environ, **({"XDG_RUNTIME_DIR": runtime} if runtime else {})}
-    done = subprocess.run([engine, "--headless", f"{WIDTH}x{HEIGHT}", *rest], capture_output=True, text=True, timeout=18, env=environment)
+    done = subprocess.run([engine, *([] if whole else ["--headless", f"{WIDTH}x{HEIGHT}"]), *rest], capture_output=True, text=True, timeout=18, env=environment)
     assert done.returncode == 0, done.stderr
     return done.stderr
 
@@ -65,8 +65,45 @@ def shown(folder, engine, bridge, desk, window, doing):
     return told
 
 
-def bar(folder, engine, bridge, desk, window, _):
+def bar(folder, engine, bridge, desk, window, *_):
     shown(folder, engine, bridge, desk, window, "sleep 1.5")
+
+
+def raw(path):
+    with open(path, "rb") as stream:
+        width, height, kind = (int(word) for word in stream.readline().split())
+        pixels = stream.read()
+    assert kind == 6 and len(pixels) == width * height * 4, (width, height, kind, len(pixels))
+
+    def pixel(x, y):
+        blue, green, red, _ = pixels[(y * width + x) * 4:(y * width + x) * 4 + 4]
+        return red, green, blue
+    return width, height, pixel
+
+
+def picture(folder, engine, bridge, desk, window, shooter, _):
+    screen, front = os.path.join(folder, "screen.pam"), os.path.join(folder, "front")
+    allowed = "KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1"
+    path = os.path.join(folder, "picture.pam")
+    told = run("dbus-run-session", "--", engine, "--headless", f"{WIDTH}x{HEIGHT}", "--picture", path, "--", "sh", "-c",
+               f'{allowed} "$0" --desk "$1" -- "$2" 20000 & sleep 1.5; "$3" CaptureWorkspace "{screen}" && "$3" CaptureActiveWindow "{front}"',
+               bridge, desk, window, shooter, whole=True)
+    shown_now = read(path)
+    width, height, pixel = raw(screen)
+    assert (width, height) == (WIDTH, HEIGHT), told
+    wrong = [(x, y) for y in range(0, HEIGHT, 7) for x in range(0, WIDTH, 5) if pixel(x, y) != shown_now(x, y)]
+    assert all(abs(x - WIDTH / 2) < 30 and abs(y - HEIGHT / 2) < 30 for x, y in wrong), wrong[:10]
+    width, height, pixel = raw(front)
+    assert (width, height) == (400, 240), (width, height)
+    assert pixel(2, 20) == RED and pixel(200, 39) == ORANGE and pixel(398, 2) == BLUE and pixel(0, 40) == GREEN and pixel(399, 239) == GREEN
+
+
+def stranger(folder, engine, bridge, desk, window, shooter, _):
+    told = run("dbus-run-session", "--", engine, "--headless", f"{WIDTH}x{HEIGHT}", "--", "sh", "-c",
+               '"$0" --desk "$1" -- "$2" 20000 & sleep 1.5; ! "$3" CaptureWorkspace "$4"',
+               bridge, desk, window, shooter, os.path.join(folder, "secret"), whole=True)
+    assert "NoAuthorized" in told, told
+    assert not os.path.exists(os.path.join(folder, "secret"))
 
 
 def crash_after(folder, engine, bridge, desk, window, seconds):
@@ -80,7 +117,7 @@ def crash_after(folder, engine, bridge, desk, window, seconds):
 
 def crash(*programs):
     with ThreadPoolExecutor() as pool:
-        list(pool.map(lambda seconds: crash_after(*programs[:-1], seconds), (0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 1)))
+        list(pool.map(lambda seconds: crash_after(*programs[:-2], seconds), (0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 1)))
 
 
 def order(folder, engine, bridge, *_):
@@ -103,4 +140,4 @@ with tempfile.TemporaryDirectory(prefix="kdp-desk-") as directory:
     with open(os.path.join(config, "kwinrc"), "w") as stream:
         stream.write("[org.kde.kdecoration2]\nlibrary=test-bar\n")
     os.environ.update(XDG_RUNTIME_DIR=directory, XDG_CONFIG_HOME=config, HOME=directory, QT_PLUGIN_PATH=programs[-1], QT_QPA_PLATFORM="wayland")
-    {"bar": bar, "crash": crash, "order": order}[case](directory, *programs)
+    {"bar": bar, "crash": crash, "order": order, "picture": picture, "stranger": stranger}[case](directory, *programs)

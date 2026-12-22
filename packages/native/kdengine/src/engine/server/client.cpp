@@ -9,6 +9,7 @@
 #include <drm_fourcc.h>
 
 #include <algorithm>
+#include <set>
 #include <cmath>
 #include <fcntl.h>
 #include <span>
@@ -31,6 +32,9 @@ constexpr size_t mostTypes = 256;
 constexpr size_t longestType = 255;
 constexpr size_t mostTypeBytes = 32768;
 constexpr uint32_t shellRole = 1;
+constexpr uint32_t captureRole = 4;
+constexpr uint32_t withCursor = 1;
+constexpr size_t mostShots = 64;
 constexpr float farthest = 1 << 20;
 constexpr size_t mostChanges = 16384;
 constexpr size_t mostWaiting = 4096;
@@ -833,6 +837,113 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     }
 };
 
+struct Client::CaptureObject final : Object, ContentWatcher, kdp::CaptureRequests {
+    static constexpr Kind own = Kind::Capture;
+
+    CaptureObject(Client &made, uint32_t number)
+        : Object(made, number, own)
+    {
+        client.m_desktop.watchContent(*this);
+    }
+    ~CaptureObject() override
+    {
+        client.m_desktop.unwatchContent(*this);
+    }
+    bool take(kdp::Reader &message) override
+    {
+        return kdp::dispatch(static_cast<kdp::CaptureRequests &>(*this), message);
+    }
+
+    void destroy() override
+    {
+        client.remove(id);
+    }
+    void area(uint32_t number, kdp::UniqueFd memory, uint32_t width, uint32_t height, uint32_t stride, float x, float y, float scale, uint32_t options) override
+    {
+        if (!between(x, -farthest, farthest) || !between(y, -farthest, farthest) || options > withCursor) {
+            client.fail(id, BadValue, "bad area");
+            return;
+        }
+        if (const auto canvas = prepare(memory, width, height, stride, scale)) {
+            const View view{{x, y, static_cast<float>(width) / scale, static_cast<float>(height) / scale}, scale};
+            taken(number, client.m_desktop.takeArea(canvas, view, options & withCursor, answer(number)));
+        }
+    }
+    void window(uint32_t number, kdp::UniqueFd memory, uint32_t width, uint32_t height, uint32_t stride, uint32_t window, float scale) override
+    {
+        if (const auto canvas = prepare(memory, width, height, stride, scale)) {
+            waiting.erase(window);
+            taken(number, client.m_desktop.takeWindow(canvas, window, scale, answer(number)));
+        }
+    }
+    void watch(uint32_t window, uint32_t on) override
+    {
+        if (on) {
+            watched.insert(window);
+        } else {
+            watched.erase(window);
+            waiting.erase(window);
+        }
+    }
+
+    std::shared_ptr<SharedCanvas> prepare(const kdp::UniqueFd &memory, uint32_t width, uint32_t height, uint32_t stride, float scale)
+    {
+        if (!between(scale, 0.001f, 16)) {
+            client.fail(id, BadValue, "bad scale");
+            return nullptr;
+        }
+        if (*shots >= mostShots) {
+            client.fail(id, TooMuch, "too many pictures at once");
+            return nullptr;
+        }
+        auto canvas = SharedCanvas::map(memory, width, height, stride);
+        if (!canvas) {
+            client.fail(id, BadValue, "bad memory for a picture");
+        }
+        return canvas;
+    }
+    std::function<void(bool, Nanoseconds)> answer(uint32_t number)
+    {
+        ++*shots;
+        return [owner = std::weak_ptr(client.m_self), count = std::weak_ptr(shots), capture = id, number](bool good, Nanoseconds time) {
+            const auto alive = owner.lock();
+            const auto left = count.lock();
+            if (!alive || !left) {
+                return;
+            }
+            --*left;
+            Client &to = **alive;
+            if (good) {
+                kdp::capture_event::done(to.m_channel, capture, number, static_cast<uint64_t>(time));
+            } else {
+                kdp::capture_event::failed(to.m_channel, capture, number);
+            }
+            to.send();
+        };
+    }
+    void taken(uint32_t number, bool begun)
+    {
+        if (!begun) {
+            --*shots;
+            kdp::capture_event::failed(client.m_channel, id, number);
+            client.send();
+        }
+    }
+    void contentChanged(const std::vector<WindowId> &windows) override
+    {
+        for (const WindowId window : windows) {
+            if (watched.contains(window) && waiting.insert(window).second) {
+                kdp::capture_event::changed(client.m_channel, id, window);
+                client.send();
+            }
+        }
+    }
+
+    std::set<uint32_t> watched;
+    std::set<uint32_t> waiting;
+    std::shared_ptr<size_t> shots = std::make_shared<size_t>(0);
+};
+
 struct Client::SourceObject final : Object, kdp::SourceRequests {
     static constexpr Kind own = Kind::Source;
 
@@ -1303,6 +1414,18 @@ void Client::get_desk(uint32_t id)
     if (DeskObject *desk = make<DeskObject>(id)) {
         m_desktop.watch(*desk);
     }
+}
+
+void Client::get_capture(uint32_t id)
+{
+    if (!allowed(captureRole, id)) {
+        return;
+    }
+    if (count(Kind::Capture) > 0) {
+        fail(id, TooMuch, "one capture is enough");
+        return;
+    }
+    make<CaptureObject>(id);
 }
 
 bool Client::allowed(uint32_t role, uint32_t object)

@@ -19,6 +19,9 @@ namespace bridge
 {
 class Foreign;
 
+inline constexpr uint32_t shellRole = 1;
+inline constexpr uint32_t captureRole = 4;
+
 class Bridge final : private kdp::ConnectionEvents
 {
 public:
@@ -35,7 +38,7 @@ public:
     wl_display *wayland() const;
     Screens &screens();
     const Dmabuf *dmabuf() const;
-    void introduce(kdp::UniqueFd socket, pid_t process);
+    void introduce(kdp::UniqueFd socket, pid_t process, uint32_t roles);
     void arrived(Client &client);
     void left(Client &client);
 

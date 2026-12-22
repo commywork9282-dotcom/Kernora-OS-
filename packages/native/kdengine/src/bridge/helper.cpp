@@ -103,7 +103,7 @@ void Helper::start()
         settle();
         return;
     }
-    m_bridge.introduce(std::move(ours), m_process);
+    m_bridge.introduce(std::move(ours), m_process, shellRole | captureRole);
     if (m_settled) {
         m_word = wl_event_loop_add_fd(m_bridge.loop(), listening.get(), WL_EVENT_READABLE, told, this);
         wake(patience);

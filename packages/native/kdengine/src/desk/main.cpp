@@ -1,10 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "camera.h"
 #include "decorations.h"
 #include "desk.h"
 #include "places.h"
+#include "screenshot.h"
 #include "workspace.h"
 
+#include <QDBusConnection>
 #include <QGuiApplication>
 
 #include <charconv>
@@ -56,6 +59,15 @@ int main(int count, char **words)
     desk::Decorations decorations(desk);
     if (!decorations.start()) {
         std::fputs("kdp-desk: windows stay without title bars\n", stderr);
+    }
+    desk::Camera camera(desk);
+    desk::Screenshot screenshot(desk, camera);
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    bus.registerObject(QStringLiteral("/org/kde/KWin/ScreenShot2"), &screenshot, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
+    for (const QString &name : {QStringLiteral("org.kde.KWin"), QStringLiteral("org.kde.KWin.ScreenShot2")}) {
+        if (!bus.registerService(name)) {
+            qWarning() << "kdp-desk: the name" << name << "is taken";
+        }
     }
     tellReady();
     return QGuiApplication::exec();

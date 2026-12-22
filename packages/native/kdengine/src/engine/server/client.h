@@ -86,6 +86,7 @@ private:
         Seat,
         Source,
         Desk,
+        Capture,
     };
     struct Object;
     struct LayerObject;
@@ -95,6 +96,7 @@ private:
     struct SeatObject;
     struct SourceObject;
     struct DeskObject;
+    struct CaptureObject;
     class Attached;
     struct Shown {
         uint32_t transaction;
@@ -113,6 +115,7 @@ private:
     void create_source(uint32_t id) override;
     void open_connection(kdp::UniqueFd socket, uint32_t roles, uint32_t process) override;
     void get_desk(uint32_t id) override;
+    void get_capture(uint32_t id) override;
     void selectionWanted(uint32_t source, std::string_view type, kdp::UniqueFd to) override;
     void selectionCancelled(uint32_t source) override;
 

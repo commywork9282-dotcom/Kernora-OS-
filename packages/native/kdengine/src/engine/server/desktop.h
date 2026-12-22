@@ -3,6 +3,7 @@
 #pragma once
 
 #include "../scene.h"
+#include "../shot.h"
 #include "dock.h"
 #include "popup.h"
 #include "xcursor.h"
@@ -156,6 +157,13 @@ public:
     virtual void outlineChanged(WindowId window, const Rect &place) = 0;
 };
 
+class ContentWatcher
+{
+public:
+    virtual ~ContentWatcher() = default;
+    virtual void contentChanged(const std::vector<WindowId> &windows) = 0;
+};
+
 class Desktop
 {
 public:
@@ -197,6 +205,11 @@ public:
     void setState(WindowId window, uint32_t state, bool on);
     void setTile(WindowId window, uint32_t edges);
     void setSnapping(const Snapping &snapping);
+    void setCamera(std::function<void(Shot)> camera);
+    bool takeArea(std::shared_ptr<SharedCanvas> canvas, const View &view, bool cursor, std::function<void(bool, Nanoseconds)> done);
+    bool takeWindow(std::shared_ptr<SharedCanvas> canvas, WindowId window, float scale, std::function<void(bool, Nanoseconds)> done);
+    void watchContent(ContentWatcher &watcher);
+    void unwatchContent(ContentWatcher &watcher);
     bool beginMove(WindowId window, uint32_t serial);
     bool beginResize(WindowId window, uint32_t serial, uint32_t edges);
     void activate(WindowId window);
@@ -326,6 +339,8 @@ private:
     std::map<uint32_t, Rect> m_publishedRooms;
     std::map<uint32_t, Point> m_splits;
     Snapping m_snapping;
+    std::function<void(Shot)> m_camera;
+    std::vector<ContentWatcher *> m_contentWatchers;
     bool m_desktopShown = false;
     std::vector<DeskWatcher *> m_watchers;
     std::map<WindowId, WindowInfo> m_published;

@@ -8,6 +8,7 @@
 #include "server/server.h"
 
 #include <functional>
+#include <list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -41,6 +42,7 @@ public:
 
 private:
     struct GpuRead;
+    struct Exposure;
 
     struct Head {
         Output *output = nullptr;
@@ -79,6 +81,8 @@ private:
     bool watchRead(uint32_t id, kdp::UniqueFd &fence, const std::vector<std::shared_ptr<Buffer>> &buffers);
     void pollRead(uint32_t id);
     void finishRead(uint32_t id);
+    void shoot(Shot shot);
+    void develop();
 
     Loop &m_loop;
     Backend &m_backend;
@@ -88,6 +92,8 @@ private:
     std::unique_ptr<Renderer> m_renderer;
     std::map<uint32_t, Head> m_heads;
     std::map<uint32_t, std::unique_ptr<GpuRead>> m_reads;
+    std::list<Exposure> m_exposures;
+    uint64_t m_developTimer = 0;
     Nanoseconds m_newest = 0;
     bool m_active = true;
     std::shared_ptr<Engine *> m_self = std::make_shared<Engine *>(this);

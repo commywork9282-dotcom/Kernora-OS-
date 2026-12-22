@@ -50,6 +50,7 @@ public:
     QList<KWin::Window *> stack() const;
     const std::map<uint32_t, Screen> &screens() const;
     const Screen &screenOf(const QRectF &place) const;
+    static QString screenName(uint32_t output);
 
     void activate(const KWin::Window &window);
     void close(const KWin::Window &window);

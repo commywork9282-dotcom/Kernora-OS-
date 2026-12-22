@@ -5,6 +5,7 @@ Maintainer: Kernora Developers <developers@kernora.invalid>
 Standards-Version: 4.7.4
 Build-Depends: debhelper-compat (= 13),
  cmake,
+ dbus-daemon <!nocheck>,
  extra-cmake-modules,
  libdrm-dev,
  libegl-dev,

@@ -23,7 +23,6 @@ namespace bridge
 {
 namespace
 {
-constexpr uint32_t shellRole = 1;
 constexpr uint32_t bridgeRole = 2;
 constexpr size_t largestQueue = size_t{4} << 20;
 constexpr std::chrono::seconds patience{5};
@@ -156,9 +155,9 @@ const Dmabuf *Bridge::dmabuf() const
     return m_dmabuf.get();
 }
 
-void Bridge::introduce(kdp::UniqueFd socket, pid_t process)
+void Bridge::introduce(kdp::UniqueFd socket, pid_t process, uint32_t roles)
 {
-    kdp::connection::open_connection(m_engine->channel(), Client::home, std::move(socket), m_roles & shellRole, static_cast<uint32_t>(process));
+    kdp::connection::open_connection(m_engine->channel(), Client::home, std::move(socket), m_roles & roles, static_cast<uint32_t>(process));
 }
 
 void Bridge::arrived(Client &client)

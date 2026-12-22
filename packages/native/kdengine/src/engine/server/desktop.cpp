@@ -953,6 +953,9 @@ void Desktop::committed(WindowOwner &owner)
     }
     refreshPointer(frameTime());
     changed();
+    for (ContentWatcher *watcher : m_contentWatchers) {
+        watcher->contentChanged(own);
+    }
 }
 
 Point Desktop::firstPlace(const Window &window) const
@@ -1324,6 +1327,45 @@ void Desktop::moveSplit(const Window &window, Point to)
         split.y = std::clamp((edge + to.y - m_grab->from.y - space.y) / space.height, leastSplit, 1 - leastSplit);
     }
     arrangeTiles(screen->name);
+}
+
+void Desktop::setCamera(std::function<void(Shot)> camera)
+{
+    m_camera = std::move(camera);
+}
+
+bool Desktop::takeArea(std::shared_ptr<SharedCanvas> canvas, const View &view, bool cursor, std::function<void(bool, Nanoseconds)> done)
+{
+    if (!m_camera) {
+        return false;
+    }
+    std::vector<LayerId> layers{m_windowSpace};
+    if (cursor) {
+        layers.push_back(m_cursorSpace);
+    }
+    m_camera({std::move(canvas), std::move(layers), view, std::move(done)});
+    return true;
+}
+
+bool Desktop::takeWindow(std::shared_ptr<SharedCanvas> canvas, WindowId id, float scale, std::function<void(bool, Nanoseconds)> done)
+{
+    const Window *window = find(id);
+    if (!m_camera || !window) {
+        return false;
+    }
+    const Size size = sizeOf(*window);
+    m_camera({std::move(canvas), {window->frame}, {{window->at.x, window->at.y, size.width, size.height}, scale}, std::move(done)});
+    return true;
+}
+
+void Desktop::watchContent(ContentWatcher &watcher)
+{
+    m_contentWatchers.push_back(&watcher);
+}
+
+void Desktop::unwatchContent(ContentWatcher &watcher)
+{
+    std::erase(m_contentWatchers, &watcher);
 }
 
 void Desktop::setSnapping(const Snapping &snapping)
