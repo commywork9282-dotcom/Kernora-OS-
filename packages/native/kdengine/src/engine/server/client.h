@@ -8,6 +8,7 @@
 #include "kdp-protocol.h"
 
 #include <array>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -19,6 +20,7 @@ namespace kdengine
 {
 class Loop;
 class SharedImage;
+struct DmaBufFeedback;
 
 enum SeatCapability : uint32_t {
     HasPointer = 1,
@@ -38,7 +40,7 @@ class Client final : private kdp::ConnectionRequests, public WindowOwner, privat
 {
 public:
     Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, Loop &loop, Desktop &desktop, Clipboard &clipboard, const SeatInfo &seat,
-           std::function<bool(kdp::UniqueFd, uint32_t)> adopt);
+           const DmaBufFeedback *dmabuf, std::function<bool(kdp::UniqueFd, uint32_t)> adopt);
     ~Client() override;
     Client(const Client &) = delete;
     Client &operator=(const Client &) = delete;
@@ -120,6 +122,14 @@ private:
     void remove(uint32_t id);
     size_t count(Kind kind) const;
     void commit(uint32_t transaction, std::vector<Change> &changes, uint32_t serial);
+    struct Submission {
+        uint32_t transaction;
+        uint32_t serial;
+        std::vector<Change> changes;
+    };
+    void apply(uint32_t transaction, uint32_t serial, std::vector<Change> &changes);
+    void applyReady();
+    int unfinished(const std::vector<Change> &changes) const;
     void remember(uint32_t serial);
     bool remembers(uint32_t serial) const;
     LayerId global(uint32_t layer) const;
@@ -139,14 +149,20 @@ private:
     bool m_sendPlanned = false;
     bool m_waitsForRoom = false;
     size_t m_sharedBytes = 0;
+    size_t m_sharedBuffers = 0;
+    size_t m_dmaImages = 0;
     std::string m_name;
     std::shared_ptr<Client *> m_self = std::make_shared<Client *>(this);
     std::unordered_map<uint32_t, std::unique_ptr<Object>> m_objects;
     std::map<Kind, size_t> m_counts;
     const SeatInfo &m_seatInfo;
+    const DmaBufFeedback *m_dmabuf;
     uint32_t m_seat = 0;
     std::array<uint32_t, 64> m_inputs{};
     size_t m_nextInput = 0;
+    std::deque<Submission> m_submissions;
+    size_t m_pendingChanges = 0;
+    int m_awaited = -1;
     std::vector<Shown> m_waiting;
     std::vector<Shown> m_drawn;
     std::map<std::pair<LayerId, Property>, uint32_t> m_animations;

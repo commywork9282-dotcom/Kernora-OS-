@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <sys/epoll.h>
 #include <utility>
 
 namespace kdengine
@@ -24,6 +25,13 @@ Nanoseconds intervalOf(uint32_t refresh)
     return Nanoseconds{1000000000000} / std::max(refresh, 1000u);
 }
 }
+
+struct Engine::GpuRead {
+    kdp::UniqueFd fence;
+    GLsync sync = nullptr;
+    uint64_t timer = 0;
+    std::vector<std::shared_ptr<Buffer>> buffers;
+};
 
 Engine::Engine(Loop &loop, Backend &backend, Options options)
     : m_loop(loop)
@@ -46,8 +54,20 @@ Engine::Engine(Loop &loop, Backend &backend, Options options)
 Engine::~Engine()
 {
     *m_self = nullptr;
+    for (const auto &[id, read] : m_reads) {
+        if (read->fence) {
+            m_loop.forget(read->fence.get());
+        }
+        if (read->timer) {
+            m_loop.cancel(read->timer);
+        }
+        if (read->sync) {
+            glDeleteSync(read->sync);
+        }
+    }
     m_renderer.reset();
     m_backend.stop();
+    m_reads.clear();
 }
 
 bool Engine::start()
@@ -64,12 +84,13 @@ bool Engine::start()
         return false;
     }
     if (!m_renderer) {
-        m_renderer = std::make_unique<Renderer>(m_backend.gpu());
+        m_renderer = std::make_unique<Renderer>(m_backend.gpu(), &m_loop);
     }
     if (!m_renderer->valid()) {
         std::fputs("kdengine: the graphics driver refused the shaders\n", stderr);
         return false;
     }
+    m_server.offerDmabufs(m_renderer->dmabufs());
     if (!m_server.listen(m_options.directory)) {
         std::fputs("kdengine: no place for the socket\n", stderr);
         return false;
@@ -162,7 +183,7 @@ void Engine::changed()
 void Engine::plan(uint32_t id)
 {
     const auto at = m_heads.find(id);
-    if (at == m_heads.end() || !m_active || at->second.inFlight || at->second.retry || std::exchange(at->second.planned, true)) {
+    if (at == m_heads.end() || !m_active || at->second.inFlight || m_reads.contains(id) || at->second.retry || std::exchange(at->second.planned, true)) {
         return;
     }
     m_loop.later([self = m_self, id] {
@@ -187,28 +208,92 @@ void Engine::draw(uint32_t id)
     if (!framebuffer) {
         return;
     }
-    head.dirty = false;
     head.aimed = std::max(m_newest, aim(head));
     m_newest = head.aimed;
     const Frame frame = m_desktop.scene().frame({head.screen.area, head.screen.scale}, head.aimed);
-    m_renderer->draw(frame, framebuffer, head.output->width(), head.output->height(), m_options.background);
-    m_server.frameDrawn(id);
-    m_server.animationsFinished(frame.finished);
-    head.inFlight = head.output->present();
-    if (frame.moving) {
-        head.dirty = true;
+    head.dirty = frame.moving;
+    auto sampled = m_renderer->draw(frame, framebuffer, head.output->width(), head.output->height(), m_options.background);
+    auto fence = !sampled.empty() || head.output->needsFrameFence() ? m_backend.gpu().frameFence() : kdp::UniqueFd{};
+    head.inFlight = head.output->present(fence.get());
+    if (!sampled.empty() && !watchRead(id, fence, sampled)) {
+        if (head.inFlight) {
+            head.pendingDma = sampled;
+        }
+        auto read = std::make_unique<GpuRead>();
+        read->sync = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        read->buffers = std::move(sampled);
+        m_reads.emplace(id, std::move(read));
+        glFlush();
+        pollRead(id);
     }
-    if (!head.inFlight) {
+    m_server.animationsFinished(frame.finished);
+    if (head.inFlight) {
+        m_server.frameDrawn(id);
+    } else {
         head.dirty = true;
-        head.retry = m_loop.at(monotonicNow() + intervalOf(head.screen.refresh), [self = m_self, id] {
-            if (Engine *engine = *self) {
-                const auto again = engine->m_heads.find(id);
-                if (again != engine->m_heads.end()) {
-                    again->second.retry = 0;
-                    engine->plan(id);
-                }
+        retry(head, id);
+    }
+}
+
+void Engine::retry(Head &head, uint32_t id)
+{
+    head.retry = m_loop.at(monotonicNow() + intervalOf(head.screen.refresh), [self = m_self, id] {
+        if (Engine *engine = *self) {
+            const auto again = engine->m_heads.find(id);
+            if (again != engine->m_heads.end()) {
+                again->second.retry = 0;
+                engine->plan(id);
             }
-        });
+        }
+    });
+}
+
+bool Engine::watchRead(uint32_t id, kdp::UniqueFd &fence, const std::vector<std::shared_ptr<Buffer>> &buffers)
+{
+    if (!fence || !m_loop.watch(fence.get(), EPOLLIN, [this, id](uint32_t events) {
+            if (events & EPOLLIN) {
+                finishRead(id);
+            } else {
+                m_loop.forget(m_reads.at(id)->fence.get());
+                std::fputs("kdengine: lost a GPU frame fence\n", stderr);
+                m_loop.stop(70);
+            }
+        })) {
+        return false;
+    }
+    auto read = std::make_unique<GpuRead>();
+    read->fence = std::move(fence);
+    read->buffers = buffers;
+    m_reads.emplace(id, std::move(read));
+    return true;
+}
+
+void Engine::pollRead(uint32_t id)
+{
+    GpuRead &read = *m_reads.at(id);
+    const auto result = read.sync && m_backend.gpu().makeCurrent() ? glClientWaitSync(read.sync, 0, 0) : GL_WAIT_FAILED;
+    if (result == GL_ALREADY_SIGNALED || result == GL_CONDITION_SATISFIED) {
+        finishRead(id);
+    } else if (result == GL_TIMEOUT_EXPIRED) {
+        read.timer = m_loop.at(monotonicNow() + 1000000, [this, id] { pollRead(id); });
+    } else {
+        std::fputs("kdengine: could not track GPU frame completion\n", stderr);
+        m_loop.stop(70);
+    }
+}
+
+void Engine::finishRead(uint32_t id)
+{
+    auto node = m_reads.extract(id);
+    const GpuRead &read = *node.mapped();
+    if (read.fence) {
+        m_loop.forget(read.fence.get());
+    }
+    if (read.sync) {
+        glDeleteSync(read.sync);
+    }
+    if (const auto at = m_heads.find(id); at != m_heads.end() && at->second.dirty) {
+        plan(id);
     }
 }
 
@@ -222,6 +307,8 @@ void Engine::framePresented(Output &output, Nanoseconds time)
     head.inFlight = false;
     head.shown = time;
     m_server.framePresented(output.id(), time, head.screen.refresh);
+    head.displayedDma = std::move(head.pendingDma);
+    head.pendingDma.clear();
     if (head.dirty) {
         plan(output.id());
     }

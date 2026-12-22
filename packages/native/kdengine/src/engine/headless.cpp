@@ -56,7 +56,7 @@ public:
     {
         return m_waiting ? 0 : m_back.framebuffer();
     }
-    bool present() override
+    bool present(int) override
     {
         m_waiting = true;
         if (m_headless.m_clock == Clock::Real) {

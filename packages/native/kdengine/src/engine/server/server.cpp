@@ -56,6 +56,13 @@ Server::~Server()
     }
 }
 
+void Server::offerDmabufs(const DmaBufImporter &importer)
+{
+    if (!m_dmabuf) {
+        m_dmabuf.emplace(importer);
+    }
+}
+
 bool Server::listen(const std::string &directory)
 {
     for (int number = 0; number < mostDisplays; ++number) {
@@ -124,9 +131,11 @@ bool Server::adopt(kdp::UniqueFd socket, uint32_t roles)
         return false;
     }
     const uint32_t number = ++m_lastClient;
-    auto client = std::make_unique<Client>(number, std::move(socket), roles, m_loop, m_desktop, m_clipboard, m_seat, [this](kdp::UniqueFd given, uint32_t given_roles) {
-        return adopt(std::move(given), given_roles);
-    });
+    const DmaBufFeedback *dmabuf = m_dmabuf && m_dmabuf->table ? &*m_dmabuf : nullptr;
+    auto client = std::make_unique<Client>(number, std::move(socket), roles, m_loop, m_desktop, m_clipboard, m_seat, dmabuf,
+                                           [this](kdp::UniqueFd given, uint32_t given_roles) {
+                                               return adopt(std::move(given), given_roles);
+                                           });
     if (!client->start([this] {
             planSweep();
         })) {

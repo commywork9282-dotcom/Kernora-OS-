@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "renderer.h"
 
+#include "../loop.h"
 #include "gpu.h"
 #include "kawase.h"
 
+#include <algorithm>
 #include <iostream>
 #include <string>
 #include <utility>
@@ -14,6 +16,9 @@ namespace kdengine
 namespace
 {
 constexpr double fullStrengthRadius = 10;
+constexpr size_t mostFreeTextures = 8;
+constexpr size_t mostFreeBytes = 64 * 1024 * 1024;
+constexpr Nanoseconds textureLifetime = 5000000000;
 
 constexpr char wholeVertex[] = R"(#version 300 es
 void main()
@@ -189,7 +194,10 @@ Renderer::Program Renderer::build(const std::string &vertex, const std::string &
     return program;
 }
 
-Renderer::Renderer(const Gpu &)
+Renderer::Renderer(const Gpu &gpu, Loop *loop)
+    : m_gpu(gpu)
+    , m_loop(loop)
+    , m_dmabufs(gpu)
 {
     const std::string shapes = std::string("#version 300 es\nprecision highp float;\n") + coverage;
     m_fill = build(areaVertex, shapes + fillFragment);
@@ -210,8 +218,14 @@ Renderer::Renderer(const Gpu &)
 
 Renderer::~Renderer()
 {
+    if (m_collection) {
+        m_loop->cancel(m_collection);
+    }
     for (const auto &[buffer, kept] : m_textures) {
-        glDeleteTextures(1, &kept.texture);
+        glDeleteTextures(1, &kept.texture.name);
+    }
+    for (const auto &texture : m_free) {
+        glDeleteTextures(1, &texture.name);
     }
     for (const Program &program : {m_fill, m_shrink, m_down, m_up, m_glass}) {
         glDeleteProgram(program.id);
@@ -365,7 +379,7 @@ void Renderer::glass(const Item &item, const ClipList &clips, GLuint framebuffer
 void Renderer::upload(Kept &kept, const Buffer &buffer)
 {
     const Pixels &pixels = *buffer.pixels();
-    glBindTexture(GL_TEXTURE_2D, kept.texture);
+    glBindTexture(GL_TEXTURE_2D, kept.texture.name);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, static_cast<GLint>(pixels.stride / 4));
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, static_cast<GLsizei>(buffer.width()), static_cast<GLsizei>(buffer.height()), GL_RGBA, GL_UNSIGNED_BYTE,
@@ -374,46 +388,119 @@ void Renderer::upload(Kept &kept, const Buffer &buffer)
     kept.revision = buffer.revision();
 }
 
-GLuint Renderer::textureFor(const std::shared_ptr<Buffer> &buffer)
+const DmaBufImporter &Renderer::dmabufs() const
 {
-    if (!buffer || !buffer->pixels()) {
-        return 0;
-    }
-    Kept &kept = m_textures[buffer.get()];
-    if (kept.texture && kept.buffer.lock() != buffer) {
-        glDeleteTextures(1, &kept.texture);
-        kept = {};
-    }
-    if (!kept.texture) {
-        kept.buffer = buffer;
-        glGenTextures(1, &kept.texture);
-        glBindTexture(GL_TEXTURE_2D, kept.texture);
-        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, static_cast<GLsizei>(buffer->width()), static_cast<GLsizei>(buffer->height()));
-        setUpSampling(GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_BLUE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, buffer->pixels()->opaque ? GL_ONE : GL_ALPHA);
-        upload(kept, *buffer);
-    } else if (kept.revision != buffer->revision()) {
-        upload(kept, *buffer);
-    }
-    return kept.texture;
+    return m_dmabufs;
 }
 
-void Renderer::forgetOld()
+size_t Renderer::freeTextureCount() const
 {
-    std::erase_if(m_textures, [](const auto &entry) {
-        if (!entry.second.buffer.expired()) {
+    return m_free.size();
+}
+
+size_t Renderer::freeTextureBytes() const
+{
+    return m_freeBytes;
+}
+
+Renderer::SharedTexture Renderer::takeTexture(const Buffer &buffer)
+{
+    const auto found = std::ranges::find_if(m_free, [&](const SharedTexture &texture) {
+        return texture.width == buffer.width() && texture.height == buffer.height() && texture.opaque == buffer.pixels()->opaque;
+    });
+    if (found != m_free.end()) {
+        const SharedTexture texture = *found;
+        m_freeBytes -= texture.bytes();
+        m_free.erase(found);
+        return texture;
+    }
+    SharedTexture texture{0, buffer.width(), buffer.height(), buffer.pixels()->opaque};
+    glGenTextures(1, &texture.name);
+    glBindTexture(GL_TEXTURE_2D, texture.name);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, static_cast<GLsizei>(texture.width), static_cast<GLsizei>(texture.height));
+    setUpSampling(GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_BLUE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, texture.opaque ? GL_ONE : GL_ALPHA);
+    return texture;
+}
+
+GLuint Renderer::textureFor(const std::shared_ptr<Buffer> &buffer, Nanoseconds now)
+{
+    if (!buffer) {
+        return 0;
+    }
+    if (!buffer->pixels()) {
+        return DmaBufGraphics::name(buffer->dmaTexture());
+    }
+    auto [at, inserted] = m_textures.try_emplace(buffer.get());
+    Kept &kept = at->second;
+    if (inserted) {
+        kept.buffer = buffer;
+        kept.texture = takeTexture(*buffer);
+    }
+    if (inserted || kept.revision != buffer->revision()) {
+        upload(kept, *buffer);
+    }
+    kept.texture.used = now;
+    return kept.texture.name;
+}
+
+void Renderer::recycle(SharedTexture texture)
+{
+    if (m_free.size() >= mostFreeTextures || texture.bytes() > mostFreeBytes - m_freeBytes) {
+        glDeleteTextures(1, &texture.name);
+        return;
+    }
+    m_freeBytes += texture.bytes();
+    m_free.push_back(texture);
+}
+
+void Renderer::collect(Nanoseconds now)
+{
+    const auto expired = [now](const SharedTexture &texture) { return now - texture.used >= textureLifetime; };
+    std::erase_if(m_free, [&](const SharedTexture &texture) {
+        if (!expired(texture)) {
             return false;
         }
-        glDeleteTextures(1, &entry.second.texture);
+        glDeleteTextures(1, &texture.name);
+        m_freeBytes -= texture.bytes();
+        return true;
+    });
+    std::erase_if(m_textures, [&](const auto &entry) {
+        const auto &kept = entry.second;
+        if (!kept.buffer.expired()) {
+            return false;
+        }
+        if (expired(kept.texture)) {
+            glDeleteTextures(1, &kept.texture.name);
+        } else {
+            recycle(kept.texture);
+        }
         return true;
     });
 }
 
-void Renderer::draw(const Frame &frame, GLuint framebuffer, int width, int height, const Color &background)
+void Renderer::planCollection()
 {
-    forgetOld();
+    if (!m_loop || m_collection || m_free.empty()) {
+        return;
+    }
+    const Nanoseconds oldest = std::ranges::min_element(m_free, {}, &SharedTexture::used)->used;
+    m_collection = m_loop->at(oldest + textureLifetime, [this] {
+        m_collection = 0;
+        if (m_gpu.makeCurrent()) {
+            collect(monotonicNow());
+            planCollection();
+        }
+    });
+}
+
+std::vector<std::shared_ptr<Buffer>> Renderer::draw(const Frame &frame, GLuint framebuffer, int width, int height, const Color &background)
+{
+    const Nanoseconds now = monotonicNow();
+    collect(now);
+    std::vector<std::shared_ptr<Buffer>> sampled;
     glBindVertexArray(m_vertices);
     glActiveTexture(GL_TEXTURE0);
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
@@ -436,12 +523,17 @@ void Renderer::draw(const Frame &frame, GLuint framebuffer, int width, int heigh
         if (item.dim > 0) {
             fill(item, clips, {0, 0, 0, item.dim}, 0);
         }
-        const GLuint image = textureFor(item.buffer);
+        const GLuint image = textureFor(item.buffer, now);
+        if (image && item.buffer->dma()) {
+            sampled.push_back(item.buffer);
+        }
         if (image || item.color.alpha > 0) {
             fill(item, clips, item.color, image);
         }
     }
     glBindTexture(GL_TEXTURE_2D, 0);
     glUseProgram(0);
+    planCollection();
+    return sampled;
 }
 }

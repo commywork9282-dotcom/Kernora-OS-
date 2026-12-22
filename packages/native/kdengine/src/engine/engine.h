@@ -37,6 +37,8 @@ public:
     Server &server();
 
 private:
+    struct GpuRead;
+
     struct Head {
         Output *output = nullptr;
         Screen screen;
@@ -46,6 +48,8 @@ private:
         Nanoseconds shown = 0;
         Nanoseconds aimed = 0;
         uint64_t retry = 0;
+        std::vector<std::shared_ptr<Buffer>> pendingDma;
+        std::vector<std::shared_ptr<Buffer>> displayedDma;
     };
 
     void outputAdded(Output &output) override;
@@ -68,6 +72,10 @@ private:
     void changed();
     void plan(uint32_t id);
     void draw(uint32_t id);
+    void retry(Head &head, uint32_t id);
+    bool watchRead(uint32_t id, kdp::UniqueFd &fence, const std::vector<std::shared_ptr<Buffer>> &buffers);
+    void pollRead(uint32_t id);
+    void finishRead(uint32_t id);
 
     Loop &m_loop;
     Backend &m_backend;
@@ -76,6 +84,7 @@ private:
     std::unique_ptr<Keyboard> m_keyboard;
     std::unique_ptr<Renderer> m_renderer;
     std::map<uint32_t, Head> m_heads;
+    std::map<uint32_t, std::unique_ptr<GpuRead>> m_reads;
     Nanoseconds m_newest = 0;
     bool m_active = true;
     std::shared_ptr<Engine *> m_self = std::make_shared<Engine *>(this);

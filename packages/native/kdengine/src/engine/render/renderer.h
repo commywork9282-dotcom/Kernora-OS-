@@ -3,6 +3,7 @@
 #pragma once
 
 #include "../scene.h"
+#include "dmabuf.h"
 
 #include <GLES3/gl3.h>
 
@@ -13,6 +14,7 @@
 namespace kdengine
 {
 class Gpu;
+class Loop;
 
 class Texture
 {
@@ -54,13 +56,16 @@ private:
 class Renderer
 {
 public:
-    explicit Renderer(const Gpu &gpu);
+    explicit Renderer(const Gpu &gpu, Loop *loop = nullptr);
     ~Renderer();
     Renderer(const Renderer &) = delete;
     Renderer &operator=(const Renderer &) = delete;
 
     bool valid() const;
-    void draw(const Frame &frame, GLuint framebuffer, int width, int height, const Color &background);
+    const DmaBufImporter &dmabufs() const;
+    size_t freeTextureCount() const;
+    size_t freeTextureBytes() const;
+    std::vector<std::shared_ptr<Buffer>> draw(const Frame &frame, GLuint framebuffer, int width, int height, const Color &background);
 
 private:
     static constexpr int maxClips = 4;
@@ -78,9 +83,17 @@ private:
     struct GlassPlaces {
         int area, box, corners, sourceSize, origin, extent, zoom, strength, clipCount, clipBox, clipCorners;
     };
+    struct SharedTexture {
+        GLuint name = 0;
+        uint32_t width = 0;
+        uint32_t height = 0;
+        bool opaque = false;
+        Nanoseconds used = 0;
+        size_t bytes() const { return size_t{width} * height * 4; }
+    };
     struct Kept {
         std::weak_ptr<Buffer> buffer;
-        GLuint texture = 0;
+        SharedTexture texture;
         uint64_t revision = 0;
     };
     struct ClipList {
@@ -97,9 +110,19 @@ private:
     void glass(const Item &item, const ClipList &clips, GLuint framebuffer, int width, int height);
     bool prepare(int width, int height, int levels);
     void pass(const Program &program, const Texture &from, const Texture &to, float step, float alpha);
-    GLuint textureFor(const std::shared_ptr<Buffer> &buffer);
+    GLuint textureFor(const std::shared_ptr<Buffer> &buffer, Nanoseconds now);
     void upload(Kept &kept, const Buffer &buffer);
-    void forgetOld();
+    SharedTexture takeTexture(const Buffer &buffer);
+    void recycle(SharedTexture texture);
+    void collect(Nanoseconds now);
+    void planCollection();
+
+    const Gpu &m_gpu;
+    Loop *m_loop;
+    DmaBufGraphics m_dmabufs;
+    uint64_t m_collection = 0;
+    size_t m_freeBytes = 0;
+    std::vector<SharedTexture> m_free;
 
     Program m_fill;
     Program m_shrink;
