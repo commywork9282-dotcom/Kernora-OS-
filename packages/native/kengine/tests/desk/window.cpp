@@ -22,7 +22,8 @@ int main(int count, char **words)
     QGuiApplication application(count, words);
     Window window;
     window.setTitle(QStringLiteral("Test"));
-    window.resize(400, 200);
+    const QStringList told = application.arguments();
+    window.resize(told.size() > 3 ? QSize(told[2].toInt(), told[3].toInt()) : QSize(400, 200));
     window.show();
     QTimer::singleShot(application.arguments().value(1).toInt(), &application, &QCoreApplication::quit);
     return application.exec();

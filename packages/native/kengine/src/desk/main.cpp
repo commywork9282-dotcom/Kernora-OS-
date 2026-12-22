@@ -3,10 +3,12 @@
 #include "accelerator.h"
 #include "actions.h"
 #include "camera.h"
+#include "charging.h"
 #include "decorations.h"
 #include "desk.h"
 #include "launch.h"
 #include "nightlight.h"
+#include "outline.h"
 #include "places.h"
 #include "screenshot.h"
 #include "workspace.h"
@@ -65,8 +67,8 @@ int main(int count, char **words)
     if (!platform) {
         return cannotStart;
     }
-    platform->attach(desk);
     KGlobalAccelD accelerator;
+    platform->attach(desk, accelerator);
     if (!accelerator.init()) {
         return cannotStart;
     }
@@ -81,6 +83,8 @@ int main(int count, char **words)
         std::fputs("kdp-desk: windows stay without title bars\n", stderr);
     }
     desk::Launch launch(desk);
+    desk::Outline outline(desk);
+    desk::Charging charging(desk);
     desk::Camera camera(desk);
     desk::Screenshot screenshot(desk, camera);
     QDBusConnection bus = QDBusConnection::sessionBus();
@@ -88,6 +92,7 @@ int main(int count, char **words)
     bus.registerObject(QStringLiteral("/org/kde/KWin/ScreenShot2"), &screenshot, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
     bus.registerObject(desk::NightLight::path(), &nightLight, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
     bus.registerObject(desk::Launch::path(), &launch, QDBusConnection::ExportAllSlots);
+    bus.registerObject(desk::Charging::path(), &charging, QDBusConnection::ExportScriptableSlots);
     for (const QString &name : {QStringLiteral("org.kde.KWin"), QStringLiteral("org.kde.KWin.ScreenShot2"), desk::NightLight::service()}) {
         if (!bus.registerService(name)) {
             qWarning() << "kdp-desk: the name" << name << "is taken";

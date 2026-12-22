@@ -6,8 +6,10 @@
 #include "geometry.h"
 #include "motion.h"
 #include "pose.h"
+#include "wave.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -183,6 +185,10 @@ struct Frame {
     std::vector<Body> bodies;
     std::vector<Group> groups;
     std::vector<Finished> finished;
+    std::vector<std::pair<LayerId, size_t>> tops;
+    std::optional<Wave> wave;
+    size_t waveAt = 0;
+    Size room;
     float scale = 1;
     bool moving = false;
 };
@@ -191,6 +197,13 @@ struct View {
     Rect area;
     float scale = 1;
 };
+
+enum class Sight {
+    Hidden,
+    Shown,
+    Open,
+};
+using Guard = std::function<Sight(LayerId)>;
 
 class Scene
 {
@@ -207,7 +220,7 @@ public:
     void destroyCopy(LayerId id);
     void setPose(LayerId id, std::shared_ptr<const Pose> pose);
     void setLight(LayerId id, float light);
-    Frame frame(const View &view, Nanoseconds now);
+    Frame frame(const View &view, Nanoseconds now, const Guard &guard = {});
     Frame picture(const std::vector<LayerId> &layers, const View &view, Nanoseconds now) const;
     std::optional<Rect> bounds(LayerId id, Nanoseconds now) const;
     std::optional<Point> inside(LayerId id, Point point, Nanoseconds now) const;

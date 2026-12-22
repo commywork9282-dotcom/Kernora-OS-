@@ -764,6 +764,27 @@ CASE("a dialog opens over its parent and stays in front of it")
     CHECK(owner.last("enter").target == above);
 }
 
+CASE("windows cannot become the parents of each other")
+{
+    Room room;
+    Owner owner;
+    const WindowId first = room.window(owner, room.layer(0, 0, 400, 300), 1);
+    const WindowId second = room.window(owner, room.layer(0, 0, 300, 200), 2);
+    const WindowId menu = room.desktop.open(owner, 3, room.layer(0, 0, 100, 100), WindowKind::Popup);
+    room.desktop.setParent(second, first);
+    room.desktop.setParent(first, second);
+    CHECK(room.desktop.setPopup(menu, second, {}, false));
+    room.obey(owner, menu);
+    const WindowId deeper = room.desktop.open(owner, 4, room.layer(0, 0, 100, 100), WindowKind::Popup);
+    room.desktop.setParent(first, deeper);
+    CHECK(!room.desktop.setPopup(deeper, menu, {}, false));
+    CHECK(!room.desktop.setPopup(deeper, first, {}, false));
+    room.point(500, 400);
+    room.press();
+    room.release();
+    CHECK(room.desktop.focused() != 0);
+}
+
 namespace
 {
 class Watched final : public DeskWatcher
@@ -1222,6 +1243,16 @@ CASE("a window pulled to an edge shows an outline and takes that place")
     room.desktop.publish();
     CHECK(watcher.outline == std::pair(room.window, Rect{0, 0, 500, 800}));
     CHECK(watcher.known[room.window].states & Moving);
+    Owner desk;
+    const LayerId drawn = room.layer(0, 0, 1000, 800);
+    const WindowId picture = room.desktop.open(desk, 9, drawn, WindowKind::Docked);
+    room.desktop.setHints(picture, Bare | Outline);
+    room.desktop.setLevel(picture, NormalLevel);
+    room.desktop.setDock(picture, {});
+    room.obey(desk, picture);
+    room.desktop.publish();
+    CHECK(watcher.stack.size() >= 2 && watcher.stack.back() == room.window && *std::prev(watcher.stack.end(), 2) == picture);
+    room.desktop.closeWindow(picture);
     room.point(15, 100);
     room.desktop.publish();
     CHECK(watcher.outline == std::pair(room.window, Rect{0, 0, 500, 400}));

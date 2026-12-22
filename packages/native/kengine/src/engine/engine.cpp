@@ -11,6 +11,9 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <fcntl.h>
+#include <unistd.h>
 #include <sys/epoll.h>
 #include <utility>
 
@@ -53,6 +56,7 @@ struct Engine::GpuRead {
 
 struct Engine::Exposure {
     Shot shot;
+    uint64_t lockSequence = 0;
     GLuint pixels = 0;
     GLsync sync = nullptr;
     Nanoseconds time = 0;
@@ -119,6 +123,13 @@ bool Engine::start()
     if (!m_keyboard) {
         std::fputs("kengine: no keymap\n", stderr);
         return false;
+    }
+    if (const char *record = std::getenv("KDP_RECORD_LOCK"); record && std::string_view(record) == "1") {
+        m_lockMarker = m_options.directory + "/kdp-protected";
+        if (access(m_lockMarker.c_str(), F_OK) == 0) {
+            m_recordedLock = true;
+            m_desktop.beginLock();
+        }
     }
     m_seat.capabilities = HasPointer | HasKeyboard;
     m_seat.keymap = m_keyboard->memory();
@@ -223,6 +234,7 @@ void Engine::outputReplaced(Output &output)
     head.inFlight = false;
     head.dirty = true;
     head.shown = 0;
+    head.shownLock = 0;
     head.pendingDma.clear();
     arrange();
     plan(output.id());
@@ -241,6 +253,7 @@ void Engine::outputRemoved(Output &output)
     m_server.hideOutput(output.id(), m_options.clock());
     m_desktop.removeScreen(output.id());
     arrange();
+    checkLockCoverage();
 }
 
 void Engine::useDisplays(std::string text)
@@ -272,6 +285,9 @@ std::vector<Panel> Engine::panels()
         for (const auto &[id, head] : m_heads) {
             if (head.panel == panel.name) {
                 panel.state.enabled = true;
+                const auto *power = dynamic_cast<const PanelPower *>(head.output);
+                panel.powerSupported = power && power->supportsPower();
+                panel.power = head.power;
                 panel.state.x = static_cast<int32_t>(head.screen.area.x);
                 panel.state.y = static_cast<int32_t>(head.screen.area.y);
                 panel.state.scale = head.screen.scale;
@@ -385,6 +401,57 @@ void Engine::applyPanels(std::vector<PanelWish> wishes, std::function<void(bool)
     });
 }
 
+void Engine::powerPanel(uint32_t name, uint32_t mode)
+{
+    const auto at = std::ranges::find_if(m_heads, [name](const auto &entry) { return entry.second.panel == name; });
+    if (at == m_heads.end()) {
+        return;
+    }
+    Head &head = at->second;
+    auto *power = dynamic_cast<PanelPower *>(head.output);
+    if (!power || !power->supportsPower()) {
+        return;
+    }
+    if (!m_active || head.inFlight) {
+        head.pendingPower = mode;
+        return;
+    }
+    head.pendingPower.reset();
+    if (mode == head.power || ((mode != 0) != (head.power != 0) && !power->setPower(mode == 0))) {
+        return;
+    }
+    head.power = mode;
+    head.shownLock = 0;
+    head.dirty = true;
+    if (!mode) {
+        plan(at->first);
+    }
+    showPanels();
+    checkLockCoverage();
+}
+
+void Engine::inputActivity()
+{
+    if (m_active) {
+        m_server.idle().activity();
+    }
+}
+
+bool Engine::wakeScreens()
+{
+    if (!m_active) {
+        return false;
+    }
+    bool wake = false;
+    for (auto &[id, head] : m_heads) {
+        if (head.power || head.pendingPower.value_or(0)) {
+            wake = true;
+            powerPanel(head.panel, 0);
+        }
+    }
+    return wake;
+}
+
 void Engine::dimPanel(uint32_t name, float factor)
 {
     if (const auto at = m_lights.find(name); at != m_lights.end()) {
@@ -458,16 +525,40 @@ Nanoseconds Engine::nextFrame() const
 
 void Engine::changed()
 {
+    if (!m_lockMarker.empty() && m_recordedLock != m_desktop.locked()) {
+        if (m_desktop.locked()) {
+            kdp::UniqueFd marker(open(m_lockMarker.c_str(), O_CREAT | O_EXCL | O_CLOEXEC | O_WRONLY, 0600));
+            m_recordedLock = bool(marker) || errno == EEXIST;
+            if (!m_recordedLock) {
+                std::fputs("kengine: cannot record the screen lock for session recovery\n", stderr);
+            }
+        } else if (unlink(m_lockMarker.c_str()) == 0 || errno == ENOENT) {
+            m_recordedLock = false;
+        }
+    }
+    if (m_renderer && m_desktop.lockState() == 1) {
+        checkLockCoverage();
+    }
     for (auto &[id, head] : m_heads) {
         head.dirty = true;
         plan(id);
     }
 }
 
+void Engine::checkLockCoverage()
+{
+    const auto epoch = m_desktop.lockEpoch();
+    if (epoch && std::ranges::all_of(m_heads, [epoch](const auto &entry) {
+            return entry.second.power || entry.second.shownLock == epoch;
+        })) {
+        m_desktop.lockCovered();
+    }
+}
+
 void Engine::plan(uint32_t id)
 {
     const auto at = m_heads.find(id);
-    if (at == m_heads.end() || !m_active || at->second.inFlight || m_reads.contains(id) || at->second.retry || std::exchange(at->second.planned, true)) {
+    if (at == m_heads.end() || !m_active || at->second.power || at->second.inFlight || m_reads.contains(id) || at->second.retry || std::exchange(at->second.planned, true)) {
         return;
     }
     m_loop.later([self = m_self, id] {
@@ -485,7 +576,7 @@ void Engine::draw(uint32_t id)
     }
     Head &head = at->second;
     head.planned = false;
-    if (!m_active || head.inFlight || !head.dirty || !m_renderer) {
+    if (!m_active || head.power || head.inFlight || !head.dirty || !m_renderer) {
         return;
     }
     const uint32_t framebuffer = head.output->beginFrame();
@@ -497,14 +588,20 @@ void Engine::draw(uint32_t id)
     m_desktop.publish();
     const bool cursorMoving = m_desktop.advanceCursor(head.aimed);
     const bool acting = m_desktop.theatre().step(head.aimed);
-    const Frame frame = m_desktop.scene().frame({head.screen.area, head.screen.scale}, head.aimed);
+    const auto epoch = m_desktop.lockEpoch();
+    Frame frame = m_desktop.scene().frame({head.screen.area, head.screen.scale}, head.aimed, [this](LayerId layer) {
+        return m_desktop.sight(layer);
+    });
+    frame.wave = m_desktop.theatre().wave();
+    frame.waveAt = m_desktop.cursorStart(frame);
     head.dirty = frame.moving || cursorMoving || acting;
     if (m_desktop.theatre().sweep()) {
         changed();
     }
-    auto sampled = m_renderer->draw(frame, framebuffer, head.output->width(), head.output->height(), m_options.background);
+    auto sampled = m_renderer->draw(frame, framebuffer, head.output->width(), head.output->height(), epoch ? Color{0, 0, 0, 1} : m_options.background);
     light(head, framebuffer);
     auto fence = !sampled.empty() || head.output->needsFrameFence() ? m_backend.gpu().frameFence() : kdp::UniqueFd{};
+    head.pendingLock = epoch;
     head.inFlight = head.output->present(fence.get());
     if (!sampled.empty() && !watchRead(id, fence, sampled)) {
         if (head.inFlight) {
@@ -604,6 +701,7 @@ void Engine::shoot(Shot shot)
     }
     Exposure exposure;
     exposure.time = time;
+    exposure.lockSequence = m_desktop.lockSequence();
     exposure.buffers = m_renderer->draw(m_desktop.scene().picture(shot.layers, shot.view, time), target.framebuffer(), width, height, {});
     glGenBuffers(1, &exposure.pixels);
     glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer());
@@ -641,14 +739,17 @@ void Engine::develop()
         const size_t bytes = size_t(canvas.width()) * canvas.height() * 4;
         glBindBuffer(GL_PIXEL_PACK_BUFFER, exposure.pixels);
         const void *pixels = current ? glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr>(bytes), GL_MAP_READ_BIT) : nullptr;
-        if (pixels) {
+        const bool deliver = pixels && !m_desktop.locked() && exposure.lockSequence == m_desktop.lockSequence();
+        if (deliver) {
             canvas.fill({static_cast<const uint8_t *>(pixels), bytes});
+        }
+        if (pixels) {
             glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
         }
         glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
         glDeleteBuffers(1, &exposure.pixels);
         glDeleteSync(exposure.sync);
-        exposure.shot.done(pixels != nullptr, exposure.time);
+        exposure.shot.done(deliver, exposure.time);
     }
 }
 
@@ -661,9 +762,14 @@ void Engine::framePresented(Output &output, Nanoseconds time)
     Head &head = at->second;
     head.inFlight = false;
     head.shown = time;
+    head.shownLock = head.pendingLock;
+    checkLockCoverage();
     m_server.framePresented(output.id(), time, head.screen.refresh);
     head.displayedDma = std::move(head.pendingDma);
     head.pendingDma.clear();
+    if (head.pendingPower) {
+        powerPanel(head.panel, *head.pendingPower);
+    }
     if (head.dirty) {
         plan(output.id());
     }
@@ -673,32 +779,71 @@ void Engine::activeChanged(bool active)
 {
     m_active = active;
     if (active) {
+        for (auto &[id, head] : m_heads) {
+            if (head.pendingPower) {
+                powerPanel(head.panel, *head.pendingPower);
+            }
+        }
         changed();
     }
 }
 
 void Engine::pointerMoved(Nanoseconds time, float dx, float dy)
 {
+    inputActivity();
+    if (wakeScreens()) {
+        return;
+    }
     m_desktop.pointerMoved(time, dx, dy);
 }
 
 void Engine::pointerPlaced(Nanoseconds time, float across, float along)
 {
+    inputActivity();
+    if (wakeScreens()) {
+        return;
+    }
     m_desktop.pointerPlaced(time, across, along);
 }
 
 void Engine::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
 {
+    inputActivity();
+    const bool wake = wakeScreens();
+    if (pressed && wake) {
+        m_wakeButtons.insert(button);
+    }
+    if (pressed ? m_wakeButtons.contains(button) : m_wakeButtons.erase(button) != 0) {
+        return;
+    }
+    if (wake) {
+        return;
+    }
     m_desktop.pointerButton(time, button, pressed);
 }
 
 void Engine::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps120, AxisSource source)
 {
+    inputActivity();
+    if (wakeScreens()) {
+        return;
+    }
     m_desktop.pointerAxis(time, horizontal, value, steps120, static_cast<uint32_t>(source));
 }
 
 void Engine::keyChanged(Nanoseconds time, uint32_t key, bool pressed)
 {
+    inputActivity();
+    const bool wake = wakeScreens();
+    if (pressed && wake) {
+        m_wakeKeys.insert(key);
+    }
+    if (pressed ? m_wakeKeys.contains(key) : m_wakeKeys.erase(key) != 0) {
+        return;
+    }
+    if (wake) {
+        return;
+    }
     const Modifiers modifiers = m_keyboard->change(key, pressed);
     m_desktop.key(time, key, pressed);
     m_desktop.setModifiers(modifiers);
@@ -706,6 +851,11 @@ void Engine::keyChanged(Nanoseconds time, uint32_t key, bool pressed)
 
 void Engine::touchDown(Nanoseconds time, int32_t finger, float across, float along)
 {
+    inputActivity();
+    if (wakeScreens()) {
+        m_wakeTouches.insert(finger);
+        return;
+    }
     if (!(m_seat.capabilities & HasTouch)) {
         m_seat.capabilities |= HasTouch;
         m_server.seatChanged();
@@ -715,16 +865,40 @@ void Engine::touchDown(Nanoseconds time, int32_t finger, float across, float alo
 
 void Engine::touchMoved(Nanoseconds time, int32_t finger, float across, float along)
 {
+    inputActivity();
+    if (wakeScreens()) {
+        return;
+    }
+    if (m_wakeTouches.contains(finger)) {
+        return;
+    }
     m_desktop.touchMoved(time, finger, across, along);
 }
 
 void Engine::touchUp(Nanoseconds time, int32_t finger)
 {
+    inputActivity();
+    const bool wake = wakeScreens();
+    if (m_wakeTouches.erase(finger) || wake) {
+        return;
+    }
     m_desktop.touchUp(time, finger);
+}
+
+void Engine::tabletActivity()
+{
+    inputActivity();
+    wakeScreens();
+}
+
+void Engine::lidOpened()
+{
+    wakeScreens();
 }
 
 void Engine::touchCancelled()
 {
+    m_wakeTouches.clear();
     m_desktop.touchCancelled();
 }
 }

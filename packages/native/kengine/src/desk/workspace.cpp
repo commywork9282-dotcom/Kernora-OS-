@@ -208,8 +208,8 @@ void registerModule(desk::Desk &desk)
     qmlRegisterSingletonType<Workspace>(module, 3, 0, "Workspace", [&desk](QQmlEngine *, QJSEngine *) {
         return new Workspace(desk);
     });
-    qmlRegisterUncreatableType<Window>(module, 3, 0, "Window", QStringLiteral("made by the desk"));
-    qmlRegisterUncreatableType<Output>(module, 3, 0, "Output", QStringLiteral("made by the desk"));
-    qmlRegisterUncreatableType<VirtualDesktop>(module, 3, 0, "VirtualDesktop", QStringLiteral("made by the desk"));
+    qmlRegisterAnonymousType<Window>(module, 3);
+    qmlRegisterAnonymousType<Output>(module, 3);
+    qmlRegisterAnonymousType<VirtualDesktop>(module, 3);
 }
 }

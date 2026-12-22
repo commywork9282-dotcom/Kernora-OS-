@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "bridge.h"
+#include "session_lock.h"
 #include "engine.h"
 #include "headless.h"
 #include "loop.h"
@@ -110,7 +111,7 @@ struct DmaFeedback final : kengine::DmaBufImporter {
 };
 
 struct World {
-    explicit World(bool dmaFeedback = false, std::string cursorTheme = "default")
+    explicit World(bool dmaFeedback = false, std::string cursorTheme = "default", std::string lockProgram = {})
         : engine(loop, screen, {directory.path, {"evdev", "pc105", "us", "", ""}, 1.0f, {0, 0, 0, 1}, [this] { return now; }, std::move(cursorTheme)})
     {
         CHECK(setenv("XDG_RUNTIME_DIR", directory.path.c_str(), 1) == 0);
@@ -122,12 +123,16 @@ struct World {
         CHECK(quit);
         int pair[2];
         CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, pair) == 0);
-        CHECK(engine.server().adopt(kdp::UniqueFd(pair[0]), 3));
-        worker = std::thread([this, socket = kdp::UniqueFd(pair[1])]() mutable {
+        CHECK(engine.server().adopt(kdp::UniqueFd(pair[0]), lockProgram.empty() ? 3 : 11));
+        worker = std::thread([this, socket = kdp::UniqueFd(pair[1]), lockProgram = std::move(lockProgram)]() mutable {
             auto display = kdp::Display::use(std::move(socket), "bridge-test");
             CHECK(display);
+            auto *engineDisplay = display.get();
             bridge::Bridge bridge(std::move(display));
             CHECK(bridge.start("wayland-test"));
+            if (!lockProgram.empty()) {
+                CHECK(bridge::startSessionLock(bridge, *engineDisplay, lockProgram));
+            }
             xDisplay = bridge.xwayland().display().name();
             xAuthority = bridge.xwayland().display().authority();
             auto *stop = wl_event_loop_add_fd(bridge.loop(), quit.get(), WL_EVENT_READABLE,
@@ -551,6 +556,117 @@ void executable(const char *self, const char *engine, const char *bridge)
     CHECK(at(26, 54) == black && at(118, 54) == black);
 }
 
+void screenSaverLocks(const char *locker)
+{
+    World world(false, "default", locker);
+    bool available = false;
+    bool called = false;
+    pid_t process = -1;
+    world.until([&] {
+        if (process < 0) {
+            process = fork();
+            CHECK(process >= 0);
+            if (!process) {
+                const int silent = open("/dev/null", O_WRONLY | O_CLOEXEC);
+                if (silent >= 0) {
+                    dup2(silent, STDERR_FILENO);
+                }
+                if (available) {
+                    execlp("dbus-send", "dbus-send", "--session", "--print-reply", "--reply-timeout=3000",
+                           "--dest=org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver.Lock", nullptr);
+                } else {
+                    execlp("dbus-send", "dbus-send", "--session", "--print-reply", "--reply-timeout=500",
+                           "--dest=org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver.GetActive", nullptr);
+                }
+                _exit(127);
+            }
+        }
+        int status = 0;
+        if (waitpid(process, &status, WNOHANG) == process) {
+            const bool good = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+            if (available) {
+                CHECK(good);
+                called = true;
+            }
+            available = good;
+            process = -1;
+        }
+        return called;
+    }, true, 5s);
+    world.until([&] { return world.engine.desktop().lockState() == 2; }, true, 5s);
+    CHECK(world.screen.pixel(40, 40) == black);
+}
+
+void supervisedLocker(const std::string &first)
+{
+    auto engine = kdp::Display::connect("test-supervised-bridge");
+    CHECK(engine);
+    struct State final : kdp::LockEvents {
+        uint32_t value = 99;
+        void state(uint32_t shown) override { value = shown; }
+    } state;
+    const auto lock = engine->allocate_id(kdp::ObjectType::lock);
+    engine->listen(lock, &state);
+    kdp::connection::get_lock(engine->channel(), 1, lock);
+    CHECK(engine->roundtrip(3s));
+    const bool replacement = std::filesystem::exists(first);
+    if (!replacement) {
+        CHECK(state.value == 0);
+        kdp::lock::begin(engine->channel(), lock);
+        const auto limit = std::chrono::steady_clock::now() + 3s;
+        while (state.value != 2) {
+            CHECK(std::chrono::steady_clock::now() < limit);
+            CHECK(engine->roundtrip(1s));
+            std::this_thread::sleep_for(5ms);
+        }
+    } else {
+        CHECK(state.value == 2);
+    }
+    const std::string ready = replacement ? first + ".replacement" : first;
+    const std::string pending = ready + ".tmp";
+    {
+        std::ofstream pid(pending);
+        pid << getpid() << '\n';
+        CHECK(pid);
+    }
+    CHECK(rename(pending.c_str(), ready.c_str()) == 0);
+    pause();
+}
+
+void lockSupervision(const char *supervisor, const char *self)
+{
+    World world;
+    const std::string file = world.directory.path + "/locker";
+    int pair[2];
+    CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, pair) == 0);
+    const kdp::UniqueFd inherited(pair[1]);
+    CHECK(world.engine.server().adopt(kdp::UniqueFd(pair[0]), 15));
+    const auto socket = std::to_string(inherited.get());
+    const pid_t manager = fork();
+    CHECK(manager >= 0);
+    if (!manager) {
+        CHECK(fcntl(inherited.get(), F_SETFD, 0) == 0);
+        CHECK(setenv("KDP_SOCKET", socket.c_str(), 1) == 0);
+        execl(supervisor, supervisor, self, "supervised-locker", file.c_str(), static_cast<const char *>(nullptr));
+        _exit(127);
+    }
+    world.until([&] { return std::filesystem::exists(file); }, true, 5s);
+    pid_t first = 0;
+    CHECK(std::ifstream(file) >> first);
+    CHECK(first > 0 && kill(first, SIGKILL) == 0);
+    const std::string replacement = file + ".replacement";
+    world.until([&] {
+        CHECK(world.engine.desktop().locked());
+        CHECK(world.screen.pixel(40, 40) == black);
+        return std::filesystem::exists(replacement);
+    }, true, 5s);
+    CHECK(kill(manager, SIGTERM) == 0);
+    int status = 0;
+    world.until([&] { return waitpid(manager, &status, WNOHANG) == manager; });
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    CHECK(world.engine.desktop().locked());
+}
+
 #include "surfaces.inc"
 #include "input.inc"
 #include "inhibit.inc"
@@ -571,7 +687,16 @@ int main(int argc, char **argv)
 {
     CHECK(argc >= 2);
     const std::string_view mode = argv[1];
-    if (mode == "picture-client") {
+    if (mode == "lock-supervision") {
+        CHECK(argc == 3);
+        lockSupervision(argv[2], argv[0]);
+    } else if (mode == "supervised-locker") {
+        CHECK(argc == 3);
+        supervisedLocker(argv[2]);
+    } else if (mode == "screen-saver") {
+        CHECK(argc == 3);
+        screenSaverLocks(argv[2]);
+    } else if (mode == "picture-client") {
         CHECK(argc == 3);
         pictureClient(argv[2]);
     } else if (mode == "executable") {

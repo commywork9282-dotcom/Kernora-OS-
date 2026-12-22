@@ -78,7 +78,7 @@ void Places::lay(QWindow &window)
     layer->setAnchors(Window::Anchors(Window::AnchorTop | Window::AnchorLeft));
     layer->setExclusiveZone(-1);
     layer->setKeyboardInteractivity(Window::KeyboardInteractivityNone);
-    layer->setScope(QStringLiteral("kwin"));
+    layer->setScope(window.property("__kwin_outline").toBool() ? QStringLiteral("kwin-outline") : QStringLiteral("kwin"));
     const auto follow = [&window, layer] {
         const QPoint corner = window.position() - window.screen()->geometry().topLeft();
         layer->setMargins(QMargins(corner.x(), corner.y(), 0, 0));

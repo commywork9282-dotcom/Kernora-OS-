@@ -104,6 +104,12 @@ wait "$plasma"
 kill "$timer" 2>/dev/null
 trap - TERM INT HUP
 if failed; then
+  if [ -e "$runtime/kdp-protected" ]; then
+    leave_place
+    rm -f "$runtime/kdp-protected"
+    mode off crash
+    exit 1
+  fi
   leave_place
   exec "$startplasma"
 fi

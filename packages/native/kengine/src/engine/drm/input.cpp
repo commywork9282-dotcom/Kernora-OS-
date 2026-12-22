@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "input.h"
+#include "server/idle.h"
 
 #include "choices.h"
 #include "session.h"
@@ -309,6 +310,28 @@ void Input::event(libinput_event *event)
         }
         break;
     }
+    case LIBINPUT_EVENT_SWITCH_TOGGLE: {
+        auto *toggle = libinput_event_get_switch_event(event);
+        if (libinput_event_switch_get_switch(toggle) == LIBINPUT_SWITCH_LID
+            && libinput_event_switch_get_switch_state(toggle) == LIBINPUT_SWITCH_STATE_OFF) {
+            if (auto *activity = dynamic_cast<SeatActivity *>(&m_events)) {
+                activity->lidOpened();
+            }
+        }
+        break;
+    }
+    case LIBINPUT_EVENT_TABLET_TOOL_AXIS:
+    case LIBINPUT_EVENT_TABLET_TOOL_PROXIMITY:
+    case LIBINPUT_EVENT_TABLET_TOOL_TIP:
+    case LIBINPUT_EVENT_TABLET_TOOL_BUTTON:
+    case LIBINPUT_EVENT_TABLET_PAD_BUTTON:
+    case LIBINPUT_EVENT_TABLET_PAD_RING:
+    case LIBINPUT_EVENT_TABLET_PAD_STRIP:
+    case LIBINPUT_EVENT_TABLET_PAD_KEY:
+        if (auto *activity = dynamic_cast<SeatActivity *>(&m_events)) {
+            activity->tabletActivity();
+        }
+        break;
     case LIBINPUT_EVENT_TOUCH_CANCEL:
         cancelTouches();
         break;

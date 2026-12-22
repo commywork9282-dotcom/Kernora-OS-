@@ -35,6 +35,7 @@ public:
     bool axis(bool horizontal, float value, const Modifiers &modifiers, bool blocked);
     void interrupt();
     void inhibit();
+    void lockTransition(bool locked);
 
 private:
     struct Chord {
@@ -62,6 +63,8 @@ private:
     DeskWatcher *m_desk = nullptr;
     Loop *m_loop = nullptr;
     std::map<Chord, uint32_t> m_table;
+    std::set<uint32_t> m_lockTokens;
+    bool m_locked = false;
     std::map<uint32_t, std::optional<Held>> m_keys;
     std::map<uint32_t, std::optional<Held>> m_buttons;
     std::set<uint32_t> m_down;

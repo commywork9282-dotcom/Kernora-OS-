@@ -534,6 +534,60 @@ CASE("the login picture fades and the desktop comes in")
     CHECK(world.draw(367).groups.size() == 1 && world.draw(380).groups.empty());
 }
 
+CASE("the lock screen fades in, waits for the word and fades away while the windows come back")
+{
+    World world;
+    world.add(1, Box(100, 100, 400, 300));
+    world.theatre.locking(true);
+    world.add(2, Box(0, 0, 1000, 800), "kscreenlocker_greet").type = WindowType::LockScreen;
+    world.theatre.entered(2);
+    world.rearrange();
+    Frame frame = world.draw(0);
+    CHECK(groupOf(frame, 2) && !groupOf(frame, 1));
+    NEAR(groupOf(frame, 2)->pose.windowAlpha, 0, 1e-5);
+    NEAR(groupOf(world.draw(125), 2)->pose.windowAlpha, 0.5, 1e-5);
+    CHECK(!world.draw(250).groups.empty() && world.draw(260).groups.empty());
+
+    const auto picture = [&] {
+        const auto extras = world.theatre.extras();
+        return extras.size() == 1 && world.theatre.farewell(extras[0].layer) ? extras[0].layer : 0;
+    };
+    world.take(2);
+    const LayerId left = picture();
+    CHECK(left && !world.theatre.farewell(1));
+    NEAR(groupOf(world.draw(300), left)->pose.windowAlpha, 1, 1e-5);
+    NEAR(groupOf(world.draw(900), left)->pose.windowAlpha, 1, 1e-5);
+    world.draw(1000);
+    world.theatre.locking(false);
+    frame = world.draw(1000);
+    NEAR(groupOf(frame, left)->pose.windowAlpha, 1, 1e-5);
+    CHECK(groupOf(frame, 1));
+    NEAR(groupOf(frame, 1)->pose.windowAlpha, 0, 1e-5);
+    NEAR(groupOf(frame, 1)->pose.scale, 0.95, 1e-5);
+    frame = world.draw(1100);
+    NEAR(groupOf(frame, left)->pose.windowAlpha, 0.5, 1e-5);
+    CHECK(groupOf(frame, 1)->pose.windowAlpha > 0 && groupOf(frame, 1)->pose.windowAlpha < 1);
+    CHECK(groupOf(world.draw(1200), left) && !picture());
+    world.theatre.locking(true);
+    CHECK(world.draw(1210).groups.empty());
+}
+
+CASE("the picture of a lock screen that fell goes away by itself")
+{
+    World world;
+    world.theatre.locking(true);
+    world.add(2, Box(0, 0, 1000, 800), "kscreenlocker_greet").type = WindowType::LockScreen;
+    world.rearrange();
+    world.take(2);
+    CHECK(world.theatre.extras().size() == 1);
+    const LayerId left = world.theatre.extras()[0].layer;
+    NEAR(groupOf(world.draw(990), left)->pose.windowAlpha, 1, 1e-5);
+    world.draw(1000);
+    NEAR(groupOf(world.draw(1090), left)->pose.windowAlpha, 0.5, 1e-3);
+    world.draw(1190);
+    CHECK(world.theatre.extras().empty());
+}
+
 CASE("pinned launchers are read from the shell's settings")
 {
     const std::string path = std::filesystem::temp_directory_path() / ("kengine-applets-" + std::to_string(getpid()));

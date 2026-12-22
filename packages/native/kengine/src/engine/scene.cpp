@@ -238,6 +238,7 @@ struct Scene::Place {
     int body = -1;
     int group = -1;
     bool still = true;
+    const Guard *guard = nullptr;
 };
 
 Scene::Scene()
@@ -452,10 +453,11 @@ void Scene::apply(const std::vector<Change> &changes, Nanoseconds now)
     }
 }
 
-Frame Scene::frame(const View &view, Nanoseconds now)
+Frame Scene::frame(const View &view, Nanoseconds now, const Guard &guard)
 {
     Frame frame;
     frame.scale = view.scale;
+    frame.room = {view.area.width * view.scale, view.area.height * view.scale};
     for (const auto &[id, layer] : m_layers) {
         for (size_t i = 0; i < propertyCount; ++i) {
             Motion &motion = layer->properties[i];
@@ -474,8 +476,10 @@ Frame Scene::frame(const View &view, Nanoseconds now)
         return a.layer != b.layer ? a.layer < b.layer : a.property < b.property;
     });
 
-    const Place place = placeOf(view);
+    Place place = placeOf(view);
+    place.guard = guard ? &guard : nullptr;
     for (const Layer *child : m_top->children) {
+        frame.tops.emplace_back(child->id, frame.items.size());
         collect(*child, place, now, frame);
     }
     return frame;
@@ -485,6 +489,7 @@ Frame Scene::picture(const std::vector<LayerId> &layers, const View &view, Nanos
 {
     Frame frame;
     frame.scale = view.scale;
+    frame.room = {view.area.width * view.scale, view.area.height * view.scale};
     for (const LayerId id : layers) {
         if (const Layer *layer = find(id)) {
             collectPlain(*layer, placeOf(view), now, frame);
@@ -544,6 +549,14 @@ void Scene::collectPosed(const Layer &layer, const Place &place, Nanoseconds now
     }
     const Rect room{group.frame.x + group.frame.width / 2 - widestGroup / 2, group.frame.y + group.frame.height / 2 - widestGroup / 2, widestGroup, widestGroup};
     bounds = bounds.intersected(room);
+    if (pose.scale > 0 && frame.room.width > 0 && frame.room.height > 0) {
+        const float shift = std::max(0.0f, pose.shift) * place.scale;
+        bounds = bounds.intersected({group.frame.x - group.origin.x / pose.scale, group.frame.y - group.origin.y / pose.scale - shift, frame.room.width / pose.scale,
+                                     frame.room.height / pose.scale + shift});
+    }
+    if (bounds.empty()) {
+        return;
+    }
     const float left = std::floor(bounds.x) - 1;
     const float top = std::floor(bounds.y) - 1;
     group.bounds = {left, top, std::ceil(bounds.right()) + 1 - left, std::ceil(bounds.bottom()) + 1 - top};
@@ -557,7 +570,9 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
         return;
     }
     const Rect box = layer.box(now, place.size);
+    const Sight sight = place.guard ? (*place.guard)(layer.id) : Sight::Open;
     Place inside;
+    inside.guard = sight == Sight::Open ? nullptr : place.guard;
     inside.size = {box.width, box.height};
     inside.scale = place.scale * own;
     inside.x = place.x + place.scale * (box.x + box.width * (1 - own) / 2);
@@ -599,7 +614,7 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
 
     const float blur = layer.value(Property::Blur, now) * inside.scale;
     const float dim = layer.value(Property::Dim, now);
-    if (!rect.empty() && (layer.buffer || layer.color.alpha > 0 || blur > 0 || dim > 0)) {
+    if (sight != Sight::Hidden && !rect.empty() && (layer.buffer || layer.color.alpha > 0 || blur > 0 || dim > 0)) {
         std::vector<Rect> panes;
         if (blur > 0) {
             for (const Rect &pane : layer.panes) {

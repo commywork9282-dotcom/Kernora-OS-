@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "check.h"
+#include "effects/ripple.h"
 #include "loop.h"
 #include "render/gpu.h"
 #include "render/kawase.h"
@@ -570,6 +571,37 @@ void compare(const Shot &shot, const Expected &expected, double content, double 
     }
     NEAR(worst, 0, rounding);
 }
+}
+
+CASE("the charging wave rises from the bottom, below the cursor, and is gone at its end")
+{
+    Renderer renderer(gpu());
+    const auto at = [&](double time) {
+        Frame frame = of({box({0, 0, 400, 300}, {0, 0, 0.4f, 1}), box({190, 280, 20, 20}, {0, 1, 0, 1})});
+        frame.wave = effects::waveAt(time, {1, 0, 0, 1});
+        frame.waveAt = 1;
+        return shoot(renderer, frame, 400, 300);
+    };
+    const Shot early = at(400);
+    CHECK(std::abs(early.at(150, 295)[0] - 91) <= 2);
+    CHECK(std::abs(early.at(150, 295)[2] - 65) <= 2);
+    CHECK(early.at(200, 290)[0] == 0 && early.at(200, 290)[1] == 255);
+    CHECK(early.at(10, 5)[0] == 0 && early.at(10, 5)[2] == 102);
+    const Shot later = at(600);
+    int ring = 0;
+    for (int y = 0; y < 300; ++y) {
+        for (int x = 0; x < 400; ++x) {
+            ring += later.at(x, y)[0] > 72;
+        }
+    }
+    CHECK(ring > 5000);
+    CHECK(std::abs(later.at(200, 270)[0] - 64) <= 2);
+    const Shot over = at(effects::rippleDuration);
+    for (int y = 0; y < 300; y += 7) {
+        for (int x = 0; x < 400; x += 7) {
+            CHECK(over.at(x, y)[0] == 0);
+        }
+    }
 }
 
 CASE("see-through colours lose the black point like in KWin")

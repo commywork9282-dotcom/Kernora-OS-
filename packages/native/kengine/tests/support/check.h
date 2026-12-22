@@ -32,9 +32,14 @@ inline void fail(const char *file, int line, const std::string &what)
     std::cerr << file << ':' << line << ": " << what << '\n';
 }
 
-inline int run()
+inline int run(int count, char **words)
 {
+    const std::string wanted = count > 1 ? words[1] : "";
+    const bool others = wanted.starts_with('-');
     for (const auto &[name, body] : cases()) {
+        if (!wanted.empty() && (name.find(others ? wanted.substr(1) : wanted) != std::string::npos) == others) {
+            continue;
+        }
         const int before = failures;
         body();
         std::cerr << (failures == before ? "ok   " : "FAIL ") << name << '\n';
@@ -61,7 +66,7 @@ inline int run()
             check::fail(__FILE__, __LINE__, std::string(#actual) + " = " + std::to_string(got_) + ", wanted " + std::to_string(want_)); \
     } while (false)
 #define CHECK_MAIN \
-    int main() \
+    int main(int count, char **words) \
     { \
-        return check::run(); \
+        return check::run(count, words); \
     }

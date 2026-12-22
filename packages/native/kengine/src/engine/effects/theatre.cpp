@@ -16,6 +16,7 @@ constexpr Nanoseconds millisecond = 1000000;
 constexpr Nanoseconds armedTime = 600 * millisecond;
 constexpr Nanoseconds launchPatience = 10000 * millisecond;
 constexpr Nanoseconds onlyLaunchPatience = 3000 * millisecond;
+constexpr Nanoseconds lockHold = 1000 * millisecond;
 constexpr double ghostTimeout = 6000;
 constexpr double epicenterSide = 48;
 constexpr double tallestTooltip = 72;
@@ -508,6 +509,10 @@ void Theatre::entered(PlayerId id)
     known.program = player->program;
     known.app = player->app;
     dropGhosts(id);
+    if (player->type == WindowType::LockScreen) {
+        enteredLock(*player);
+        return;
+    }
     learnOpened(*player);
     updateDims();
     if (const Surface surface = surfaceOf(*player); surface != Surface::Window) {
@@ -639,6 +644,10 @@ void Theatre::leaving(PlayerId id)
         return;
     }
     lower(id);
+    if (player->type == WindowType::LockScreen) {
+        leavingLock(*player);
+        return;
+    }
     if (player->program == "ksplashqml") {
         if (player->visible && plays()) {
             ghost(*player, Kind::Splash);
@@ -788,6 +797,82 @@ void Theatre::unlockWindows()
             act.floating = !dock;
         }
     }
+}
+
+void Theatre::dropLockActs(bool pictures)
+{
+    std::vector<PlayerId> over;
+    for (const auto &[id, live] : m_live) {
+        if (live.act.kind == Kind::Unlock) {
+            over.push_back(id);
+        }
+    }
+    for (const PlayerId id : over) {
+        end(id);
+    }
+    std::erase_if(m_ghosts, [&](const Ghost &ghost) {
+        if (!pictures || ghost.act.kind != Kind::LockOut) {
+            return false;
+        }
+        m_scene.destroyCopy(ghost.layer);
+        return true;
+    });
+}
+
+void Theatre::enteredLock(const Player &player)
+{
+    dropLockActs(true);
+    if (player.visible && plays()) {
+        begin(player, Kind::LockIn);
+    }
+    m_stage.rearrange();
+}
+
+void Theatre::leavingLock(const Player &player)
+{
+    if (player.visible && plays()) {
+        Ghost &last = ghost(player, Kind::LockOut);
+        last.act.waiting = m_locked;
+        last.patience = m_stage.time() + lockHold;
+    }
+    end(player.id);
+    m_stage.rearrange();
+}
+
+void Theatre::locking(bool locked)
+{
+    m_locked = locked;
+    for (Ghost &ghost : m_ghosts) {
+        if (ghost.act.kind == Kind::LockOut) {
+            ghost.act.waiting = false;
+        }
+    }
+    if (locked) {
+        dropLockActs(false);
+    } else if (plays()) {
+        unlockWindows();
+    }
+}
+
+void Theatre::ripple(const Color &color)
+{
+    if (!m_rippling && plays()) {
+        m_rippling.emplace();
+        m_rippleColor = color;
+        m_stage.rearrange();
+    }
+}
+
+const std::optional<Wave> &Theatre::wave() const
+{
+    return m_wave;
+}
+
+bool Theatre::farewell(LayerId layer) const
+{
+    return std::ranges::any_of(m_ghosts, [layer](const Ghost &ghost) {
+        return ghost.act.kind == Kind::LockOut && ghost.layer == layer;
+    });
 }
 
 void Theatre::reshaping(PlayerId id, bool wholeScreen)
@@ -952,6 +1037,7 @@ bool Theatre::step(Nanoseconds now)
         ++at;
     }
     for (Ghost &ghost : m_ghosts) {
+        ghost.act.waiting = ghost.act.waiting && now < ghost.patience;
         ghost.act.elapsed = elapsed(ghost.clock, now, ghost.act.waiting);
         effects::step(ghost.act, ghost.act.frame, 0, false);
         show(ghost.layer, ghost.act, ghost.act.frame);
@@ -984,6 +1070,16 @@ bool Theatre::step(Nanoseconds now)
             m_scene.setLight(player->layer, static_cast<float>(1 - dimAmount * dim.value));
         }
         at = part >= 1 && dim.to <= 0 ? m_dims.erase(at) : std::next(at);
+    }
+    m_wave.reset();
+    if (m_rippling) {
+        const double time = elapsed(*m_rippling, now);
+        if (time < rippleDuration) {
+            m_wave = waveAt(time, m_rippleColor);
+            moving = true;
+        } else {
+            m_rippling.reset();
+        }
     }
     return moving;
 }

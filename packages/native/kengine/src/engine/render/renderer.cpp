@@ -5,6 +5,7 @@
 #include "../loop.h"
 #include "gpu.h"
 #include "kawase.h"
+#include "wave.h"
 
 #include <algorithm>
 #include <bit>
@@ -23,6 +24,8 @@ constexpr float glassGrid = 32;
 constexpr float glassMargin = 64;
 constexpr int stageGrid = 128;
 constexpr size_t mostCanvases = 8;
+constexpr float waveDensity = 1.2f;
+constexpr float sparkleStrength = 0.3f;
 constexpr size_t mostFreeTextures = 8;
 constexpr size_t mostFreeBytes = 64 * 1024 * 1024;
 constexpr Nanoseconds textureLifetime = 5000000000;
@@ -352,6 +355,7 @@ Renderer::Renderer(const Gpu &gpu, Loop *loop)
     m_fill = build(areaVertex, shapes + fillFragment);
     m_glass = build(areaVertex, shapes + glassFragment);
     m_pose = build(areaVertex, shapes + poseFragment);
+    m_wave = build(areaVertex, shaders::wave);
     m_shrink = build(wholeVertex, std::string(shaders::filterHead) + shaders::shrink);
     m_down = build(wholeVertex, std::string(shaders::filterHead) + shaders::down);
     m_up = build(wholeVertex, std::string(shaders::filterHead) + shaders::up);
@@ -373,6 +377,11 @@ Renderer::Renderer(const Gpu &gpu, Loop *loop)
                     at("feather"),     at("shadow"),     at("windowAlpha"),  at("layerAlpha"),   at("layerOver"),   at("fill"),        at("iconBox"),
                     at("iconAlpha"),   at("hasIcon"),    at("revealCenter"), at("revealRadius"), at("revealAlpha"), at("shift"),       at("opacity"),
                     at("light")};
+        const auto wave = [this](const char *name) {
+            return m_wave.place(name);
+        };
+        m_waveAt = {wave("area"),     wave("center"),   wave("diameter"), wave("time"),    wave("radial"), wave("across"),  wave("fadeSparkle"),
+                    wave("fadeFill"), wave("fadeRing"), wave("blurring"), wave("density"), wave("tint"),   wave("strength")};
     }
 }
 
@@ -390,7 +399,7 @@ Renderer::~Renderer()
     for (const auto &[buffer, icon] : m_icons) {
         glDeleteTextures(1, &icon.name);
     }
-    for (const Program &program : {m_fill, m_shrink, m_down, m_up, m_glass, m_pose}) {
+    for (const Program &program : {m_fill, m_shrink, m_down, m_up, m_glass, m_pose, m_wave}) {
         glDeleteProgram(program.id);
     }
     glDeleteVertexArrays(1, &m_vertices);
@@ -398,7 +407,7 @@ Renderer::~Renderer()
 
 bool Renderer::valid() const
 {
-    return m_fill.id && m_glass.id && m_shrink.id && m_down.id && m_up.id && m_pose.id;
+    return m_fill.id && m_glass.id && m_shrink.id && m_down.id && m_up.id && m_pose.id && m_wave.id;
 }
 
 Renderer::ClipList Renderer::clipsFor(const Frame &frame, const Item &item, int width, int height) const
@@ -933,6 +942,27 @@ void Renderer::perform(const Frame &frame, const Group &group, GLuint framebuffe
     glActiveTexture(GL_TEXTURE0);
 }
 
+void Renderer::ripple(const Wave &wave, float scale, int width, int height)
+{
+    const WavePlaces &at = m_waveAt;
+    const float diameter = static_cast<float>(std::max(width, height)) * 2 * wave.size;
+    glUseProgram(m_wave.id);
+    glUniform4f(at.area, -1, -1, 1, 1);
+    glUniform2f(at.center, static_cast<float>(width) / 2, static_cast<float>(height));
+    glUniform1f(at.diameter, diameter);
+    glUniform1f(at.time, wave.time);
+    glUniform1f(at.radial, wave.radial);
+    glUniform1f(at.across, wave.across);
+    glUniform1f(at.fadeSparkle, wave.sparkle);
+    glUniform1f(at.fadeFill, wave.fill);
+    glUniform1f(at.fadeRing, wave.ring);
+    glUniform1f(at.blurring, wave.blur);
+    glUniform1f(at.density, waveDensity * scale);
+    glUniform4f(at.tint, wave.color.red, wave.color.green, wave.color.blue, wave.color.alpha);
+    glUniform1f(at.strength, sparkleStrength);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
 std::vector<std::shared_ptr<Buffer>> Renderer::draw(const Frame &frame, GLuint framebuffer, int width, int height, const Color &background)
 {
     const Nanoseconds now = monotonicNow();
@@ -954,6 +984,12 @@ std::vector<std::shared_ptr<Buffer>> Renderer::draw(const Frame &frame, GLuint f
         paint(frame, next, group.first - next, framebuffer, width, height, now, sampled);
         perform(frame, group, framebuffer, width, height, now, sampled);
         next = group.first + group.items;
+    }
+    if (frame.wave) {
+        const size_t split = std::clamp(frame.waveAt, next, frame.items.size());
+        paint(frame, next, split - next, framebuffer, width, height, now, sampled);
+        ripple(*frame.wave, frame.scale, width, height);
+        next = split;
     }
     paint(frame, next, frame.items.size() - next, framebuffer, width, height, now, sampled);
     glBindTexture(GL_TEXTURE_2D, 0);

@@ -90,6 +90,9 @@ private:
         int window, icon, place, inner, pictureSize, frameSize, crop, radius, feather, shadow, windowAlpha, layerAlpha, layerOver, fill, iconBox, iconAlpha, hasIcon,
             revealCenter, revealRadius, revealAlpha, shift, opacity, light;
     };
+    struct WavePlaces {
+        int area, center, diameter, time, radial, across, fadeSparkle, fadeFill, fadeRing, blurring, density, tint, strength;
+    };
     struct Icon {
         std::weak_ptr<Buffer> buffer;
         GLuint name = 0;
@@ -126,6 +129,7 @@ private:
     static ClipList within(ClipList clips, const Rect &rect, float corner);
     void paint(const Frame &frame, size_t first, size_t count, GLuint framebuffer, int width, int height, Nanoseconds now, std::vector<std::shared_ptr<Buffer>> &sampled);
     void perform(const Frame &frame, const Group &group, GLuint framebuffer, int width, int height, Nanoseconds now, std::vector<std::shared_ptr<Buffer>> &sampled);
+    void ripple(const Wave &wave, float scale, int width, int height);
     const Texture *stage(int width, int height, Nanoseconds now);
     GLuint iconFor(const std::shared_ptr<Buffer> &buffer);
     void fill(const Item &item, const ClipList &clips, const Color &tint, GLuint image, const Body *body);
@@ -153,6 +157,8 @@ private:
     Program m_glass;
     Program m_pose;
     PosePlaces m_poseAt{};
+    Program m_wave;
+    WavePlaces m_waveAt{};
     Canvas m_stage;
     std::unordered_map<const Buffer *, Icon> m_icons;
     FillPlaces m_fillAt{};

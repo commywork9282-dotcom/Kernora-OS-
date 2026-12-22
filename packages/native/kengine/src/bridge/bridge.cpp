@@ -2,12 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "bridge.h"
 #include "inhibit.h"
+#include "idle.h"
+#include "session_lock.h"
 
 #include "activation.h"
 #include "blur.h"
 #include "cursor_shape.h"
 #include "data_control.h"
 #include "dialog.h"
+#include "dpms.h"
 #include "foreign.h"
 #include "frames.h"
 #include "icon.h"
@@ -80,8 +83,10 @@ bool Bridge::start(const std::string &display)
     Image::announce(m_wayland);
     Seat::announce(m_wayland);
     announceShortcutInhibit(m_wayland);
+    announceIdle(m_wayland);
     announceCursorShape(m_wayland);
     announceActivation(m_wayland);
+    announceLockOverlay(m_wayland);
     announceToplevelDrag(m_wayland);
     Selection::announce(m_wayland);
     Shell::announce(m_wayland);
@@ -99,6 +104,7 @@ bool Bridge::start(const std::string &display)
         LayerSurface::announce(m_wayland);
         Manner::announce(m_wayland);
         m_panels = std::make_unique<Panels>(m_wayland, *m_engine);
+        announceDpms(m_wayland, *m_engine);
         m_spaces = std::make_unique<Spaces>(m_wayland);
         m_windows = std::make_unique<Windows>(m_wayland, *m_engine, m_programs, *m_spaces);
     }
@@ -122,7 +128,7 @@ bool Bridge::start(const std::string &display)
         std::fputs("kdp-bridge: no place for the Wayland socket\n", stderr);
         return false;
     }
-    return true;
+    return !(m_roles & 8) || startSessionLock(*this, *m_engine);
 }
 
 bool Bridge::showsOthers(uint32_t window) const
@@ -214,7 +220,16 @@ const Dmabuf *Bridge::dmabuf() const
 
 void Bridge::introduce(kdp::UniqueFd socket, pid_t process, uint32_t roles)
 {
-    kdp::connection::open_connection(m_engine->channel(), Client::home, std::move(socket), m_creatingXwayland ? bridgeRole : m_roles & roles, static_cast<uint32_t>(process));
+    if (introduceGreeter(m_wayland, socket)) {
+        return;
+    }
+    uint32_t granted = m_creatingXwayland ? bridgeRole : m_roles & roles;
+    if (!m_creatingXwayland && process > 0) {
+        if (const auto program = Programs::running(process); program && mayUseLockOverlay(*program)) {
+            granted |= lockOverlayRole;
+        }
+    }
+    kdp::connection::open_connection(m_engine->channel(), Client::home, std::move(socket), granted, static_cast<uint32_t>(process));
 }
 
 void Bridge::arrived(Client &client)
@@ -241,6 +256,10 @@ bool Bridge::visible(const wl_client *client, const wl_global *global, void *dat
     const std::string_view interface = wl_global_get_interface(global)->name;
     if (interface == "xwayland_shell_v1") {
         return static_cast<Bridge *>(data)->isXwayland(client);
+    }
+    if (interface == lockOverlayName) {
+        const auto &program = Client::of(const_cast<wl_client *>(client)).program();
+        return program && mayUseLockOverlay(*program);
     }
     if (interface != Windows::name) {
         return true;

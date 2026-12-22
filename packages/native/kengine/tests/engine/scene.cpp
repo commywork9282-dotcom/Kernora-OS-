@@ -344,6 +344,57 @@ CASE("an edge exactly between two pixels goes to the next one at every scale")
     }
 }
 
+CASE("only the visible part of a posed window is drawn aside")
+{
+    Scene scene;
+    scene.create(9);
+    scene.showAtTop(9);
+    box(scene, 1, -500, 100, 3000, 400);
+    scene.apply({SetParent{1, 9}}, 0);
+    auto pose = std::make_shared<Pose>();
+    pose->frame = {3000, 400};
+    pose->origin = {-500, 100};
+    scene.setPose(1, pose);
+    const View wide{{0, 0, 1000, 800}, 1};
+    Rect bounds = scene.frame(wide, 0).groups[0].bounds;
+    CHECK(bounds.x <= 0 && bounds.x >= -2 && bounds.right() >= 1000 && bounds.right() <= 1002);
+    CHECK(bounds.y == 99 && bounds.bottom() == 501);
+    pose = std::make_shared<Pose>(*pose);
+    pose->scale = 0.5f;
+    pose->origin = {100, 100};
+    scene.setPose(1, pose);
+    bounds = scene.frame(wide, 0).groups[0].bounds;
+    CHECK(bounds.x == -501 && bounds.right() >= 1300 && bounds.right() <= 1302);
+    pose = std::make_shared<Pose>(*pose);
+    pose->origin = {2000, 100};
+    scene.setPose(1, pose);
+    CHECK(scene.frame(wide, 0).groups[0].bounds.empty());
+}
+
+CASE("a guard keeps layers out of the frame and the groups stay whole")
+{
+    Scene scene;
+    scene.create(9);
+    scene.showAtTop(9);
+    for (const LayerId id : {1, 2, 3}) {
+        box(scene, id, 10, 10, 40, 40);
+        box(scene, id + 10, 0, 0, 20, 20);
+        scene.apply({SetParent{id, 9}, SetOrder{id, static_cast<int32_t>(id)}, SetParent{id + 10, id}}, 0);
+        auto pose = std::make_shared<Pose>();
+        pose->frame = {40, 40};
+        scene.setPose(id, std::move(pose));
+    }
+    CHECK(scene.frame(screen, 0).items.size() == 6);
+    const Frame frame = scene.frame(screen, 0, [](LayerId layer) {
+        return layer == 3 ? Sight::Open : layer == 12 ? Sight::Shown : Sight::Hidden;
+    });
+    CHECK(frame.items.size() == 3 && frame.items[0].layer == 12 && frame.items[1].layer == 3 && frame.items[2].layer == 13);
+    CHECK(frame.groups.size() == 3);
+    CHECK(frame.groups[0].items == 0);
+    CHECK(frame.groups[1].first == 0 && frame.groups[1].items == 1);
+    CHECK(frame.groups[2].first == 1 && frame.groups[2].items == 2);
+}
+
 CASE("programs cannot touch the light of a window")
 {
     CHECK(propertyFrom(clientPropertyCount) == Property::Zoom);

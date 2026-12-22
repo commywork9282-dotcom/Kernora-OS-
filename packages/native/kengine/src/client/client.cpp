@@ -85,6 +85,8 @@ Display::EventListener empty_listener(ObjectType type)
     case ObjectType::activation: return static_cast<ActivationEvents *>(nullptr);
     case ObjectType::drag: return static_cast<DragEvents *>(nullptr);
     case ObjectType::screens: return static_cast<ScreensEvents *>(nullptr);
+    case ObjectType::idle: return static_cast<IdleEvents *>(nullptr);
+    case ObjectType::lock: return static_cast<LockEvents *>(nullptr);
     }
     return static_cast<ConnectionEvents *>(nullptr);
 }
@@ -251,6 +253,8 @@ bool Display::destroy(uint32_t id)
     case ObjectType::activation: activation::destroy(channel_, id); break;
     case ObjectType::drag: drag::destroy(channel_, id); break;
     case ObjectType::screens: screens::destroy(channel_, id); break;
+    case ObjectType::idle: idle::destroy(channel_, id); break;
+    case ObjectType::lock: lock::destroy(channel_, id); break;
     }
     object->second.retired = true;
     object->second.listener = empty_listener(object->second.type);

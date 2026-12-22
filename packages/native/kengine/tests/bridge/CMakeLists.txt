@@ -86,3 +86,11 @@ set_tests_properties(bridge-xdnd-to-x bridge-xdnd-from-x bridge-xdnd-inline brid
 
 add_test(NAME bridge-shortcut-inhibitor COMMAND test-bridge shortcut-inhibitor)
 set_tests_properties(bridge-shortcut-inhibitor PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+
+find_program(BRIDGE_TEST_DBUS dbus-run-session REQUIRED)
+add_dependencies(test-bridge kdp-lock)
+add_test(NAME bridge-screen-saver COMMAND ${BRIDGE_TEST_DBUS} -- $<TARGET_FILE:test-bridge> screen-saver $<TARGET_FILE:kdp-lock>)
+set_tests_properties(bridge-screen-saver PROPERTIES TIMEOUT 15 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+add_dependencies(test-bridge kdp-supervise)
+add_test(NAME bridge-lock-supervision COMMAND test-bridge lock-supervision $<TARGET_FILE:kdp-supervise>)
+set_tests_properties(bridge-lock-supervision PROPERTIES TIMEOUT 15 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")

@@ -5,6 +5,7 @@
 #include "../scene.h"
 #include "act.h"
 #include "frames.h"
+#include "ripple.h"
 
 #include <functional>
 #include <list>
@@ -117,6 +118,10 @@ public:
     void reshaping(PlayerId id, bool wholeScreen);
     void reshaped(PlayerId id);
     void settled(PlayerId id);
+    void locking(bool locked);
+    void ripple(const Color &color);
+    const std::optional<Wave> &wave() const;
+    bool farewell(LayerId layer) const;
 
     bool step(Nanoseconds now);
     bool sweep();
@@ -144,6 +149,7 @@ private:
         LayerId layer = 0;
         PlayerId below = 0;
         PlayerId of = 0;
+        Nanoseconds patience = 0;
     };
     struct Launch {
         std::string app;
@@ -210,6 +216,9 @@ private:
     void goHome(Act &act, const Player &player, const Box &icon);
     void updateDims(PlayerId closing = 0);
     void unlockWindows();
+    void dropLockActs(bool pictures);
+    void enteredLock(const Player &player);
+    void leavingLock(const Player &player);
     void learnOpened(const Player &player);
     void learnLast(const Player &player);
     void startResize(const Player &player, const Armed &armed);
@@ -226,6 +235,7 @@ private:
     Props m_props;
     Frames m_frames;
     double m_speed = 0;
+    bool m_locked = false;
     std::map<PlayerId, Known> m_known;
     std::map<PlayerId, Live> m_live;
     std::list<Ghost> m_ghosts;
@@ -233,5 +243,8 @@ private:
     std::map<PlayerId, Dim> m_dims;
     std::map<PlayerId, Armed> m_armed;
     std::set<PlayerId> m_hidden;
+    std::optional<Clock> m_rippling;
+    std::optional<Wave> m_wave;
+    Color m_rippleColor;
 };
 }

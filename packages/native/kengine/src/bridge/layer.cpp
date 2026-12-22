@@ -20,6 +20,7 @@ namespace
 {
 constexpr uint32_t dockedWindow = 16;
 constexpr uint32_t normalLevel = 2;
+constexpr uint32_t outlineHint = 128;
 constexpr uint32_t aboveLevel = 3;
 constexpr uint32_t neverKeys = 0;
 constexpr uint32_t clickKeys = 1;
@@ -35,7 +36,7 @@ struct Scope {
     uint32_t level;
     WindowKind kind;
 };
-constexpr std::array<Scope, 9> scopes = {{
+constexpr std::array<Scope, 10> scopes = {{
     {"desktop", 0, DesktopKind},
     {"dock", 3, DockKind},
     {"dialog", normalLevel, DialogKind},
@@ -45,6 +46,7 @@ constexpr std::array<Scope, 9> scopes = {{
     {"tooltip", 6, TooltipKind},
     {"crititical-notification", 7, CriticalNotificationKind},
     {"on-screen-display", 8, OnScreenDisplayKind},
+    {"kwin-outline", normalLevel, DragIconKind},
 }};
 
 const Scope *scopeOf(std::string name)
@@ -234,7 +236,7 @@ void LayerSurface::open()
     m_client.display().listen(m_window, static_cast<kdp::WindowEvents *>(this));
     kdp::window::set_app(m_client.channel(), m_window, m_scope);
     const Scope *known = scopeOf(m_scope);
-    kdp::window::set_hints(m_client.channel(), m_window, known && known->kind != DialogKind ? 19 : 3);
+    kdp::window::set_hints(m_client.channel(), m_window, (known && known->kind != DialogKind ? 19u : 3u) | (known && known->kind == DragIconKind ? outlineHint : 0u));
     kdp::window::set_manner(m_client.channel(), m_window, known ? known->kind : NormalKind, 0);
     m_dock.reset();
     tell();

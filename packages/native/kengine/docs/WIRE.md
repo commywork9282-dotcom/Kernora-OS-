@@ -85,3 +85,39 @@ Arguments: `uint32_t`, `int32_t`, `float`, `uint64_t`, `std::string_view`,
   * `std::optional<Reader> next()` gives the next complete message.
   * At most 4 MiB and 256 descriptors are queued for sending. Above that the
     channel fails and stays failed.
+
+## Idle
+
+A client creates an `idle` object and configures it once, with either a timeout
+in milliseconds or an inhibitor on a layer it owns. A notification starts
+counting at creation, emits `idled` once, and emits `resumed` when activity
+returns. Normal notifications pause while a mapped inhibitor is visible.
+Input-only notifications ignore inhibitors. Destroying the object removes its
+notification or inhibitor. Layer destruction also deactivates its inhibitors.
+
+## Lock
+
+One connection with role 8 owns the `lock` object. Its first state event is
+0 (unlocked), 1 (covering the outputs), or 2 (covered). `begin` enters state 1,
+and state 2 follows when the outputs have presented protected frames. The
+controller can attach a new private greeter connection while locked. The
+greeter and approved overlay layers are eligible for drawing and input. Destroying
+the controller or losing either connection removes the greeter and preserves
+the engine lock. A replacement controller receives the retained state.
+`end` requires a covered screen and a greeter attached by this controller
+during the current lock.
+
+The bridge delegates role 32 only to an approved lock-screen overlay client.
+That role can mark an unmapped layer with `allow_lock_overlay`. Overlay
+layers become visible above the greeter while it is connected.
+
+Bit 31 of the first word in a desk shortcut row marks a keyboard action that
+can run while locked. Bit 31 of the shortcut event phase marks a dispatch
+from the locked session. The desk checks the action identity again at dispatch.
+
+## Screen power
+
+`screens.set_power` takes a screen name and mode (0 on, 1 standby, 2 suspend,
+3 off). `screens.power` reports the mode accepted by the backend and whether the
+screen supports power control. Standby, suspend and off keep the connector,
+mode and layout. When several screens are asleep, input wakes them together.

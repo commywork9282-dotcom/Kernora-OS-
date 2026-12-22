@@ -19,6 +19,7 @@
 
 namespace kengine
 {
+class Idle;
 class Loop;
 class SharedImage;
 struct DmaBufFeedback;
@@ -40,7 +41,7 @@ struct SeatInfo {
 class Client final : private kdp::ConnectionRequests, public WindowOwner, private SelectionOwner
 {
 public:
-    Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, uint32_t process, Loop &loop, Desktop &desktop, Clipboard &clipboard, Panels &panels, const SeatInfo &seat,
+    Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, uint32_t process, Loop &loop, Desktop &desktop, Clipboard &clipboard, Panels &panels, Idle &idle, const SeatInfo &seat,
            const DmaBufFeedback *dmabuf, std::function<bool(kdp::UniqueFd, uint32_t, uint32_t)> adopt);
     ~Client() override;
     Client(const Client &) = delete;
@@ -48,6 +49,7 @@ public:
 
     bool start(std::function<void()> gone);
     bool dead() const;
+    static constexpr uint32_t greeterRole = 16;
     uint32_t number() const;
 
     void showOutput(const Screen &screen);
@@ -92,6 +94,8 @@ private:
         Activation,
         Drag,
         Screens,
+        Idle,
+        Lock,
     };
     struct Object;
     struct LayerObject;
@@ -105,6 +109,8 @@ private:
     struct ActivationObject;
     struct DragObject;
     struct ScreensObject;
+    struct IdleObject;
+    struct LockObject;
     class Attached;
     struct Shown {
         uint32_t transaction;
@@ -128,6 +134,9 @@ private:
     void create_activation(uint32_t id, uint32_t serial, uint32_t origin, std::string_view app) override;
     void activate_layer(uint32_t layer, std::string_view token) override;
     void get_drag(uint32_t id) override;
+    void get_idle(uint32_t id) override;
+    void get_lock(uint32_t id) override;
+    void allow_lock_overlay(uint32_t layer) override;
     void selectionWanted(uint32_t source, std::string_view type, kdp::UniqueFd to) override;
     void selectionCancelled(uint32_t source) override;
 
@@ -166,6 +175,7 @@ private:
     Desktop &m_desktop;
     Clipboard &m_clipboard;
     Panels &m_panels;
+    Idle &m_idle;
     std::function<bool(kdp::UniqueFd, uint32_t, uint32_t)> m_adopt;
     std::function<void()> m_gone;
     int m_watched = -1;

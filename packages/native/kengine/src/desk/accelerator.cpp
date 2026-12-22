@@ -4,10 +4,13 @@
 #include "desk.h"
 
 #include <KKeyServer>
+#include <kglobalacceld.h>
+#include <kglobalshortcutinfo.h>
 
 #include <QPluginLoader>
 #include <QTimer>
 
+#include <algorithm>
 #include <array>
 #include <map>
 #include <xkbcommon/xkbcommon.h>
@@ -18,6 +21,8 @@ namespace desk
 {
 namespace
 {
+constexpr uint32_t lockAllowed = 1u << 31;
+
 uint32_t tapSymbol(int key)
 {
     switch (key & ~Qt::KeyboardModifierMask) {
@@ -57,11 +62,38 @@ Accelerator *Accelerator::find()
     return nullptr;
 }
 
-void Accelerator::attach(Desk &desk)
+void Accelerator::attach(Desk &desk, KGlobalAccelD &registry)
 {
+    m_registry = &registry;
     m_desk = &desk;
     connect(&desk, &Desk::shortcutEvent, this, &Accelerator::input);
     connect(&desk, &QObject::destroyed, this, [this] { m_desk = nullptr; });
+}
+
+bool Accelerator::allowedWhileLocked(int key) const
+{
+    if (!m_registry) {
+        return false;
+    }
+    const auto shortcuts = m_registry->globalShortcutsByKey(QKeySequence(key), KGlobalAccel::Equal);
+    return !shortcuts.empty() && std::ranges::all_of(shortcuts, [](const KGlobalShortcutInfo &info) {
+        const QString component = info.componentUniqueName();
+        const QString action = info.uniqueName();
+        if (component == QStringLiteral("kmix")) {
+            return action == QStringLiteral("mute") || action == QStringLiteral("decrease_volume") || action == QStringLiteral("increase_volume");
+        }
+        if (component == QStringLiteral("mediacontrol")) {
+            return action == QStringLiteral("stopmedia") || action == QStringLiteral("nextmedia")
+                || action == QStringLiteral("previousmedia") || action == QStringLiteral("playpausemedia");
+        }
+        if (component == QStringLiteral("org_kde_powerdevil")) {
+            return action == QStringLiteral("Increase Screen Brightness") || action == QStringLiteral("Decrease Screen Brightness")
+                || action == QStringLiteral("Increase Keyboard Brightness") || action == QStringLiteral("Decrease Keyboard Brightness")
+                || action == QStringLiteral("Toggle Keyboard Backlight") || action == QStringLiteral("Turn Off Screen")
+                || action == QStringLiteral("Sleep") || action == QStringLiteral("Hibernate");
+        }
+        return false;
+    });
 }
 
 void Accelerator::input(uint32_t token, uint32_t phase)
@@ -70,9 +102,9 @@ void Accelerator::input(uint32_t token, uint32_t phase)
         return;
     }
     const int key = static_cast<int>(token);
-    if (!phase) {
+    if (!(phase & ~lockAllowed)) {
         keyReleased(key);
-    } else if (m_keys.contains(key)) {
+    } else if (m_keys.contains(key) && (!(phase & lockAllowed) || allowedWhileLocked(key))) {
         keyPressed(key);
     }
 }
@@ -120,6 +152,7 @@ void Accelerator::publish()
                 chords.try_emplace({2, symbol, 0}, token);
                 continue;
             }
+            const uint32_t kind = 1u | (allowedWhileLocked(key) ? lockAllowed : 0u);
             auto symbols = KKeyServer::keyQtToSymXs(key);
             const int base = key & ~Qt::KeyboardModifierMask;
             if (symbols.empty() && base > 0 && base <= 0x10ffff) {
@@ -131,7 +164,7 @@ void Accelerator::publish()
                 }
                 const auto unicode = keypadSymbol(sym) ? 0 : xkb_keysym_to_utf32(sym);
                 const auto normalized = xkb_keysym_to_upper(unicode ? xkb_utf32_to_keysym(unicode) : sym);
-                chords.try_emplace({1, normalized, modifiers(key)}, token);
+                chords.try_emplace({kind, normalized, modifiers(key)}, token);
             }
         }
     }

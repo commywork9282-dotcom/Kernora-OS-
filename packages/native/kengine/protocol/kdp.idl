@@ -20,6 +20,9 @@ interface connection {
   request create_activation(id: new activation, serial: u32, origin: object? layer, app: string);
   request activate_layer(layer: object layer, token: string);
   request get_drag(id: new drag);
+  request get_idle(id: new idle);
+  request get_lock(id: new lock);
+  request allow_lock_overlay(layer: object layer);
 
   event welcome(version: u32, roles: u32, capabilities: u32);
   event done(serial: u32);
@@ -177,6 +180,7 @@ interface desk {
   request set_icon_place(window: u32, panel: u32, x: f32, y: f32, width: f32, height: f32);
   request set_art(window: u32, memory: fd, side: u32);
   request launch(app: string, x: f32, y: f32, width: f32, height: f32, memory: fd, side: u32);
+  request ripple(red: f32, green: f32, blue: f32);
 
   event opened(window: u32, process: u32, level: u32, hints: u32);
   event title(window: u32, title: string);
@@ -212,6 +216,7 @@ interface screens {
   request dim(screen: u32, factor: f32);
   request set_backlight(screen: u32, on: u32, level: f32);
   request set_warmth(kelvin: u32, duration: u32);
+  request set_power(screen: u32, mode: u32);
 
   event screen(screen: u32, connector: string, maker: string, model: string, edid: bytes, wide: u32, high: u32, internal: u32);
   event mode(screen: u32, mode: u32, width: u32, height: u32, refresh: u32, preferred: u32);
@@ -220,4 +225,23 @@ interface screens {
   event done();
   event light(screen: u32, level: f32);
   event applied(serial: u32, good: u32);
+  event power(screen: u32, mode: u32, supported: u32);
+}
+
+interface idle {
+  request destroy();
+  request watch(timeout: u32, input_only: u32);
+  request inhibit(layer: object layer);
+
+  event idled();
+  event resumed();
+}
+
+interface lock {
+  request destroy();
+  request begin();
+  request attach(socket: fd);
+  request end();
+
+  event state(value: u32);
 }

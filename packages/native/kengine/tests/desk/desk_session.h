@@ -57,7 +57,7 @@ private:
 class DeskSession
 {
 public:
-    DeskSession(const DeskFolder &folder, const char *bridge, const char *desk, kengine::Color behind = {0, 0, 0, 1})
+    DeskSession(const DeskFolder &folder, const char *bridge, const char *desk, kengine::Color behind = {0, 0, 0, 1}, const QStringList &rest = {})
         : backend({400, 300, 60000}, kengine::Headless::Clock::Stepped)
         , engine(loop, backend, {folder.path().toStdString(), {"evdev", "pc105", "us", "", ""}, 1.0f, behind, kengine::monotonicNow})
     {
@@ -72,7 +72,7 @@ public:
         m_bridge.setChildProcessModifier([fd = sockets[1]] {
             fcntl(fd, F_SETFD, 0);
         });
-        m_bridge.start(QString::fromLocal8Bit(bridge), {QStringLiteral("--desk"), QString::fromLocal8Bit(desk)});
+        m_bridge.start(QString::fromLocal8Bit(bridge), QStringList{QStringLiteral("--desk"), QString::fromLocal8Bit(desk)} + rest);
         CHECK(m_bridge.waitForStarted());
         close(sockets[1]);
     }

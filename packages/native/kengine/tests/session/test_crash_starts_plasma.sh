@@ -14,4 +14,16 @@ for how in crash sleep; do
   [ -e "$state/enabled" ] || fail "enabled removed on a single crash"
   clean
 done
+
+: > "$state/enabled"
+: > "$XDG_RUNTIME_DIR/kdp-protected"
+printf '0\n' > "$state/attempts"
+: > "$events"
+if KDP_FAKE_ENGINE=crash /usr/bin/timeout 10 "$session_dir/kdp-session"; then
+  fail "locked failure returned as a clean logout"
+fi
+happened 'plasma\nengine'
+[ ! -e "$XDG_RUNTIME_DIR/kdp-protected" ] || fail "lock marker survived logout"
+[ ! -e "$state/enabled" ] || fail "the next login would retry the crashed engine"
+clean
 exit 0

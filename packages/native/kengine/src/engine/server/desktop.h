@@ -80,8 +80,9 @@ enum WindowHint : uint32_t {
     Bare = 16,
     X11Menu = 32,
     X11Tooltip = 64,
+    Outline = 128,
 };
-inline constexpr uint32_t allHints = NotInTaskBar | NotInSwitcher | UnderPointer | Bare;
+inline constexpr uint32_t allHints = NotInTaskBar | NotInSwitcher | UnderPointer | Bare | Outline;
 inline constexpr uint32_t x11Hints = X11Menu | X11Tooltip;
 
 struct Borders {
@@ -206,6 +207,25 @@ public:
 
     Scene &scene();
     void changed();
+    bool idleVisible(LayerId layer) const;
+    bool locked() const { return m_lockState != 0; }
+    uint64_t lockEpoch() const { return locked() ? m_lockEpoch : 0; }
+    uint64_t lockSequence() const { return m_lockEpoch; }
+    bool watchLock(std::function<void(uint32_t)> state);
+    void stopWatchingLock();
+    void beginLock();
+    void lockCovered();
+    void endLock();
+    uint32_t lockState() const { return m_lockState; }
+    void setGreeter(uint32_t client);
+    void greeterGone(uint32_t client);
+    void forgetGreeter(uint32_t client);
+    bool drawableLayer(LayerId layer) const;
+    Sight sight(LayerId layer) const;
+    size_t cursorStart(const Frame &frame) const;
+    bool lockLayer(LayerId layer) const;
+    bool allowLockOverlay(LayerId layer);
+    void watchVisibility(std::function<void()> changed);
     Nanoseconds frameTime() const;
 
     void addScreen(const Screen &screen);
@@ -384,6 +404,9 @@ private:
     void focusNext();
     void closePopups(WindowId above);
     WindowId topPopup() const;
+    bool acceptsInput(const Window &window) const;
+    void resetLockInput();
+    void dismissGreeter();
     std::optional<Hit> hit(Point point, WindowId ignored = 0) const;
     void moveDragWindow(WindowId window, Point content);
     void finishDragWindow(WindowId window, Point pointer, uint32_t state);
@@ -401,6 +424,14 @@ private:
     std::function<Nanoseconds()> m_clock;
     Scene m_scene;
     effects::Theatre m_theatre;
+    std::function<void()> m_visibilityChanged;
+    std::function<void(uint32_t)> m_lockWatch;
+    uint32_t m_lockState = 0;
+    uint32_t m_greeter = 0;
+    std::set<uint32_t> m_greeters;
+    std::set<LayerId> m_lockOverlays;
+    uint64_t m_lockEpoch = 0;
+    WindowId m_unlockedFocus = 0;
     std::map<uint32_t, Screen> m_screens;
     std::map<WindowId, std::unique_ptr<Window>> m_windows;
     std::vector<WindowId> m_stack;
