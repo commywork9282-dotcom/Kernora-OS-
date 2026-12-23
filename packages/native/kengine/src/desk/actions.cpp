@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "actions.h"
 #include "desktops.h"
+#include "packing.h"
 
 #include <KConfigGroup>
 #include <KGlobalAccel>
@@ -236,6 +237,22 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
             m_desk.setState(window, flag, !(window.states() & flag));
         });
     };
+    const auto packed = [this, active](QRectF (*place)(const QRectF &, const Surroundings &), bool (KWin::Window::*allowed)() const) {
+        return active([this, place, allowed](KWin::Window &window) {
+            const KWin::Output *output = window.output();
+            if (!output || !(window.*allowed)() || window.isMaximized() || window.isFullScreen()) {
+                return;
+            }
+            Surroundings around{m_desk.roomOf(output->number()), {}};
+            for (const KWin::Window *other : m_desk.stack()) {
+                if (other != &window && other->seen() && !other->isDeleted() && !other->isMinimized() && !other->isDesktop()
+                    && other->isOnDesktop(m_desktops.desktopItem(m_desktops.current()))) {
+                    around.others.append(other->frameGeometry());
+                }
+            }
+            window.setFrameGeometry(place(window.frameGeometry(), around));
+        });
+    };
     m_runs = {
         {"Window Close", active([this](KWin::Window &window) { m_desk.close(window); })},
         {"Window Maximize", state(maximised)},
@@ -263,6 +280,15 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
                  m_openMenu(&window, window.clientGeometry().topLeft().toPoint());
              }
          })},
+        {"Window Move Center", packed(Packing::centred, &KWin::Window::isMovable)},
+        {"Window Pack Left", packed(Packing::pushedLeft, &KWin::Window::isMovable)},
+        {"Window Pack Right", packed(Packing::pushedRight, &KWin::Window::isMovable)},
+        {"Window Pack Up", packed(Packing::pushedUp, &KWin::Window::isMovable)},
+        {"Window Pack Down", packed(Packing::pushedDown, &KWin::Window::isMovable)},
+        {"Window Grow Horizontal", packed(Packing::grownAcross, &KWin::Window::isResizable)},
+        {"Window Grow Vertical", packed(Packing::grownAlong, &KWin::Window::isResizable)},
+        {"Window Shrink Horizontal", packed(Packing::shrunkAcross, &KWin::Window::isResizable)},
+        {"Window Shrink Vertical", packed(Packing::shrunkAlong, &KWin::Window::isResizable)},
         {"Show Desktop", [this] { showDesktop(!m_desk.desktopShown()); }},
         {"Switch to Next Desktop", [this] { nextDesktop(); }},
         {"Switch to Previous Desktop", [this] { previousDesktop(); }},

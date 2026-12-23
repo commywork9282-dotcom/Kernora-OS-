@@ -30,6 +30,12 @@ target_include_directories(test-desk-shortcuts PRIVATE ${CMAKE_CURRENT_SOURCE_DI
 target_link_libraries(test-desk-shortcuts PRIVATE kengine_engine KF6::GlobalAccel Qt6::Core Qt6::DBus Qt6::Gui)
 add_test(NAME desk-shortcuts COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-shortcuts>
          $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins)
+add_executable(test-desk-packing packing.cpp ../../src/desk/packing.cpp)
+target_include_directories(test-desk-packing PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../src/desk ${CMAKE_CURRENT_SOURCE_DIR}/../support)
+target_link_libraries(test-desk-packing PRIVATE Qt6::Core Qt6::Gui)
+add_test(NAME desk-packing COMMAND $<TARGET_FILE:test-desk-packing>)
+set_tests_properties(desk-packing PROPERTIES TIMEOUT 10 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+
 find_package(KF6Config REQUIRED)
 add_executable(test-desk-night nightlight.cpp)
 set_target_properties(test-desk-night PROPERTIES AUTOMOC ON)
