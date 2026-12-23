@@ -3,10 +3,11 @@
 #pragma once
 
 #include <QObject>
-#include <QQmlEngine>
 #include <QRect>
 
 #include <memory>
+
+class QQmlEngine;
 
 namespace desk
 {
@@ -21,7 +22,7 @@ class Outline final : public QObject
     Q_PROPERTY(bool active READ active NOTIFY activeChanged)
 
 public:
-    explicit Outline(Desk &desk);
+    Outline(Desk &desk, QQmlEngine &engine);
     ~Outline() override;
 
     QRect geometry() const;
@@ -40,7 +41,7 @@ private:
     void hide();
     void load();
 
-    std::unique_ptr<QQmlEngine> m_engine;
+    QQmlEngine &m_engine;
     std::unique_ptr<QObject> m_picture;
     QRect m_geometry;
     QRect m_from;

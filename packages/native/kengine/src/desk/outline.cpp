@@ -15,7 +15,8 @@
 
 namespace desk
 {
-Outline::Outline(Desk &desk)
+Outline::Outline(Desk &desk, QQmlEngine &engine)
+    : m_engine(engine)
 {
     connect(&desk, &Desk::outlineChanged, this, [this](KWin::Window *window, const QRectF &place) {
         if (window && !place.isEmpty()) {
@@ -85,10 +86,10 @@ void Outline::load()
         qWarning() << "kdp-desk: there is no" << name;
         return;
     }
-    m_engine = std::make_unique<QQmlEngine>();
-    m_engine->rootContext()->setContextProperty(QStringLiteral("outline"), this);
-    QQmlComponent component(m_engine.get(), QUrl::fromLocalFile(path));
-    m_picture.reset(component.create());
+    auto *context = new QQmlContext(&m_engine, this);
+    context->setContextProperty(QStringLiteral("outline"), this);
+    QQmlComponent component(&m_engine, QUrl::fromLocalFile(path));
+    m_picture.reset(component.create(context));
     if (!m_picture) {
         qWarning() << "kdp-desk:" << component.errorString();
     }
