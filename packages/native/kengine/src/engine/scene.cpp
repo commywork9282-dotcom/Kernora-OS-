@@ -28,14 +28,14 @@ struct Overloaded : Kinds... {
 
 float onGrid(float start, float distance)
 {
-    return nearest(start) + nearest(distance);
+    return std::round(start) + std::round(distance);
 }
 
 Rect snapped(const Rect &rect)
 {
-    const float left = nearest(rect.x);
-    const float top = nearest(rect.y);
-    return {left, top, nearest(rect.right()) - left, nearest(rect.bottom()) - top};
+    const float left = std::round(rect.x);
+    const float top = std::round(rect.y);
+    return {left, top, std::round(rect.right()) - left, std::round(rect.bottom()) - top};
 }
 
 bool paints(const Item &item)
@@ -665,7 +665,12 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
     const size_t first = frame.items.size();
     if (shaped) {
         inside.body = static_cast<int>(frame.bodies.size());
-        frame.bodies.push_back({rect, blended(*layer.looks, layer.value(Property::Lit, now), inside.scale)});
+        Rect shape = rect;
+        if (inside.still) {
+            shape.x += nearest(place.scale * box.x) - std::round(place.scale * box.x);
+            shape.y += nearest(place.scale * box.y) - std::round(place.scale * box.y);
+        }
+        frame.bodies.push_back({shape, blended(*layer.looks, layer.value(Property::Lit, now), inside.scale)});
     }
     for (const Layer *child : layer.children) {
         collect(*child, inside, now, frame);
@@ -683,6 +688,7 @@ void Scene::finish(const Layer &layer, const Place &inside, size_t first, Frame 
     }
     Body &body = frame.bodies[inside.body];
     Look &look = body.look;
+    const Rect core = body.rect.intersected({inside.x, inside.y, inside.right - inside.x, inside.bottom - inside.y});
     float across = 0;
     float along = 0;
     for (size_t i = 0; i < items.size(); ++i) {
@@ -695,7 +701,7 @@ void Scene::finish(const Layer &layer, const Place &inside, size_t first, Frame 
         const Rect within = item.rect.intersected(body.rect);
         const auto next = items.subspan(i + 1, std::min(items.size() - i - 1, mostCompared));
         if (within != item.rect && !within.empty() && std::ranges::any_of(next, [&](const Item &above) {
-                return paints(above) && above.rect.intersected(body.rect) == body.rect;
+                return paints(above) && above.rect.intersected(core) == core;
             })) {
             item.paint = Paint::Around;
         } else if (i <= mostCompared && std::ranges::none_of(items.first(i), [&](const Item &below) {

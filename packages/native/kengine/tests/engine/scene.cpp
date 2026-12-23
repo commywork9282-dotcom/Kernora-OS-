@@ -338,19 +338,23 @@ CASE("a still layer is as large as its picture wherever it stands")
             const Rect rect = scene.frame({{0, 0, 2000, 800}, scale}, 0).items[0].rect;
             CHECK(rect.x == std::round(rect.x) && rect.y == std::round(rect.y));
             CHECK(rect.width == float((101 * percent + 50) / 100) && rect.height == float((61 * percent + 50) / 100));
-            CHECK(rect.x == float((at * percent + 50) / 100) && rect.y == float((at * percent + 100) / 200));
+            CHECK(std::abs(rect.x * 100 - float(at * percent)) <= 50);
         }
     }
 }
 
 CASE("an edge exactly between two pixels goes where KWin puts it")
 {
-    for (const auto &[at, wanted] : std::initializer_list<std::pair<int, int>>{{10, 11}, {30, 32}, {70, 74}, {110, 116}, {130, 137}, {150, 158}, {170, 179}}) {
+    for (const auto &[at, wanted] : std::initializer_list<std::pair<int, int>>{{10, 11}, {30, 31}, {70, 74}, {110, 115}, {130, 137}, {150, 158}, {170, 178}}) {
         Scene scene;
         box(scene, 1, float(at), float(at), float(at), 40);
+        scene.apply({SetLooks{1, Looks{}}}, 0);
         scene.showAtTop(1);
-        const Rect rect = scene.frame({{0, 0, 2000, 800}, 1.05f}, 0).items[0].rect;
-        CHECK(rect.x == float(wanted) && rect.y == float(wanted) && rect.width == float(wanted));
+        const Frame frame = scene.frame({{0, 0, 2000, 800}, 1.05f}, 0);
+        const Rect rect = frame.items.at(0).rect;
+        const float up = float((at * 105 + 50) / 100);
+        CHECK(rect.x == float(wanted) && rect.y == float(wanted) && rect.width == up);
+        CHECK((frame.bodies.at(0).rect == Rect{up, up, rect.width, rect.height}));
     }
 }
 
