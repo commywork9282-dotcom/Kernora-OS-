@@ -56,7 +56,7 @@ public:
     void setRows(uint rows);
     void setWrapping(bool wrap);
     void reload();
-    int neighbor(int index, int step) const;
+    int neighbor(int index, int step, bool forceWrap = false) const;
     int adjacent(int x, int y) const;
 
 public Q_SLOTS:
@@ -78,6 +78,7 @@ private:
     void switchCurrent(const QString &id);
     void apply(DesktopList layout, uint rows);
     void store() const;
+    void publishEdges() const;
     QString insert(uint position, const QString &name);
     void action(uint32_t action, uint32_t window, const QString &id, uint32_t position, const QString &name);
 
@@ -87,6 +88,10 @@ private:
     QString m_current;
     uint m_rows = 2;
     bool m_wrap = false;
+    uint m_edgeMode = 0;
+    uint m_edgeDelay = 75;
+    uint m_edgeCooldown = 350;
+    uint m_edgePushback = 1;
 };
 }
 

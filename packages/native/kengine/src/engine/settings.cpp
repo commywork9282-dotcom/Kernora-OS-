@@ -101,7 +101,7 @@ std::string unescape(std::string_view value)
 
 std::optional<std::string> readFile(const std::string &path)
 {
-    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     if (fd < 0) {
         return std::nullopt;
     }
@@ -380,6 +380,19 @@ std::vector<std::string> Settings::groups() const
     }
     std::ranges::sort(names);
     return names;
+}
+
+std::vector<std::string_view> Settings::keys(std::string_view group) const
+{
+    std::vector<std::string_view> keys;
+    if (const auto at = m_groups.find(std::string(group)); at != m_groups.end()) {
+        keys.reserve(at->second.size());
+        for (const auto &[key, entry] : at->second) {
+            keys.push_back(key);
+        }
+        std::ranges::sort(keys);
+    }
+    return keys;
 }
 
 std::vector<std::string> Settings::list(std::string_view group, std::string_view key) const

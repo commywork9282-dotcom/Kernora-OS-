@@ -158,6 +158,22 @@ void Desktop::tabletPadInput(const TabletEvent &event, const TabletDevice &devic
     owner->tabletInput(serial(), target->layer, event);
 }
 
+std::optional<std::string_view> Desktop::tabletName(uint32_t device) const
+{
+    const auto at = m_tabletDevices.find(device);
+    return at == m_tabletDevices.end() ? std::nullopt : std::optional<std::string_view>(at->second.name);
+}
+
+void Desktop::tabletMouse(Nanoseconds time, Point point)
+{
+    if (!m_screens.empty() && std::isfinite(point.x) && std::isfinite(point.y)) {
+        const Rect area = m_screens.begin()->second.area;
+        m_tabletCursorMode = false;
+        movePointer(time, {area.x + std::clamp(point.x, 0.0f, 1.0f) * area.width,
+                           area.y + std::clamp(point.y, 0.0f, 1.0f) * area.height});
+    }
+}
+
 void Desktop::tabletInput(const TabletEvent &event)
 {
     const auto device = m_tabletDevices.find(event.device);

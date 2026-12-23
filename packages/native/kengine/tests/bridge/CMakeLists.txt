@@ -50,7 +50,9 @@ foreach(protocol_path
     ${PLASMA_PROTOCOLS}/kde-output-order-v1
     ${PLASMA_PROTOCOLS}/keystate
     ${PLASMA_PROTOCOLS}/plasma-window-management
-    ${PLASMA_PROTOCOLS}/zkde-screencast-unstable-v1)
+    ${PLASMA_PROTOCOLS}/zkde-screencast-unstable-v1
+    ${PLASMA_PROTOCOLS}/kde-screen-edge-v1
+    ${PROJECT_SOURCE_DIR}/protocol/wayland/wlr-layer-shell-unstable-v1)
   get_filename_component(name "${protocol_path}" NAME)
   if(IS_ABSOLUTE "${protocol_path}")
     set(source "${protocol_path}.xml")
@@ -67,6 +69,8 @@ foreach(protocol_path
 endforeach()
 
 add_executable(test-bridge test.cpp ${client_headers})
+add_test(NAME bridge-screen-edges COMMAND test-bridge screen-edges)
+set_tests_properties(bridge-screen-edges PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 target_include_directories(test-bridge PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(test-bridge PRIVATE kdp_bridge kengine_engine PkgConfig::WAYLAND_CLIENT PkgConfig::BRIDGE_TEST_XCB PkgConfig::BRIDGE_TEST_PIPEWIRE Threads::Threads)
 add_dependencies(test-bridge kengine kdp-bridge)

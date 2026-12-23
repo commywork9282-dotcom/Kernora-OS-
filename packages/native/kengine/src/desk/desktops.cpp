@@ -178,7 +178,7 @@ void Desktops::setCurrent(const QString &id)
 
 void Desktops::setRows(uint rows)
 {
-    if (rows >= 1 && rows <= maxDesktops && m_rows != rows) {
+    if (rows >= 1 && rows <= count() && m_rows != rows) {
         apply(m_layout, rows);
         store();
     }
@@ -190,6 +190,7 @@ void Desktops::setWrapping(bool wrap)
         KConfigGroup group(config(), windowsGroup);
         group.writeEntry("RollOverDesktops", wrap, KConfig::Notify);
         group.sync();
+        publishEdges();
         Q_EMIT navigationWrappingAroundChanged(wrap);
     }
 }
@@ -201,7 +202,13 @@ void Desktops::reload()
     const KConfigGroup group(kwin, layoutGroup);
     const uint total = std::clamp(group.readEntry("Number", 1u), 1u, maxDesktops);
     const uint height = std::clamp(group.readEntry("Rows", 2u), 1u, maxDesktops);
-    const bool wrap = kwin->group(windowsGroup).readEntry("RollOverDesktops", false);
+    const KConfigGroup windows(kwin, windowsGroup);
+    const bool wrap = windows.readEntry("RollOverDesktops", false);
+    const int mode = windows.readEntry("ElectricBorders", 0);
+    m_edgeMode = mode >= 0 && mode <= 2 ? mode : 0;
+    m_edgeDelay = std::clamp(windows.readEntry("ElectricBorderDelay", 75), 0, 30000);
+    m_edgeCooldown = std::clamp(windows.readEntry("ElectricBorderCooldown", 350), static_cast<int>(m_edgeDelay) + 50, 30050);
+    m_edgePushback = std::clamp(windows.readEntry("ElectricBorderPushbackPixels", 1), 0, 256);
     const QRegularExpression allowed(QStringLiteral("\\A[0-9A-Za-z_{}-]{1,64}\\z"));
     DesktopList layout;
     bool changedIds = false;
@@ -223,6 +230,13 @@ void Desktops::reload()
     if (std::exchange(m_wrap, wrap) != wrap) {
         Q_EMIT navigationWrappingAroundChanged(wrap);
     }
+    publishEdges();
+}
+
+void Desktops::publishEdges() const
+{
+    kdp::desk::set_desktop_edges(m_desk.channel(), m_desk.id(), m_edgeMode, m_wrap, m_edgeDelay, m_edgeCooldown, m_edgePushback);
+    m_desk.flushLater();
 }
 
 void Desktops::apply(DesktopList layout, uint rows)
@@ -339,11 +353,11 @@ void Desktops::removeDesktop(const QString &id)
     }
 }
 
-int Desktops::neighbor(int index, int step) const
+int Desktops::neighbor(int index, int step, bool forceWrap) const
 {
     const int total = static_cast<int>(count());
     const int next = index + step;
-    return m_wrap ? (next + total) % total : std::clamp(next, 0, total - 1);
+    return m_wrap || forceWrap ? (next + total) % total : std::clamp(next, 0, total - 1);
 }
 
 int Desktops::adjacent(int x, int y) const
@@ -367,6 +381,19 @@ void Desktops::action(uint32_t action, uint32_t window, const QString &id, uint3
     case DesktopAction::activate: setCurrent(id); return;
     case DesktopAction::create: createDesktop(position, name); return;
     case DesktopAction::remove: removeDesktop(id); return;
+    case DesktopAction::rename: setDesktopName(id, name); return;
+    case DesktopAction::setCount: {
+        if (position >= 1 && position <= maxDesktops && position != count()) {
+            DesktopList layout = m_layout.mid(0, position);
+            while (layout.size() < position) {
+                const auto index = static_cast<uint>(layout.size());
+                layout.append({index, newId(), defaultName(index)});
+            }
+            apply(std::move(layout), m_rows);
+            store();
+        }
+        return;
+    }
     default: break;
     }
     const auto *target = m_desk.window(window);

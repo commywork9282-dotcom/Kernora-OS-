@@ -13,7 +13,7 @@ namespace kdp {
 
 enum class ObjectType { layer, buffer, transaction, window, seat, source, desk, capture, activation, drag, screens, idle, lock, stream, input_settings };
 
-enum class DesktopAction : uint32_t { activate = 1, create, remove, enter, leave, enterNew, replace };
+enum class DesktopAction : uint32_t { activate = 1, create, remove, enter, leave, enterNew, replace, setCount, rename };
 
 class Display final : private ConnectionEvents {
 public:

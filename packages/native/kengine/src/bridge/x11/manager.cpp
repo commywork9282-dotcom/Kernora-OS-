@@ -4,6 +4,7 @@
 
 #include "../bridge.h"
 #include "../seat.h"
+#include "../text.h"
 #include "drag.h"
 #include "selection.h"
 #include "../surface.h"
@@ -26,6 +27,8 @@ namespace
 constexpr size_t mostWindows = 768;
 constexpr size_t mostReplies = 16384;
 constexpr uint32_t allDesktops = UINT32_MAX;
+constexpr uint32_t maxDesktops = 20;
+constexpr uint32_t maxNameSize = 512;
 
 template<typename T>
 const T &as(const xcb_generic_event_t &event)
@@ -92,7 +95,7 @@ bool Manager::start()
         m_atoms[i] = reply->atom;
     }
 
-    const uint32_t rootEvents = XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY;
+    const uint32_t rootEvents = XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY | XCB_EVENT_MASK_PROPERTY_CHANGE;
     const auto redirect = xcb_change_window_attributes_checked(m_xcb, m_root, XCB_CW_EVENT_MASK, &rootEvents);
     const auto composite = xcb_composite_redirect_subwindows_checked(m_xcb, m_root, XCB_COMPOSITE_REDIRECT_MANUAL);
     for (const auto request : {redirect, composite}) {
@@ -270,7 +273,9 @@ void Manager::event(const xcb_generic_event_t &raw)
         break;
     case XCB_PROPERTY_NOTIFY: {
         const auto &notice = as<xcb_property_notify_event_t>(raw);
-        if (Window *window = find(notice.window)) {
+        if (notice.window == m_root && notice.atom == atom(Atom::_NET_DESKTOP_NAMES) && notice.state == XCB_PROPERTY_NEW_VALUE) {
+            readDesktopNames();
+        } else if (Window *window = find(notice.window)) {
             window->property(notice.atom);
         }
         break;
@@ -439,6 +444,12 @@ void Manager::message(const xcb_client_message_event_t &request)
         kdp::desk::desktop_action(m_client.channel(), m_desk, static_cast<uint32_t>(kdp::DesktopAction::activate), 0, m_desktops[data[0]].id, 0, {});
         return;
     }
+    if (request.type == atom(Atom::_NET_NUMBER_OF_DESKTOPS) && request.window == m_root) {
+        if (data[0] >= 1 && data[0] <= maxDesktops) {
+            kdp::desk::desktop_action(m_client.channel(), m_desk, static_cast<uint32_t>(kdp::DesktopAction::setCount), 0, {}, data[0], {});
+        }
+        return;
+    }
     auto *window = find(request.window);
     if (!window || window->unmanaged()) {
         return;
@@ -591,6 +602,43 @@ void Manager::moveToDesktop(uint32_t window, uint32_t number)
 void Manager::desktop_info(std::string_view id, std::string_view name)
 {
     m_stagedDesktops.push_back({std::string(id), std::string(name)});
+}
+
+void Manager::readDesktopNames()
+{
+    if (m_readingDesktopNames) {
+        m_desktopNamesDirty = true;
+        return;
+    }
+    if (m_desktops.empty() || m_replies.size() >= mostReplies) {
+        return;
+    }
+    m_readingDesktopNames = true;
+    const auto utf8 = atom(Atom::UTF8_STRING);
+    const auto request = xcb_get_property(m_xcb, 0, m_root, atom(Atom::_NET_DESKTOP_NAMES), utf8, 0, (maxDesktops * (maxNameSize + 1) + 3) / 4);
+    await(request.sequence, [this, utf8](const void *data) {
+        m_readingDesktopNames = false;
+        if (std::exchange(m_desktopNamesDirty, false)) {
+            readDesktopNames();
+            return;
+        }
+        const auto *reply = static_cast<const xcb_get_property_reply_t *>(data);
+        if (!reply || reply->format != 8 || reply->type != utf8 || reply->bytes_after) {
+            return;
+        }
+        std::string_view names(static_cast<const char *>(xcb_get_property_value(reply)), reply->value_len);
+        for (const auto &desktop : m_desktops) {
+            if (names.empty()) {
+                break;
+            }
+            const auto end = names.find('\0');
+            const auto name = names.substr(0, end);
+            if (name.size() <= maxNameSize && name != desktop.name && readable(name)) {
+                kdp::desk::desktop_action(m_client.channel(), m_desk, static_cast<uint32_t>(kdp::DesktopAction::rename), 0, desktop.id, 0, name);
+            }
+            names.remove_prefix(end == names.npos ? names.size() : end + 1);
+        }
+    });
 }
 
 void Manager::desktops_done(uint32_t, std::string_view current)

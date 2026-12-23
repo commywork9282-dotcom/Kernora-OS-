@@ -100,6 +100,7 @@ struct Heard {
     float x = 0;
     float y = 0;
     uint64_t time = 0;
+    uint32_t latched = 0;
 };
 
 struct TestImporter final : DmaBufImporter {
@@ -636,9 +637,9 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = pressed ? "key down" : "key up", .a = code});
     }
-    void modifiers(uint32_t, uint32_t depressed, uint32_t, uint32_t locked, uint32_t group) override
+    void modifiers(uint32_t, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group) override
     {
-        note({.what = "modifiers", .a = depressed, .b = locked, .time = group});
+        note({.what = "modifiers", .a = depressed, .b = locked, .time = group, .latched = latched});
     }
     void touch_down(uint32_t serial, uint64_t, uint32_t layer_id, int32_t, float x, float y) override
     {
@@ -3355,4 +3356,114 @@ CASE("startup keyboard settings and desk layout selection reach the focused seat
     world.screen.input().keyChanged(world.now, KEY_NUMLOCK, false);
     shown.peer.talk();
     CHECK(shown.peer.last("modifiers").b == 0 && shown.peer.last("modifiers").time == 1);
+}
+
+CASE("input helper settings follow atomic replacement while keeping pressed inputs balanced")
+{
+    Directory config;
+    const char *oldConfig = std::getenv("XDG_CONFIG_HOME");
+    const auto previous = oldConfig ? std::optional<std::string>(oldConfig) : std::nullopt;
+    CHECK(setenv("XDG_CONFIG_HOME", config.path.c_str(), 1) == 0);
+    const auto access = config.path + "/kaccessrc";
+    const auto bind = config.path + "/kcminputrc";
+    const auto replace = [&](const std::string &path, std::string_view value) {
+        std::ofstream(path + ".tmp") << value;
+        CHECK(rename((path + ".tmp").c_str(), path.c_str()) == 0);
+    };
+    World world;
+    Shown shown(world);
+    auto &peer = shown.peer;
+    peer.seat();
+    peer.talk();
+    auto &input = world.screen.input();
+    const auto tap = [&](uint32_t code) {
+        input.keyChanged(world.now, code, true);
+        input.keyChanged(world.now, code, false);
+        peer.talk();
+    };
+    replace(access, "[Keyboard]\nStickyKeys=true\nStickyKeysLatch=true\nBounceKeys=true\nBounceKeysDelay=100\n");
+    world.settle();
+    tap(KEY_LEFTSHIFT);
+    const uint32_t shift = peer.last("modifiers").latched;
+    CHECK(shift && !peer.last("modifiers").a && !peer.last("modifiers").b);
+    tap(KEY_A);
+    CHECK(peer.last("modifiers").latched == 0);
+    const size_t presses = peer.count("key down");
+    const size_t releases = peer.count("key up");
+    tap(KEY_A);
+    CHECK(peer.count("key down") == presses && peer.count("key up") == releases);
+    world.now += 100000000;
+    tap(KEY_A);
+    CHECK(peer.count("key down") == presses + 1 && peer.count("key up") == releases + 1);
+
+    tap(KEY_LEFTSHIFT);
+    world.now += 100000000;
+    tap(KEY_LEFTSHIFT);
+    CHECK(peer.last("modifiers").b == shift && peer.last("modifiers").latched == 0);
+    tap(KEY_B);
+    CHECK(peer.last("modifiers").b == shift);
+    world.now += 100000000;
+    tap(KEY_LEFTSHIFT);
+    CHECK(peer.last("modifiers").b == 0 && peer.last("modifiers").latched == 0);
+
+    replace(bind, "[ButtonRebinds][Mouse]\nBackButton=Key,Ctrl+F5\nForwardButton=Key,Meta\n[ButtonRebinds][Tablet][Test Pad]\n2=Key,F6\n"
+                  "[ButtonRebinds][TabletTool][Test Pen]\n331=Key,F7\n");
+    world.settle();
+    input.pointerButton(world.now, BTN_SIDE, true);
+    peer.talk();
+    CHECK(peer.last("key down").a == KEY_F5);
+    CHECK(peer.last("modifiers").a != 0);
+    input.pointerButton(world.now, BTN_EXTRA, true);
+    peer.talk();
+    CHECK(peer.last("key down").a == KEY_LEFTMETA);
+    input.pointerButton(world.now, BTN_EXTRA, false);
+    peer.talk();
+    CHECK(peer.last("key up").a == KEY_LEFTMETA);
+    const auto mousePresses = peer.count("press");
+    replace(bind, "[ButtonRebinds][Mouse]\nBackButton=Disabled\n[ButtonRebinds][Tablet][Test Pad]\n2=Key,F6\n"
+                  "[ButtonRebinds][TabletTool][Test Pen]\n331=Key,F7\n");
+    world.settle();
+    input.pointerButton(world.now, BTN_SIDE, false);
+    peer.talk();
+    CHECK(peer.last("key up").a == KEY_LEFTCTRL && peer.last("modifiers").a == 0);
+    const auto mouseKeys = peer.count("key down");
+    input.pointerButton(world.now, BTN_SIDE, true);
+    input.pointerButton(world.now, BTN_SIDE, false);
+    peer.talk();
+    CHECK(peer.count("press") == mousePresses && peer.count("key down") == mouseKeys);
+
+    auto &devices = static_cast<SeatActivity &>(world.engine);
+    devices.tabletDevice({.id = 1, .group = 1, .kind = TabletPadDevice, .buttons = 3, .name = "Test Pad"});
+    devices.tabletDevice({.id = 2, .group = 1, .kind = TabletPenDevice, .name = "Test Pen"});
+    devices.tabletTool({.id = 1, .device = 2, .type = 1});
+    devices.tabletInput({.time = world.now, .device = 1, .phase = TabletPhase::PadButton, .code = 2, .pressed = true});
+    peer.talk();
+    CHECK(peer.last("key down").a == KEY_F6);
+    devices.tabletRemoved(1);
+    peer.talk();
+    CHECK(peer.last("key up").a == KEY_F6);
+    devices.tabletInput({.time = world.now, .device = 2, .tool = 1, .phase = TabletPhase::ProximityIn, .point = {0.5f, 0.5f}});
+    devices.tabletInput({.time = world.now, .device = 2, .tool = 1, .phase = TabletPhase::Button, .point = {0.5f, 0.5f}, .code = BTN_STYLUS, .pressed = true});
+    devices.tabletInput({.time = world.now, .device = 2, .tool = 1, .phase = TabletPhase::ProximityOut});
+    peer.talk();
+    CHECK(peer.last("key down").a == KEY_F7 && peer.last("key up").a == KEY_F7);
+
+    CHECK(unlink(access.c_str()) == 0);
+    CHECK(unlink(bind.c_str()) == 0);
+    world.settle();
+    tap(KEY_LEFTSHIFT);
+    CHECK(peer.last("modifiers").latched == 0 && peer.last("modifiers").b == 0);
+    const auto unfiltered = peer.count("key down");
+    tap(KEY_A);
+    tap(KEY_A);
+    CHECK(peer.count("key down") == unfiltered + 2);
+    input.pointerButton(world.now, BTN_SIDE, true);
+    input.pointerButton(world.now, BTN_SIDE, false);
+    peer.talk();
+    CHECK(peer.count("press") == mousePresses + 1);
+    if (previous) {
+        CHECK(setenv("XDG_CONFIG_HOME", previous->c_str(), 1) == 0);
+    } else {
+        CHECK(unsetenv("XDG_CONFIG_HOME") == 0);
+    }
 }

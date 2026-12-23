@@ -819,6 +819,15 @@ public:
     {
         launches.emplace_back(app, known.size());
     }
+    void desktopsChanged(const std::vector<VirtualDesktopInfo> &, uint32_t, std::string_view now) override
+    {
+        current = now;
+    }
+    void currentDesktopChanged(std::string_view now) override
+    {
+        current = now;
+    }
+    std::string current;
     std::vector<std::pair<std::string, size_t>> launches;
     std::map<uint32_t, Rect> rooms;
     std::pair<WindowId, Rect> outline;
@@ -1874,6 +1883,80 @@ CASE("virtual desktops route frame content and input while retaining window capt
     room.desktop.unwatch(watcher);
 }
 
+CASE("dragging through an electric border moves the window and keeps the grab")
+{
+    Room room;
+    Owner owner;
+    Watched watcher;
+    CHECK(room.desktop.configureDesktops({{"one", "One"}, {"two", "Two"}}, 1, "one"));
+    room.desktop.setDesktopEdges(1, false, 75000000, 350000000, 1);
+    const auto window = room.window(owner, room.layer(0, 0, 200, 100));
+    room.desktop.watch(watcher);
+    room.point(1000, 400);
+    CHECK(room.desktop.pointer().x == 999);
+    room.point(500, 410);
+    room.press();
+    CHECK(room.desktop.beginMove(window, owner.last("press").serial));
+    room.point(1000, 400);
+    CHECK(room.desktop.pointer().x == 998);
+    room.now += 74000000;
+    room.point(1000, 400);
+    CHECK(room.desktop.pointer().x == 998);
+    room.now += 1000000;
+    room.point(1000, 400);
+    CHECK(room.desktop.pointer().x == 2);
+    room.desktop.publish();
+    CHECK(watcher.known.at(window).desktops == std::vector<std::string>{"two"});
+    const auto before = room.desktop.place(window);
+    room.point(250, 400);
+    CHECK(room.desktop.place(window)->x > before->x);
+    room.release();
+    room.point(1000, 400);
+    CHECK(room.desktop.pointer().x == 999);
+    room.desktop.unwatch(watcher);
+}
+
+CASE("electric borders rest under a full screen window and count every side on its own")
+{
+    Room room;
+    Owner owner;
+    Watched watcher;
+    room.desktop.watch(watcher);
+    CHECK(room.desktop.configureDesktops({{"one", "One"}, {"two", "Two"}, {"three", "Three"}}, 1, "two"));
+    room.desktop.setDesktopEdges(2, false, 75000000, 350000000, 1);
+    const auto push = [&](float x, float y = 400) {
+        room.now += 75000000;
+        room.point(x, y);
+        return room.desktop.pointer().x;
+    };
+    CHECK(push(1000) == 998);
+    CHECK(push(1000, 440) == 998);
+    CHECK(push(1000, 440) == 2);
+    CHECK(watcher.current == "three");
+    CHECK(push(0) == 1);
+    CHECK(push(0) == 997);
+    CHECK(watcher.current == "two");
+    CHECK(push(1000) == 999);
+    room.now += 275000000;
+
+    const auto root = room.layer(0, 0, 200, 100);
+    const auto window = room.window(owner, root);
+    room.desktop.setState(window, FullScreen, true);
+    room.size(root, 1000, 800);
+    room.obey(owner, window);
+    CHECK(push(0) == 0);
+    CHECK(push(0) == 0);
+    CHECK(watcher.current == "two");
+    room.desktop.setState(window, FullScreen, false);
+    room.size(root, 200, 100);
+    room.obey(owner, window);
+    push(500);
+    CHECK(push(0) == 1);
+    CHECK(push(0) == 997);
+    CHECK(watcher.current == "one");
+    room.desktop.unwatch(watcher);
+}
+
 CASE("desktop slide follows preview and settles without translating docks or window capture")
 {
     Room room;
@@ -2020,6 +2103,23 @@ CASE("a drag stays with the window over its frame and its inner layers")
     NEAR(room.left.at.y, 110, 0.01);
     room.point(900, 700);
     CHECK(room.left.layer == 0 && room.left.leaves == 1);
+}
+
+CASE("a drag reaches the next desktop through an electric border and a held button does not")
+{
+    Dragging room;
+    CHECK(room.desktop.configureDesktops({{"one", "One"}, {"two", "Two"}}, 1, "one"));
+    room.desktop.setDesktopEdges(2, false, 75000000, 350000000, 0);
+    room.point(1000, 700);
+    CHECK(room.watcher.current == "two");
+    CHECK(room.desktop.pointer().x == 2);
+    room.release();
+    room.now += 1000000000;
+    room.point(500, 700);
+    room.press();
+    room.point(0, 700);
+    CHECK(room.watcher.current == "two");
+    room.release();
 }
 
 CASE("a drag focuses the window under it at once and raises it after a second of rest")

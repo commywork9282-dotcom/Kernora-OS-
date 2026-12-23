@@ -3,6 +3,7 @@
 #include "layer.h"
 
 #include "bridge.h"
+#include "kde-screen-edge-v1-server.h"
 #include "kind.h"
 #include "shell.h"
 #include "text.h"
@@ -102,6 +103,73 @@ const struct zwlr_layer_shell_v1_interface shellCalls = {
     .get_layer_surface = getSurface,
     .destroy = letGo,
 };
+
+class AutoHideEdge
+{
+public:
+    AutoHideEdge(wl_resource *resource, LayerSurface &layer, uint32_t border)
+        : m_layer(layer.link()), m_border(border)
+    {
+        layer.setScreenEdge(resource);
+    }
+
+    ~AutoHideEdge()
+    {
+        if (m_layer) {
+            m_layer->hideAtEdge(0);
+            m_layer->setScreenEdge(nullptr);
+        }
+    }
+
+    void activate()
+    {
+        if (m_layer) {
+            m_layer->hideAtEdge(m_border);
+        }
+    }
+
+    void deactivate()
+    {
+        if (m_layer) {
+            m_layer->hideAtEdge(0);
+        }
+    }
+
+private:
+    Link<LayerSurface> m_layer;
+    uint32_t m_border;
+};
+
+const struct kde_auto_hide_screen_edge_v1_interface edgeCalls = {
+    .destroy = letGo,
+    .deactivate = on<&AutoHideEdge::deactivate>,
+    .activate = on<&AutoHideEdge::activate>,
+};
+
+void getEdge(wl_client *client, wl_resource *manager, uint32_t id, uint32_t border, wl_resource *target)
+{
+    constexpr std::array<uint32_t, 4> borders{2, 8, 1, 4};
+    if (!border || border > borders.size()) {
+        wl_resource_post_error(manager, KDE_SCREEN_EDGE_MANAGER_V1_ERROR_INVALID_BORDER, "invalid screen border");
+        return;
+    }
+    const auto *surface = from<Surface>(target);
+    auto *layer = surface ? dynamic_cast<LayerSurface *>(surface->role()) : nullptr;
+    if (!layer) {
+        wl_resource_post_error(manager, KDE_SCREEN_EDGE_MANAGER_V1_ERROR_INVALID_ROLE, "screen edges require a layer surface");
+        return;
+    }
+    if (layer->hasScreenEdge()) {
+        wl_resource_post_error(manager, KDE_SCREEN_EDGE_MANAGER_V1_ERROR_ALREADY_CONSTRUCTED, "this layer surface already has a screen edge");
+        return;
+    }
+    make<AutoHideEdge>(client, kde_auto_hide_screen_edge_v1_interface, &edgeCalls, 1, id, *layer, borders[border - 1]);
+}
+
+const struct kde_screen_edge_manager_v1_interface edgeManagerCalls = {
+    .destroy = letGo,
+    .get_auto_hide_screen_edge = getEdge,
+};
 }
 
 void LayerSurface::announce(wl_display *display)
@@ -109,10 +177,14 @@ void LayerSurface::announce(wl_display *display)
     wl_global_create(display, &zwlr_layer_shell_v1_interface, 5, nullptr, [](wl_client *client, void *, uint32_t version, uint32_t id) {
         makePlain(client, zwlr_layer_shell_v1_interface, &shellCalls, static_cast<int>(version), id);
     });
+    wl_global_create(display, &kde_screen_edge_manager_v1_interface, 1, nullptr, [](wl_client *client, void *, uint32_t version, uint32_t id) {
+        makePlain(client, kde_screen_edge_manager_v1_interface, &edgeManagerCalls, static_cast<int>(version), id);
+    });
 }
 
 LayerSurface::LayerSurface(wl_resource *resource, Surface &surface, uint32_t output, uint32_t layer, const char *scope)
-    : m_resource(resource)
+    : Linked(this)
+    , m_resource(resource)
     , m_client(surface.client())
     , m_surface(surface.link())
     , m_output(output)
@@ -240,6 +312,29 @@ void LayerSurface::open()
     kdp::window::set_manner(m_client.channel(), m_window, known ? known->kind : NormalKind, m_scope == "kwin-base" ? asideTrait : 0);
     m_dock.reset();
     tell();
+    if (m_hideEdge) {
+        kdp::window::set_screen_edge(m_client.channel(), m_window, std::exchange(m_hideEdge, 0));
+    }
+}
+
+bool LayerSurface::hasScreenEdge() const
+{
+    return m_screenEdge != nullptr;
+}
+
+void LayerSurface::setScreenEdge(wl_resource *resource)
+{
+    m_screenEdge = resource;
+}
+
+void LayerSurface::hideAtEdge(uint32_t edge)
+{
+    if (m_window) {
+        kdp::window::set_screen_edge(m_client.channel(), m_window, edge);
+        m_client.flush();
+    } else {
+        m_hideEdge = edge;
+    }
 }
 
 uint32_t LayerSurface::level() const

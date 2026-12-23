@@ -104,9 +104,9 @@ int main(int count, char **words)
     desk::Effects effects(desk, engine);
     desk::Message message(stage, engine);
     desk::Actions actions(stage, nightLight, tabBox, effects, *platform, message, desktops);
-    QObject::connect(&actions, &desk::Actions::reloadConfig, &desktops, &desk::Desktops::reload);
+    QObject::connect(&actions, &desk::Actions::configReloaded, &desktops, &desk::Desktops::reload);
     desk::Scripting scripting(stage, engine);
-    QObject::connect(&actions, &desk::Actions::reloadConfig, &scripting, &desk::Scripting::start);
+    QObject::connect(&actions, &desk::Actions::configReloaded, &scripting, &desk::Scripting::start);
     platform->publish();
     desk.display().flush();
     desk::Places places;
@@ -134,6 +134,7 @@ int main(int count, char **words)
     bus.registerObject(QStringLiteral("/VirtualDesktopManager"), &desktops, QDBusConnection::ExportAllSlots |
                        QDBusConnection::ExportAllSignals | QDBusConnection::ExportAllProperties);
     bus.registerObject(QStringLiteral("/KWin"), &actions, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals | QDBusConnection::ExportAllProperties);
+    bus.connect({}, QStringLiteral("/KWin"), QStringLiteral("org.kde.KWin"), QStringLiteral("reloadConfig"), &actions, SLOT(reconfigure()));
     bus.registerObject(desk::Scripting::path(), &scripting, QDBusConnection::ExportScriptableSlots);
     desk::VirtualKeyboard virtualKeyboard(desk);
     bus.registerObject(QStringLiteral("/VirtualKeyboard"), &virtualKeyboard, QDBusConnection::ExportAllSlots

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 
 struct xkb_context;
 struct xkb_keymap;
@@ -38,6 +39,8 @@ public:
     bool selectLayout(uint32_t group);
     void setNumLock(bool enabled);
     Modifiers change(uint32_t key, bool pressed);
+    uint32_t stickyModifier(uint32_t key) const;
+    std::optional<std::array<uint32_t, 5>> chord(std::string_view text) const;
 
 private:
     Keyboard(xkb_context *context, xkb_keymap *keymap, xkb_state *state, int memory, uint32_t size);

@@ -735,6 +735,18 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
             client.m_desktop.setColours(window, std::string(scheme));
         }
     }
+    void set_screen_edge(uint32_t edge) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (kind != WindowKind::Docked || edge > BottomEdge || (edge && (edge & (edge - 1)))) {
+            client.fail(id, BadValue, "bad layer surface border");
+            return;
+        }
+        client.m_desktop.setScreenEdge(window, edge);
+    }
+
     void activate() override
     {
         if (client.allowed(bridgeRole, id)) {
@@ -1559,12 +1571,26 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         if (!client.allowed(bridgeRole, id)) {
             return;
         }
-        if (action < 1 || action > 7 || (action >= 4) != (window != 0) || position > maxDesktops
+        const bool windowAction = action >= 4 && action <= 7;
+        if (action < 1 || action > 9 || windowAction != (window != 0) || position > maxDesktops
+            || (action == 8 && position == 0) || (action == 9 && desktop.empty())
             || name.size() > 512 || (!desktop.empty() && !validDesktopId(desktop))) {
             client.fail(id, BadValue, "bad desktop action");
             return;
         }
         client.m_desktop.desktopAction(action, window, desktop, position, name);
+    }
+
+    void set_desktop_edges(uint32_t mode, uint32_t wrap, uint32_t delay, uint32_t cooldown, uint32_t pushback) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (mode > 2 || wrap > 1 || delay > 30000 || cooldown < delay + 50 || cooldown > 30050 || pushback > 256) {
+            client.fail(id, BadValue, "bad desktop edge settings");
+            return;
+        }
+        client.m_desktop.setDesktopEdges(mode, wrap, Nanoseconds{delay} * 1000000, Nanoseconds{cooldown} * 1000000, pushback);
     }
 
     void desktopsChanged(const std::vector<VirtualDesktopInfo> &desktops, uint32_t rows, std::string_view current) override

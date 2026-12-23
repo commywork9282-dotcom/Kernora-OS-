@@ -293,10 +293,10 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
         {"Switch to Next Desktop", [this] { nextDesktop(); }},
         {"Switch to Previous Desktop", [this] { previousDesktop(); }},
         {"Window to Next Desktop", active([this](KWin::Window &window) {
-            moveWindowToDesktop(window, m_desktops.neighbor(currentDesktop() - 1, 1), true);
+            moveWindowToDesktop(window, m_desktops.neighbor(currentDesktop() - 1, 1, true), true);
         })},
         {"Window to Previous Desktop", active([this](KWin::Window &window) {
-            moveWindowToDesktop(window, m_desktops.neighbor(currentDesktop() - 1, -1), true);
+            moveWindowToDesktop(window, m_desktops.neighbor(currentDesktop() - 1, -1, true), true);
         })},
         {"Window On All Desktops", active([this](KWin::Window &window) {
             const bool onAll = m_desk.windowDesktops(window.number()).isEmpty();
@@ -419,7 +419,7 @@ void Actions::reconfigure()
 {
     m_effects.reconfigure();
     m_tabBox.reconfigure();
-    Q_EMIT reloadConfig();
+    Q_EMIT configReloaded();
 }
 
 bool Actions::showingDesktop() const
