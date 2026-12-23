@@ -377,6 +377,8 @@ CASE("the shape of a window is drawn as KWin does it, over its size in whole uni
     NEAR(along.height, 983.4 * 984 / 983.85, 0.01);
     const Rect told = shape({0, 36, 960 / 1.05f, 983.4f / 1.05f}, {});
     NEAR(told.height, 983, 0.001);
+    NEAR(shape({354, 110, 1120, 788}, {1120, 788}).height, 827.4 * 827 / 827.4, 0.01);
+    NEAR(shape({378, 126, 1120, 788}, {1120, 788}).height, 827.4 * 828 / 827.4, 0.01);
 }
 
 CASE("a moved window keeps its picture in step with its frame until it is drawn again")

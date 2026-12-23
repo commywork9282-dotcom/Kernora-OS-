@@ -33,7 +33,11 @@ float onGrid(float start, float distance)
 
 float bodyLength(float start, float length, float whole, float drawn)
 {
-    return whole > length ? length * (nearest(start + whole) - nearest(start)) / whole : drawn;
+    if (whole <= 0) {
+        return drawn;
+    }
+    const float counted = std::max(whole, length);
+    return length * (nearest(start + counted) - nearest(start)) / counted;
 }
 
 Rect snapped(const Rect &rect)
@@ -150,9 +154,9 @@ struct Scene::Layer {
         if (!buffer || !crop || buffer->width() == 0 || buffer->height() == 0) {
             return {0, 0, 1, 1};
         }
-        const Size whole{static_cast<float>(buffer->width()), static_cast<float>(buffer->height())};
-        const Rect shown = crop->intersected({0, 0, whole.width, whole.height});
-        return {shown.x / whole.width, shown.y / whole.height, shown.width / whole.width, shown.height / whole.height};
+        const Size sheet{static_cast<float>(buffer->width()), static_cast<float>(buffer->height())};
+        const Rect shown = crop->intersected({0, 0, sheet.width, sheet.height});
+        return {shown.x / sheet.width, shown.y / sheet.height, shown.width / sheet.width, shown.height / sheet.height};
     }
 
     bool moving(Property property) const
