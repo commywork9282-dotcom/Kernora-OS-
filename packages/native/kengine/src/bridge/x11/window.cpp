@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "window.h"
 
+#include "../bridge.h"
 #include "../icon.h"
 #include "../kind.h"
 #include "../text.h"
@@ -30,6 +31,22 @@ constexpr uint32_t demandsAttention = 8192;
 constexpr uint32_t bareHint = 16;
 constexpr uint32_t menuHint = 32;
 constexpr uint32_t tooltipHint = 64;
+
+constexpr uint32_t askedX = 1;
+constexpr uint32_t askedY = 2;
+constexpr uint32_t askedWidth = 4;
+constexpr uint32_t askedHeight = 8;
+constexpr uint32_t askedByTool = 16;
+constexpr uint32_t topLeft = 3;
+constexpr uint32_t widestMargin = 4096;
+constexpr int longestRedraw = 200;
+constexpr uint16_t geometryParts = XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y | XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT;
+
+uint32_t gravityOf(uint32_t gravity, uint32_t other)
+{
+    constexpr std::array<uint32_t, 11> edges{0, 3, 2, 6, 1, 0, 4, 9, 8, 12, 16};
+    return gravity && gravity < edges.size() ? edges[gravity] : other;
+}
 
 struct Type {
     Atom atom;
@@ -98,6 +115,9 @@ Window::Window(Manager &manager, xcb_window_t xid, bool unmanaged, uint64_t gene
 Window::~Window()
 {
     unpair();
+    if (m_late) {
+        wl_event_source_remove(m_late);
+    }
 }
 
 void Window::read()
@@ -112,6 +132,8 @@ void Window::read()
             const auto &geo = *static_cast<const xcb_get_geometry_reply_t *>(data);
             if (!(window->m_geometryChanged & XCB_CONFIG_WINDOW_X)) {
                 window->m_x = geo.x;
+            }
+            if (!(window->m_geometryChanged & XCB_CONFIG_WINDOW_Y)) {
                 window->m_y = geo.y;
             }
             if (!(window->m_geometryChanged & XCB_CONFIG_WINDOW_WIDTH)) {
@@ -125,11 +147,13 @@ void Window::read()
     property(m_manager.atom(Atom::_NET_WM_WINDOW_TYPE));
     property(m_manager.atom(Atom::_NET_WM_WINDOW_OPACITY));
     if (!m_unmanaged) {
+        applyGeometry(XCB_CONFIG_WINDOW_BORDER_WIDTH);
         for (const auto atom : {XCB_ATOM_WM_NAME, XCB_ATOM_WM_CLASS, XCB_ATOM_WM_CLIENT_MACHINE, XCB_ATOM_WM_TRANSIENT_FOR, XCB_ATOM_WM_NORMAL_HINTS, XCB_ATOM_WM_HINTS}) {
             property(atom);
         }
         for (const auto atom : {Atom::_NET_WM_NAME, Atom::_KDE_NET_WM_DESKTOP_FILE, Atom::_KDE_NET_WM_COLOR_SCHEME, Atom::_GTK_APPLICATION_ID, Atom::WM_PROTOCOLS, Atom::_MOTIF_WM_HINTS,
-                                Atom::_NET_WM_STATE, Atom::_NET_WM_ICON, Atom::_NET_WM_PID, Atom::_NET_STARTUP_ID, Atom::_NET_WM_DESKTOP}) {
+                                Atom::_NET_WM_STATE, Atom::_NET_WM_ICON, Atom::_NET_WM_PID, Atom::_NET_STARTUP_ID, Atom::_NET_WM_DESKTOP,
+                                Atom::_GTK_FRAME_EXTENTS, Atom::_NET_WM_USER_TIME, Atom::_NET_WM_USER_TIME_WINDOW}) {
             property(m_manager.atom(atom));
         }
     }
@@ -155,7 +179,8 @@ void Window::property(xcb_atom_t name)
     if (!icon && !opacity && !desktop && name != XCB_ATOM_WM_NAME && name != XCB_ATOM_WM_CLASS && name != XCB_ATOM_WM_TRANSIENT_FOR
         && name != XCB_ATOM_WM_NORMAL_HINTS && name != XCB_ATOM_WM_HINTS && name != XCB_ATOM_WM_CLIENT_MACHINE && name != atom(Atom::_NET_WM_NAME) && name != atom(Atom::_NET_WM_PID)
         && name != atom(Atom::_KDE_NET_WM_DESKTOP_FILE) && name != atom(Atom::_KDE_NET_WM_COLOR_SCHEME) && name != atom(Atom::_GTK_APPLICATION_ID) && name != atom(Atom::WM_PROTOCOLS)
-        && name != atom(Atom::_NET_STARTUP_ID) && name != atom(Atom::_MOTIF_WM_HINTS) && name != atom(Atom::_NET_WM_WINDOW_TYPE) && name != atom(Atom::_NET_WM_STATE)) {
+        && name != atom(Atom::_NET_STARTUP_ID) && name != atom(Atom::_MOTIF_WM_HINTS) && name != atom(Atom::_NET_WM_WINDOW_TYPE) && name != atom(Atom::_NET_WM_STATE)
+        && name != atom(Atom::_GTK_FRAME_EXTENTS) && name != atom(Atom::_NET_WM_USER_TIME) && name != atom(Atom::_NET_WM_USER_TIME_WINDOW)) {
         return;
     }
     if (icon && m_iconPending) {
@@ -257,7 +282,10 @@ void Window::got(xcb_atom_t name, const xcb_get_property_reply_t *data)
                 limit = 0;
             }
         }
+        m_gravity = value.size() >= 18 && (value[0] & 512) ? gravityOf(value[17], topLeft) : topLeft;
+        m_positioned = m_positioned || (!m_loaded && !value.empty() && (value[0] & 5));
         setLimits();
+        fitLimits();
     } else if (name == XCB_ATOM_WM_HINTS) {
         const auto value = words(reply, XCB_ATOM_WM_HINTS);
         m_input = value.size() < 2 || !(value[0] & 1) || value[1] != 0;
@@ -274,6 +302,14 @@ void Window::got(xcb_atom_t name, const xcb_get_property_reply_t *data)
         const auto value = words(reply, atom(Atom::_MOTIF_WM_HINTS));
         m_decorate = value.size() < 3 || !(value[0] & 2) || value[2] != 0;
         setFraming();
+    } else if (name == atom(Atom::_NET_WM_USER_TIME) || name == atom(Atom::_NET_WM_USER_TIME_WINDOW)) {
+        m_polite = m_polite || reply.type != XCB_ATOM_NONE;
+    } else if (name == atom(Atom::_GTK_FRAME_EXTENTS)) {
+        const auto value = words(reply, XCB_ATOM_CARDINAL);
+        const Margins before = margins();
+        const bool sane = value.size() == 4 && std::ranges::all_of(value, [](uint32_t margin) { return margin <= widestMargin; });
+        m_margins = sane ? Margins{value[0], value[2], value[1], value[3]} : Margins{};
+        marginsChanged(before);
     } else if (name == atom(Atom::_NET_WM_WINDOW_TYPE)) {
         const auto value = words(reply, XCB_ATOM_ATOM);
         m_type = XCB_ATOM_NONE;
@@ -319,6 +355,9 @@ void Window::unpair()
     m_global = 0;
     m_configured = false;
     m_contentPlace.reset();
+    m_drawn = {};
+    m_serial = 0;
+    m_asked = false;
 }
 
 void Window::open()
@@ -350,6 +389,8 @@ void Window::open()
     activateStartup();
     if (m_unmanaged || popupHint()) {
         kdp::window::set_place(client.channel(), m_window, m_x / m_manager.scale(), m_y / m_manager.scale());
+    } else if (m_positioned) {
+        askPlace(askedX | askedY, m_x, m_y, m_width, m_height, m_gravity);
     }
     for (uint32_t state : {maximised, fullscreen, minimised, above, below}) {
         if (m_wanted & state) {
@@ -363,7 +404,95 @@ void Window::painted()
     Client &client = m_manager.client();
     const Extent dimensions = m_surface->surface().size();
     const float factor = m_manager.scale();
-    kdp::transaction::set_size(client.change(), client.transaction(), m_surface->surface().node(), dimensions.width / factor, dimensions.height / factor);
+    if (dimensions.width == m_width && dimensions.height == m_height) {
+        m_drawn = margins();
+        acknowledge();
+    }
+    const auto inner = [factor](int32_t length, uint32_t margin) {
+        return static_cast<float>(std::max(length - static_cast<int32_t>(margin), std::min(length, 1))) / factor;
+    };
+    m_surface->surface().setOrigin(m_drawn.left, m_drawn.top);
+    kdp::transaction::set_size(client.change(), client.transaction(), m_surface->surface().node(), inner(dimensions.width, m_drawn.across()), inner(dimensions.height, m_drawn.along()));
+}
+
+void Window::acknowledge()
+{
+    if (const uint32_t serial = std::exchange(m_serial, 0)) {
+        wl_event_source_timer_update(m_late, 0);
+        kdp::window::ack_configure(m_manager.client().channel(), m_window, serial);
+    }
+}
+
+Window::Margins Window::margins() const
+{
+    return m_framed || m_unmanaged ? Margins{} : m_margins;
+}
+
+void Window::marginsChanged(const Margins &before)
+{
+    const Margins now = margins();
+    if (now == before) {
+        return;
+    }
+    setLimits();
+    if (m_window) {
+        const auto along = [](uint16_t length, uint32_t old, uint32_t margin) {
+            return static_cast<uint16_t>(std::clamp<int64_t>(int64_t{length} - old + margin, 1, UINT16_MAX));
+        };
+        m_x = static_cast<int16_t>(m_x + static_cast<int32_t>(before.left) - static_cast<int32_t>(now.left));
+        m_y = static_cast<int16_t>(m_y + static_cast<int32_t>(before.top) - static_cast<int32_t>(now.top));
+        m_width = along(m_width, before.across(), now.across());
+        m_height = along(m_height, before.along(), now.along());
+        applyGeometry(geometryParts);
+    }
+}
+
+void Window::askPlace(uint32_t parts, int32_t x, int32_t y, uint32_t width, uint32_t height, uint32_t gravity)
+{
+    const Margins around = margins();
+    const float factor = m_manager.scale();
+    const auto position = [factor](int32_t start, uint32_t margin) {
+        return static_cast<float>(std::clamp<int64_t>(int64_t{start} + margin, INT16_MIN, INT16_MAX)) / factor;
+    };
+    const auto length = [factor](uint32_t whole, uint32_t margin) {
+        return static_cast<float>(std::max<int64_t>(int64_t{std::min<uint32_t>(whole, UINT16_MAX)} - margin, 1)) / factor;
+    };
+    kdp::window::ask_place(m_manager.client().channel(), m_window, position(x, around.left), position(y, around.top),
+                           length(width, around.across()), length(height, around.along()), parts, gravity);
+}
+
+void Window::fitLimits()
+{
+    if (!m_window || !m_contentPlace || m_unmanaged) {
+        return;
+    }
+    const auto fit = [](uint16_t length, uint32_t least, uint32_t most) {
+        return std::max(most ? std::min<uint32_t>(length, most) : length, least);
+    };
+    const uint32_t width = fit(m_width, m_limits[0], m_limits[2]);
+    const uint32_t height = fit(m_height, m_limits[1], m_limits[3]);
+    if (width != m_width || height != m_height) {
+        askPlace(askedWidth | askedHeight, m_x, m_y, width, height, m_gravity);
+    }
+}
+
+void Window::publishBorders()
+{
+    const auto pixels = [this](float border) {
+        return static_cast<uint32_t>(std::lround(std::max(border * m_manager.scale(), 0.f)));
+    };
+    const std::array<uint32_t, 4> values{pixels(m_borders[0]), pixels(m_borders[2]), pixels(m_borders[1]), pixels(m_borders[3])};
+    for (const Atom name : {Atom::_NET_FRAME_EXTENTS, Atom::_KDE_NET_WM_FRAME_STRUT}) {
+        xcb_change_property(m_manager.connection(), XCB_PROP_MODE_REPLACE, m_xid, m_manager.atom(name), XCB_ATOM_CARDINAL, 32, values.size(), values.data());
+    }
+}
+
+void Window::borders(float left, float top, float right, float bottom)
+{
+    m_borders = {left, top, right, bottom};
+    if (!m_unmanaged) {
+        publishBorders();
+    }
 }
 
 void Window::rescale()
@@ -372,6 +501,9 @@ void Window::rescale()
     property(m_manager.atom(Atom::_NET_WM_ICON));
     if (!m_window) {
         return;
+    }
+    if (!m_unmanaged) {
+        publishBorders();
     }
     if (m_unmanaged) {
         kdp::window::set_place(m_manager.client().channel(), m_window, m_x / m_manager.scale(), m_y / m_manager.scale());
@@ -430,9 +562,13 @@ void Window::setManner()
 void Window::setLimits()
 {
     if (m_window) {
+        const Margins around = margins();
         const float factor = m_manager.scale();
-        kdp::window::set_limits(m_manager.client().channel(), m_window,
-                                m_limits[0] / factor, m_limits[1] / factor, m_limits[2] / factor, m_limits[3] / factor);
+        const auto inner = [factor](uint32_t limit, uint32_t margin) {
+            return limit ? static_cast<float>(limit > margin ? limit - margin : 1) / factor : 0;
+        };
+        kdp::window::set_limits(m_manager.client().channel(), m_window, inner(m_limits[0], around.across()), inner(m_limits[1], around.along()),
+                                inner(m_limits[2], around.across()), inner(m_limits[3], around.along()));
     }
 }
 
@@ -476,8 +612,13 @@ void Window::setFraming()
 {
     if (m_window) {
         constexpr std::array<uint32_t, 5> framedKinds{NormalKind, ToolbarKind, MenuKind, DialogKind, UtilityKind};
-        const bool framed = !m_unmanaged && m_decorate && std::ranges::find(framedKinds, windowKind()) != framedKinds.end();
-        kdp::window::set_framed(m_manager.client().channel(), m_window, framed);
+        const Margins before = margins();
+        m_framed = !m_unmanaged && m_decorate && std::ranges::find(framedKinds, windowKind()) != framedKinds.end();
+        kdp::window::set_framed(m_manager.client().channel(), m_window, m_framed);
+        marginsChanged(before);
+        if (!m_framed && !m_unmanaged) {
+            publishBorders();
+        }
     }
 }
 
@@ -720,10 +861,11 @@ void Window::showMenu(int32_t rootX, int32_t rootY)
     if (!m_window) {
         return;
     }
-    const auto beside = [this](int32_t root, int16_t corner) {
-        return std::clamp((static_cast<float>(root) - corner) / m_manager.scale(), -16384.0f, 16384.0f);
+    const auto beside = [this](int32_t root, int32_t corner) {
+        return std::clamp((static_cast<float>(root) - static_cast<float>(corner)) / m_manager.scale(), -16384.0f, 16384.0f);
     };
-    kdp::window::show_menu(m_manager.client().channel(), m_window, beside(rootX, m_x), beside(rootY, m_y));
+    const Margins around = margins();
+    kdp::window::show_menu(m_manager.client().channel(), m_window, beside(rootX, m_x + static_cast<int32_t>(around.left)), beside(rootY, m_y + static_cast<int32_t>(around.top)));
 }
 
 void Window::applyGeometry(uint16_t mask)
@@ -757,17 +899,57 @@ void Window::notifyGeometry()
 
 void Window::configureRequest(const xcb_configure_request_event_t &request)
 {
+    const uint16_t parts = request.value_mask & geometryParts;
+    if (request.value_mask & XCB_CONFIG_WINDOW_BORDER_WIDTH) {
+        applyGeometry(XCB_CONFIG_WINDOW_BORDER_WIDTH);
+    }
+    if (request.value_mask & XCB_CONFIG_WINDOW_STACK_MODE) {
+        restack(request.stack_mode, request.value_mask & XCB_CONFIG_WINDOW_SIBLING ? request.sibling : static_cast<xcb_window_t>(XCB_WINDOW_NONE), false);
+    }
+    if (!m_unmanaged && m_contentPlace && parts) {
+        const auto part = [&](uint16_t bit, uint32_t asked) { return parts & bit ? asked : 0; };
+        m_asked = true;
+        askPlace(part(XCB_CONFIG_WINDOW_X, askedX) | part(XCB_CONFIG_WINDOW_Y, askedY) | part(XCB_CONFIG_WINDOW_WIDTH, askedWidth) | part(XCB_CONFIG_WINDOW_HEIGHT, askedHeight),
+                 request.x, request.y, request.width, request.height, m_gravity);
+        return;
+    }
     if (m_unmanaged || !(m_states & (maximised | fullscreen))) {
-        m_geometryChanged |= request.value_mask & (XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT);
-        if (request.value_mask & XCB_CONFIG_WINDOW_WIDTH) {
+        m_geometryChanged |= parts;
+        m_positioned = m_positioned || parts & (XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y);
+        if (parts & XCB_CONFIG_WINDOW_X) {
+            m_x = request.x;
+        }
+        if (parts & XCB_CONFIG_WINDOW_Y) {
+            m_y = request.y;
+        }
+        if (parts & XCB_CONFIG_WINDOW_WIDTH) {
             m_width = std::max<uint16_t>(1, request.width);
         }
-        if (request.value_mask & XCB_CONFIG_WINDOW_HEIGHT) {
+        if (parts & XCB_CONFIG_WINDOW_HEIGHT) {
             m_height = std::max<uint16_t>(1, request.height);
         }
-        applyGeometry(request.value_mask & (XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT | XCB_CONFIG_WINDOW_BORDER_WIDTH));
+        applyGeometry(parts);
+        if (m_window && !m_unmanaged && !popupHint() && parts & (XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y)) {
+            askPlace(askedX | askedY, m_x, m_y, m_width, m_height, m_gravity);
+        }
     }
     notifyGeometry();
+}
+
+void Window::restack(uint32_t mode, xcb_window_t sibling, bool tool)
+{
+    if (!m_window || m_unmanaged || mode > XCB_STACK_MODE_OPPOSITE) {
+        return;
+    }
+    const Window *other = m_manager.find(sibling);
+    kdp::window::ask_order(m_manager.client().channel(), m_window, mode, other && !other->unmanaged() ? other->window() : 0, tool ? 2u : m_polite ? 1u : 0u);
+}
+
+void Window::moveResizeRequest(uint32_t flags, int32_t x, int32_t y, uint32_t width, uint32_t height)
+{
+    if (const uint32_t parts = flags >> 8 & 15; parts && m_contentPlace) {
+        askPlace(parts | askedByTool, x, y, width, height, gravityOf(flags & 255, m_gravity));
+    }
 }
 
 void Window::geometry(const xcb_configure_notify_event_t &geometry)
@@ -786,26 +968,47 @@ void Window::geometry(const xcb_configure_notify_event_t &geometry)
 void Window::configure(uint32_t serial, float width, float height, uint32_t states, float)
 {
     auto &client = m_manager.client();
+    uint16_t mask = 0;
     m_states = states;
     if (m_configured) {
         m_wanted = states;
     }
     m_configured = true;
     if (!m_unmanaged) {
-        uint16_t mask = 0;
-        const auto change = [&](float dp, uint16_t &current, uint16_t bit) {
+        const Margins around = margins();
+        const auto change = [&](float dp, uint32_t margin, uint16_t &current, uint16_t bit) {
             if (dp > 0) {
-                const auto pixels = size(dp * m_manager.scale());
+                const auto pixels = size(dp * m_manager.scale() + static_cast<float>(margin));
                 if (current != pixels) {
                     current = pixels;
                     mask |= bit;
                 }
             }
         };
-        change(width, m_width, XCB_CONFIG_WINDOW_WIDTH);
-        change(height, m_height, XCB_CONFIG_WINDOW_HEIGHT);
+        change(width, around.across(), m_width, XCB_CONFIG_WINDOW_WIDTH);
+        change(height, around.along(), m_height, XCB_CONFIG_WINDOW_HEIGHT);
         applyGeometry(mask);
+        if (std::exchange(m_asked, false) && !mask) {
+            notifyGeometry();
+        }
         publishState();
+    }
+    if (m_contentPlace && (mask || m_serial)) {
+        if (!m_late) {
+            m_late = wl_event_loop_add_timer(client.bridge().loop(), [](void *data) {
+                auto &window = *static_cast<Window *>(data);
+                window.acknowledge();
+                window.m_manager.client().change();
+                window.m_manager.client().commit({}, window.hidden());
+                return 0;
+            }, this);
+        }
+        if (m_late) {
+            if (!std::exchange(m_serial, serial)) {
+                wl_event_source_timer_update(m_late, longestRedraw);
+            }
+            return;
+        }
     }
     kdp::window::ack_configure(client.channel(), m_window, serial);
     m_surface->surface().applyCached();
@@ -819,13 +1022,15 @@ void Window::place(float x, float y)
         return;
     }
     m_contentPlace = std::array{x, y};
-    const int16_t left = coordinate(x * m_manager.scale());
-    const int16_t top = coordinate(y * m_manager.scale());
+    const Margins around = margins();
+    const int16_t left = coordinate(std::round(x * m_manager.scale()) - static_cast<float>(around.left));
+    const int16_t top = coordinate(std::round(y * m_manager.scale()) - static_cast<float>(around.top));
     if (left != m_x || top != m_y) {
         m_x = left;
         m_y = top;
         applyGeometry(XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y);
     }
+    m_asked = false;
     notifyGeometry();
 }
 

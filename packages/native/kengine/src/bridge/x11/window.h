@@ -18,6 +18,8 @@ public:
     void painted();
     void rescale();
     void configureRequest(const xcb_configure_request_event_t &request);
+    void restack(uint32_t mode, xcb_window_t sibling, bool tool);
+    void moveResizeRequest(uint32_t flags, int32_t x, int32_t y, uint32_t width, uint32_t height);
     void geometry(const xcb_configure_notify_event_t &geometry);
     void focus();
     void activate(uint32_t timestamp);
@@ -66,11 +68,27 @@ private:
     void setManner();
     void applyGeometry(uint16_t mask);
     void notifyGeometry();
+    struct Margins {
+        uint32_t left = 0;
+        uint32_t top = 0;
+        uint32_t right = 0;
+        uint32_t bottom = 0;
+        uint32_t across() const { return left + right; }
+        uint32_t along() const { return top + bottom; }
+        bool operator==(const Margins &) const = default;
+    };
+    Margins margins() const;
+    void marginsChanged(const Margins &before);
+    void askPlace(uint32_t parts, int32_t x, int32_t y, uint32_t width, uint32_t height, uint32_t gravity);
+    void fitLimits();
+    void publishBorders();
+    void acknowledge();
 
     void configure(uint32_t serial, float width, float height, uint32_t states, float scale) override;
     void placed(float, float) override {}
     void bounds(float, float) override {}
     void place(float x, float y) override;
+    void borders(float left, float top, float right, float bottom) override;
     void number(uint32_t window) override;
 
     Manager &m_manager;
@@ -101,6 +119,16 @@ private:
     bool m_iconPending = false;
     bool m_iconDirty = false;
     std::array<uint32_t, 4> m_limits{};
+    Margins m_margins;
+    Margins m_drawn;
+    std::array<float, 4> m_borders{};
+    bool m_framed = false;
+    bool m_positioned = false;
+    bool m_asked = false;
+    bool m_polite = false;
+    uint32_t m_gravity = 3;
+    uint32_t m_serial = 0;
+    wl_event_source *m_late = nullptr;
     uint32_t m_process = 0;
     float m_opacity = 1;
     std::string m_machine;

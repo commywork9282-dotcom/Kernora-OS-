@@ -440,6 +440,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     }
     void place(float, float) override {}
     void number(uint32_t) override {}
+    void borders(float left, float top, float right, float bottom) override
+    {
+        note({.what = "borders", .x = left + right, .y = top + bottom});
+    }
     void placed(float x, float y) override
     {
         note({.what = "placed", .x = x, .y = y});
@@ -1184,6 +1188,8 @@ CASE("a mistake ends only the client that made it")
         {"a panel without the role", 6, [](Peer &p) { p.window(p.layer(), 16); }},
         {"a level without the role", 6, [](Peer &p) { kdp::window::set_level(p.channel, p.window(p.layer()), 9); }},
         {"a place without the role", 6, [](Peer &p) { kdp::window::set_place(p.channel, p.window(p.layer()), 9, 9); }},
+        {"a wish for a place without the role", 6, [](Peer &p) { kdp::window::ask_place(p.channel, p.window(p.layer()), 9, 9, 9, 9, 3, 3); }},
+        {"a wish for an order without the role", 6, [](Peer &p) { kdp::window::ask_order(p.channel, p.window(p.layer()), 0, 0, 0); }},
         {"the keys without the role", 6, [](Peer &p) { kdp::window::set_keys(p.channel, p.window(p.layer()), 0); }},
         {"hints without the role", 6, [](Peer &p) { kdp::window::set_hints(p.channel, p.window(p.layer()), 1); }},
         {"a dock without the role", 6, [](Peer &p) { kdp::window::set_dock(p.channel, p.window(p.layer()), 0, 15, 0, 0, 0, 0, 0, 0, 0); }},
@@ -1434,6 +1440,43 @@ struct Trusted {
     }
     Peer peer;
 };
+
+CASE("a bridge that asks for an impossible place or order is told so")
+{
+    struct Mistake {
+        const char *name;
+        uint32_t code;
+        std::function<void(Peer &, uint32_t)> make;
+    };
+    const float bad = 1e30f;
+    const std::vector<Mistake> mistakes = {
+        {"a place out of the world", 5, [&](Peer &p, uint32_t id) { kdp::window::ask_place(p.channel, id, bad, 0, 1, 1, 3, 3); }},
+        {"a length below nothing", 5, [](Peer &p, uint32_t id) { kdp::window::ask_place(p.channel, id, 0, 0, 1, -1, 12, 3); }},
+        {"nothing asked", 5, [](Peer &p, uint32_t id) { kdp::window::ask_place(p.channel, id, 0, 0, 1, 1, 0, 3); }},
+        {"only a tool", 5, [](Peer &p, uint32_t id) { kdp::window::ask_place(p.channel, id, 0, 0, 1, 1, 16, 3); }},
+        {"an unknown part", 5, [](Peer &p, uint32_t id) { kdp::window::ask_place(p.channel, id, 0, 0, 1, 1, 33, 3); }},
+        {"both edges", 5, [](Peer &p, uint32_t id) { kdp::window::ask_place(p.channel, id, 0, 0, 1, 1, 3, 5); }},
+        {"an unknown gravity", 5, [](Peer &p, uint32_t id) { kdp::window::ask_place(p.channel, id, 0, 0, 1, 1, 3, 17); }},
+        {"an unknown order", 5, [](Peer &p, uint32_t id) { kdp::window::ask_order(p.channel, id, 5, 0, 0); }},
+        {"an unknown asker", 5, [](Peer &p, uint32_t id) { kdp::window::ask_order(p.channel, id, 0, 0, 3); }},
+        {"an unknown sibling", 2, [](Peer &p, uint32_t id) { kdp::window::ask_order(p.channel, id, 0, 99, 0); }},
+    };
+    for (const auto &[name, code, make] : mistakes) {
+        World world;
+        Trusted bridge(world, 2);
+        const uint32_t window = bridge.peer.window(bridge.peer.layer());
+        kdp::window::ask_place(bridge.peer.channel, window, 0, 0, 1, 1, 31, 16);
+        kdp::window::ask_order(bridge.peer.channel, window, 4, window, 2);
+        bridge.peer.talk();
+        CHECK(bridge.peer.open);
+        make(bridge.peer, window);
+        bridge.peer.talk();
+        if (bridge.peer.open || bridge.peer.count("error") != 1 || bridge.peer.last("error").a != code) {
+            std::fprintf(stderr, "%s was not refused\n", name);
+            ++check::failures;
+        }
+    }
+}
 
 CASE("locking covers the last presented desktop and revokes input and capture")
 {

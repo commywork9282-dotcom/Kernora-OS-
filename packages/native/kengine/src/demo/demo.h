@@ -68,6 +68,7 @@ private:
     void placed(float x, float y) override;
     void bounds(float width, float height) override;
     void place(float, float) override {}
+    void borders(float, float, float, float) override {}
     void number(uint32_t) override {}
     void capabilities(uint32_t mask) override;
     void keymap(uint32_t format, kdp::UniqueFd memory, uint32_t size) override;

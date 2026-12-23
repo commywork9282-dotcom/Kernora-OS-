@@ -13,6 +13,7 @@
 #include "window.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <set>
@@ -54,6 +55,7 @@ std::unique_ptr<Manager> Manager::create(Server &server, Client &client, kdp::Un
     if (!manager->start()) {
         return {};
     }
+    manager->publishSize(screens.data->width_in_pixels, screens.data->height_in_pixels);
     return manager;
 }
 
@@ -99,7 +101,7 @@ bool Manager::start()
         m_atoms[i] = reply->atom;
     }
 
-    const uint32_t rootEvents = XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY | XCB_EVENT_MASK_PROPERTY_CHANGE;
+    const uint32_t rootEvents = XCB_EVENT_MASK_STRUCTURE_NOTIFY | XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY | XCB_EVENT_MASK_PROPERTY_CHANGE;
     const auto redirect = xcb_change_window_attributes_checked(m_xcb, m_root, XCB_CW_EVENT_MASK, &rootEvents);
     const auto composite = xcb_composite_redirect_subwindows_checked(m_xcb, m_root, XCB_COMPOSITE_REDIRECT_MANUAL);
     for (const auto request : {redirect, composite}) {
@@ -117,7 +119,7 @@ bool Manager::start()
     for (xcb_window_t window : {m_root, m_support}) {
         xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, window, atom(Atom::_NET_SUPPORTING_WM_CHECK), XCB_ATOM_WINDOW, 32, 1, &m_support);
     }
-    constexpr std::string_view name = "KDP Bridge";
+    constexpr std::string_view name = "KWin";
     xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_support, atom(Atom::_NET_WM_NAME), atom(Atom::UTF8_STRING), 8, name.size(), name.data());
     const std::array supported = {
         atom(Atom::_NET_SUPPORTING_WM_CHECK), atom(Atom::_NET_SUPPORTED), atom(Atom::_NET_WM_NAME), atom(Atom::_NET_WM_STATE),
@@ -128,7 +130,12 @@ bool Manager::start()
         atom(Atom::_NET_WM_PID), atom(Atom::_NET_WM_WINDOW_OPACITY),
         atom(Atom::_NET_CLIENT_LIST), atom(Atom::_NET_CLIENT_LIST_STACKING), atom(Atom::_NET_WM_STATE_DEMANDS_ATTENTION),
         atom(Atom::_NET_NUMBER_OF_DESKTOPS), atom(Atom::_NET_CURRENT_DESKTOP), atom(Atom::_NET_WM_DESKTOP), atom(Atom::_NET_DESKTOP_NAMES),
-        atom(Atom::_GTK_SHOW_WINDOW_MENU),
+        atom(Atom::_GTK_SHOW_WINDOW_MENU), atom(Atom::_GTK_FRAME_EXTENTS), atom(Atom::_NET_FRAME_EXTENTS), atom(Atom::_KDE_NET_WM_FRAME_STRUT),
+        atom(Atom::_NET_RESTACK_WINDOW), atom(Atom::_NET_WM_USER_TIME), atom(Atom::_NET_MOVERESIZE_WINDOW), atom(Atom::_NET_WM_FULL_PLACEMENT), atom(Atom::_NET_WORKAREA), atom(Atom::_NET_DESKTOP_GEOMETRY),
+        atom(Atom::_NET_DESKTOP_VIEWPORT), atom(Atom::_NET_SHOWING_DESKTOP), atom(Atom::_NET_WM_STATE_MODAL),
+        atom(Atom::_NET_WM_WINDOW_TYPE_NORMAL), atom(Atom::_NET_WM_WINDOW_TYPE_DESKTOP), atom(Atom::_NET_WM_WINDOW_TYPE_DOCK),
+        atom(Atom::_NET_WM_WINDOW_TYPE_TOOLBAR), atom(Atom::_NET_WM_WINDOW_TYPE_MENU), atom(Atom::_NET_WM_WINDOW_TYPE_DIALOG),
+        atom(Atom::_NET_WM_WINDOW_TYPE_UTILITY), atom(Atom::_NET_WM_WINDOW_TYPE_SPLASH),
     };
     xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_SUPPORTED), XCB_ATOM_ATOM, 32, supported.size(), supported.data());
     xcb_client_message_event_t notice{};
@@ -265,7 +272,9 @@ void Manager::event(const xcb_generic_event_t &raw)
         break;
     case XCB_CONFIGURE_NOTIFY: {
         const auto &notice = as<xcb_configure_notify_event_t>(raw);
-        if (notice.event == m_root) {
+        if (notice.window == m_root) {
+            publishSize(notice.width, notice.height);
+        } else if (notice.event == m_root) {
             if (Window *window = find(notice.window); window && window->unmanaged()) {
                 window->geometry(notice);
                 verifyStack();
@@ -460,6 +469,10 @@ void Manager::message(const xcb_client_message_event_t &request)
         }
         return;
     }
+    if (request.type == atom(Atom::_NET_SHOWING_DESKTOP)) {
+        kdp::desk::show_desktop(m_client.channel(), m_desk, data[0] != 0);
+        return;
+    }
     auto *window = find(request.window);
     if (!window || window->unmanaged()) {
         return;
@@ -474,6 +487,10 @@ void Manager::message(const xcb_client_message_event_t &request)
         window->state(data[0], data[1], data[2]);
     } else if (request.type == atom(Atom::WM_CHANGE_STATE) && data[0] == 3) {
         window->minimize();
+    } else if (request.type == atom(Atom::_NET_RESTACK_WINDOW)) {
+        window->restack(data[2], data[1], data[0] == 2);
+    } else if (request.type == atom(Atom::_NET_MOVERESIZE_WINDOW)) {
+        window->moveResizeRequest(data[0], static_cast<int32_t>(data[1]), static_cast<int32_t>(data[2]), data[3], data[4]);
     } else if (request.type == atom(Atom::_NET_WM_MOVERESIZE)) {
         window->moveResize(data[2], m_button);
     } else if (request.type == atom(Atom::_GTK_SHOW_WINDOW_MENU)) {
@@ -588,7 +605,66 @@ void Manager::rescale()
     for (const auto &[xid, window] : m_windows) {
         window->rescale();
     }
+    publishRooms();
     m_client.commit({}, false);
+}
+
+void Manager::outputsChanged()
+{
+    const auto &outputs = m_client.bridge().screens().outputs();
+    std::erase_if(m_rooms, [&](const auto &room) {
+        return std::ranges::none_of(outputs, [&](const auto &output) { return output->screen().name == room.first; });
+    });
+    publishRooms();
+}
+
+void Manager::publishRoot(Atom name, std::span<const uint32_t> values)
+{
+    xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(name), XCB_ATOM_CARDINAL, 32, values.size(), values.data());
+}
+
+void Manager::publishSize(uint32_t width, uint32_t height)
+{
+    publishRoot(Atom::_NET_DESKTOP_GEOMETRY, std::array{width, height});
+}
+
+void Manager::publishRooms()
+{
+    if (m_rooms.empty() || m_desktops.empty()) {
+        return;
+    }
+    Room all = m_rooms.begin()->second;
+    for (const auto &[output, room] : m_rooms) {
+        all = {std::min(all.left, room.left), std::min(all.top, room.top), std::max(all.right, room.right), std::max(all.bottom, room.bottom)};
+    }
+    const auto pixels = [this](float length) {
+        return static_cast<uint32_t>(static_cast<int32_t>(std::lround(std::clamp(length * scale(), -32768.f, 65535.f))));
+    };
+    std::vector<uint32_t> values;
+    for (size_t i = 0; i < m_desktops.size(); ++i) {
+        for (const float length : {all.left, all.top, all.right - all.left, all.bottom - all.top}) {
+            values.push_back(pixels(length));
+        }
+    }
+    publishRoot(Atom::_NET_WORKAREA, values);
+    publishRoot(Atom::_NET_DESKTOP_VIEWPORT, std::vector<uint32_t>(m_desktops.size() * 2));
+}
+
+void Manager::room(uint32_t output, float x, float y, float width, float height)
+{
+    if (width > 0 && height > 0) {
+        m_rooms.insert_or_assign(output, Room{x, y, x + width, y + height});
+    } else {
+        m_rooms.erase(output);
+    }
+    publishRooms();
+    xcb_flush(m_xcb);
+}
+
+void Manager::desktop_shown(uint32_t on)
+{
+    publishRoot(Atom::_NET_SHOWING_DESKTOP, std::array{uint32_t{on != 0}});
+    xcb_flush(m_xcb);
 }
 
 std::optional<uint32_t> Manager::desktopNumber(std::string_view id) const
@@ -667,6 +743,7 @@ void Manager::desktops_done(uint32_t, std::string_view current)
     for (const auto &[id, window] : m_windows) {
         window->publishDesktop();
     }
+    publishRooms();
     current_desktop(current);
 }
 

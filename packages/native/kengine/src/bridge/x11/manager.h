@@ -50,6 +50,7 @@ public:
     xcb_window_t root() const { return m_root; }
     float scale() const;
     void rescale();
+    void outputsChanged();
     bool alive() const;
     Window *find(xcb_window_t xid) const;
     xcb_timestamp_t timestamp() const;
@@ -71,6 +72,9 @@ private:
     void message(const xcb_client_message_event_t &request);
     void readDesktopNames();
     void listClients();
+    void publishRoot(Atom name, std::span<const uint32_t> values);
+    void publishSize(uint32_t width, uint32_t height);
+    void publishRooms();
     void verifyStack();
 
     void opened(uint32_t, uint32_t, uint32_t, uint32_t) override {}
@@ -94,9 +98,9 @@ private:
     void desktop_action(uint32_t, uint32_t, std::string_view, uint32_t, std::string_view) override {}
     void opacity(uint32_t, float) override {}
     void blurring(uint32_t) override {}
-    void desktop_shown(uint32_t) override {}
+    void desktop_shown(uint32_t on) override;
     void launching(std::string_view) override {}
-    void room(uint32_t, float, float, float, float) override {}
+    void room(uint32_t output, float x, float y, float width, float height) override;
     void outline(uint32_t, float, float, float, float) override {}
     void icon(uint32_t, std::string_view) override {}
     void icon_picture(uint32_t, kdp::UniqueFd, uint32_t, uint32_t) override {}
@@ -134,6 +138,13 @@ private:
     };
     std::vector<Desktop> m_desktops;
     std::vector<Desktop> m_stagedDesktops;
+    struct Room {
+        float left = 0;
+        float top = 0;
+        float right = 0;
+        float bottom = 0;
+    };
+    std::map<uint32_t, Room> m_rooms;
     bool m_readingDesktopNames = false;
     bool m_desktopNamesDirty = false;
 };

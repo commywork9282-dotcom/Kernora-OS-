@@ -75,6 +75,7 @@ public:
     void close(uint32_t window) override;
     void kill(uint32_t window) override;
     void contentPlace(uint32_t window, Point at) override;
+    void borders(uint32_t window, const Borders &borders) override;
     void placed(uint32_t window, Point at) override;
     void bounds(uint32_t window, Size room) override;
     uint32_t process() const override;

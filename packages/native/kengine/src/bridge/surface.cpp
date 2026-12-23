@@ -778,6 +778,7 @@ void Surface::rescale()
     }
     const float scale = m_client.bridge().xscale(m_client.wayland());
     kdp::transaction::set_size(m_client.change(), m_client.transaction(), m_picture, m_size.width / scale, m_size.height / scale);
+    sendOrigin();
     sendInput();
     if (constraint) {
         constraint->apply(true, false);
@@ -941,13 +942,19 @@ void Surface::setOrigin(int64_t x, int64_t y)
     }
     m_originX = x;
     m_originY = y;
-    kdp::transaction::set_property(m_client.change(), m_client.transaction(), m_picture, placeX, static_cast<float>(-x));
-    kdp::transaction::set_property(m_client.change(), m_client.transaction(), m_picture, placeY, static_cast<float>(-y));
+    sendOrigin();
     for (Surface *other : m_stack) {
         if (other != this) {
             static_cast<Child *>(other->m_role)->place();
         }
     }
+}
+
+void Surface::sendOrigin()
+{
+    const float scale = m_client.bridge().xscale(m_client.wayland());
+    kdp::transaction::set_property(m_client.change(), m_client.transaction(), m_picture, placeX, static_cast<float>(-m_originX) / scale);
+    kdp::transaction::set_property(m_client.change(), m_client.transaction(), m_picture, placeY, static_cast<float>(-m_originY) / scale);
 }
 
 int64_t Surface::originX() const

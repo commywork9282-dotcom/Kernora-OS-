@@ -210,6 +210,7 @@ private:
     void setVisible(bool visible);
     const std::vector<Surface *> &nextOrCurrent() const;
     void sendInput();
+    void sendOrigin();
     Box damaged(const State &state, const Image &image) const;
 
     wl_resource *m_resource;

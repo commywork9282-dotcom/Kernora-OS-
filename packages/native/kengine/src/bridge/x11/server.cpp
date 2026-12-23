@@ -298,5 +298,8 @@ void Server::outputsChanged()
             m_manager->rescale();
         }
     }
+    if (m_manager) {
+        m_manager->outputsChanged();
+    }
 }
 }

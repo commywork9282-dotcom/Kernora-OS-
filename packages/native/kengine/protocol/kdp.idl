@@ -104,6 +104,8 @@ interface window {
   request set_colours(scheme: string);
   request set_screen_edge(edge: u32);
   request show_menu(x: f32, y: f32);
+  request ask_place(x: f32, y: f32, width: f32, height: f32, parts: u32, gravity: u32);
+  request ask_order(order: u32, sibling: object? window, by: u32);
 
   event configure(serial: u32, width: f32, height: f32, states: u32, scale: f32);
   event close();
@@ -112,6 +114,7 @@ interface window {
   event place(x: f32, y: f32);
   event number(window: u32);
   event kill();
+  event borders(left: f32, top: f32, right: f32, bottom: f32);
 }
 
 interface seat {

@@ -269,11 +269,12 @@ void Drag::enter(uint32_t number, uint32_t serial, uint32_t layer, float x, floa
 {
     const auto hit = std::ranges::find_if(m_client.surfaces, [&](const Surface *surface) { return surface->node() == layer; });
     if (hit != m_client.surfaces.end()) {
-        m_shiftX = static_cast<float>((*hit)->originX());
-        m_shiftY = static_cast<float>((*hit)->originY());
+        const float scale = m_client.bridge().xscale(m_client.wayland());
+        m_shiftX = static_cast<float>((*hit)->originX()) / scale;
+        m_shiftY = static_cast<float>((*hit)->originY()) / scale;
     }
     if (auto *xwm = m_client.bridge().xwm(m_client.wayland()); xwm && hit != m_client.surfaces.end() && sourced) {
-        xwm->dragEnter(number, **hit, x, y, actions, types);
+        xwm->dragEnter(number, **hit, x + m_shiftX, y + m_shiftY, actions, types);
         return;
     }
     if (m_devices.empty() || hit == m_client.surfaces.end()) {
@@ -301,7 +302,7 @@ void Drag::enter(uint32_t number, uint32_t serial, uint32_t layer, float x, floa
 void Drag::motion(uint64_t time, float x, float y)
 {
     if (auto *xwm = m_client.bridge().xwm(m_client.wayland())) {
-        xwm->dragMotion(x, y);
+        xwm->dragMotion(x + m_shiftX, y + m_shiftY);
     }
     if (m_device) {
         const float scale = m_client.bridge().xscale(m_client.wayland());

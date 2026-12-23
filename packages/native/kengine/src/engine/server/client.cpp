@@ -700,6 +700,37 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
         }
         client.m_desktop.setPlace(window, {x, y});
     }
+    void ask_place(float x, float y, float width, float height, uint32_t parts, uint32_t gravity) override
+    {
+        if (!client.allowed(bridgeRole, id)) {
+            return;
+        }
+        if (!between(x, -farthest, farthest) || !between(y, -farthest, farthest) || !between(width, 0, farthest) || !between(height, 0, farthest)) {
+            client.fail(id, BadValue, "bad place");
+            return;
+        }
+        if (!(parts & (allAskedParts ^ AskedByTool)) || parts > allAskedParts || (gravity != staticGravity && (gravity > allEdges || opposite(gravity)))) {
+            client.fail(id, BadValue, "bad gravity");
+            return;
+        }
+        client.m_desktop.askPlace(window, {{x, y, width, height}, parts, gravity});
+    }
+    void ask_order(uint32_t order, uint32_t sibling, uint32_t by) override
+    {
+        if (!client.allowed(bridgeRole, id)) {
+            return;
+        }
+        const WindowObject *other = client.find<WindowObject>(sibling);
+        if (sibling && !other) {
+            client.fail(sibling, UnknownObject, "no such window");
+            return;
+        }
+        if (order > static_cast<uint32_t>(StackOrder::Opposite) || by > static_cast<uint32_t>(StackAsker::Tool)) {
+            client.fail(id, BadValue, "bad order");
+            return;
+        }
+        client.m_desktop.askOrder(window, static_cast<StackOrder>(order), other ? other->window : 0, static_cast<StackAsker>(by));
+    }
     void set_keys(uint32_t mode) override
     {
         if (!client.allowed(shellRole | bridgeRole, id)) {
@@ -3204,6 +3235,14 @@ void Client::contentPlace(uint32_t window, Point at)
 {
     if (m_roles & (shellRole | bridgeRole)) {
         kdp::window_event::place(m_channel, window, at.x, at.y);
+        send();
+    }
+}
+
+void Client::borders(uint32_t window, const Borders &borders)
+{
+    if (m_roles & bridgeRole) {
+        kdp::window_event::borders(m_channel, window, borders.left, borders.top, borders.right, borders.bottom);
         send();
     }
 }

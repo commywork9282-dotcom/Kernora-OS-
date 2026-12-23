@@ -108,6 +108,36 @@ struct Borders {
     bool operator==(const Borders &) const = default;
 };
 
+enum AskedPart : uint32_t {
+    AskedX = 1,
+    AskedY = 2,
+    AskedWidth = 4,
+    AskedHeight = 8,
+    AskedByTool = 16,
+};
+inline constexpr uint32_t allAskedParts = 31;
+inline constexpr uint32_t staticGravity = 16;
+
+struct AskedPlace {
+    Rect content;
+    uint32_t parts = 0;
+    uint32_t gravity = LeftEdge | TopEdge;
+};
+
+enum class StackOrder : uint32_t {
+    Above,
+    Below,
+    AboveIfCovered,
+    BelowIfCovering,
+    Opposite,
+};
+
+enum class StackAsker : uint32_t {
+    Application,
+    PoliteApplication,
+    Tool,
+};
+
 struct Snapping {
     bool tiles = true;
     bool maximises = true;
@@ -181,6 +211,7 @@ public:
     virtual void close(uint32_t window) = 0;
     virtual void kill(uint32_t) {}
     virtual void contentPlace(uint32_t, Point) {}
+    virtual void borders(uint32_t, const Borders &) {}
     virtual void placed(uint32_t window, Point at) = 0;
     virtual void bounds(uint32_t window, Size room) = 0;
     virtual uint32_t process() const = 0;
@@ -326,6 +357,8 @@ public:
     void setDock(WindowId window, const Dock &dock);
     void setLevel(WindowId window, uint32_t level);
     void setPlace(WindowId window, Point at);
+    void askPlace(WindowId window, const AskedPlace &asked);
+    void askOrder(WindowId window, StackOrder order, WindowId sibling, StackAsker by);
     void showMenu(WindowId window, Point at);
     void setKeys(WindowId window, Keys keys);
     void setHints(WindowId window, uint32_t hints);
@@ -399,6 +432,7 @@ public:
     void watch(DeskWatcher &watcher);
     void unwatch(DeskWatcher &watcher);
     void publish();
+    bool waiting() const;
     effects::Theatre &theatre() { return m_theatre; }
     void setTone(const Tone &tone);
     void turnWindow(WindowId window, bool on);
@@ -526,6 +560,18 @@ private:
     void arrangeFrame(Window &window);
     void setBar(Window &window, LayerId bar);
     bool awaitsBar(Window &window);
+    bool awaitsFit(Window &window);
+    bool awaits(Window &window);
+    void fitFirst(Window &window);
+    Rect aimOf(const Window &window) const;
+    void aim(Window &window, const Rect &place, uint32_t edges);
+    Size limited(const Window &window, Size size) const;
+    Rect keptIn(const Window &window, Rect place, const Rect &area, uint32_t gravity) const;
+    Rect soughtPlace(const Window &window, const AskedPlace &asked) const;
+    std::optional<Rect> soughtFirst(const Window &window) const;
+    void tellPlace(Window &window);
+    bool sameApplication(const Window &one, const Window &other) const;
+    void putBeside(const Window &window, WindowId sibling, bool above);
     void showOverdue();
     std::optional<Grip> gripAt(Point point, WindowId below, WindowId ignored = 0) const;
     bool grab(Window &window, uint32_t edges, Point from, std::optional<int32_t> finger);
@@ -697,6 +743,7 @@ private:
     std::function<void()> m_reader;
     bool m_desktopShown = false;
     std::vector<DeskWatcher *> m_watchers;
+    bool m_waiting = false;
     std::map<WindowId, WindowInfo> m_published;
     std::vector<WindowId> m_publishedStack;
     bool m_publishedDesktop = false;

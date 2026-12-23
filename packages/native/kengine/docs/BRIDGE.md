@@ -161,11 +161,24 @@ for the engine's focus check. The Plasma window list reports and clears
   redirects root children with Composite. `WL_SURFACE_SERIAL` pairs an X window with
   its Wayland surface in either arrival order. The bridge maps title, class and desktop
   IDs, transient parent, size hints, state, Motif decorations and window type to KDP.
-  The engine owns placement, stacking and focus. The bridge sends X ConfigureNotify
+  The engine decides about placement, stacking and focus. The bridge sends X ConfigureNotify
   with content coordinates and uses the ICCCM input and focus protocols.
 * Override-redirect windows use their X positions and sit above normal windows. Menus
   and tooltips use the engine’s popup handling. A tooltip leaves input with the window
   underneath. An outside press dismisses menus and can focus the clicked window.
+* An X11 window may choose its place. `WM_NORMAL_HINTS` with a position, `ConfigureRequest` and
+  `_NET_MOVERESIZE_WINDOW` become `window.ask_place` with the gravity of the window. The border width is always 0.
+  A window that covers the whole room when it opens is maximised, one that is too long in one direction gets the
+  length of the room. The program always gets a `ConfigureNotify`, a real one or a synthetic one.
+* The bridge answers a `configure` with a new size when Xwayland has drawn it, or after 200 ms. So the edge that must
+  stand still does so during a resize.
+* `_GTK_FRAME_EXTENTS` is the shadow that a program draws around its content. The bridge keeps it out of the size and
+  the place that KDP knows. A change of the extents keeps the content where it is and changes the X window.
+  The extents that are drawn are those of the buffer with the right size.
+* `XRaiseWindow`, `XLowerWindow` and `_NET_RESTACK_WINDOW` become `window.ask_order`.
+* `_NET_FRAME_EXTENTS` and `_KDE_NET_WM_FRAME_STRUT` give the frame, `_NET_WORKAREA`, `_NET_DESKTOP_GEOMETRY`,
+  `_NET_DESKTOP_VIEWPORT` and `_NET_SHOWING_DESKTOP` the desktop. The window manager is called `KWin`: Java and other
+  toolkits choose their behaviour by this name.
 * X11 geometry and input use the largest output scale. A 96-pixel X11 buffer occupies
   64 dp at scale 1.5, preserving its pixel dimensions on that output. Outputs with a
   lower scale necessarily sample that buffer at their own pixel density.

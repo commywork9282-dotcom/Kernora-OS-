@@ -64,6 +64,7 @@ private:
     void kill() override;
     void placed(float x, float y) override;
     void place(float, float) override {}
+    void borders(float, float, float, float) override {}
     void number(uint32_t window) override;
     void bounds(float width, float height) override;
 

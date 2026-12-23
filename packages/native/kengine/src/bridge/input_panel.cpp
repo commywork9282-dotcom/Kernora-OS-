@@ -131,6 +131,7 @@ private:
     void placed(float, float) override {}
     void bounds(float, float) override {}
     void place(float, float) override {}
+    void borders(float, float, float, float) override {}
     void number(uint32_t) override {}
 
     InputMethod &m_method;

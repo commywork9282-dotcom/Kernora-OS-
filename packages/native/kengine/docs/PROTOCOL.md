@@ -96,6 +96,17 @@ in nanoseconds of the monotonic clock.
 * On a bridge or shell connection, `number` gives the desk number of the window. `place(x, y)`
   gives the screen position of its content when it is shown and whenever that position changes.
   The desk's `place` gives the outer frame rectangle instead.
+* `ask_place` and `ask_order` carry the wishes of an X11 program. Only for the role bridge (error 6).
+  `ask_place` gives the place and the size of the content. `parts` says which of them count: 1 x, 2 y, 4 width,
+  8 height; 16 says that a tool asks and not the program. `gravity` is the edge or corner of the frame that stands where the
+  content was asked for, in the bits of the edges, 0 the middle, 16 the content itself. Before the window is shown the place
+  takes the part of the usual one. Later a maximised, tiled or full screen window stays as it is. The place is kept in the room
+  if the content was in the room before; a tool may leave it. The answer is always a `configure`, and before it `place` if the
+  window has moved.
+* `ask_order` puts a window above (0) or below (1) `sibling`, or all windows without one; above if `sibling` covers it (2),
+  below if it covers `sibling` (3), or the opposite of what it is (4). `by` is 0 for a program, 1 for a program that tells the
+  time of its input and 2 for a tool. A program in the background rises only above its own windows and asks for attention.
+* `borders` tells the bridge how wide the frame of an X11 window is on each side.
 * `set_process` names the process a window belongs to, if it is not the one of the connection. Only for the role bridge
   (error 6).
 * `set_opacity` makes a window with its frame and shadow see through, 0 to 1. Its menus stay as they are.

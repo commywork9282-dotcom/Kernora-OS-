@@ -17,7 +17,7 @@ namespace
 constexpr int32_t cursorOrder = 1000000;
 constexpr float smallestWindow = 48;
 constexpr float unlimited = 1 << 18;
-constexpr Nanoseconds longestWaitForBar = 250000000;
+constexpr Nanoseconds longestWait = 250000000;
 constexpr uint32_t leftButton = 0x110;
 constexpr uint32_t rightButton = 0x111;
 constexpr uint32_t metaKey = 1 << 6;
@@ -186,6 +186,45 @@ Span held(const Span &old, float shift, const Span &before, const Span &now, con
     return span;
 }
 
+bool holds(const Rect &outer, const Rect &inner)
+{
+    constexpr float loose = 0.01f;
+    return !outer.empty() && !inner.empty() && outer.x <= inner.x + loose && outer.y <= inner.y + loose && outer.right() >= inner.right() - loose
+        && outer.bottom() >= inner.bottom() - loose;
+}
+
+Point leaning(const Borders &borders, uint32_t gravity, float scale)
+{
+    if (gravity == staticGravity) {
+        return {};
+    }
+    const float left = nearest(borders.left * scale);
+    const float top = nearest(borders.top * scale);
+    const float right = nearest(borders.right * scale);
+    const float bottom = nearest(borders.bottom * scale);
+    if (!gravity) {
+        return {std::trunc((left - right) / 2) / scale, std::trunc((top - bottom) / 2) / scale};
+    }
+    return {(gravity & LeftEdge ? left : gravity & RightEdge ? -right : 0) / scale, (gravity & TopEdge ? top : gravity & BottomEdge ? -bottom : 0) / scale};
+}
+
+Rect resized(const Rect &place, Size size, uint32_t gravity)
+{
+    if (gravity == staticGravity) {
+        gravity = LeftEdge | TopEdge;
+    }
+    const auto along = [&](float from, float before, float now, uint32_t low, uint32_t high) {
+        return gravity & low ? from : gravity & high ? from + before - now : from + before / 2 - now / 2;
+    };
+    return {along(place.x, place.width, size.width, LeftEdge, RightEdge), along(place.y, place.height, size.height, TopEdge, BottomEdge), size.width, size.height};
+}
+
+bool special(WindowType type)
+{
+    return type == WindowType::Desktop || type == WindowType::Dock || type == WindowType::Splash || type == WindowType::Notification
+        || type == WindowType::CriticalNotification || type == WindowType::OnScreenDisplay;
+}
+
 struct Anchor {
     uint32_t edges = 0;
     Rect start;
@@ -237,6 +276,8 @@ struct Desktop::Window {
     Keys keys = Keys::Always;
     uint32_t hints = 0;
     std::optional<Point> spot;
+    std::optional<AskedPlace> sought;
+    bool fitted = false;
     Point offset;
     Size told;
     bool listed = false;
@@ -808,6 +849,9 @@ void Desktop::setBorders(Window &window, const Borders &borders)
     window.nextBorders.reset();
     if (window.borders != borders) {
         window.borders = borders;
+        if (window.owner && window.traits & Exact) {
+            window.owner->borders(window.object, borders);
+        }
         m_scene.apply({SetProperty{window.root, Property::X, borders.left}, SetProperty{window.root, Property::Y, borders.top}}, frameTime());
         move(window, window.at);
     }
@@ -932,11 +976,74 @@ bool Desktop::awaitsBar(Window &window)
     if (!m_framer || window.bar || bordersOf(window) == Borders{}) {
         return false;
     }
+    return awaits(window);
+}
+
+bool Desktop::awaits(Window &window)
+{
     const Nanoseconds now = frameTime();
     if (!window.awaited) {
         window.awaited = now;
     }
-    return now - *window.awaited < longestWaitForBar;
+    return now - *window.awaited < longestWait;
+}
+
+bool Desktop::awaitsFit(Window &window)
+{
+    if (window.kind != WindowKind::Normal || !(window.traits & Exact) || window.traits & Unmanaged || window.hints & x11Hints) {
+        return false;
+    }
+    if (!std::exchange(window.fitted, true)) {
+        fitFirst(window);
+    }
+    const Size size = sizeOf(window);
+    const auto apart = [](float asked, float now) {
+        return asked > 0 && std::abs(asked - now) >= 1;
+    };
+    return (apart(window.asked.width, size.width) || apart(window.asked.height, size.height)) && awaits(window);
+}
+
+void Desktop::fitFirst(Window &window)
+{
+    if (window.states & (Maximised | FullScreen | anyTile) || special(window.type)) {
+        return;
+    }
+    const std::optional<Rect> sought = soughtFirst(window);
+    const Screen *screen = sought ? screenNear({sought->x + sought->width / 2, sought->y + sought->height / 2}) : homeOf(window);
+    if (!screen) {
+        return;
+    }
+    Rect whole;
+    for (const auto &[name, other] : m_screens) {
+        whole = whole.united(other.area);
+    }
+    const Rect area = room(screen->name);
+    const Size content = contentOf(window);
+    const Size size = sizeOf(window);
+    Size fit = sought ? Size{sought->width, sought->height} : size;
+    if (window.type != WindowType::Toolbar && infoOf(window).states & Resizable) {
+        bool wide = size.width >= area.width;
+        bool high = size.height >= area.height;
+        if (wide && size.width < whole.width && content.width > screen->area.width + 1) {
+            wide = false;
+            fit.width = std::min(fit.width, whole.width);
+        }
+        if (high && size.height < whole.height && content.height > screen->area.height + 1) {
+            high = false;
+            fit.height = std::min(fit.height, whole.height);
+        }
+        if (wide && high) {
+            change(window, window.states | Maximised, screen);
+            const Size later = limited(window, {std::trunc(area.width * 2 / 3), std::trunc(area.height * 2 / 3)});
+            window.normal = {0, 0, later.width, later.height};
+            return;
+        }
+        fit = {wide ? area.width : fit.width, high ? area.height : fit.height};
+    }
+    fit = limited(window, fit);
+    if (fit != size) {
+        configure(window, fit);
+    }
 }
 
 
@@ -1622,7 +1729,7 @@ void Desktop::committed(WindowOwner &owner)
         const bool ready = !window->shown && !window->dismissed && visible && window->seen && !(window->states & Minimised)
             && (!window->popup() || window->placement)
             && (window->kind != WindowKind::Docked || window->dock);
-        if (ready && !awaitsBar(*window)) {
+        if (ready && !awaitsBar(*window) && !awaitsFit(*window)) {
             show(*window);
         } else if (window->shown && !visible) {
             leave(*window);
@@ -1658,6 +1765,9 @@ Point Desktop::firstPlace(const Window &window) const
     if (window.spot) {
         return *window.spot;
     }
+    if (const std::optional<Rect> sought = soughtFirst(window)) {
+        return {sought->x, sought->y};
+    }
     const auto kept = [&](Point at) {
         return Point{kengine::within(at.x, space.x, space.right() - size.width), kengine::within(at.y, space.y, space.bottom() - size.height)};
     };
@@ -1679,9 +1789,6 @@ Point Desktop::firstPlace(const Window &window) const
 Point Desktop::cascaded(const Rect &wanted, const Rect &space) const
 {
     const Point step{std::trunc(space.width / 48), std::trunc(space.height / 48)};
-    const auto holds = [](const Rect &outer, const Rect &inner) {
-        return !outer.empty() && !inner.empty() && outer.x <= inner.x && outer.y <= inner.y && outer.right() >= inner.right() && outer.bottom() >= inner.bottom();
-    };
     Rect place = wanted;
     for (bool again = step.x > 0 || step.y > 0; again;) {
         again = false;
@@ -1772,6 +1879,9 @@ void Desktop::show(Window &window)
             move(window, at);
             const Size size = sizeOf(window);
             window.normal = {window.at.x, window.at.y, size.width, size.height};
+            if (window.traits & Exact) {
+                window.asked = size;
+            }
         }
         if (window.level == NormalLevel) {
             setDesktopShown(false);
@@ -1858,6 +1968,95 @@ void Desktop::lower(const Window &window)
 {
     std::ranges::stable_partition(m_stack, [&](WindowId other) { return belongs(other, window.id); });
     arrangeStack();
+}
+
+bool Desktop::sameApplication(const Window &one, const Window &other) const
+{
+    if (belongs(one.id, other.id) || belongs(other.id, one.id)) {
+        return true;
+    }
+    return one.owner == other.owner && one.process() && one.process() == other.process() && one.app == other.app;
+}
+
+void Desktop::putBeside(const Window &window, WindowId sibling, bool above)
+{
+    std::vector<WindowId> family;
+    std::vector<WindowId> rest;
+    for (const WindowId id : m_stack) {
+        (belongs(id, window.id) ? family : rest).push_back(id);
+    }
+    auto at = std::ranges::find(rest, sibling);
+    if (at == rest.end()) {
+        return;
+    }
+    at += above;
+    const auto parent = std::ranges::find(rest, window.parent);
+    rest.insert(parent != rest.end() && at <= parent ? parent + 1 : at, family.begin(), family.end());
+    if (rest != m_stack) {
+        m_stack = std::move(rest);
+        arrangeStack();
+    }
+}
+
+void Desktop::askOrder(WindowId id, StackOrder order, WindowId sibling, StackAsker by)
+{
+    Window *window = find(id);
+    const Window *beside = find(sibling);
+    if (!window || !window->shown || window->kind != WindowKind::Normal || window->hints & x11Hints || id == sibling) {
+        return;
+    }
+    const auto place = [this](const Window &each) {
+        const Size size = sizeOf(each);
+        return Rect{each.at.x, each.at.y, size.width, size.height};
+    };
+    if (order == StackOrder::Opposite) {
+        const auto above = [&](WindowId one, WindowId other) {
+            return std::ranges::find(m_order, one) > std::ranges::find(m_order, other);
+        };
+        const auto top = std::ranges::find_if(m_stack.rbegin(), m_stack.rend(), [&](WindowId other) {
+            const Window &each = *find(other);
+            return levelOf(each) == levelOf(*window) && onCurrentDesktop(each) && takesKeys(each, Keys::OnClick) && !special(each.type) && !belongs(other, id);
+        });
+        const bool raised = beside ? above(id, sibling) : top == m_stack.rend() || above(id, *top);
+        if (!beside) {
+            raised ? lower(*window) : raise(*window);
+            return;
+        }
+        order = raised ? StackOrder::Below : StackOrder::Above;
+    } else if (order == StackOrder::AboveIfCovered || order == StackOrder::BelowIfCovering) {
+        if (!beside || place(*beside).intersected(place(*window)).empty()) {
+            return;
+        }
+        order = order == StackOrder::AboveIfCovered ? StackOrder::Above : StackOrder::Below;
+        beside = nullptr;
+    }
+    if (beside) {
+        putBeside(*window, sibling, order == StackOrder::Above);
+        return;
+    }
+    const auto kin = [&](WindowId other) {
+        return other == id || sameApplication(*find(other), *window);
+    };
+    if (order == StackOrder::Below) {
+        const auto lowest = std::ranges::find_if(m_stack, [&](WindowId other) { return other != id && kin(other); });
+        if (by == StackAsker::PoliteApplication && lowest != m_stack.end()) {
+            putBeside(*window, *lowest, false);
+        } else {
+            lower(*window);
+        }
+        return;
+    }
+    const Window *active = find(baseOf(m_focused));
+    if (by == StackAsker::Tool || !active || active->level == DesktopLevel || sameApplication(*window, *active)
+        || int32_t(window->lastInput - active->lastInput) > 0) {
+        raise(*window);
+        return;
+    }
+    const auto highest = std::ranges::find_if(m_stack.rbegin(), m_stack.rend(), kin);
+    if (highest != m_stack.rend() && *highest != id) {
+        putBeside(*window, *highest, true);
+    }
+    activate(id, false);
 }
 
 void Desktop::virtualKeyboardState(WindowOwner &owner, uint32_t mask)
@@ -2291,22 +2490,126 @@ void Desktop::setRect(WindowId id, Rect place)
         || (m_grab && m_grab->window == id)) {
         return;
     }
-    const Borders borders = bordersOf(*window);
+    aim(*window, place, window->gravity);
+}
+
+Size Desktop::limited(const Window &window, Size size) const
+{
+    const Borders borders = bordersOf(window);
     const float across = borders.left + borders.right;
     const float along = borders.top + borders.bottom;
-    const Size size{std::max(std::min(place.width, window->most.width + across), window->least.width + across),
-                    std::max(std::min(place.height, window->most.height + along), window->least.height + along)};
-    const Size now = window->sent > window->seen && window->asked.width > 0 ? window->asked : sizeOf(*window);
-    window->wanted.reset();
-    window->anchor.reset();
+    return {std::max(std::min(size.width, window.most.width + across), window.least.width + across),
+            std::max(std::min(size.height, window.most.height + along), window.least.height + along)};
+}
+
+Rect Desktop::aimOf(const Window &window) const
+{
+    const bool told = (window.traits & Exact || window.sent > window.seen) && window.asked.width > 0 && window.asked.height > 0;
+    const Size size = told ? window.asked : sizeOf(window);
+    const Point at = window.next ? window.next->placeOf(size) : window.at;
+    return {at.x, at.y, size.width, size.height};
+}
+
+void Desktop::aim(Window &window, const Rect &place, uint32_t edges)
+{
+    const Size size = limited(window, {place.width, place.height});
+    const Rect now = aimOf(window);
+    window.wanted.reset();
+    window.anchor.reset();
     if (size.width == now.width && size.height == now.height) {
-        window->next.reset();
-        move(*window, {place.x, place.y});
+        window.next.reset();
+        move(window, {place.x, place.y});
     } else {
-        configure(*window, size);
-        window->next = {window->gravity, place, window->sent};
+        configure(window, size);
+        window.next = {edges, place, window.sent};
     }
     changed();
+}
+
+Rect Desktop::keptIn(const Window &window, Rect place, const Rect &area, uint32_t gravity) const
+{
+    if (area.width < place.width || area.height < place.height) {
+        place = resized(place, limited(window, {std::min(place.width, area.width), std::min(place.height, area.height)}), gravity);
+    }
+    const auto along = [](float from, float length, float low, float high) {
+        const float held = from + length > high && length <= high - low ? high - length : from;
+        return std::max(held, low);
+    };
+    return {along(place.x, place.width, area.x, area.right()), along(place.y, place.height, area.y, area.bottom()), place.width, place.height};
+}
+
+Rect Desktop::soughtPlace(const Window &window, const AskedPlace &asked) const
+{
+    const Rect now = aimOf(window);
+    const Borders borders = bordersOf(window);
+    const Size size = limited(window, {asked.parts & AskedWidth ? asked.content.width + borders.left + borders.right : now.width,
+                                       asked.parts & AskedHeight ? asked.content.height + borders.top + borders.bottom : now.height});
+    const Size content = contentOf(window);
+    const Rect inside{window.at.x + window.borders.left, window.at.y + window.borders.top, content.width, content.height};
+    const bool free = asked.parts & AskedByTool || special(window.type) || window.hints & x11Hints;
+    const auto within = [&](Rect place, bool room) {
+        const Screen *screen = screenNear({place.x + place.width / 2, place.y + place.height / 2});
+        const Rect area = !screen ? Rect{} : room ? this->room(screen->name) : screen->area;
+        return !free && holds(area, inside) ? keptIn(window, place, area, asked.gravity) : place;
+    };
+    if (asked.parts & (AskedX | AskedY)) {
+        const Point lean = leaning(borders, asked.gravity, window.scale);
+        const Rect place{asked.parts & AskedX ? asked.content.x + lean.x - nearest(borders.left * window.scale) / window.scale : now.x,
+                         asked.parts & AskedY ? asked.content.y + lean.y - nearest(borders.top * window.scale) / window.scale : now.y, size.width, size.height};
+        return within(place, true);
+    }
+    if (size.width == now.width && size.height == now.height) {
+        return now;
+    }
+    const Screen *screen = screenNear({now.x + now.width / 2, now.y + now.height / 2});
+    const Rect area = screen ? room(screen->name) : Rect{};
+    const Size fit = area.empty() ? size : limited(window, {std::min(size.width, area.width), std::min(size.height, area.height)});
+    return within(within(resized(now, fit, asked.gravity), false), true);
+}
+
+std::optional<Rect> Desktop::soughtFirst(const Window &window) const
+{
+    if (!window.sought || window.type == WindowType::Splash) {
+        return std::nullopt;
+    }
+    const AskedPlace &asked = *window.sought;
+    const Size content = contentOf(window);
+    const Size size = sizeOf(window);
+    const Screen *screen = screenNear({asked.content.x + content.width / 2, asked.content.y + content.height / 2});
+    const Rect area = screen ? room(screen->name) : Rect{};
+    if (area.empty() || asked.content.x > area.right() || asked.content.y > area.bottom()) {
+        return std::nullopt;
+    }
+    const Point lean = leaning(window.borders, asked.gravity, window.scale);
+    const Rect place{asked.content.x + lean.x - nearest(window.borders.left * window.scale) / window.scale,
+                     asked.content.y + lean.y - nearest(window.borders.top * window.scale) / window.scale, size.width, size.height};
+    return special(window.type) || window.hints & x11Hints ? place : keptIn(window, place, area, asked.gravity);
+}
+
+void Desktop::askPlace(WindowId id, const AskedPlace &asked)
+{
+    Window *window = find(id);
+    if (!window || window->kind != WindowKind::Normal) {
+        return;
+    }
+    if (!window->listed) {
+        if (asked.parts & (AskedX | AskedY)) {
+            window->sought = asked;
+        }
+        return;
+    }
+    if (m_grab && m_grab->window == id) {
+        return;
+    }
+    const uint32_t before = window->sent;
+    if (!(window->states & (Maximised | FullScreen | anyTile)) && window->type != WindowType::Splash) {
+        aim(*window, soughtPlace(*window, asked), 0);
+    }
+    tellPlace(*window);
+    if (window->sent == before) {
+        const Rect now = aimOf(*window);
+        configure(*window, {now.width, now.height});
+    }
 }
 
 void Desktop::change(Window &window, uint32_t states, const Screen *screen)
@@ -2949,7 +3252,7 @@ void Desktop::snapOverdue()
         return;
     }
     if (frameTime() < *m_grab->snapping) {
-        changed();
+        m_waiting = true;
         return;
     }
     const Screen *screen = screenAt(m_grab->finger ? m_fingerPlaces[*m_grab->finger] : m_pointer);
@@ -3629,14 +3932,14 @@ void Desktop::showOverdue()
 {
     std::vector<WindowId> waiting;
     for (const auto &[id, window] : m_windows) {
-        if (window->awaited && !window->shown && !window->bar) {
+        if (window->awaited && !window->shown) {
             waiting.push_back(id);
         }
     }
     for (const WindowId id : waiting) {
         Window &window = *find(id);
-        if (frameTime() - *window.awaited < longestWaitForBar) {
-            changed();
+        if (frameTime() - *window.awaited < longestWait) {
+            m_waiting = true;
         } else {
             committed(*window.owner);
             window.awaited.reset();
@@ -3644,8 +3947,25 @@ void Desktop::showOverdue()
     }
 }
 
+void Desktop::tellPlace(Window &window)
+{
+    if (window.owner && window.shown) {
+        const Point at{window.at.x + window.borders.left, window.at.y + window.borders.top};
+        if (!window.contentPlace || window.contentPlace->x != at.x || window.contentPlace->y != at.y) {
+            window.contentPlace = at;
+            window.owner->contentPlace(window.object, at);
+        }
+    }
+}
+
+bool Desktop::waiting() const
+{
+    return m_waiting;
+}
+
 void Desktop::publish()
 {
+    m_waiting = false;
     houseWindows();
     showOverdue();
     snapOverdue();
@@ -3655,13 +3975,7 @@ void Desktop::publish()
         m_picking->asker->pointed(m_picking->pen.value_or(m_pointer));
     }
     for (const auto &[id, window] : m_windows) {
-        if (window->owner && window->shown) {
-            const Point at{window->at.x + window->borders.left, window->at.y + window->borders.top};
-            if (!window->contentPlace || window->contentPlace->x != at.x || window->contentPlace->y != at.y) {
-                window->contentPlace = at;
-                window->owner->contentPlace(window->object, at);
-            }
-        }
+        tellPlace(*window);
     }
     if (m_watchers.empty()) {
         return;

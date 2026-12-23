@@ -410,6 +410,12 @@ void desktops(World &world, X &x)
         return value;
     };
     world.until([&] { return cardinal(x.root, count) == 2 && cardinal(x.root, current) == 0; });
+    const auto rooms = x.property(x.root, x.atom("_NET_WORKAREA"));
+    CHECK(rooms && rooms->type == XCB_ATOM_CARDINAL && rooms->value_len == 8);
+    constexpr std::array<uint32_t, 8> wholeTwice{0, 0, 300, 210, 0, 0, 300, 210};
+    CHECK(std::memcmp(xcb_get_property_value(rooms.get()), wholeTwice.data(), sizeof(wholeTwice)) == 0);
+    const auto viewport = x.property(x.root, x.atom("_NET_DESKTOP_VIEWPORT"));
+    CHECK(viewport && viewport->value_len == 4);
     const auto names = x.property(x.root, x.atom("_NET_DESKTOP_NAMES"));
     CHECK(names && names->type == x.atom("UTF8_STRING") && names->format == 8);
     CHECK(xcb_get_property_value_length(names.get()) == 10);
@@ -626,6 +632,314 @@ void windows(World &world, X &x)
     world.until([&] { return world.watch.menus == 1; });
     CHECK(world.watch.menu.id == id);
     CHECK(std::abs(world.watch.menu.x - corner->x - 20) < 0.01f && std::abs(world.watch.menu.y - corner->y - 10) < 0.01f);
+}
+
+struct Framer final : kengine::WindowOwner {
+    void configure(uint32_t, uint32_t, kengine::Size, uint32_t, float) override {}
+    void close(uint32_t) override {}
+    void placed(uint32_t, kengine::Point) override {}
+    void bounds(uint32_t, kengine::Size) override {}
+    uint32_t process() const override { return 0; }
+    void pointerEnter(uint32_t, kengine::LayerId, kengine::Point) override {}
+    void pointerLeave(uint32_t, kengine::LayerId) override {}
+    void pointerMotion(kengine::Nanoseconds, kengine::Point) override {}
+    void pointerButton(uint32_t, kengine::Nanoseconds, uint32_t, bool) override {}
+    void pointerAxis(kengine::Nanoseconds, bool, float, int32_t, uint32_t) override {}
+    void keyboardEnter(uint32_t, uint32_t, const std::vector<uint32_t> &) override {}
+    void keyboardLeave(uint32_t, uint32_t) override {}
+    void key(uint32_t, kengine::Nanoseconds, uint32_t, bool) override {}
+    void modifiers(uint32_t, const kengine::Modifiers &) override {}
+    void touchDown(uint32_t, kengine::Nanoseconds, kengine::LayerId, int32_t, kengine::Point) override {}
+    void touchMotion(kengine::Nanoseconds, int32_t, kengine::Point) override {}
+    void touchUp(uint32_t, kengine::Nanoseconds, int32_t) override {}
+    void touchCancel() override {}
+};
+
+struct Pixels {
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+    bool operator==(const Pixels &) const = default;
+};
+
+struct Wish {
+    Pixels at;
+    uint32_t flags = 0;
+    uint32_t gravity = 0;
+    bool framed = false;
+    int border = 0;
+    std::array<uint32_t, 4> margins{};
+    Pixels limits{};
+};
+
+void setLimits(X &x, xcb_window_t id, const Wish &wish)
+{
+    std::array<uint32_t, 18> hints{};
+    hints[0] = wish.flags | (wish.gravity ? 512u : 0u) | (wish.limits.width ? 16u : 0u) | (wish.limits.x ? 32u : 0u);
+    hints[5] = static_cast<uint32_t>(wish.limits.width);
+    hints[6] = static_cast<uint32_t>(wish.limits.height);
+    hints[7] = static_cast<uint32_t>(wish.limits.x);
+    hints[8] = static_cast<uint32_t>(wish.limits.y);
+    hints[17] = wish.gravity;
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, XCB_ATOM_WM_NORMAL_HINTS, XCB_ATOM_WM_SIZE_HINTS, 32, hints.size(), hints.data());
+}
+
+xcb_window_t wishing(X &x, std::string_view title, const Wish &wish)
+{
+    const auto id = x.make(wish.at.x, wish.at.y, wish.at.width, wish.at.height);
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, x.atom("_NET_WM_NAME"), x.atom("UTF8_STRING"), 8, title.size(), title.data());
+    if (!wish.framed) {
+        const auto motif = x.atom("_MOTIF_WM_HINTS");
+        const uint32_t hints[] = {2, 0, 0, 0, 0};
+        xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, motif, motif, 32, 5, hints);
+    }
+    if (wish.border) {
+        const auto border = static_cast<uint32_t>(wish.border);
+        xcb_configure_window(x.connection, id, XCB_CONFIG_WINDOW_BORDER_WIDTH, &border);
+    }
+    if (std::ranges::any_of(wish.margins, [](uint32_t margin) { return margin != 0; })) {
+        xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, x.atom("_GTK_FRAME_EXTENTS"), XCB_ATOM_CARDINAL, 32, 4, wish.margins.data());
+    }
+    setLimits(x, id, wish);
+    x.map(id);
+    return id;
+}
+
+void places(World &world, X &x)
+{
+    auto &desktop = world.engine.desktop();
+    const auto now = [&](xcb_window_t id) {
+        const auto geometry = x.geometry(id);
+        return geometry ? Pixels{geometry->x, geometry->y, geometry->width, geometry->height} : Pixels{};
+    };
+    const auto stands = [&](xcb_window_t id, const Pixels &wanted, const std::source_location &location = std::source_location::current()) {
+        const auto deadline = std::chrono::steady_clock::now() + 4s;
+        while (now(id) != wanted && std::chrono::steady_clock::now() < deadline) {
+            world.turn();
+            std::this_thread::sleep_for(1ms);
+        }
+        const Pixels last = now(id);
+        if (last != wanted) {
+            std::fprintf(stderr, "%s:%u: window at %d,%d %dx%d\n", location.file_name(), location.line(), last.x, last.y, last.width, last.height);
+        }
+        CHECK(last == wanted);
+    };
+    const auto shown = [&](std::string_view title, const std::source_location &location = std::source_location::current()) {
+        world.until([&] { return world.watch.title(title) != 0; }, location);
+        return world.watch.title(title);
+    };
+    const auto frame = [&](kengine::WindowId id) {
+        const kengine::Rect &place = world.watch.windows.at(id).place;
+        const auto pixels = [](float length) { return static_cast<int>(std::lround(length * 1.5f)); };
+        return Pixels{pixels(place.x), pixels(place.y), pixels(place.width), pixels(place.height)};
+    };
+    const auto gone = [&](xcb_window_t id, std::string_view title, const std::source_location &location = std::source_location::current()) {
+        xcb_destroy_window(x.connection, id);
+        xcb_flush(x.connection);
+        world.until([&] { return world.watch.title(title) == 0; }, location);
+    };
+    const auto request = [&](xcb_window_t id, uint16_t parts, const std::vector<uint32_t> &values) {
+        xcb_configure_window(x.connection, id, parts, values.data());
+        xcb_flush(x.connection);
+    };
+    constexpr uint16_t position = XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y;
+    constexpr uint16_t size = XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT;
+    const auto numbers = [&](xcb_window_t id, std::string_view name) {
+        const auto reply = x.property(id, x.atom(name));
+        std::vector<uint32_t> values;
+        if (reply && reply->type == XCB_ATOM_CARDINAL && reply->format == 32) {
+            const auto *data = static_cast<const uint32_t *>(xcb_get_property_value(reply.get()));
+            values.assign(data, data + reply->value_len);
+        }
+        return values;
+    };
+
+    const auto check = x.property(x.root, x.atom("_NET_SUPPORTING_WM_CHECK"));
+    CHECK(check && check->value_len == 1);
+    const auto name = x.property(*static_cast<const xcb_window_t *>(xcb_get_property_value(check.get())), x.atom("_NET_WM_NAME"));
+    CHECK(name && std::string_view(static_cast<const char *>(xcb_get_property_value(name.get())), name->value_len) == "KWin");
+    CHECK((numbers(x.root, "_NET_DESKTOP_GEOMETRY") == std::vector<uint32_t>{300, 210}));
+
+    {
+        const auto id = wishing(x, "Asks", {.at = {30, 45, 96, 72}, .flags = 1, .border = 4});
+        const auto window = shown("Asks");
+        stands(id, {30, 45, 96, 72});
+        CHECK(x.geometry(id)->border_width == 0);
+        CHECK((frame(window) == Pixels{30, 45, 96, 72}));
+        request(id, position, {60, 30});
+        stands(id, {60, 30, 96, 72});
+        x.wait<xcb_configure_notify_event_t>(XCB_CONFIGURE_NOTIFY, [&](const auto &event) {
+            return event.window == id && event.response_type & 0x80 && event.x == 60 && event.y == 30 && event.width == 96;
+        });
+        request(id, XCB_CONFIG_WINDOW_X, {90});
+        stands(id, {90, 30, 96, 72});
+        request(id, size, {120, 90});
+        stands(id, {90, 30, 120, 90});
+        world.until([&] { return frame(window) == Pixels{90, 30, 120, 90}; });
+        request(id, position | size, {250, 180, 96, 72});
+        stands(id, {204, 138, 96, 72});
+        request(id, position, {204, 138});
+        x.wait<xcb_configure_notify_event_t>(XCB_CONFIGURE_NOTIFY, [&](const auto &event) {
+            return event.window == id && event.response_type & 0x80 && event.x == 204 && event.y == 138;
+        });
+        request(id, position | XCB_CONFIG_WINDOW_BORDER_WIDTH, {30, 30, 3});
+        stands(id, {30, 30, 96, 72});
+        CHECK(x.geometry(id)->border_width == 0);
+
+        desktop.setState(window, kengine::Maximised, true);
+        stands(id, {0, 0, 300, 210});
+        while (auto *raw = xcb_poll_for_event(x.connection)) {
+            free(raw);
+        }
+        request(id, position | size, {15, 15, 60, 60});
+        x.wait<xcb_configure_notify_event_t>(XCB_CONFIGURE_NOTIFY, [&](const auto &event) {
+            return event.window == id && event.response_type & 0x80 && event.x == 0 && event.y == 0 && event.width == 300 && event.height == 210;
+        });
+        desktop.setState(window, kengine::Maximised, false);
+        stands(id, {30, 30, 96, 72});
+        setLimits(x, id, {.at = {}, .gravity = XCB_GRAVITY_SOUTH_EAST, .limits = {0, 0, 111, 90}});
+        xcb_flush(x.connection);
+        stands(id, {15, 12, 111, 90});
+        request(id, size, {126, 105});
+        stands(id, {0, 0, 126, 105});
+        x.message(id, x.atom("_NET_MOVERESIZE_WINDOW"), XCB_GRAVITY_NORTH_WEST | 1 << 8 | 1 << 9, 270, 60);
+        stands(id, {270, 60, 126, 105});
+        gone(id, "Asks");
+    }
+    {
+        const auto id = wishing(x, "Beyond", {.at = {303, 30, 96, 72}, .flags = 4});
+        shown("Beyond");
+        world.until([&] { return now(id).x != 303; });
+        const auto plain = wishing(x, "No wish", {.at = {30, 45, 96, 72}});
+        shown("No wish");
+        world.until([&] { return now(plain).x != 30; });
+        CHECK(now(plain).x > 90 && now(plain).y > 60);
+        CHECK(now(id).x > 90 && now(id).y > 60 && now(id).x < 204);
+        gone(plain, "No wish");
+        gone(id, "Beyond");
+        const auto edge = wishing(x, "At the edge", {.at = {285, 195, 96, 72}, .flags = 4});
+        shown("At the edge");
+        stands(edge, {204, 138, 96, 72});
+        gone(edge, "At the edge");
+    }
+    {
+        const auto id = wishing(x, "Shadowed", {.at = {15, 15, 126, 111}, .flags = 1, .margins = {12, 18, 9, 21}});
+        const auto window = shown("Shadowed");
+        stands(id, {15, 15, 126, 111});
+        CHECK((frame(window) == Pixels{27, 24, 96, 81}));
+        x.message(id, x.atom("_GTK_SHOW_WINDOW_MENU"), 0, 15 + 12 + 30, 15 + 9 + 15);
+        const auto menus = world.watch.menus;
+        world.until([&] { return world.watch.menus > menus || world.watch.menu.id == window; });
+        CHECK(std::abs(world.watch.menu.x - 38) < 0.01f && std::abs(world.watch.menu.y - 26) < 0.01f);
+        desktop.setState(window, kengine::Maximised, true);
+        stands(id, {-12, -9, 330, 240});
+        constexpr std::array<uint32_t, 4> none{};
+        xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, x.atom("_GTK_FRAME_EXTENTS"), XCB_ATOM_CARDINAL, 32, 4, none.data());
+        xcb_flush(x.connection);
+        stands(id, {0, 0, 300, 210});
+        world.until([&] { return frame(window) == Pixels{0, 0, 300, 210}; });
+        desktop.setState(window, kengine::Maximised, false);
+        stands(id, {27, 24, 96, 81});
+        gone(id, "Shadowed");
+    }
+    {
+        const auto id = wishing(x, "Large", {.at = {30, 30, 300, 210}, .flags = 1});
+        const auto window = shown("Large");
+        stands(id, {0, 0, 300, 210});
+        world.until([&] { return world.watch.windows.at(window).states & kengine::Maximised; });
+        desktop.setState(window, kengine::Maximised, false);
+        world.until([&] { return now(id).width < 300; });
+        stands(id, {0, 0, 200, 140});
+        gone(id, "Large");
+        const auto fixed = wishing(x, "Large and fixed", {.at = {0, 0, 330, 240}, .flags = 1, .limits = {330, 240, 330, 240}});
+        const auto still = shown("Large and fixed");
+        stands(fixed, {0, 0, 330, 240});
+        CHECK(!(world.watch.windows.at(still).states & kengine::Maximised));
+        gone(fixed, "Large and fixed");
+        const auto tall = wishing(x, "Tall", {.at = {30, 30, 90, 240}, .flags = 1});
+        const auto column = shown("Tall");
+        stands(tall, {30, 0, 90, 210});
+        CHECK(!(world.watch.windows.at(column).states & kengine::Maximised));
+        gone(tall, "Tall");
+    }
+
+    {
+        const auto first = wishing(x, "First", {.at = {30, 30, 96, 72}, .flags = 1});
+        const auto one = shown("First");
+        const auto second = wishing(x, "Second", {.at = {60, 60, 96, 72}, .flags = 1});
+        const auto two = shown("Second");
+        const auto third = wishing(x, "Third", {.at = {180, 120, 96, 72}, .flags = 1});
+        const auto three = shown("Third");
+        using Order = std::vector<kengine::WindowId>;
+        const auto order = [&] {
+            Order ours = world.watch.stack;
+            std::erase_if(ours, [&](kengine::WindowId id) { return id != one && id != two && id != three; });
+            return ours;
+        };
+        const auto stacked = [&](const Order &wanted, const std::source_location &location = std::source_location::current()) {
+            world.until([&] { return order() == wanted; }, location);
+        };
+        const auto attention = [&](kengine::WindowId id) { return bool(world.watch.windows.at(id).states & kengine::DemandsAttention); };
+        stacked({one, two, three});
+        const uint16_t mode = XCB_CONFIG_WINDOW_STACK_MODE;
+        const uint16_t beside = XCB_CONFIG_WINDOW_SIBLING | XCB_CONFIG_WINDOW_STACK_MODE;
+        request(first, beside, {second, XCB_STACK_MODE_ABOVE});
+        stacked({two, one, three});
+        request(third, beside, {second, XCB_STACK_MODE_BELOW});
+        stacked({three, two, one});
+        request(third, beside, {first, XCB_STACK_MODE_TOP_IF});
+        request(second, beside, {first, XCB_STACK_MODE_TOP_IF});
+        world.until([&] { return attention(two); });
+        CHECK(!attention(three) && (order() == Order{three, two, one}));
+        CHECK(desktop.focused() == three);
+        request(third, mode, {XCB_STACK_MODE_ABOVE});
+        stacked({two, one, three});
+        CHECK(!attention(three));
+        request(third, mode, {XCB_STACK_MODE_BELOW});
+        stacked({three, two, one});
+        request(second, beside, {first, XCB_STACK_MODE_OPPOSITE});
+        stacked({three, one, two});
+        request(second, mode, {XCB_STACK_MODE_OPPOSITE});
+        stacked({two, three, one});
+        x.message(second, x.atom("_NET_RESTACK_WINDOW"), 2, 0, XCB_STACK_MODE_ABOVE);
+        stacked({three, one, two});
+        for (const auto &[id, title] : {std::pair{first, "First"}, std::pair{second, "Second"}, std::pair{third, "Third"}}) {
+            gone(id, title);
+        }
+    }
+
+    Framer framer;
+    CHECK(desktop.offerFrames(framer, {{2, 20, 4, 6}, 4, 8}));
+    {
+        const auto id = wishing(x, "Framed", {.at = {60, 60, 90, 60}, .flags = 1, .framed = true});
+        const auto window = shown("Framed");
+        stands(id, {63, 90, 90, 60});
+        CHECK((frame(window) == Pixels{60, 60, 99, 99}));
+        world.until([&] { return numbers(id, "_NET_FRAME_EXTENTS") == std::vector<uint32_t>{3, 6, 30, 9}; });
+        CHECK((numbers(id, "_KDE_NET_WM_FRAME_STRUT") == std::vector<uint32_t>{3, 6, 30, 9}));
+        request(id, position, {30, 30});
+        stands(id, {33, 60, 90, 60});
+        x.message(id, x.atom("_NET_MOVERESIZE_WINDOW"), XCB_GRAVITY_STATIC | 1 << 8 | 1 << 9, 60, 90);
+        stands(id, {60, 90, 90, 60});
+        desktop.setState(window, kengine::FullScreen, true);
+        world.until([&] { return numbers(id, "_NET_FRAME_EXTENTS") == std::vector<uint32_t>{0, 0, 0, 0}; });
+        gone(id, "Framed");
+        const auto centre = wishing(x, "Centred wish", {.at = {60, 60, 90, 60}, .flags = 1, .gravity = XCB_GRAVITY_CENTER, .framed = true});
+        shown("Centred wish");
+        stands(centre, {59, 70, 90, 60});
+        gone(centre, "Centred wish");
+        const auto corner = wishing(x, "Corner wish", {.at = {60, 60, 90, 60}, .flags = 1, .gravity = XCB_GRAVITY_SOUTH_EAST, .framed = true});
+        shown("Corner wish");
+        stands(corner, {54, 51, 90, 60});
+        gone(corner, "Corner wish");
+        const auto bare = wishing(x, "Bare", {.at = {60, 60, 90, 60}, .flags = 1});
+        shown("Bare");
+        stands(bare, {60, 60, 90, 60});
+        CHECK((numbers(bare, "_NET_FRAME_EXTENTS") == std::vector<uint32_t>{0, 0, 0, 0}));
+        gone(bare, "Bare");
+    }
+    desktop.ownerGone(framer);
 }
 
 constexpr std::string_view utf8 = "text/plain;charset=utf-8";
@@ -878,6 +1192,7 @@ int main()
     World world;
     X x(world);
     windows(world, x);
+    places(world, x);
     processes(world, x);
     selections(world, x);
     restart(world, x);

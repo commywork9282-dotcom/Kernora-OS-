@@ -703,7 +703,7 @@ void Engine::draw(uint32_t id)
     });
     frame.wave = m_desktop.theatre().wave();
     m_desktop.lookThrough(frame, view, room, true);
-    head.dirty = frame.moving || cursorMoving || acting || zooming || sliding;
+    head.dirty = frame.moving || cursorMoving || acting || zooming || sliding || m_desktop.waiting();
     if (m_desktop.theatre().sweep()) {
         changed();
     }
