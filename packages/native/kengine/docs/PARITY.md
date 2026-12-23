@@ -30,7 +30,7 @@ or a second switcher; we give the existing ones what they ask for.
 | `kde_output_order_v1` 1 | which screen is the main one | bridge | works |
 | `org_kde_plasma_window_management` 18 | task bar, previews, "show desktop" | engine: window list; bridge | compared; `client_geometry` still counts the title bar |
 | `org_kde_plasma_virtual_desktop_management` 2 | task bar, pager | engine; bridge | works |
-| `kde_screen_edge_manager_v1` | hidden panel comes back | engine; bridge | missing |
+| `kde_screen_edge_manager_v1` | hidden panel comes back | engine; bridge | in work |
 | `zkde_screencast_unstable_v1` 5 | previews of the task bar, recents, screen recording | engine: capture; PipeWire | works |
 | work area, maximised windows leave the panel free | everybody | engine | compared |
 | order of levels: desktop, below, normal, above, notification, active full screen, popup, critical, OSD, overlay | everybody | engine | works |
@@ -101,3 +101,34 @@ needs.
 * **Privileged protocols** (window list, key states, fake input, start feedback, screen
   cast) are seen only by programs whose desktop file lists them in
   `X-KDE-Wayland-Interfaces`.
+* **A dragged window keeps its grip as a share of its size.** The point under the pointer is
+  remembered as a share of the frame on both axes, and places are not rounded. When the
+  size changes on the way (out of maximised), the window stands at the pointer minus this
+  share of the new size, from the moment the program shows the new size
+  (`Desktop::pulledTo`).
+* **A maximised window holds on.** It leaves its place only after the pointer went farther
+  than a sixteenth of the room (never less than the snap zone and 2 px), and does not snap
+  to its neighbours until then. Tiled windows let go after the usual 10 px. Escape brings
+  back the large place and the old normal place.
+* **Rooms end where the pixels end.** With a scale of 1.05 a screen of 1920x1080 is
+  1828.571x1028.571: maximised, tiled and full screen windows use the exact size, the
+  size told to programs is rounded to whole pixels of the screen. Scripts get the exact
+  size from `clientArea` of placement, movement, maximise, full screen and screen, and the
+  rounded one from the work and full area.
+* **Windows of the desk itself** (switcher, outline, messages) get no corners and no line,
+  because the corners effect leaves out the windows of KWin.
+
+## Seen in KWin and left out on purpose
+
+* The row of pixels between a maximised window and the panel gets darker with every repaint.
+* KWin draws its own windows (outline, switcher) one pixel higher when the scale is not whole.
+* The absolute pointer of a virtual machine is stretched over one unit too much, so it is up
+  to 1 px off there.
+
+## How to compare
+
+`_build/kdp-vm`: `./kwin; ./scenario kwin; ./session; ./scenario kdp; ./pairs kwin kdp`. The
+packages in the VM must be those of the same branch: on 2026-12-22 the blur differed only
+because KWin there still ran the effects of the last release. The state of that day: every
+picture of the scenario is equal to the point, but for the clock, the three things above, and
+the text in the Recents, which differs by parts of a pixel.
