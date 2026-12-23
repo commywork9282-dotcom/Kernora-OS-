@@ -17,6 +17,7 @@ set(protocols
   stable/tablet/tablet-v2
   stable/viewporter/viewporter
   stable/xdg-shell/xdg-shell
+  staging/alpha-modifier/alpha-modifier-v1
   staging/content-type/content-type-v1
   staging/cursor-shape/cursor-shape-v1
   staging/ext-data-control/ext-data-control-v1

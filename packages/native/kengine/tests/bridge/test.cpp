@@ -9,6 +9,7 @@
 #include "x11/server.h"
 #include "../lock/ipc.h"
 
+#include <alpha-modifier-v1-client.h>
 #include <blur-client.h>
 #include <content-type-v1-client.h>
 #include <cursor-shape-v1-client.h>
@@ -277,6 +278,7 @@ struct Client {
                 self.bind(reg, name, interface, version, xdg_activation_v1_interface, self.activation);
                 self.bind(reg, name, interface, version, xdg_toplevel_drag_manager_v1_interface, self.toplevelDrag);
                 self.bind(reg, name, interface, version, wp_viewporter_interface, self.viewporter);
+                self.bind(reg, name, interface, version, wp_alpha_modifier_v1_interface, self.alphaModifier);
                 self.bind(reg, name, interface, version, wp_fractional_scale_manager_v1_interface, self.fractional);
                 self.bind(reg, name, interface, version, zwp_primary_selection_device_manager_v1_interface, self.primary);
                 self.bind(reg, name, interface, version, zxdg_decoration_manager_v1_interface, self.decorations);
@@ -393,6 +395,7 @@ struct Client {
     xdg_activation_v1 *activation = nullptr;
     xdg_toplevel_drag_manager_v1 *toplevelDrag = nullptr;
     wp_viewporter *viewporter = nullptr;
+    wp_alpha_modifier_v1 *alphaModifier = nullptr;
     wp_fractional_scale_manager_v1 *fractional = nullptr;
     zwp_primary_selection_device_manager_v1 *primary = nullptr;
     zxdg_decoration_manager_v1 *decorations = nullptr;
@@ -865,6 +868,8 @@ int main(int argc, char **argv)
         tearingTest();
     } else if (mode == "launches") {
         launchesTest();
+    } else if (mode == "alpha") {
+        alphaTest();
     } else if (mode == "key-states") {
         keyStatesTest();
     } else if (mode == "errors") {

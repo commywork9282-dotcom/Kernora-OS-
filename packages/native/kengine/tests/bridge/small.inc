@@ -19,7 +19,7 @@ void contentTypeTest()
         CHECK(code == WP_CONTENT_TYPE_MANAGER_V1_ERROR_ALREADY_CONSTRUCTED);
         CHECK(interface == &wp_content_type_manager_v1_interface);
     }
-    world.clean(2);
+    world.clean();
     {
         Client client(&world);
         auto *manager = global<wp_content_type_manager_v1>(client, wp_content_type_manager_v1_interface);
@@ -49,7 +49,7 @@ void contentTypeTest()
         wl_surface_destroy(fresh);
         client.sync();
     }
-    world.clean(2);
+    world.clean();
 }
 
 struct KeyWatch {
@@ -243,6 +243,69 @@ void launchesTest()
     CHECK(feedback.launches.size() == 4 && feedback.launches[3].finished);
 }
 
+void alphaTest()
+{
+    World world;
+    {
+        Client client(&world);
+        Window window(client);
+        window.configure(client);
+        Buffer picture(client, 24, 16, redWord);
+        painted(client, window.surface, picture);
+        const auto area = world.focused();
+        const int x = static_cast<int>(area.x) + 4;
+        const int y = static_cast<int>(area.y) + 4;
+        const auto commit = [&] {
+            Frame shown(client, window.surface);
+            wl_surface_commit(window.surface);
+            shown.wait(client);
+        };
+        pixel(world, x, y, red);
+        auto *manager = global<wp_alpha_modifier_v1>(client, wp_alpha_modifier_v1_interface);
+        auto *object = client.keep(wp_alpha_modifier_v1_get_surface(manager, window.surface));
+        wp_alpha_modifier_surface_v1_set_multiplier(object, 0x80000000u);
+        client.sync();
+        world.turn();
+        CHECK(world.screen.pixel(x, y) == red);
+        commit();
+        world.until([&] {
+            const auto mixed = world.screen.pixel(x, y);
+            return std::abs(mixed[0] - red[0] / 2) <= 2 && mixed[1] == red[1] && mixed[2] == red[2] && mixed[3] == 255;
+        });
+        client.forget(object);
+        wp_alpha_modifier_surface_v1_destroy(object);
+        client.sync();
+        world.turn();
+        CHECK(world.screen.pixel(x, y) != red);
+        commit();
+        world.until([&] { return world.screen.pixel(x, y) == red; });
+        object = client.keep(wp_alpha_modifier_v1_get_surface(manager, window.surface));
+        client.sync();
+        CHECK(object && client.dispatch() >= 0);
+    }
+    world.clean();
+    const auto refused = [&](uint32_t code, const wl_interface &source, auto act) {
+        {
+            Client client(&world);
+            auto *manager = global<wp_alpha_modifier_v1>(client, wp_alpha_modifier_v1_interface);
+            wl_surface *surface = client.surface();
+            act(client, manager, surface, client.keep(wp_alpha_modifier_v1_get_surface(manager, surface)));
+            world.until([&] { return client.dispatch() < 0; });
+            const wl_interface *interface = nullptr;
+            CHECK(wl_display_get_protocol_error(client.display, &interface, nullptr) == code && interface == &source);
+        }
+        world.clean();
+    };
+    refused(WP_ALPHA_MODIFIER_V1_ERROR_ALREADY_CONSTRUCTED, wp_alpha_modifier_v1_interface, [](Client &client, auto *manager, wl_surface *surface, auto *) {
+        client.keep(wp_alpha_modifier_v1_get_surface(manager, surface));
+    });
+    refused(WP_ALPHA_MODIFIER_SURFACE_V1_ERROR_NO_SURFACE, wp_alpha_modifier_surface_v1_interface, [](Client &client, auto *, wl_surface *surface, auto *object) {
+        client.forget(surface);
+        wl_surface_destroy(surface);
+        wp_alpha_modifier_surface_v1_set_multiplier(object, 1);
+    });
+}
+
 void tearingTest()
 {
     World world;
@@ -262,7 +325,7 @@ void tearingTest()
         CHECK(code == WP_TEARING_CONTROL_MANAGER_V1_ERROR_TEARING_CONTROL_EXISTS);
         CHECK(interface == &wp_tearing_control_manager_v1_interface);
     }
-    world.clean(2);
+    world.clean();
     {
         Client client(&world);
         auto *manager = global<wp_tearing_control_manager_v1>(client, wp_tearing_control_manager_v1_interface);
@@ -292,5 +355,5 @@ void tearingTest()
         wl_surface_destroy(fresh);
         client.sync();
     }
-    world.clean(2);
+    world.clean();
 }
