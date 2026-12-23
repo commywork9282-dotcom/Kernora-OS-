@@ -3,6 +3,8 @@
 #pragma once
 
 #include "../scene.h"
+#include "gestures.h"
+#include "tablets.h"
 
 #include <functional>
 #include <map>
@@ -20,6 +22,12 @@ public:
     virtual void relativePointer(Nanoseconds time, float dx, float dy, float rawX, float rawY) = 0;
     virtual void tabletActivity() = 0;
     virtual void lidOpened() = 0;
+    virtual void invertedPointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source) = 0;
+    virtual void pointerGesture(const Gesture &event) = 0;
+    virtual void tabletDevice(const TabletDevice &device) = 0;
+    virtual void tabletRemoved(uint32_t device) = 0;
+    virtual void tabletTool(const TabletTool &tool) = 0;
+    virtual void tabletInput(const TabletEvent &event) = 0;
 };
 
 class Idle

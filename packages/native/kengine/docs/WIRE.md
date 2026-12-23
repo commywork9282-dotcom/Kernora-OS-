@@ -139,6 +139,45 @@ y, width, height). It includes the intersection with the surface's input region.
 Zero rectangles means an empty region. A locally valid cursor hint can reposition
 the cursor when a lock ends. Session lock disables constraints and bypasses hints.
 
+## Pointer scrolling
+
+The seat carries the evdev button code unchanged. Both scroll axes use the
+libinput scroll delta and signed steps in units of 1/120 of a wheel notch.
+`pointer_axis_inverted` carries the same fields as `pointer_axis` and reports
+that natural scrolling reversed the physical direction. Its deltas already
+reflect that reversal. A zero finger delta marks the end of scrolling.
+
+## Pointer gestures
+
+A seat gesture is a swipe (1), pinch (2), or hold (3). Phases are begin (1),
+update (2), end (3), and cancel (4). The begin names the pointer surface.
+Updates carry incremental translation in desktop units, the absolute pinch
+scale and incremental clockwise rotation in degrees. Hold has no updates.
+A focus change can cancel a sequence.
+
+The desk receives three-finger workspace swipe events with phase, finger count,
+direction (1 left, 2 right, 3 up, 4 down), and progress between zero and one.
+The engine recognizes the direction before sending begin and cancels delivery
+to the pointer surface when it claims a swipe. Lock and shortcut inhibition
+prevent workspace swipes.
+
+## Tablets
+
+A seat subscribes once with `watch_tablets`. The engine sends the current
+devices followed by additions and removals. Device kinds are bits 1 (pen tablet)
+and 2 (pad). The group identifies components of the same physical tablet.
+Pad groups are u32 sequences of mode count, current mode, button count, ring
+count, strip count, then the corresponding arrays of button, ring and strip indices.
+An empty list describes a device without a pad.
+
+A tool has its own id and belongs to a device. Its capability bits are
+pressure (1) and tilt (2). A tablet packet names the tool or pad and its
+receiving layer. The phases are proximity in/out (1/2), motion (3), tip
+down/up (4/5), tool button (6), pad enter/leave (7/8), pad button (9), ring
+(10), and strip (11). Position is in local desktop units, pressure is in
+[0, 1], and tilt is in degrees. For pad enter the code is the associated
+tablet id. Pad axes use degrees or [0, 1], with -1 signaling stop.
+
 ## Keyboard layouts
 
 The seat reports the effective XKB group and the layout names in keymap order,
@@ -157,3 +196,15 @@ its properties. A set request returns its serial and whether the backend
 accepted it. The engine validates the setting and selected value before
 passing either to the backend. The desk writes accepted settings through
 KConfig. Reload requests reread the keyboard settings in place.
+
+## Text input and virtual keyboard
+
+`keyboard_protected` precedes a keyboard enter and marks focus on a
+protected session surface. The bridge does not activate a desktop input
+method for that focus or forward its keys to one.
+
+The bridge reports virtual keyboard state on its privileged connection.
+Bits 0–3 are availability, active context, panel visibility and text-input
+support of the active client. The desk receives the mask on its seat and
+may request a visibility change. The engine suppresses visibility changes
+while locked.

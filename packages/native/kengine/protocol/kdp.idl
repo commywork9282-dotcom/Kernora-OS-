@@ -24,6 +24,7 @@ interface connection {
   request get_lock(id: new lock);
   request allow_lock_overlay(layer: object layer);
   request get_input_settings(id: new input_settings);
+  request report_input_method(state: u32);
 
   event welcome(version: u32, roles: u32, capabilities: u32);
   event done(serial: u32);
@@ -33,6 +34,7 @@ interface connection {
   event output(name: u32, x: f32, y: f32, width: f32, height: f32, scale: f32, refresh: u32);
   event output_gone(name: u32);
   event dmabuf(device: u64, table: fd, count: u32);
+  event virtual_keyboard_visibility(shown: u32);
 }
 
 interface activation {
@@ -118,6 +120,8 @@ interface seat {
   request unconstrain_pointer(layer: object layer, number: u32);
 
   request set_layout(group: u32);
+  request watch_tablets();
+  request show_virtual_keyboard(shown: u32);
 
   event capabilities(mask: u32);
   event keymap(format: u32, memory: fd, size: u32);
@@ -139,6 +143,15 @@ interface seat {
   event relative_motion(microseconds: u64, dx: f32, dy: f32, raw_dx: f32, raw_dy: f32);
   event pointer_constraint(number: u32, active: u32);
   event layouts(group: u32, names: string);
+  event pointer_axis_inverted(time: u64, axis: u32, value: f32, steps: i32, source: u32);
+  event pointer_gesture(serial: u32, time: u64, layer: u32, kind: u32, phase: u32, fingers: u32, dx: f32, dy: f32, scale: f32, angle: f32);
+  event workspace_swipe(phase: u32, fingers: u32, direction: u32, progress: f32);
+  event tablet_device(id: u32, group: u32, kind: u32, vendor: u32, product: u32, buttons: u32, name: string, path: string, groups: bytes);
+  event tablet_removed(id: u32);
+  event tablet_tool(id: u32, device: u32, type: u32, serial: u64, hardware: u64, capabilities: u32);
+  event tablet_input(serial: u32, time: u64, layer: u32, device: u32, tool: u32, phase: u32, x: f32, y: f32, pressure: f32, tilt_x: f32, tilt_y: f32, code: u32, pressed: u32, group: u32, mode: u32, value: f32);
+  event keyboard_protected(on: u32);
+  event virtual_keyboard_state(mask: u32);
 }
 
 interface source {

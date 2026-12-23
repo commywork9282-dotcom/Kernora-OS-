@@ -883,6 +883,10 @@ void Engine::activeChanged(bool active)
 {
     m_active = active;
     m_desktop.setPointerSessionActive(active);
+    if (!active) {
+        m_desktop.cancelPointerGesture(monotonicNow());
+        m_desktop.resetTablets(monotonicNow());
+    }
     if (active) {
         for (auto &[id, head] : m_heads) {
             if (head.pendingPower) {
@@ -939,6 +943,24 @@ void Engine::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t
         return;
     }
     m_desktop.pointerAxis(time, horizontal, value, steps120, static_cast<uint32_t>(source));
+}
+
+void Engine::invertedPointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source)
+{
+    inputActivity();
+    if (!wakeScreens()) {
+        m_desktop.pointerAxis(time, horizontal, value, steps, source, true);
+    }
+}
+
+void Engine::pointerGesture(const Gesture &event)
+{
+    inputActivity();
+    if (wakeScreens()) {
+        m_desktop.cancelPointerGesture(event.time);
+        return;
+    }
+    m_desktop.pointerGesture(event);
 }
 
 void Engine::keyChanged(Nanoseconds time, uint32_t key, bool pressed)
@@ -1020,6 +1042,31 @@ void Engine::touchUp(Nanoseconds time, int32_t finger)
         return;
     }
     m_desktop.touchUp(time, finger);
+}
+
+void Engine::tabletDevice(const TabletDevice &device)
+{
+    m_desktop.tabletDevice(device);
+}
+
+void Engine::tabletRemoved(uint32_t device)
+{
+    m_desktop.tabletRemoved(device);
+}
+
+void Engine::tabletTool(const TabletTool &tool)
+{
+    m_desktop.tabletTool(tool);
+}
+
+void Engine::tabletInput(const TabletEvent &event)
+{
+    inputActivity();
+    if (wakeScreens()) {
+        m_desktop.resetTablets(event.time);
+        return;
+    }
+    m_desktop.tabletInput(event);
 }
 
 void Engine::tabletActivity()

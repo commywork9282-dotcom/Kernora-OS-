@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "seat.h"
+#include "tablets.h"
+#include "input_method.h"
 #include "inhibit.h"
 #include "x11/manager.h"
 
@@ -122,6 +124,9 @@ void Seat::getTouch(wl_resource *seat, uint32_t id)
 
 void Seat::forget(wl_resource *resource)
 {
+    if (std::find(m_pointers.begin(), m_pointers.end(), resource) != m_pointers.end()) {
+        cancelGestures(wl_display_next_serial(wl_client_get_display(m_client.wayland())), resource);
+    }
     for (std::vector<wl_resource *> *resources : {&m_seats, &m_pointers, &m_keyboards, &m_touches}) {
         std::erase(*resources, resource);
     }
@@ -293,6 +298,7 @@ void Seat::keymap(uint32_t, kdp::UniqueFd memory, uint32_t size)
 {
     m_keymap = std::move(memory);
     m_keymapSize = size;
+    m_client.bridge().inputMethod().keymap(*this);
     for (wl_resource *keyboard : m_keyboards) {
         sendKeymap(keyboard);
     }
@@ -320,6 +326,7 @@ void Seat::pointer_enter(uint32_t serial, uint32_t layer, float x, float y)
 void Seat::pointer_leave(uint32_t serial, uint32_t)
 {
     finishFrames();
+    cancelGestures(serial);
     const std::optional<Under> last = std::exchange(m_under, std::nullopt);
     if (last && last->surface) {
         for (wl_resource *pointer : m_pointers) {
@@ -361,8 +368,21 @@ void Seat::pointer_button(uint32_t serial, uint64_t time, uint32_t button, uint3
 
 void Seat::pointer_axis(uint64_t time, uint32_t axis, float value, int32_t steps, uint32_t source)
 {
-    const uint32_t bit = 1u << (axis ? 1 : 0);
-    if (m_axisTime != time || m_axes & bit) {
+    scroll(time, axis, value, steps, source, false);
+}
+
+void Seat::pointer_axis_inverted(uint64_t time, uint32_t axis, float value, int32_t steps, uint32_t source)
+{
+    scroll(time, axis, value, steps, source, true);
+}
+
+void Seat::scroll(uint64_t time, uint32_t axis, float value, int32_t steps, uint32_t source, bool inverted)
+{
+    if (axis > 1 || (value == 0 && steps == 0 && source != finger)) {
+        return;
+    }
+    const uint32_t bit = 1u << axis;
+    if (m_axisTime != time || m_axisSource != source || m_axes & bit) {
         finishFrames();
     }
     if (!m_under || !m_under->surface) {
@@ -370,7 +390,10 @@ void Seat::pointer_axis(uint64_t time, uint32_t axis, float value, int32_t steps
     }
     const bool first = !m_axisTime;
     m_axisTime = time;
+    m_axisSource = source;
     m_axes |= bit;
+    constexpr double limit = INT32_MAX / 256.0;
+    const wl_fixed_t delta = fixed(std::clamp<double>(value, -limit, limit));
     const uint32_t which = axis ? WL_POINTER_AXIS_HORIZONTAL_SCROLL : WL_POINTER_AXIS_VERTICAL_SCROLL;
     for (wl_resource *pointer : m_pointers) {
         const int version = wl_resource_get_version(pointer);
@@ -385,8 +408,13 @@ void Seat::pointer_axis(uint64_t time, uint32_t axis, float value, int32_t steps
         } else if (steps / fullStep && version >= WL_POINTER_AXIS_DISCRETE_SINCE_VERSION) {
             wl_pointer_send_axis_discrete(pointer, which, steps / fullStep);
         }
-        if (value != 0) {
-            wl_pointer_send_axis(pointer, milliseconds(time), which, fixed(value));
+        if (value != 0 || steps != 0) {
+            if (version >= WL_POINTER_AXIS_RELATIVE_DIRECTION_SINCE_VERSION) {
+                wl_pointer_send_axis_relative_direction(pointer, which, inverted ? WL_POINTER_AXIS_RELATIVE_DIRECTION_INVERTED
+                                                                                : WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
+            }
+            const wl_fixed_t amount = delta != 0 ? delta : (value < 0 || (value == 0 && steps < 0)) ? -1 : 1;
+            wl_pointer_send_axis(pointer, milliseconds(time), which, amount);
         } else if (version >= WL_POINTER_AXIS_STOP_SINCE_VERSION) {
             wl_pointer_send_axis_stop(pointer, milliseconds(time), which);
         }
@@ -411,10 +439,13 @@ void Seat::keyboard_enter(uint32_t serial, uint32_t window, std::span<const std:
     for (wl_resource *keyboard : m_keyboards) {
         enterKeyboard(keyboard);
     }
+    m_client.bridge().inputMethod().enter(*this, serial, m_focus->surface, m_protectedKeyboard);
 }
 
 void Seat::keyboard_leave(uint32_t serial, uint32_t)
 {
+    m_client.bridge().inputMethod().leave(*this, serial);
+    m_skipReleases.clear();
     if (auto *xwm = m_client.bridge().xwm(m_client.wayland())) {
         xwm->keyboard(0);
     }
@@ -435,9 +466,19 @@ void Seat::key(uint32_t serial, uint64_t time, uint32_t key, uint32_t pressed)
     if (pressed) {
         m_focus->keys.push_back(key);
     }
-    if (m_focus->surface) {
+    if (m_skipReleases.erase(key) && !pressed) {
+        return;
+    }
+    if (!m_client.bridge().inputMethod().key(*this, serial, milliseconds(time), key, pressed)) {
+        sendKey(serial, milliseconds(time), key, pressed);
+    }
+}
+
+void Seat::sendKey(uint32_t serial, uint32_t time, uint32_t key, uint32_t pressed)
+{
+    if (m_focus && m_focus->surface) {
         for (wl_resource *keyboard : m_keyboards) {
-            wl_keyboard_send_key(keyboard, serial, milliseconds(time), key, pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED);
+            wl_keyboard_send_key(keyboard, serial, time, key, pressed);
         }
     }
 }
@@ -445,6 +486,13 @@ void Seat::key(uint32_t serial, uint64_t time, uint32_t key, uint32_t pressed)
 void Seat::modifiers(uint32_t serial, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group)
 {
     m_modifiers = {serial, depressed, latched, locked, group};
+    if (!m_client.bridge().inputMethod().modifiers(*this, serial, depressed, latched, locked, group)) {
+        sendModifiers(serial, depressed, latched, locked, group);
+    }
+}
+
+void Seat::sendModifiers(uint32_t serial, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group)
+{
     if (m_focus && m_focus->surface) {
         for (wl_resource *keyboard : m_keyboards) {
             wl_keyboard_send_modifiers(keyboard, serial, depressed, latched, locked, group);

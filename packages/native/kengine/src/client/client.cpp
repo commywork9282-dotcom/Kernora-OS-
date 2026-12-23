@@ -330,6 +330,13 @@ void Display::dmabuf(uint64_t device, UniqueFd table, uint32_t count)
         connection_listener_->dmabuf(device, std::move(table), count);
 }
 
+void Display::virtual_keyboard_visibility(uint32_t shown)
+{
+    if (connection_listener_) {
+        connection_listener_->virtual_keyboard_visibility(shown);
+    }
+}
+
 ShmBuffer::ShmBuffer(UniqueFd fd, std::span<std::byte> data) : fd_(std::move(fd)), data_(data) {}
 
 ShmBuffer::~ShmBuffer()

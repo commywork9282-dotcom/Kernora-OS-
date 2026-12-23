@@ -25,6 +25,7 @@ enum class RoleKind {
     DragIcon,
     Layer,
     Xwayland,
+    InputPanel,
 };
 
 class Role
@@ -43,6 +44,10 @@ public:
     virtual uint32_t number() const
     {
         return 0;
+    }
+    virtual std::optional<std::pair<float, float>> screenPosition() const
+    {
+        return std::nullopt;
     }
     virtual void framingChanged()
     {

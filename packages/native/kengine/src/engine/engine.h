@@ -91,6 +91,12 @@ private:
     void touchCancelled() override;
     void tabletActivity() override;
     void lidOpened() override;
+    void invertedPointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source) override;
+    void pointerGesture(const Gesture &event) override;
+    void tabletDevice(const TabletDevice &device) override;
+    void tabletRemoved(uint32_t device) override;
+    void tabletTool(const TabletTool &tool) override;
+    void tabletInput(const TabletEvent &event) override;
 
     void applyPanels(std::vector<PanelWish> wishes, std::function<void(bool)> done) override;
     void powerPanel(uint32_t name, uint32_t mode) override;

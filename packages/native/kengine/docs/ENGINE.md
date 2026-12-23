@@ -112,3 +112,16 @@ relative motion continues. Confinement accepts a destination inside the region,
 then tries vertical and horizontal motion separately at the edge. Losing focus,
 unmapping or destroying the surface, compositor grabs and entering the screen
 lock break the constraint.
+
+## Wayland input method
+
+The bridge reads the configured desktop file from `kwinrc [Wayland] InputMethod`
+and starts its command with a private Wayland socket. Text input v1, v2 and
+v3 follow the engine's keyboard focus. Input method and input panel globals
+are visible only on the private connection. With no desktop file configured,
+keyboard delivery follows the ordinary seat path. The bridge stops the old
+process on a configuration change and limits rapid restarts.
+
+The desk publishes `org.kde.kwin.VirtualKeyboard` on `/VirtualKeyboard`.
+The engine marks lock-screen keyboard focus before forwarding it and handles
+console and rescue keys independently of the input method.

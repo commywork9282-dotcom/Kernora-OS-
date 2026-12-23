@@ -27,8 +27,12 @@ set(protocols
   staging/xwayland-shell/xwayland-shell-v1
   unstable/keyboard-shortcuts-inhibit/keyboard-shortcuts-inhibit-unstable-v1
   unstable/idle-inhibit/idle-inhibit-unstable-v1
+  unstable/text-input/text-input-unstable-v1
+  unstable/text-input/text-input-unstable-v3
+  unstable/input-method/input-method-unstable-v1
   unstable/xdg-foreign/xdg-foreign-unstable-v2
   unstable/pointer-constraints/pointer-constraints-unstable-v1
+  unstable/pointer-gestures/pointer-gestures-unstable-v1
   unstable/relative-pointer/relative-pointer-unstable-v1
   unstable/primary-selection/primary-selection-unstable-v1
   unstable/xdg-decoration/xdg-decoration-unstable-v1
@@ -50,6 +54,7 @@ list(APPEND protocols
   ${PLASMA_PROTOCOLS}/plasma-window-management
   ${PLASMA_PROTOCOLS}/server-decoration
   ${PLASMA_PROTOCOLS}/shadow
+  ${PLASMA_PROTOCOLS}/text-input-unstable-v2
 )
 set(generated)
 foreach(protocol ${protocols})
@@ -112,6 +117,11 @@ add_library(kdp_bridge STATIC
   x11/server.cpp
   x11/surface.cpp
   x11/window.cpp
+  gestures.cpp
+  tablets.cpp
+  input_method.cpp
+  input_method_program.cpp
+  input_panel.cpp
   ${generated}
 )
 target_compile_definitions(kdp_bridge PRIVATE KDP_LOCK_PATH="${CMAKE_INSTALL_FULL_LIBEXECDIR}/kernora/kdp-lock")

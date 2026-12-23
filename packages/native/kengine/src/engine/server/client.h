@@ -91,6 +91,13 @@ public:
     void touchMotion(Nanoseconds time, int32_t finger, Point at) override;
     void touchUp(uint32_t serial, Nanoseconds time, int32_t finger) override;
     void touchCancel() override;
+    void invertedPointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source) override;
+    void pointerGesture(uint32_t serial, LayerId layer, const Gesture &event) override;
+    void tabletDevice(const TabletDevice &device) override;
+    void tabletRemoved(uint32_t device) override;
+    void tabletTool(const TabletTool &tool) override;
+    void tabletInput(uint32_t serial, LayerId layer, const TabletEvent &event) override;
+    void showVirtualKeyboard(bool shown) override;
 
 private:
     enum class Kind {
@@ -153,6 +160,7 @@ private:
     void get_lock(uint32_t id) override;
     void allow_lock_overlay(uint32_t layer) override;
     void get_input_settings(uint32_t id) override;
+    void report_input_method(uint32_t state) override;
     void selectionWanted(uint32_t source, std::string_view type, kdp::UniqueFd to) override;
     void selectionCancelled(uint32_t source) override;
 

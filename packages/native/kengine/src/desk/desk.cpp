@@ -168,6 +168,18 @@ void Desk::holdKeys(uint32_t mode)
     flushLater();
 }
 
+void Desk::showVirtualKeyboard(bool shown)
+{
+    kdp::seat::show_virtual_keyboard(channel(), m_seat, shown);
+    flush();
+}
+
+void Desk::virtual_keyboard_state(uint32_t mask)
+{
+    m_virtualKeyboardMask = mask;
+    Q_EMIT virtualKeyboardState(mask);
+}
+
 void Desk::holdPointer(bool on)
 {
     kdp::desk::hold_pointer(channel(), m_desk, on ? 1 : 0);
@@ -405,6 +417,11 @@ void Desk::desktop_shown(uint32_t on)
     if (std::exchange(m_desktopShown, on != 0) != (on != 0)) {
         Q_EMIT desktopShownChanged(on != 0);
     }
+}
+
+void Desk::workspace_swipe(uint32_t phase, uint32_t fingers, uint32_t direction, float progress)
+{
+    Q_EMIT workspaceSwipe(phase, fingers, direction, progress);
 }
 
 void Desk::shortcut(uint32_t token, uint32_t phase)

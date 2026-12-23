@@ -296,6 +296,8 @@ void Desktop::stopWatchingLock()
 
 void Desktop::resetLockInput()
 {
+    cancelPointerGesture(frameTime());
+    resetTablets(frameTime());
     releasePointerConstraint(false);
     m_shortcuts.lockTransition(locked());
     if (m_keyHolder) {
@@ -820,6 +822,11 @@ void Desktop::closeWindow(WindowId id)
 
 void Desktop::ownerGone(WindowOwner &owner)
 {
+    forgetTabletClient(owner);
+    if (m_virtualKeyboardOwner == &owner) {
+        virtualKeyboardState(owner, 0);
+        m_virtualKeyboardOwner = nullptr;
+    }
     clearPointerConstraints(owner);
     m_drag.disconnect(owner);
     withdrawFrames(owner);
@@ -871,6 +878,18 @@ void Desktop::greet(WindowOwner &owner)
 
 void Desktop::layerGone(LayerId layer)
 {
+    for (auto it = m_tabletFocus.begin(); it != m_tabletFocus.end();) {
+        const auto &[tool, focus] = *it++;
+        if (focus.hit.layer == layer) {
+            endTabletTool(tool, frameTime());
+        }
+    }
+    for (auto it = m_padFocus.begin(); it != m_padFocus.end();) {
+        const auto &[pad, hit] = *it++;
+        if (hit.layer == layer) {
+            endTabletPad(pad, frameTime());
+        }
+    }
     if (layer == m_constrainedPointer) {
         releasePointerConstraint(false);
     }
@@ -1594,6 +1613,35 @@ void Desktop::lower(const Window &window)
     arrangeStack();
 }
 
+void Desktop::virtualKeyboardState(WindowOwner &owner, uint32_t mask)
+{
+    if (m_virtualKeyboardOwner && m_virtualKeyboardOwner != &owner) {
+        return;
+    }
+    m_virtualKeyboardOwner = &owner;
+    if (std::exchange(m_virtualKeyboardState, mask) != mask) {
+        for (auto *watcher : m_watchers) {
+            watcher->virtualKeyboardState(mask);
+        }
+    }
+}
+
+void Desktop::showVirtualKeyboard(bool shown)
+{
+    if (m_virtualKeyboardOwner && !locked()) {
+        m_virtualKeyboardOwner->showVirtualKeyboard(shown);
+    }
+}
+
+std::optional<Desktop::Hit> Desktop::tabletPadTarget() const
+{
+    const Window *window = find(m_focused);
+    if (window && acceptsInput(*window)) {
+        return Hit{window->root, window->id, {}};
+    }
+    return std::nullopt;
+}
+
 void Desktop::focus(WindowId id)
 {
     if (const Window *window = find(id); window && !acceptsInput(*window)) {
@@ -1601,6 +1649,9 @@ void Desktop::focus(WindowId id)
     }
     if (id == m_focused) {
         return;
+    }
+    while (!m_padFocus.empty()) {
+        endTabletPad(m_padFocus.begin()->first, frameTime());
     }
     m_shortcuts.interrupt();
     const WindowId before = baseOf(m_focused);
@@ -3007,6 +3058,9 @@ void Desktop::refreshPointer(Nanoseconds time)
         }
         return;
     }
+    if (m_pointerGesture && m_pointerGesture->layer) {
+        cancelPointerGesture(time);
+    }
     WindowOwner *before = m_under ? ownerOf(*m_under) : nullptr;
     WindowOwner *after = now ? ownerOf(*now) : nullptr;
     releasePointerConstraint(false);
@@ -3194,7 +3248,7 @@ void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
     }
 }
 
-void Desktop::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source)
+void Desktop::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source, bool inverted)
 {
     if (m_pointerHolder && !horizontal) {
         m_pointerHolder->pointerTurned(value, steps);
@@ -3204,7 +3258,11 @@ void Desktop::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_
         return;
     }
     if (WindowOwner *owner = m_under ? ownerOf(*m_under) : nullptr) {
-        owner->pointerAxis(time, horizontal, value, steps, source);
+        if (inverted) {
+            owner->invertedPointerAxis(time, horizontal, value, steps, source);
+        } else {
+            owner->pointerAxis(time, horizontal, value, steps, source);
+        }
     }
 }
 

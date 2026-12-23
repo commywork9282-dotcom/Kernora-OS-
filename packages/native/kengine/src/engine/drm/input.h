@@ -4,12 +4,15 @@
 
 #include "backend.h"
 #include "habits.h"
+#include "server/gestures.h"
+#include "server/tablets.h"
 
 #include <libinput.h>
 #include <sys/types.h>
 
 #include <map>
 #include <set>
+#include <tuple>
 
 struct udev;
 
@@ -54,5 +57,20 @@ private:
     std::set<uint32_t> m_buttons;
     std::set<int32_t> m_touches;
     std::map<libinput_device *, uint32_t> m_sendModes;
+    libinput_device *m_gestureDevice = nullptr;
+    Gesture m_gesture;
+    void gesture(libinput_event *event);
+    void cancelGesture(Nanoseconds time);
+    struct InputTablet {
+        uint32_t id = 0;
+        uint32_t group = 0;
+        std::map<std::tuple<uint32_t, uint64_t, uint64_t>, uint32_t> tools;
+    };
+    std::map<libinput_device *, InputTablet> m_tablets;
+    uint32_t m_lastTabletDevice = 0;
+    uint32_t m_lastTabletTool = 0;
+    void addTablet(libinput_device *device);
+    void removeTablet(libinput_device *device);
+    void tablet(libinput_event *event);
 };
 }

@@ -12,6 +12,7 @@ find_path(PLASMA_PROTOCOLS plasma-shell.xml PATHS /usr/share/plasma-wayland-prot
 set(client_headers)
 foreach(protocol_path
     stable/linux-dmabuf/linux-dmabuf-v1
+    stable/tablet/tablet-v2
     stable/xdg-shell/xdg-shell
     stable/viewporter/viewporter
     staging/cursor-shape/cursor-shape-v1
@@ -25,6 +26,11 @@ foreach(protocol_path
     unstable/keyboard-shortcuts-inhibit/keyboard-shortcuts-inhibit-unstable-v1
     unstable/xdg-foreign/xdg-foreign-unstable-v2
     unstable/pointer-constraints/pointer-constraints-unstable-v1
+    unstable/pointer-gestures/pointer-gestures-unstable-v1
+    unstable/text-input/text-input-unstable-v1
+    unstable/text-input/text-input-unstable-v3
+    unstable/input-method/input-method-unstable-v1
+    ${PLASMA_PROTOCOLS}/text-input-unstable-v2
     unstable/relative-pointer/relative-pointer-unstable-v1
     unstable/primary-selection/primary-selection-unstable-v1
     unstable/xdg-decoration/xdg-decoration-unstable-v1
@@ -105,3 +111,18 @@ set_tests_properties(bridge-lock-supervision PROPERTIES TIMEOUT 15 ENVIRONMENT "
 
 add_test(NAME bridge-game-input COMMAND test-bridge game-input)
 set_tests_properties(bridge-game-input PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+
+add_test(NAME bridge-gestures COMMAND test-bridge gestures)
+set_tests_properties(bridge-gestures PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+
+add_test(NAME bridge-tablets COMMAND test-bridge tablets)
+set_tests_properties(bridge-tablets PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+
+
+add_executable(test-input-method input_method.cpp ${client_headers})
+target_include_directories(test-input-method PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+target_link_libraries(test-input-method PRIVATE kdp_bridge PkgConfig::WAYLAND_CLIENT)
+foreach(version 1 2 3)
+  add_test(NAME bridge-text-input-v${version} COMMAND test-bridge text-input ${version} $<TARGET_FILE:test-input-method>)
+  set_tests_properties(bridge-text-input-v${version} PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+endforeach()

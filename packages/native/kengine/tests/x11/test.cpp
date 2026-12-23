@@ -391,6 +391,30 @@ void windows(World &world, X &x)
     x.wait<xcb_unmap_notify_event_t>(XCB_UNMAP_NOTIFY, [&](const auto &event) { return event.window == tooltip; });
     world.until([&] { return world.watch.stack.size() == 1; });
 
+    const uint32_t buttonEvents = XCB_EVENT_MASK_STRUCTURE_NOTIFY | XCB_EVENT_MASK_KEY_PRESS | XCB_EVENT_MASK_PROPERTY_CHANGE
+        | XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE;
+    xcb_change_window_attributes(x.connection, main, XCB_CW_EVENT_MASK, &buttonEvents);
+    CHECK(x.geometry(main));
+    constexpr std::array<uint8_t, BTN_JOYSTICK - BTN_MOUSE> xButtons{1, 3, 2, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20};
+    for (uint32_t button = BTN_MOUSE; button < BTN_JOYSTICK; ++button) {
+        const auto detail = xButtons[button - BTN_MOUSE];
+        input.pointerButton(world.time, button, true);
+        input.pointerButton(world.time, button, false);
+        x.wait<xcb_button_press_event_t>(XCB_BUTTON_PRESS, [&](const auto &event) {
+            return event.event == main && event.detail == detail;
+        });
+        x.wait<xcb_button_release_event_t>(XCB_BUTTON_RELEASE, [&](const auto &event) {
+            return event.event == main && event.detail == detail;
+        });
+    }
+    input.pointerAxis(world.time, true, 15, 120, kengine::AxisSource::Wheel);
+    x.wait<xcb_button_press_event_t>(XCB_BUTTON_PRESS, [&](const auto &event) {
+        return event.event == main && event.detail == 7;
+    });
+    x.wait<xcb_button_release_event_t>(XCB_BUTTON_RELEASE, [&](const auto &event) {
+        return event.event == main && event.detail == 7;
+    });
+
     input.keyChanged(world.time, KEY_A, true);
     input.keyChanged(world.time, KEY_A, false);
     x.wait<xcb_key_press_event_t>(XCB_KEY_PRESS, [&](const auto &event) {

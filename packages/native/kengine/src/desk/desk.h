@@ -53,6 +53,8 @@ public:
     QList<KWin::Window *> windows() const;
     void holdKeys(uint32_t mode);
     void holdPointer(bool on);
+    void showVirtualKeyboard(bool shown);
+    uint32_t virtualKeyboardMask() const { return m_virtualKeyboardMask; }
     void catchUp();
     const std::map<uint32_t, Screen> &screens() const;
     const Screen &screenOf(const QRectF &place) const;
@@ -76,6 +78,8 @@ Q_SIGNALS:
     void stackChanged();
     void activeChanged();
     void keyboardLayoutsChanged(uint32_t group, const QStringList &names);
+    void workspaceSwipe(uint32_t phase, uint32_t fingers, uint32_t direction, float progress);
+    void virtualKeyboardState(uint32_t mask);
     void screensChanged();
     void outlineChanged(KWin::Window *window, const QRectF &place);
     void lost();
@@ -101,6 +105,7 @@ private:
     void monitor(uint32_t name, std::string_view connector, std::string_view maker, std::string_view model, uint32_t wide, uint32_t high, uint32_t rank) override;
     void output(uint32_t name, float x, float y, float width, float height, float scale, uint32_t refresh) override;
     void output_gone(uint32_t name) override;
+    void virtual_keyboard_visibility(uint32_t) override {}
     void dmabuf(uint64_t device, kdp::UniqueFd table, uint32_t count) override;
 
     void opened(uint32_t window, uint32_t process, uint32_t level, uint32_t hints) override;
@@ -116,6 +121,7 @@ private:
     void pressed(uint32_t button) override;
     void turned(float value, int32_t steps) override;
     void blurring(uint32_t) override {}
+    void workspace_swipe(uint32_t phase, uint32_t fingers, uint32_t direction, float progress) override;
     void room(uint32_t output, float x, float y, float width, float height) override;
     void outline(uint32_t window, float x, float y, float width, float height) override;
     void icon(uint32_t number, std::string_view name) override;
@@ -126,6 +132,15 @@ private:
     void repeat(uint32_t delay, uint32_t interval) override;
     void pointer_enter(uint32_t serial, uint32_t layer, float x, float y) override;
     void pointer_leave(uint32_t serial, uint32_t layer) override;
+    void pointer_axis_inverted(uint64_t, uint32_t, float, int32_t, uint32_t) override {}
+    void pointer_gesture(uint32_t, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, float, float, float, float) override {}
+    void tablet_device(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, std::string_view, std::string_view, std::span<const std::byte>) override {}
+    void tablet_removed(uint32_t) override {}
+    void keyboard_protected(uint32_t) override {}
+    void virtual_keyboard_state(uint32_t mask) override;
+    void tablet_tool(uint32_t, uint32_t, uint32_t, uint64_t, uint64_t, uint32_t) override {}
+    void tablet_input(uint32_t, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, float, float, float, float, float, uint32_t,
+                      uint32_t, uint32_t, uint32_t, float) override {}
     void layouts(uint32_t group, std::string_view names) override;
     void relative_motion(uint64_t, float, float, float, float) override {}
     void pointer_constraint(uint32_t, uint32_t) override {}
@@ -166,5 +181,6 @@ private:
     uint32_t m_under = 0;
     Qt::MouseButtons m_buttons;
     std::optional<std::pair<int32_t, uint32_t>> m_finger;
+    uint32_t m_virtualKeyboardMask = 0;
 };
 }

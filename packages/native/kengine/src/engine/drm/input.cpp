@@ -130,6 +130,7 @@ void Input::suspend()
     m_consoleKeys.clear();
     m_deviceKeys.clear();
     cancelTouches();
+    cancelGesture(now);
     libinput_suspend(m_input);
     dispatch(false);
 }
@@ -390,6 +391,224 @@ bool Input::changeDevice(libinput_device *device, DeviceSetting setting, float v
     return false;
 }
 
+void Input::cancelGesture(Nanoseconds time)
+{
+    if (std::exchange(m_gestureDevice, nullptr)) {
+        if (auto *activity = dynamic_cast<SeatActivity *>(&m_events)) {
+            activity->pointerGesture({time, m_gesture.kind, GesturePhase::Cancel, m_gesture.fingers});
+        }
+    }
+}
+
+void Input::gesture(libinput_event *event)
+{
+    auto *activity = dynamic_cast<SeatActivity *>(&m_events);
+    if (!activity) {
+        return;
+    }
+    auto *device = libinput_event_get_device(event);
+    auto *data = libinput_event_get_gesture_event(event);
+    const auto time = nanos(libinput_event_gesture_get_time_usec(data));
+    const auto type = libinput_event_get_type(event);
+    const auto kind = type == LIBINPUT_EVENT_GESTURE_HOLD_BEGIN || type == LIBINPUT_EVENT_GESTURE_HOLD_END ? GestureKind::Hold
+        : type == LIBINPUT_EVENT_GESTURE_PINCH_BEGIN || type == LIBINPUT_EVENT_GESTURE_PINCH_UPDATE
+            || type == LIBINPUT_EVENT_GESTURE_PINCH_END ? GestureKind::Pinch : GestureKind::Swipe;
+    if (type == LIBINPUT_EVENT_GESTURE_SWIPE_BEGIN || type == LIBINPUT_EVENT_GESTURE_PINCH_BEGIN
+        || type == LIBINPUT_EVENT_GESTURE_HOLD_BEGIN) {
+        const int fingers = libinput_event_gesture_get_finger_count(data);
+        if (!m_gestureDevice && fingers > 0 && fingers <= 32) {
+            m_gestureDevice = device;
+            m_gesture = {time, kind, GesturePhase::Begin, static_cast<uint32_t>(fingers)};
+            activity->pointerGesture(m_gesture);
+        }
+        return;
+    }
+    if (device != m_gestureDevice || kind != m_gesture.kind) {
+        return;
+    }
+    if (type == LIBINPUT_EVENT_GESTURE_SWIPE_UPDATE || type == LIBINPUT_EVENT_GESTURE_PINCH_UPDATE) {
+        const double x = libinput_event_gesture_get_dx(data);
+        const double y = libinput_event_gesture_get_dy(data);
+        const double scale = kind == GestureKind::Pinch ? libinput_event_gesture_get_scale(data) : 1;
+        const double angle = kind == GestureKind::Pinch ? libinput_event_gesture_get_angle_delta(data) : 0;
+        if (representable(x) && representable(y) && representable(scale) && representable(angle) && scale > 0) {
+            activity->pointerGesture({time, kind, GesturePhase::Update, m_gesture.fingers,
+                                     {static_cast<float>(x), static_cast<float>(y)},
+                                     static_cast<float>(scale), static_cast<float>(angle)});
+        }
+        return;
+    }
+    m_gestureDevice = nullptr;
+    const auto phase = libinput_event_gesture_get_cancelled(data) ? GesturePhase::Cancel : GesturePhase::End;
+    activity->pointerGesture({time, kind, phase, m_gesture.fingers});
+}
+
+void Input::addTablet(libinput_device *device)
+{
+    auto *activity = dynamic_cast<SeatActivity *>(&m_events);
+    const uint32_t kind = (libinput_device_has_capability(device, LIBINPUT_DEVICE_CAP_TABLET_TOOL) ? TabletPenDevice : 0u)
+        | (libinput_device_has_capability(device, LIBINPUT_DEVICE_CAP_TABLET_PAD) ? TabletPadDevice : 0u);
+    if (!activity || !kind || m_tablets.size() >= 64 || m_lastTabletDevice == UINT32_MAX) {
+        return;
+    }
+
+    TabletDevice info;
+    info.id = ++m_lastTabletDevice;
+    info.group = info.id;
+    info.kind = kind;
+    info.vendor = libinput_device_get_id_vendor(device);
+    info.product = libinput_device_get_id_product(device);
+    info.name = libinput_device_get_name(device);
+    info.path = std::string("/dev/input/") + libinput_device_get_sysname(device);
+    const auto *group = libinput_device_get_device_group(device);
+    for (const auto &[known, tablet] : m_tablets) {
+        if (group && libinput_device_get_device_group(known) == group) {
+            info.group = tablet.group;
+            break;
+        }
+    }
+
+    if (kind & TabletPadDevice) {
+        info.buttons = std::clamp(libinput_device_tablet_pad_get_num_buttons(device), 0, 256);
+        const int groups = std::clamp(libinput_device_tablet_pad_get_num_mode_groups(device), 0, 16);
+        const int rings = std::clamp(libinput_device_tablet_pad_get_num_rings(device), 0, 32);
+        const int strips = std::clamp(libinput_device_tablet_pad_get_num_strips(device), 0, 32);
+        const auto appendIndices = [&](auto *mode, int count, auto has) {
+            for (int index = 0; index < count; ++index) {
+                if (has(mode, index)) {
+                    info.padGroups.push_back(index);
+                }
+            }
+        };
+        for (int index = 0; index < groups; ++index) {
+            auto *mode = libinput_device_tablet_pad_get_mode_group(device, index);
+            if (!mode) {
+                break;
+            }
+            const uint32_t modes = std::clamp(libinput_tablet_pad_mode_group_get_num_modes(mode), 1u, 64u);
+            info.padGroups.push_back(modes);
+            info.padGroups.push_back(std::min(libinput_tablet_pad_mode_group_get_mode(mode), modes - 1));
+            const size_t buttonCount = info.padGroups.size();
+            info.padGroups.resize(buttonCount + 3);
+            const size_t start = info.padGroups.size();
+            appendIndices(mode, info.buttons, libinput_tablet_pad_mode_group_has_button);
+            info.padGroups[buttonCount] = info.padGroups.size() - start;
+            appendIndices(mode, rings, libinput_tablet_pad_mode_group_has_ring);
+            info.padGroups[buttonCount + 1] = info.padGroups.size() - start - info.padGroups[buttonCount];
+            appendIndices(mode, strips, libinput_tablet_pad_mode_group_has_strip);
+            info.padGroups[buttonCount + 2] = info.padGroups.size() - start - info.padGroups[buttonCount] - info.padGroups[buttonCount + 1];
+        }
+    }
+    m_tablets.emplace(device, InputTablet{info.id, info.group, {}});
+    activity->tabletDevice(info);
+}
+
+void Input::removeTablet(libinput_device *device)
+{
+    if (auto old = m_tablets.extract(device)) {
+        if (auto *activity = dynamic_cast<SeatActivity *>(&m_events)) {
+            activity->tabletRemoved(old.mapped().id);
+        }
+    }
+}
+
+void Input::tablet(libinput_event *event)
+{
+    auto *activity = dynamic_cast<SeatActivity *>(&m_events);
+    const auto device = m_tablets.find(libinput_event_get_device(event));
+    if (!activity || device == m_tablets.end()) {
+        return;
+    }
+    auto &tablet = device->second;
+    TabletEvent packet;
+    packet.device = tablet.id;
+    const auto type = libinput_event_get_type(event);
+    if (auto *padEvent = libinput_event_get_tablet_pad_event(event)) {
+        auto *group = libinput_event_tablet_pad_get_mode_group(padEvent);
+        if (!group) {
+            return;
+        }
+        packet.time = nanos(libinput_event_tablet_pad_get_time_usec(padEvent));
+        packet.group = libinput_tablet_pad_mode_group_get_index(group);
+        packet.mode = libinput_event_tablet_pad_get_mode(padEvent);
+        if (type == LIBINPUT_EVENT_TABLET_PAD_BUTTON) {
+            packet.phase = TabletPhase::PadButton;
+            packet.code = libinput_event_tablet_pad_get_button_number(padEvent);
+            packet.pressed = libinput_event_tablet_pad_get_button_state(padEvent) == LIBINPUT_BUTTON_STATE_PRESSED;
+        } else if (type == LIBINPUT_EVENT_TABLET_PAD_RING) {
+            packet.phase = TabletPhase::PadRing;
+            packet.code = libinput_event_tablet_pad_get_ring_number(padEvent);
+            packet.value = libinput_event_tablet_pad_get_ring_position(padEvent);
+            packet.pressed = libinput_event_tablet_pad_get_ring_source(padEvent) == LIBINPUT_TABLET_PAD_RING_SOURCE_FINGER;
+        } else {
+            packet.phase = TabletPhase::PadStrip;
+            packet.code = libinput_event_tablet_pad_get_strip_number(padEvent);
+            packet.value = libinput_event_tablet_pad_get_strip_position(padEvent);
+            packet.pressed = libinput_event_tablet_pad_get_strip_source(padEvent) == LIBINPUT_TABLET_PAD_STRIP_SOURCE_FINGER;
+        }
+        if (std::isfinite(packet.value)) {
+            activity->tabletInput(packet);
+        }
+        return;
+    }
+
+    auto *data = libinput_event_get_tablet_tool_event(event);
+    auto *tool = data ? libinput_event_tablet_tool_get_tool(data) : nullptr;
+    if (!tool) {
+        return;
+    }
+    const auto toolType = libinput_tablet_tool_get_type(tool);
+    if (toolType < LIBINPUT_TABLET_TOOL_TYPE_PEN || toolType > LIBINPUT_TABLET_TOOL_TYPE_LENS) {
+        return;
+    }
+    const uint32_t protocolType = 0x140 + (toolType - LIBINPUT_TABLET_TOOL_TYPE_PEN) + (toolType >= LIBINPUT_TABLET_TOOL_TYPE_MOUSE);
+    const uint64_t serial = libinput_tablet_tool_get_serial(tool);
+    const uint64_t hardware = libinput_tablet_tool_get_tool_id(tool);
+    const auto key = std::tuple{protocolType, serial, hardware};
+    auto known = tablet.tools.find(key);
+    const uint32_t capabilities = (libinput_tablet_tool_has_pressure(tool) ? TabletPressure : 0u)
+        | (libinput_tablet_tool_has_tilt(tool) ? TabletTilt : 0u);
+
+    if (type == LIBINPUT_EVENT_TABLET_TOOL_PROXIMITY) {
+        packet.phase = libinput_event_tablet_tool_get_proximity_state(data) == LIBINPUT_TABLET_TOOL_PROXIMITY_STATE_IN
+            ? TabletPhase::ProximityIn : TabletPhase::ProximityOut;
+        if (packet.phase == TabletPhase::ProximityIn && known == tablet.tools.end() && tablet.tools.size() < 64 && m_lastTabletTool < UINT32_MAX) {
+            known = tablet.tools.emplace(key, ++m_lastTabletTool).first;
+            activity->tabletTool({known->second, tablet.id, protocolType, serial, hardware, capabilities});
+        }
+    } else if (type == LIBINPUT_EVENT_TABLET_TOOL_TIP) {
+        packet.phase = libinput_event_tablet_tool_get_tip_state(data) == LIBINPUT_TABLET_TOOL_TIP_DOWN ? TabletPhase::Down : TabletPhase::Up;
+    } else if (type == LIBINPUT_EVENT_TABLET_TOOL_BUTTON) {
+        packet.phase = TabletPhase::Button;
+        packet.code = libinput_event_tablet_tool_get_button(data);
+        if (packet.code == KEY_RESERVED || packet.code > KEY_MAX) {
+            return;
+        }
+        packet.pressed = libinput_event_tablet_tool_get_button_state(data) == LIBINPUT_BUTTON_STATE_PRESSED;
+    }
+    if (known == tablet.tools.end()) {
+        return;
+    }
+
+    packet.tool = known->second;
+    packet.time = nanos(libinput_event_tablet_tool_get_time_usec(data));
+    if (packet.phase != TabletPhase::ProximityOut) {
+        const double x = libinput_event_tablet_tool_get_x_transformed(data, 1);
+        const double y = libinput_event_tablet_tool_get_y_transformed(data, 1);
+        const double pressure = capabilities & TabletPressure ? libinput_event_tablet_tool_get_pressure(data) : 0;
+        const double tiltX = capabilities & TabletTilt ? libinput_event_tablet_tool_get_tilt_x(data) : 0;
+        const double tiltY = capabilities & TabletTilt ? libinput_event_tablet_tool_get_tilt_y(data) : 0;
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(pressure) || !std::isfinite(tiltX) || !std::isfinite(tiltY)) {
+            return;
+        }
+        packet.point = {static_cast<float>(std::clamp(x, 0.0, 1.0)), static_cast<float>(std::clamp(y, 0.0, 1.0))};
+        packet.pressure = std::clamp(pressure, 0.0, 1.0);
+        packet.tiltX = std::clamp(tiltX, -90.0, 90.0);
+        packet.tiltY = std::clamp(tiltY, -90.0, 90.0);
+    }
+    activity->tabletInput(packet);
+}
+
 void Input::event(libinput_event *event)
 {
     auto *device = libinput_event_get_device(event);
@@ -401,8 +620,13 @@ void Input::event(libinput_event *event)
         }
         configureDevice(device);
         publishDevice(device);
+        addTablet(device);
         break;
     case LIBINPUT_EVENT_DEVICE_REMOVED:
+        removeTablet(device);
+        if (m_gestureDevice == device) {
+            cancelGesture(monotonicNow());
+        }
         m_lids.erase(device);
         if (auto *observer = dynamic_cast<InputDeviceObserver *>(&m_events)) {
             observer->deviceRemoved(libinput_device_get_sysname(device));
@@ -474,14 +698,31 @@ void Input::event(libinput_event *event)
                 const double value = libinput_event_pointer_get_scroll_value(pointer, axis) * factor;
                 const double v120 = source == AxisSource::Wheel
                     ? libinput_event_pointer_get_scroll_value_v120(pointer, axis) * factor : 0;
-                if (representable(value)) {
-                    m_events.pointerAxis(time, axis == LIBINPUT_POINTER_AXIS_SCROLL_HORIZONTAL,
-                                         value, wheelSteps(v120, source), source);
+                if (!representable(value)) {
+                    continue;
+                }
+                const bool horizontal = axis == LIBINPUT_POINTER_AXIS_SCROLL_HORIZONTAL;
+                const int32_t steps = wheelSteps(v120, source);
+                auto *activity = dynamic_cast<SeatActivity *>(&m_events);
+                if (activity && libinput_device_config_scroll_get_natural_scroll_enabled(device)) {
+                    activity->invertedPointerAxis(time, horizontal, value, steps, static_cast<uint32_t>(source));
+                } else {
+                    m_events.pointerAxis(time, horizontal, value, steps, source);
                 }
             }
         }
         break;
     }
+    case LIBINPUT_EVENT_GESTURE_SWIPE_BEGIN:
+    case LIBINPUT_EVENT_GESTURE_SWIPE_UPDATE:
+    case LIBINPUT_EVENT_GESTURE_SWIPE_END:
+    case LIBINPUT_EVENT_GESTURE_PINCH_BEGIN:
+    case LIBINPUT_EVENT_GESTURE_PINCH_UPDATE:
+    case LIBINPUT_EVENT_GESTURE_PINCH_END:
+    case LIBINPUT_EVENT_GESTURE_HOLD_BEGIN:
+    case LIBINPUT_EVENT_GESTURE_HOLD_END:
+        gesture(event);
+        break;
     case LIBINPUT_EVENT_TOUCH_DOWN:
     case LIBINPUT_EVENT_TOUCH_MOTION:
     case LIBINPUT_EVENT_TOUCH_UP: {
@@ -526,6 +767,9 @@ void Input::event(libinput_event *event)
     case LIBINPUT_EVENT_TABLET_PAD_BUTTON:
     case LIBINPUT_EVENT_TABLET_PAD_RING:
     case LIBINPUT_EVENT_TABLET_PAD_STRIP:
+        tablet(event);
+        break;
+    case LIBINPUT_EVENT_TABLET_PAD_DIAL:
     case LIBINPUT_EVENT_TABLET_PAD_KEY:
         if (auto *activity = dynamic_cast<SeatActivity *>(&m_events)) {
             activity->tabletActivity();

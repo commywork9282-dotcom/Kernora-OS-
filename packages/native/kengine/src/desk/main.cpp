@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "virtual_keyboard.h"
 #include "accelerator.h"
 #include "actions.h"
 #include "camera.h"
@@ -111,6 +112,9 @@ int main(int count, char **words)
     if (!inputSettings.publish()) {
         qWarning("kdp-desk: could not publish input settings");
     }
+    desk::VirtualKeyboard virtualKeyboard(desk);
+    bus.registerObject(QStringLiteral("/VirtualKeyboard"), &virtualKeyboard, QDBusConnection::ExportAllSlots
+                       | QDBusConnection::ExportAllProperties | QDBusConnection::ExportAllSignals);
     bus.registerObject(QStringLiteral("/KWin"), &actions, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals);
     bus.registerObject(desk::Effects::path(), &effects, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
     bus.registerObject(QStringLiteral("/org/kde/KWin/ScreenShot2"), &screenshot, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);

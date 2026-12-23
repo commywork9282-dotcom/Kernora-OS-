@@ -49,6 +49,7 @@ private:
     void output(uint32_t name, float x, float y, float width, float height,
                 float scale, uint32_t refresh) override;
     void output_gone(uint32_t name) override;
+    void virtual_keyboard_visibility(uint32_t shown) override;
     void dmabuf(uint64_t device, UniqueFd table, uint32_t count) override;
 
     Channel channel_;

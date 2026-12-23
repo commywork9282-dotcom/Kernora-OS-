@@ -976,6 +976,17 @@ struct Client::DragObject final : Object, kdp::DragRequests, DragEndpoint {
 };
 
 struct Client::SeatObject final : Object, kdp::SeatRequests {
+    void watch_tablets() override
+    {
+        client.m_desktop.watchTablets(client);
+    }
+    void show_virtual_keyboard(uint32_t shown) override
+    {
+        if (client.allowed(shellRole, id) && shown <= 1) {
+            client.m_desktop.showVirtualKeyboard(shown);
+        }
+    }
+
     static constexpr Kind own = Kind::Seat;
 
     SeatObject(Client &made, uint32_t number)
@@ -1384,6 +1395,25 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     {
         kdp::desk_event::blurring(client.m_channel, id, on);
         client.send();
+    }
+    void virtualKeyboardState(uint32_t mask) override
+    {
+        if (client.m_seat && (client.m_roles & shellRole)) {
+            kdp::seat_event::virtual_keyboard_state(client.m_channel, client.m_seat, mask);
+            client.send();
+        }
+    }
+    bool wantsWorkspaceSwipes() const override
+    {
+        return client.m_seat && (client.m_roles & shellRole);
+    }
+    void workspaceSwipe(GesturePhase phase, uint32_t fingers, GestureDirection direction, float progress) override
+    {
+        if (wantsWorkspaceSwipes()) {
+            kdp::seat_event::workspace_swipe(client.m_channel, client.m_seat, static_cast<uint32_t>(phase), fingers,
+                                           static_cast<uint32_t>(direction), progress);
+            client.send();
+        }
     }
     void pointerTurned(float value, int32_t steps) override
     {
@@ -2527,6 +2557,21 @@ void Client::open_connection(kdp::UniqueFd socket, uint32_t roles, uint32_t proc
     m_adopt(std::move(socket), roles, process);
 }
 
+void Client::report_input_method(uint32_t state)
+{
+    if ((m_roles & (shellRole | bridgeRole)) != (shellRole | bridgeRole) || state > 15) {
+        fail(connectionId, NotAllowed, "invalid input method status");
+        return;
+    }
+    m_desktop.virtualKeyboardState(*this, state);
+}
+
+void Client::showVirtualKeyboard(bool shown)
+{
+    kdp::connection_event::virtual_keyboard_visibility(m_channel, connectionId, shown);
+    send();
+}
+
 void Client::get_desk(uint32_t id)
 {
     if (!allowed(shellRole | bridgeRole, id)) {
@@ -2538,6 +2583,7 @@ void Client::get_desk(uint32_t id)
     }
     if (DeskObject *desk = make<DeskObject>(id)) {
         m_desktop.watch(*desk);
+        desk->virtualKeyboardState(m_desktop.virtualKeyboardState());
     }
 }
 
@@ -2856,6 +2902,51 @@ void Client::pointerLeave(uint32_t serial, LayerId layer)
     }
 }
 
+void Client::pointerGesture(uint32_t serial, LayerId layer, const Gesture &event)
+{
+    if (m_seat) {
+        kdp::seat_event::pointer_gesture(m_channel, m_seat, serial, static_cast<uint64_t>(event.time), local(layer),
+                                         static_cast<uint32_t>(event.kind), static_cast<uint32_t>(event.phase),
+                                         event.fingers, event.delta.x, event.delta.y, event.scale, event.angle);
+        send();
+    }
+}
+
+void Client::tabletDevice(const TabletDevice &device)
+{
+    if (m_seat) {
+        kdp::seat_event::tablet_device(m_channel, m_seat, device.id, device.group, device.kind, device.vendor, device.product,
+                                       device.buttons, device.name, device.path, std::as_bytes(std::span(device.padGroups)));
+        send();
+    }
+}
+
+void Client::tabletRemoved(uint32_t device)
+{
+    if (m_seat) {
+        kdp::seat_event::tablet_removed(m_channel, m_seat, device);
+        send();
+    }
+}
+
+void Client::tabletTool(const TabletTool &tool)
+{
+    if (m_seat) {
+        kdp::seat_event::tablet_tool(m_channel, m_seat, tool.id, tool.device, tool.type, tool.serial, tool.hardware, tool.capabilities);
+        send();
+    }
+}
+
+void Client::tabletInput(uint32_t serial, LayerId layer, const TabletEvent &event)
+{
+    if (m_seat) {
+        kdp::seat_event::tablet_input(m_channel, m_seat, serial, static_cast<uint64_t>(event.time), local(layer), event.device,
+                                      event.tool, static_cast<uint32_t>(event.phase), event.point.x, event.point.y, event.pressure,
+                                      event.tiltX, event.tiltY, event.code, event.pressed, event.group, event.mode, event.value);
+        send();
+    }
+}
+
 void Client::relativePointer(Nanoseconds time, Point delta, Point raw)
 {
     if (m_seat) {
@@ -2898,6 +2989,14 @@ void Client::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t
     }
 }
 
+void Client::invertedPointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source)
+{
+    if (m_seat) {
+        kdp::seat_event::pointer_axis_inverted(m_channel, m_seat, static_cast<uint64_t>(time), horizontal, value, steps, source);
+        send();
+    }
+}
+
 void Client::keyboardEnter(uint32_t serial, uint32_t window, const std::vector<uint32_t> &keys)
 {
     remember(serial);
@@ -2905,6 +3004,7 @@ void Client::keyboardEnter(uint32_t serial, uint32_t window, const std::vector<u
         showSelection(kind);
     }
     if (m_seat) {
+        kdp::seat_event::keyboard_protected(m_channel, m_seat, m_desktop.locked());
         kdp::seat_event::keyboard_enter(m_channel, m_seat, serial, window, std::as_bytes(std::span(keys)));
         send();
     }

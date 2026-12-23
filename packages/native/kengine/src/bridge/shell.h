@@ -74,6 +74,7 @@ public:
     uint32_t window() const override;
     uint32_t number() const override;
     void framingChanged() override;
+    std::optional<std::pair<float, float>> screenPosition() const override { return m_screenPosition; }
     void mannerChanged() override;
     void setModal(bool modal);
     Link<Surface> surface() const;
@@ -116,6 +117,7 @@ private:
     std::optional<Box> m_geometryPending;
     std::optional<Box> m_geometry;
     Extent m_size;
+    std::optional<std::pair<float, float>> m_screenPosition;
     std::shared_ptr<WindowIcon> m_icon;
     std::optional<std::shared_ptr<WindowIcon>> m_pendingIcon;
 };
