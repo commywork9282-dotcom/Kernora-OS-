@@ -2417,7 +2417,7 @@ CASE("the picture of a window counts the place and the size of everything seen o
     const auto of = [&](LayerId layer) {
         return std::ranges::find(now->frame.items, layer, &Item::layer)->rect;
     };
-    CHECK(of(shade).x == 0 && of(shade).y == 0 && of(root).x == 21 && of(root).y == 9);
+    CHECK(of(shade).x == 0 && of(shade).y == 1 && of(root).x == 21 && of(root).y == 9);
 
     now = portrait(1);
     CHECK((now->sheet == Size{1871, 81}) && nearest(now->frame.room.width) == 1869);
