@@ -1809,6 +1809,36 @@ CASE("an inner edge of a tiled window pulls the tile, an outer one frees the win
     CHECK(room.stands({24, 4, 278, 792}));
 }
 
+CASE("a window that takes less than its tile stays at the side it was last pulled away from")
+{
+    FreeTiles room;
+    const auto takes = [&](float width) {
+        const auto asked = room.owner.last("configure").size;
+        room.size(room.root, width, asked.height);
+        room.obey(room.owner, room.window);
+    };
+    room.desktop.putInTile(room.window, 13);
+    takes(240);
+    CHECK(room.at(room.window, 752, 52, 240, 744));
+    room.hold(FreeTiles::meta);
+    room.point(760, 400);
+    room.desktop.pointerButton(room.now, 0x111, true);
+    takes(244);
+    room.go(700, 400);
+    auto wider = room.columns;
+    wider[1].area.width = 450;
+    wider[2].area = {700, 0, 300, 800};
+    room.divide(wider);
+    takes(290);
+    CHECK(room.at(room.window, 706, 52, 290, 744));
+    room.desktop.pointerButton(room.now, 0x111, false);
+    takes(290);
+    CHECK(room.at(room.window, 706, 52, 290, 744));
+    room.desktop.putInTile(room.window, 11);
+    takes(240);
+    CHECK(room.at(room.window, 8, 52, 240, 744));
+}
+
 CASE("the keys take a window out of its tile, or straight into a corner")
 {
     FreeTiles room;

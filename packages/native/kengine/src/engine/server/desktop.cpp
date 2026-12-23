@@ -189,7 +189,7 @@ Span held(const Span &old, float shift, const Span &before, const Span &now, con
 struct Anchor {
     uint32_t edges = 0;
     Rect start;
-    uint32_t until = 0;
+    uint32_t serial = 0;
 
     Point placeOf(Size size) const
     {
@@ -254,7 +254,8 @@ struct Desktop::Window {
     Size most{unlimited, unlimited};
     uint32_t sent = 0;
     uint32_t seen = 0;
-    std::optional<std::pair<uint32_t, Point>> next;
+    std::optional<Anchor> next;
+    uint32_t gravity = 0;
     bool framed = false;
     bool bare = false;
     LayerId bar = 0;
@@ -1363,7 +1364,7 @@ void Desktop::refit(Window &window, const std::map<uint32_t, Rect> &areas, const
     const Size fits{across.high - across.low, along.high - along.low};
     if (std::abs(fits.width - old.width) > hair || std::abs(fits.height - old.height) > hair) {
         configure(window, fits);
-        window.next = {window.sent, to};
+        window.next = {window.gravity, {to.x, to.y, fits.width, fits.height}, window.sent};
     } else if (to.x != old.x || to.y != old.y) {
         move(window, to);
     }
@@ -1593,14 +1594,14 @@ void Desktop::committed(WindowOwner &owner)
             arrangeFrame(*window);
         }
         const Size size = sizeOf(*window);
-        if (window->next && window->seen >= window->next->first) {
+        if (window->next && window->seen >= window->next->serial) {
             const bool pulled = m_grab && m_grab->window == window->id && !m_grab->edges && !(window->states & (Maximised | FullScreen | anyTile));
-            move(*window, pulled ? pulledTo(size) : window->next->second);
+            move(*window, pulled ? pulledTo(size) : window->next->placeOf(size));
             window->next.reset();
         }
         if (window->anchor && window->shown) {
             move(*window, window->anchor->placeOf(size));
-            if (window->anchor->until && window->seen >= window->anchor->until) {
+            if (window->anchor->serial && window->seen >= window->anchor->serial) {
                 window->anchor.reset();
             }
         }
@@ -1609,11 +1610,11 @@ void Desktop::committed(WindowOwner &owner)
             const auto place = window->shown ? largePlace(*window) : std::nullopt;
             configure(*window, place ? Size{place->width, place->height} : wanted);
             if (place) {
-                window->next = {window->sent, Point{place->x, place->y}};
+                window->next = {window->gravity, *place, window->sent};
             }
         }
         if (!window->listed && !window->shown && visible && window->seen && window->kind == WindowKind::Normal && window->states & Minimised) {
-            move(*window, window->next ? window->next->second : firstPlace(*window));
+            move(*window, window->next ? window->next->placeOf(size) : firstPlace(*window));
             window->normal = {window->at.x, window->at.y, size.width, size.height};
             window->listed = true;
         }
@@ -2115,7 +2116,7 @@ void Desktop::settle(Window &window)
     } else if (const auto place = largePlace(window, screen)) {
         configure(window, {place->width, place->height});
         if (window.shown) {
-            window.next = {window.sent, Point{place->x, place->y}};
+            window.next = {window.gravity, *place, window.sent};
         }
     } else if (!window.shown && window.asked.width <= 0) {
         configure(window, {});
@@ -2302,7 +2303,7 @@ void Desktop::setRect(WindowId id, Rect place)
         move(*window, {place.x, place.y});
     } else {
         configure(*window, size);
-        window->next = {window->sent, Point{place.x, place.y}};
+        window->next = {window->gravity, place, window->sent};
     }
     changed();
 }
@@ -2335,7 +2336,7 @@ void Desktop::change(Window &window, uint32_t states, const Screen *screen)
     }
     const Rect place = largePlace(window, screen).value_or(window.normal);
     configure(window, {place.width, place.height});
-    window.next = {window.sent, Point{place.x, place.y}};
+    window.next = {window.gravity, place, window.sent};
     arrangeStack();
 }
 
@@ -2997,7 +2998,7 @@ void Desktop::cancelGrab()
         window->wanted.reset();
         window->anchor.reset();
         configure(*window, {grab.start.width, grab.start.height});
-        window->next = {window->sent, Point{grab.start.x, grab.start.y}};
+        window->next = {window->gravity, grab.start, window->sent};
     }
     refreshPointer(frameTime());
     changed();
@@ -3867,6 +3868,7 @@ bool Desktop::grab(Window &window, uint32_t edges, Point from, std::optional<int
     m_grab = grab;
     window.anchor.reset();
     if (edges) {
+        window.gravity = window.traits & Exact ? 0 : edges;
         window.states |= Resizing;
         if (window.states & anyTile) {
             settle(window);
@@ -3954,7 +3956,7 @@ void Desktop::endGrab()
         window->states &= ~Resizing;
         settle(*window);
         if (window->anchor) {
-            window->anchor->until = window->sent;
+            window->anchor->serial = window->sent;
         }
     } else if (window) {
         const Point pointer = grab.finger && m_fingerPlaces.contains(*grab.finger) ? m_fingerPlaces[*grab.finger] : m_pointer;
