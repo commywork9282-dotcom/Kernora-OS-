@@ -9,6 +9,7 @@
 #include <cmath>
 #include <limits>
 #include <cstdlib>
+#include <cstring>
 #include <fcntl.h>
 #include <set>
 #include <sys/stat.h>
@@ -24,22 +25,52 @@ using Bytes = std::vector<std::byte>;
 constexpr uint32_t magic = 0x72756358;
 constexpr uint32_t imageType = 0xfffd0002;
 constexpr uint32_t maxSide = 1024;
+constexpr uint32_t maxDrawnSide = 2048;
 constexpr uint32_t maxEntries = 4096;
+constexpr uint32_t maxFrames = 256;
+constexpr uint32_t usualSize = 24;
+constexpr size_t maxThemes = 64;
+constexpr size_t mostScales = 8;
 constexpr size_t maxFile = 32 << 20;
 constexpr size_t maxIndex = 64 << 10;
 constexpr Nanoseconds perMillisecond = 1000000;
 
-constexpr std::array<std::array<const char *, 2>, lastCursorShape> shapeNames{{
-    {"default", "left_ptr"}, {"context-menu", "left_ptr"}, {"help", "question_arrow"}, {"pointer", "hand2"},
-    {"progress", "left_ptr_watch"}, {"wait", "watch"}, {"cell", "plus"}, {"crosshair", "cross"},
-    {"text", "xterm"}, {"vertical-text", "xterm"}, {"alias", "dnd-link"}, {"copy", "dnd-copy"},
-    {"move", "fleur"}, {"no-drop", "dnd-none"}, {"not-allowed", "crossed_circle"}, {"grab", "openhand"},
-    {"grabbing", "closedhand"}, {"e-resize", "right_side"}, {"n-resize", "top_side"},
-    {"ne-resize", "top_right_corner"}, {"nw-resize", "top_left_corner"}, {"s-resize", "bottom_side"},
-    {"se-resize", "bottom_right_corner"}, {"sw-resize", "bottom_left_corner"}, {"w-resize", "left_side"},
-    {"ew-resize", "sb_h_double_arrow"}, {"ns-resize", "sb_v_double_arrow"}, {"nesw-resize", "fd_double_arrow"},
-    {"nwse-resize", "bd_double_arrow"}, {"col-resize", "split_h"}, {"row-resize", "split_v"}, {"all-scroll", "fleur"},
-    {"zoom-in", "zoom_in"}, {"zoom-out", "zoom_out"},
+const std::array<std::vector<const char *>, lastCursorShape> shapeNames{{
+    {"default", "left_ptr", "arrow", "dnd-none", "op_left_arrow"},
+    {"context-menu"},
+    {"help", "whats_this", "d9ce0ab605698f320427677b458ad60b", "left_ptr_help", "question_arrow", "dnd-ask", "5c6cd98b3f3ebcb1f9c7f1c204630408"},
+    {"pointer", "pointing_hand", "hand2", "hand", "hand1", "e29285e634086352946a0e7090d73106", "9d800788f1b08800ae810202380a0822"},
+    {"progress", "left_ptr_watch", "3ecb610c1bf2410f44200f48c40d3599", "00000000000000020006000e7e9ffc3f", "08e8e1c95fe2fc01f976f1e063a24ccd"},
+    {"wait", "watch", "progress"},
+    {"cell", "plus"},
+    {"crosshair", "cross", "diamond-cross", "cross-reverse"},
+    {"text", "ibeam", "xterm"},
+    {"vertical-text", "xterm"},
+    {"alias", "link", "dnd-link", "3085a0e285430894940527032f8b26df", "640fb0e74195791501fd1ed57b41487f", "a2a266d0498c3104214a47bd64ab0fc8"},
+    {"copy", "dnd-copy", "1081e37283d90000800003c07f3ef6bf", "6407b0e94181790501fd1e167b474872", "b66166c04f8c3109214a4fbd64a50fc8"},
+    {"move", "dnd-move", "fleur"},
+    {"no-drop", "dnd-none"},
+    {"not-allowed", "forbidden", "03b6e0fcb3499374a867c041f52298f0", "circle", "dnd-no-drop", "crossed_circle"},
+    {"grab", "openhand", "9141b49c8149039304290b508d208c40", "all_scroll", "all-scroll"},
+    {"grabbing", "closedhand", "05e88622050804100c20044008402080", "4498f0e0c1937ffe01fd06f973665830", "9081237383d90e509aa00f00170e968f", "fcf21c00b30f7e3f83fe0dfd12e71cff", "fleur"},
+    {"e-resize", "size_hor", "028006030e0e7ebffc7f7070c0600140", "sb_h_double_arrow", "h_double_arrow", "row-resize", "left_side", "right_side"},
+    {"n-resize", "size_ver", "00008160000006810000408080010102", "sb_v_double_arrow", "v_double_arrow", "col-resize", "top_side"},
+    {"ne-resize", "size_bdiag", "fcf1c3c7cd4491d801f1e1c78f100000", "fd_double_arrow", "top_right_corner"},
+    {"nw-resize", "size_fdiag", "c7088f0f3e6c8088236ef8e1e3e70000", "bd_double_arrow", "top_left_corner"},
+    {"s-resize", "size_ver", "00008160000006810000408080010102", "sb_v_double_arrow", "v_double_arrow", "col-resize", "bottom_side"},
+    {"se-resize", "size_fdiag", "c7088f0f3e6c8088236ef8e1e3e70000", "bd_double_arrow", "bottom_right_corner"},
+    {"sw-resize", "size_bdiag", "fcf1c3c7cd4491d801f1e1c78f100000", "fd_double_arrow", "bottom_left_corner"},
+    {"w-resize", "size_hor", "028006030e0e7ebffc7f7070c0600140", "sb_h_double_arrow", "h_double_arrow", "right_side", "left_side"},
+    {"ew-resize", "size_hor", "028006030e0e7ebffc7f7070c0600140", "sb_h_double_arrow", "h_double_arrow", "e-resize", "w-resize", "row-resize", "right_side", "left_side"},
+    {"ns-resize", "size_ver", "00008160000006810000408080010102", "sb_v_double_arrow", "v_double_arrow", "n-resize", "s-resize", "col-resize", "top_side", "bottom_side",
+     "base_arrow_up", "base_arrow_down", "based_arrow_down", "based_arrow_up"},
+    {"nesw-resize", "size_bdiag", "fcf1c3c7cd4491d801f1e1c78f100000", "fd_double_arrow", "bottom_left_corner", "top_right_corner"},
+    {"nwse-resize", "size_fdiag", "c7088f0f3e6c8088236ef8e1e3e70000", "bd_double_arrow", "bottom_right_corner", "top_left_corner"},
+    {"col-resize", "split_h", "14fef782d02440884392942c11205230", "size_hor"},
+    {"row-resize", "split_v", "2870a09082c103050810ffdffffe0204", "size_ver"},
+    {"all-scroll", "size_all", "fleur"},
+    {"zoom-in", "zoom_in"},
+    {"zoom-out", "zoom_out"},
 }};
 
 Bytes file(const Path &path, size_t limit)
@@ -147,36 +178,49 @@ std::vector<std::string> inherits(const Path &index)
     return parents;
 }
 
-std::vector<CursorFrame> search(const std::vector<Path> &paths, std::string_view theme, uint32_t shape, float size,
-                                std::set<std::string, std::less<>> &seen)
+std::vector<Path> placesOfThemes()
 {
-    if (!themeName(theme) || seen.size() >= 64 || !seen.emplace(theme).second) {
-        return {};
-    }
-    std::vector<std::string> parents;
-    for (const auto name : shapeNames[shape - 1]) {
-        for (const auto &path : paths) {
-            if (auto frames = readXcursor(path / theme / "cursors" / name, size); !frames.empty()) {
-                return frames;
+    std::vector<Path> places;
+    const char *home = std::getenv("HOME");
+    const auto add = [&](const char *variable, std::string_view otherwise, const Path &below) {
+        const char *value = std::getenv(variable);
+        split(value && *value ? std::string_view(value) : otherwise, ":", [&](std::string_view item) {
+            if (item.starts_with('~')) {
+                if (home && *home && (item.size() == 1 || item[1] == '/')) {
+                    places.push_back(Path(home) / item.substr(std::min<size_t>(item.size(), 2)) / below);
+                }
+            } else {
+                places.push_back(Path(item) / below);
             }
+        });
+    };
+    if (const char *path = std::getenv("XCURSOR_PATH"); path && *path) {
+        add("XCURSOR_PATH", {}, {});
+        return places;
+    }
+    if (home && *home) {
+        places.emplace_back(Path(home) / ".icons");
+    }
+    add("XDG_DATA_HOME", "~/.local/share", "icons");
+    add("XDG_DATA_DIRS", "/usr/local/share:/usr/share", "icons");
+    return places;
+}
+
+template<class Each>
+void namesIn(const Path &folder, bool folders, Each each)
+{
+    std::error_code problem;
+    uint32_t count = 0;
+    for (std::filesystem::directory_iterator item(folder, problem), end; !problem && item != end && count < maxEntries; item.increment(problem), ++count) {
+        std::error_code unknown;
+        if (folders ? item->is_directory(unknown) : item->is_regular_file(unknown)) {
+            each(item->path().filename().string(), item->path());
         }
     }
-    for (const auto &path : paths) {
-        parents = inherits(path / theme / "index.theme");
-        if (!parents.empty()) {
-            break;
-        }
-    }
-    for (const auto &parent : parents) {
-        if (auto frames = search(paths, parent, shape, size, seen); !frames.empty()) {
-            return frames;
-        }
-    }
-    return {};
 }
 }
 
-std::vector<CursorFrame> readXcursor(const Path &path, float size)
+CursorFrames readXcursor(const Path &path, float size, float scale)
 {
     const auto bytes = file(path, maxFile);
     if (!fits(bytes, 0, 16) || word(bytes, 0) != magic) {
@@ -228,7 +272,7 @@ std::vector<CursorFrame> readXcursor(const Path &path, float size)
             return {};
         }
         images.push_back({nominal, width, height, xhot, yhot, word(bytes, start + 32), start, pixels, pixels + size_t{width} * height * 4});
-        if (const float away = std::abs(size - static_cast<float>(nominal)); away < distance) {
+        if (const float away = std::abs(size * scale - static_cast<float>(nominal)); away < distance) {
             distance = away;
             nearest = nominal;
         }
@@ -243,44 +287,171 @@ std::vector<CursorFrame> readXcursor(const Path &path, float size)
             return {};
         }
     }
-    std::vector<CursorFrame> frames;
+    CursorFrames frames;
     for (const auto &image : images) {
         if (image.nominal == nearest) {
-            if (frames.size() == 256) {
+            if (frames.size() == maxFrames) {
                 return {};
             }
             auto buffer = std::make_shared<CursorImage>(image.width, image.height, std::span(bytes).subspan(image.pixels, image.end - image.pixels));
-            frames.push_back({std::move(buffer), {static_cast<float>(image.xhot), static_cast<float>(image.yhot)}, std::max(1u, image.delay)});
+            const float density = std::max(1.0f, static_cast<float>(image.nominal) / size);
+            frames.push_back({std::move(buffer), {static_cast<float>(image.xhot) / density, static_cast<float>(image.yhot) / density}, std::max(1u, image.delay), density});
         }
     }
     return frames;
 }
 
+std::optional<CursorPictures> readDrawnCursors(std::span<const std::byte> bytes, size_t drawings, float scale)
+{
+    size_t at = 0;
+    const auto next = [&](auto &value) {
+        if (bytes.size() - at < sizeof(value)) {
+            return false;
+        }
+        std::memcpy(&value, bytes.data() + at, sizeof(value));
+        at += sizeof(value);
+        return true;
+    };
+    CursorPictures pictures;
+    for (size_t i = 0; i < drawings; ++i) {
+        uint32_t count = 0;
+        if (!next(count) || count > maxFrames) {
+            return std::nullopt;
+        }
+        CursorFrames &frames = pictures.emplace_back();
+        for (uint32_t j = 0; j < count; ++j) {
+            uint32_t width = 0;
+            uint32_t height = 0;
+            CursorFrame frame;
+            if (!next(width) || !next(height) || !next(frame.hot.x) || !next(frame.hot.y) || !next(frame.delay) || !width || !height || width > maxDrawnSide || height > maxDrawnSide
+                || !(std::abs(frame.hot.x) <= maxSide) || !(std::abs(frame.hot.y) <= maxSide) || bytes.size() - at < size_t{width} * height * 4) {
+                return std::nullopt;
+            }
+            frame.delay = std::max(1u, frame.delay);
+            frame.density = scale;
+            frame.buffer = std::make_shared<CursorImage>(width, height, bytes.subspan(at, size_t{width} * height * 4));
+            at += size_t{width} * height * 4;
+            frames.push_back(std::move(frame));
+        }
+    }
+    return at == bytes.size() ? std::optional(std::move(pictures)) : std::nullopt;
+}
+
 CursorTheme::CursorTheme(std::string theme, uint32_t size)
     : m_theme(std::move(theme))
     , m_size(size)
+    , m_usedSize(size)
 {
-    const char *home = std::getenv("HOME");
-    if (const char *path = std::getenv("XCURSOR_PATH")) {
-        split(path, ":", [&](std::string_view item) {
-            if (item.starts_with("~/") && home && *home) {
-                m_paths.emplace_back(Path(home) / item.substr(2));
-            } else if (!item.starts_with('~')) {
-                m_paths.emplace_back(item);
+    discover(m_theme);
+    for (const char *other : {"default", "breeze_cursors"}) {
+        if (m_entries.empty()) {
+            m_usedSize = usualSize;
+            discover(other);
+        }
+    }
+}
+
+void CursorTheme::discover(const std::string &theme)
+{
+    const std::vector<Path> places = placesOfThemes();
+    std::vector<std::string> waiting{theme};
+    std::set<std::string, std::less<>> seen;
+    while (!waiting.empty() && seen.size() < maxThemes) {
+        const std::string name = std::move(waiting.back());
+        waiting.pop_back();
+        if (!themeName(name) || !seen.insert(name).second) {
+            continue;
+        }
+        std::vector<std::string> parents;
+        for (const Path &place : places) {
+            const Path folder = place / name;
+            std::error_code unknown;
+            const Path drawings = folder / "cursors_scalable";
+            const Path pictures = folder / "cursors";
+            if (std::filesystem::is_directory(drawings, unknown)) {
+                namesIn(drawings, true, [&](std::string shape, const Path &path) {
+                    const Path whole = std::filesystem::canonical(path, unknown);
+                    m_entries.try_emplace(std::move(shape), Entry{unknown ? path.string() : whole.string(), pictures / path.filename()});
+                });
+            } else {
+                namesIn(pictures, false, [&](std::string shape, const Path &path) {
+                    m_entries.try_emplace(std::move(shape), Entry{{}, path});
+                });
             }
-        });
+            if (parents.empty()) {
+                parents = inherits(folder / "index.theme");
+            }
+        }
+        waiting.insert(waiting.end(), parents.rbegin(), parents.rend());
     }
-    if (home && *home) {
-        m_paths.emplace_back(Path(home) / ".local/share/icons");
-        m_paths.emplace_back(Path(home) / ".icons");
-    }
-    m_paths.emplace_back("/usr/share/icons");
-    m_paths.emplace_back("/usr/share/pixmaps");
+}
+
+const CursorTheme::Entry *CursorTheme::find(std::string_view name) const
+{
+    const auto at = m_entries.find(name);
+    return at == m_entries.end() ? nullptr : &at->second;
 }
 
 bool CursorTheme::is(const std::string &theme, uint32_t size) const
 {
     return m_theme == theme && m_size == size;
+}
+
+std::optional<CursorWish> CursorTheme::wish(float scale, uint32_t shape)
+{
+    if (std::ranges::find(m_asked, scale) != m_asked.end()) {
+        return std::nullopt;
+    }
+    if (m_asked.size() == mostScales) {
+        std::erase_if(m_drawn, [this](const auto &drawn) {
+            return drawn.first.second == m_asked.front();
+        });
+        m_asked.erase(m_asked.begin());
+    }
+    m_asked.push_back(scale);
+    std::set<std::string> drawings;
+    for (const auto &names : shape ? std::span(shapeNames).subspan(shape - 1, 1) : std::span(shapeNames)) {
+        for (const char *name : names) {
+            if (const Entry *entry = find(name)) {
+                if (!entry->drawing.empty()) {
+                    drawings.insert(entry->drawing);
+                }
+                break;
+            }
+        }
+    }
+    if (drawings.empty()) {
+        return std::nullopt;
+    }
+    return CursorWish{{drawings.begin(), drawings.end()}, m_usedSize, scale};
+}
+
+void CursorTheme::take(const CursorWish &wish, CursorPictures pictures)
+{
+    if (wish.size != m_usedSize || std::ranges::find(m_asked, wish.scale) == m_asked.end()) {
+        return;
+    }
+    for (size_t i = 0; i < std::min(pictures.size(), wish.drawings.size()); ++i) {
+        m_drawn.insert_or_assign({wish.drawings[i], wish.scale}, std::move(pictures[i]));
+    }
+    m_shape = 0;
+}
+
+CursorFrames CursorTheme::load(uint32_t shape, float scale) const
+{
+    for (const char *name : shapeNames[shape - 1]) {
+        const Entry *entry = find(name);
+        if (!entry) {
+            continue;
+        }
+        if (const auto drawn = m_drawn.find({entry->drawing, scale}); drawn != m_drawn.end() && !drawn->second.empty()) {
+            return drawn->second;
+        }
+        if (auto frames = readXcursor(entry->picture, static_cast<float>(m_usedSize), scale); !frames.empty()) {
+            return frames;
+        }
+    }
+    return {};
 }
 
 const CursorFrame *CursorTheme::at(uint32_t shape, float scale, Nanoseconds time)
@@ -290,17 +461,9 @@ const CursorFrame *CursorTheme::at(uint32_t shape, float scale, Nanoseconds time
         m_scale = scale;
         m_start = time;
         m_duration = 0;
-        m_frames.clear();
-        const float size = static_cast<float>(m_size) * scale;
-        for (const uint32_t candidate : {shape, 1u}) {
-            std::set<std::string, std::less<>> seen;
-            m_frames = search(m_paths, m_theme, candidate, size, seen);
-            if (m_frames.empty()) {
-                m_frames = search(m_paths, "default", candidate, size, seen);
-            }
-            if (!m_frames.empty() || candidate == 1) {
-                break;
-            }
+        m_frames = load(shape, scale);
+        if (m_frames.empty() && shape != 1) {
+            m_frames = load(1, scale);
         }
         for (const auto &frame : m_frames) {
             m_duration += frame.delay * perMillisecond;
@@ -335,7 +498,7 @@ uint32_t resizeCursorShape(uint32_t edges)
     case BottomEdge | RightEdge: return 23;
     case BottomEdge | LeftEdge: return 24;
     case LeftEdge: return 25;
-    default: return 13;
+    default: return 17;
     }
 }
 }

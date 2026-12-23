@@ -198,6 +198,7 @@ interface desk {
   request magnify(zoom: f32, duration: u32, follow: u32, pointer: u32, grid: f32);
   request pan(x: f32, y: f32);
   request set_blurring(on: u32);
+  request watch_shakes(on: u32, interval: u32, sensitivity: f32, growth: f32, more: f32);
   request reconfigure();
 
   event opened(window: u32, process: u32, level: u32, hints: u32);

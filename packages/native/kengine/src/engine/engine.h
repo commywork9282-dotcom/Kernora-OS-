@@ -3,6 +3,7 @@
 #pragma once
 
 #include "backend.h"
+#include "cursor_press.h"
 #include "keyboard.h"
 #include "projector.h"
 #include "server/desktop.h"
@@ -39,6 +40,7 @@ public:
         std::string displays{};
         std::function<void(const std::string &)> keepDisplays{};
         std::function<void(Options &)> refresh{};
+        std::string cursorPress{};
     };
 
     Engine(Loop &loop, Backend &backend, Options options);
@@ -156,6 +158,7 @@ private:
     std::set<uint32_t> m_keyboardDown;
     bool m_keyboardReload = false;
     Desktop m_desktop;
+    CursorPress m_cursorPress;
     Projector m_projector;
     Server m_server;
 };

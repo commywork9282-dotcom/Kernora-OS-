@@ -59,7 +59,7 @@ class DeskSession
 public:
     DeskSession(const DeskFolder &folder, const char *bridge, const char *desk, kengine::Color behind = {0, 0, 0, 1}, const QStringList &rest = {})
         : backend({400, 300, 60000}, kengine::Headless::Clock::Stepped)
-        , engine(loop, backend, {folder.path().toStdString(), {"evdev", "pc105", "us", "", ""}, 1.0f, behind, kengine::monotonicNow})
+        , engine(loop, backend, options(folder, behind))
     {
         CHECK(engine.start());
         int sockets[2];
@@ -112,10 +112,20 @@ public:
         return QDBusConnection::sessionBus().interface()->servicePid(name).value();
     }
 
+    int rereads = 0;
     kengine::Loop loop;
     kengine::Headless backend;
     kengine::Engine engine;
 
 private:
+    kengine::Engine::Options options(const DeskFolder &folder, const kengine::Color &behind)
+    {
+        kengine::Engine::Options result{folder.path().toStdString(), {"evdev", "pc105", "us", "", ""}, 1.0f, behind, kengine::monotonicNow};
+        result.refresh = [this](kengine::Engine::Options &) {
+            ++rereads;
+        };
+        return result;
+    }
+
     QProcess m_bridge;
 };

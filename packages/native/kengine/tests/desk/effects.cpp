@@ -139,6 +139,28 @@ int main(int argc, char **argv)
     session.until([] { return false; }, 200);
     CHECK(session.engine.desktop().lens() == 1);
 
+    session.until([&] { return false; }, 200);
+    const int before = session.rereads;
+    for (const int kind : {1, 5}) {
+        auto change = QDBusMessage::createSignal(QStringLiteral("/KGlobalSettings"), QStringLiteral("org.kde.KGlobalSettings"), QStringLiteral("notifyChange"));
+        change.setArguments({kind, 0});
+        CHECK(QDBusConnection::sessionBus().send(change));
+    }
+    CHECK(session.until([&] { return session.rereads > before; }));
+    session.until([&] { return false; }, 200);
+    CHECK(session.rereads == before + 1);
+
+    const auto shake = [&] {
+        for (int i = 0; i < 12; ++i) {
+            input.pointerMoved(kengine::monotonicNow(), i % 2 ? -150.0f : 150.0f, 0);
+        }
+        return session.until([&] { return session.engine.desktop().cursorGrowth() > 1; }, 700);
+    };
+    CHECK(effects("isEffectLoaded", QStringLiteral("shakecursor")).toBool() && shake());
+    configure("Plugins", "shakecursorEnabled", false);
+    CHECK(session.until([&] { return session.engine.desktop().cursorGrowth() == 1; }));
+    CHECK(!shake());
+
     CHECK(effects("isEffectLoaded", QStringLiteral("kernorablur")).toBool() && session.engine.desktop().blurs());
     effects("unloadEffect", QStringLiteral("kernorablur"));
     CHECK(session.until([&] { return !session.engine.desktop().blurs(); }));

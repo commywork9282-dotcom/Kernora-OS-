@@ -46,7 +46,7 @@ void themedCursor()
     std::ofstream(root / "child/index.theme") << "[Icon Theme]\nInherits=child, parent\n";
     const auto images = root / "parent/cursors";
     cursorFile(images / "left_ptr", {{24, 9, 100, blueWord}, {48, 18, 100, blueWord}});
-    cursorFile(images / "fleur", {{24, 11, 100, greenWord}});
+    cursorFile(images / "closedhand", {{24, 11, 100, greenWord}});
     cursorFile(images / "top_left_corner", {{24, 12, 100, greenWord}});
     cursorFile(images / "watch", {{24, 6, 100, greenWord}, {24, 7, 200, redWord}, {48, 14, 100, greenWord}});
     cursorFile(images / "broken", {{24, 8, 100, greenWord}});

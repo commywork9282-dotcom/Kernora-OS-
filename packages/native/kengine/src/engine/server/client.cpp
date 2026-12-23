@@ -51,6 +51,7 @@ constexpr size_t mostShots = 64;
 constexpr size_t mostPanels = 64;
 constexpr uint32_t longestGlow = 3600000;
 constexpr uint32_t longestZoom = 60000;
+constexpr uint32_t longestShake = 60000;
 constexpr float mostTone = 100;
 constexpr uint32_t coolest = 25000;
 constexpr float farthest = 1 << 20;
@@ -1316,6 +1317,17 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
             return;
         }
         client.m_desktop.magnify({zoom, Nanoseconds{duration} * 1000000, static_cast<effects::Follow>(follow), static_cast<LensPointer>(pointer), grid});
+    }
+    void watch_shakes(uint32_t on, uint32_t interval, float sensitivity, float growth, float more) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (on > 1 || interval > longestShake || !between(sensitivity, 1, 1000) || !between(growth, 1, effects::mostGrowth * 4) || !between(more, 0, effects::mostGrowth)) {
+            client.fail(id, BadValue, "bad shaking");
+            return;
+        }
+        client.m_desktop.watchShakes(on ? std::optional(effects::Shaking{Nanoseconds{interval} * 1000000, sensitivity, growth, more}) : std::nullopt);
     }
     void pan(float x, float y) override
     {

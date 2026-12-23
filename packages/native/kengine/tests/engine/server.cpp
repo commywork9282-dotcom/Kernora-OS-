@@ -2099,6 +2099,67 @@ CASE("the desk can filter, turn and magnify the picture, and pictures of the scr
     CHECK(peer.count("error") == 0);
 }
 
+CASE("a shaken cursor grows and rests, but not while a button is held")
+{
+    World world;
+    Trusted trusted(world);
+    Peer &peer = trusted.peer;
+    const uint32_t desk = peer.desk();
+    auto &input = world.screen.input();
+    const auto shake = [&] {
+        for (int turn = 0; turn < 12; ++turn) {
+            world.now += 20000000;
+            input.pointerMoved(world.now, turn % 2 ? -150.0f : 150.0f, 0);
+        }
+    };
+    const auto pass = [&](Nanoseconds time) {
+        world.now += time;
+        world.step();
+        world.step();
+    };
+    const auto cursor = [&] {
+        const auto frame = world.engine.desktop().scene().frame({{0, 0, 400, 300}, 1}, world.now);
+        for (const auto &item : frame.items) {
+            if (item.layer >> 32 == 0 && item.buffer) {
+                return item.rect;
+            }
+        }
+        return Rect{};
+    };
+    input.pointerPlaced(world.now, 0.2f, 0.5f);
+    pass(0);
+    const Rect usual = cursor();
+    CHECK(usual.width > 4);
+    shake();
+    pass(300000000);
+    NEAR(world.engine.desktop().cursorGrowth(), 1, 0);
+
+    kdp::desk::watch_shakes(peer.channel, desk, 1, 1000, 4, 3, 0);
+    peer.talk();
+    input.pointerButton(world.now, 0x110, true);
+    shake();
+    pass(300000000);
+    NEAR(world.engine.desktop().cursorGrowth(), 1, 0);
+    input.pointerButton(world.now, 0x110, false);
+    shake();
+    pass(300000000);
+    NEAR(world.engine.desktop().cursorGrowth(), 3, 0);
+    NEAR(cursor().width, usual.width * 3, 1.5);
+    const Point at = world.engine.desktop().pointer();
+    CHECK(cursor().x <= at.x && cursor().right() > at.x);
+    pass(2000000000);
+    pass(300000000);
+    NEAR(world.engine.desktop().cursorGrowth(), 1, 0);
+    NEAR(cursor().width, usual.width, 0);
+    shake();
+    pass(100000000);
+    kdp::desk::watch_shakes(peer.channel, desk, 0, 0, 4, 3, 0);
+    peer.talk();
+    pass(300000000);
+    NEAR(world.engine.desktop().cursorGrowth(), 1, 0);
+    CHECK(peer.count("error") == 0);
+}
+
 CASE("bad filters and magnifications are refused")
 {
     const auto refused = [](auto ask) {
@@ -2115,6 +2176,11 @@ CASE("bad filters and magnifications are refused")
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::set_tone(channel, desk, std::as_bytes(std::span(filter)), 0); }));
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::turn_window(channel, desk, 1, 2); }));
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::magnify(channel, desk, 0.5f, 0, 0, 0, 15); }));
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::watch_shakes(channel, desk, 2, 1000, 4, 3, 1); }));
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::watch_shakes(channel, desk, 1, 60001, 4, 3, 1); }));
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::watch_shakes(channel, desk, 1, 1000, 0, 3, 1); }));
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::watch_shakes(channel, desk, 1, 1000, 4, 100, 1); }));
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::watch_shakes(channel, desk, 1, 1000, 4, 3, -1); }));
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::magnify(channel, desk, 1e9f, 0, 0, 0, 15); }));
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::magnify(channel, desk, 2, 0, 4, 0, 15); }));
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::magnify(channel, desk, 2, 0, 0, 3, 15); }));
@@ -2437,7 +2503,7 @@ CASE("random requests never bring the engine down")
             return below(400) == 0 ? below(12) : from[below(static_cast<uint32_t>(from.size()))];
         };
         for (int step = 0; step < 60; ++step) {
-            switch (below(34)) {
+            switch (below(35)) {
             case 0:
                 kdp::transaction::set_parent(peer.channel, change, below(40) ? one(inner) : one(layers), one(layers));
                 break;
@@ -2551,6 +2617,9 @@ CASE("random requests never bring the engine down")
             case 32:
                 world.engine.desktop().turnWindow(below(20), below(2));
                 break;
+            case 33:
+                world.engine.desktop().watchShakes(below(3) ? std::optional(effects::Shaking{static_cast<Nanoseconds>(below(2000)) * 1000000, 1.0f + below(3), 1.0f + below(4), float(below(3))}) : std::nullopt);
+                break;
             default:
                 peer.talk();
                 world.step();
@@ -2573,6 +2642,7 @@ CASE("random requests never bring the engine down")
     world.engine.desktop().showDesktop(false);
     world.engine.desktop().magnify({});
     world.engine.desktop().setTone({});
+    world.engine.desktop().watchShakes(std::nullopt);
     input.pointerPlaced(world.now, 0.99f, 0.99f);
     Shown shown(world, 40, 40);
     world.step();

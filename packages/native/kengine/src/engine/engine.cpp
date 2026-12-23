@@ -75,6 +75,7 @@ Engine::Engine(Loop &loop, Backend &backend, Options options)
           [this] {
               return nextFrame();
           }, m_options.cursorTheme, m_options.cursorSize)
+    , m_cursorPress(loop, m_options.cursorPress)
     , m_projector(loop, backend, m_desktop, {[this] {
                                                  return fastest();
                                              },
@@ -91,6 +92,11 @@ Engine::Engine(Loop &loop, Backend &backend, Options options)
     m_desktop.setSnapping(m_options.snapping);
     m_desktop.setOrnament(m_options.ornament);
     m_desktop.theatre().furnish(std::move(m_options.props));
+    if (!m_options.cursorPress.empty()) {
+        m_desktop.setCursorPainter([this](const CursorWish &wish, std::function<void(CursorPictures)> done) {
+            m_cursorPress.print(wish, std::move(done));
+        });
+    }
     m_desktop.setReader([this] {
         refresh();
     });

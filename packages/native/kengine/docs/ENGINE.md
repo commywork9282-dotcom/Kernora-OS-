@@ -40,6 +40,18 @@ Properties (`set_property`, `animate_*`):
 Limits per client: 4096 layers, 1024 buffers, 512 MiB of shm in use. More is
 error 7.
 
+## Cursor
+
+`CursorTheme` finds a shape the way KWin 6.3.6 does: themes in the order of `Inherits`, in each folder of
+`XCURSOR_PATH` or `~/.icons` and the data folders; `cursors_scalable` wins over `cursors` of the same theme; the
+name of the shape first, then its other names. An unknown theme gives `default`, then `breeze_cursors` at 24.
+
+Drawings (SVG) are painted for the exact scale of each screen by `kdp-cursors SIZE SCALE FOLDER...`, which stands
+beside `kengine`. It writes to its output, for each folder, the number of frames and then width, height, hot spot
+(x, y in dp), delay and premultiplied pixels of each. The engine waits without stopping, reads at most 64 MiB, gives
+it ten seconds and checks everything; until the answer is there, and when there is none, the pictures of the theme
+are used. A picture (Xcursor) is shown at max(1, nominal / wanted) pixels per dp, like in KWin.
+
 ## Backend
 
 `src/engine/backend.h` is the line between the engine and the hardware.

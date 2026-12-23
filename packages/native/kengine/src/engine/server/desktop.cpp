@@ -512,6 +512,7 @@ void Desktop::addScreen(const Screen &screen)
     const auto old = m_screens.find(screen.name);
     const std::optional<Rect> before = old == m_screens.end() ? std::nullopt : std::optional(old->second.area);
     m_screens.insert_or_assign(screen.name, screen);
+    askForCursors();
     arrangeDocks();
     if (before && before->contains(m_pointer) && *before != screen.area) {
         movePointer(frameTime(), {screen.area.x + (m_pointer.x - before->x) * screen.area.width / before->width,
@@ -2050,8 +2051,39 @@ void Desktop::setCursorTheme(std::string theme, uint32_t size)
 {
     if (!m_cursorTheme.is(theme, size)) {
         m_cursorTheme = CursorTheme(std::move(theme), size);
+        askForCursors();
         placeCursor();
         changed();
+    }
+}
+
+void Desktop::setCursorPainter(CursorPainter painter)
+{
+    m_cursorPainter = std::move(painter);
+    askForCursors();
+}
+
+void Desktop::askForCursors()
+{
+    if (!m_cursorPainter) {
+        return;
+    }
+    for (const auto &[name, screen] : m_screens) {
+        askForCursors(screen.scale, 0);
+    }
+    if (m_shaker.on()) {
+        askForCursors(m_shaker.largest(), 1);
+    }
+}
+
+void Desktop::askForCursors(float scale, uint32_t shape)
+{
+    if (const std::optional<CursorWish> wish = m_cursorTheme.wish(scale, shape)) {
+        m_cursorPainter(*wish, [this, asked = *wish](CursorPictures pictures) {
+            m_cursorTheme.take(asked, std::move(pictures));
+            placeCursor();
+            changed();
+        });
     }
 }
 
@@ -3032,6 +3064,7 @@ void Desktop::movePointer(Nanoseconds time, Point to)
 void Desktop::pointerMoved(Nanoseconds time, float dx, float dy, std::optional<Point> raw)
 {
     movePointer(time, {m_pointer.x + dx, m_pointer.y + dy});
+    noticeShake(time);
     if (m_pointerSessionActive && !m_grab && !m_drag.active() && m_under && !pointerHeld()) {
         if (WindowOwner *owner = ownerOf(*m_under)) {
             const Point delta{dx, dy};
@@ -3045,7 +3078,24 @@ void Desktop::pointerPlaced(Nanoseconds time, float across, float along)
     if (!m_screens.empty()) {
         const Rect area = m_screens.begin()->second.area;
         movePointer(time, {area.x + across * area.width, area.y + along * area.height});
+        noticeShake(time);
     }
+}
+
+void Desktop::noticeShake(Nanoseconds time)
+{
+    if (!m_buttons.empty()) {
+        m_shaker.forget();
+    } else if (!m_constrainedPointer && m_shaker.moved(m_pointer, time, frameTime())) {
+        changed();
+    }
+}
+
+void Desktop::watchShakes(std::optional<effects::Shaking> wish)
+{
+    m_shaker.set(wish, frameTime());
+    askForCursors();
+    changed();
 }
 
 void Desktop::touchWindow(WindowId id)
@@ -3428,7 +3478,7 @@ bool Desktop::advanceLens(Nanoseconds time)
     }
     m_magnifier.cursorMoved(m_pointer);
     const bool moving = m_magnifier.step(time, screenAreas());
-    m_scene.setLoose(m_cursorSpace, m_magnifier.zoom() != 1);
+    m_scene.setLoose(m_cursorSpace, m_shaker.size() != 1 || m_magnifier.zoom() != 1);
     return moving;
 }
 
@@ -3466,16 +3516,19 @@ void Desktop::placeCursor()
 bool Desktop::advanceCursor(Nanoseconds time)
 {
     const uint32_t edges = m_grab ? m_grab->edges : m_grip ? m_grip->edges : 0;
-    const bool clientImage = m_clientCursor && !m_grab && !m_grip;
+    const bool growing = m_shaker.step(time);
+    const float growth = m_shaker.size();
+    const bool clientImage = m_clientCursor && !m_grab && !m_grip && growth == 1;
     Point hot = m_hot;
     if (!clientImage) {
         const auto *screen = screenAt(m_pointer);
         const float scale = screen ? screen->scale : 1;
-        const uint32_t shape = m_grab || edges ? resizeCursorShape(edges) : m_grip ? 1 : m_cursorShape;
-        const CursorFrame *frame = m_cursorTheme.at(shape, scale, time);
+        const uint32_t shape = growth != 1 ? 1 : m_grab || edges ? resizeCursorShape(edges) : m_grip ? 1 : m_cursorShape;
+        const CursorFrame *frame = m_cursorTheme.at(shape, growth != 1 ? m_shaker.largest() : scale, time);
         const auto &image = frame ? frame->buffer : m_arrow;
-        const float bufferScale = frame ? scale : arrowPictureScale;
-        hot = frame ? Point{frame->hot.x / scale, frame->hot.y / scale} : arrowHotSpot;
+        const float bufferScale = (frame ? frame->density : arrowPictureScale) / growth;
+        hot = frame ? frame->hot : arrowHotSpot;
+        hot = {hot.x * growth, hot.y * growth};
         if (m_cursorImage != image || m_cursorScale != bufferScale) {
             m_scene.apply({SetBuffer{m_ownCursor, image, bufferScale}}, time);
             m_cursorImage = image;
@@ -3486,7 +3539,8 @@ bool Desktop::advanceCursor(Nanoseconds time)
                    SetProperty{m_clientCursorSpace, Property::Alpha, clientImage ? 1.0f : 0.0f},
                    SetProperty{m_cursorSpace, Property::X, m_pointer.x - hot.x},
                    SetProperty{m_cursorSpace, Property::Y, m_pointer.y - hot.y}}, time);
-    return !clientImage && m_cursorTheme.animated();
+    m_scene.setLoose(m_cursorSpace, growth != 1 || m_magnifier.zoom() != 1);
+    return growing || (!clientImage && m_cursorTheme.animated());
 }
 
 Point Desktop::pointer() const

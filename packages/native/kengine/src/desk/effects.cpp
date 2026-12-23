@@ -7,6 +7,7 @@
 
 #include <KConfigGroup>
 
+#include <QDBusConnection>
 #include <QDebug>
 #include <QDir>
 #include <QFile>
@@ -31,6 +32,7 @@ constexpr double almostWhole = 1.01;
 constexpr double mostZoom = 10000;
 constexpr int zoomRest = 1000;
 constexpr int greyscale = 3;
+constexpr int cursorChanged = 5;
 
 struct Known {
     const char *name;
@@ -41,6 +43,7 @@ struct Known {
 const QString invertName = QStringLiteral("invert");
 const QString filterName = QStringLiteral("colorblindnesscorrection");
 const QString zoomName = QStringLiteral("zoom");
+const QString shakeName = QStringLiteral("shakecursor");
 const QString blurName = QStringLiteral("kernorablur");
 const QString cornersName = QStringLiteral("kwin4_effect_shapecorners");
 
@@ -82,7 +85,7 @@ constexpr Known known[] = {
     {"screenedge", true},
     {"screenshot", true, true},
     {"screentransform", true},
-    {"shakecursor", true},
+    {"shakecursor", true, true},
     {"sheet", false},
     {"showcompositing", false},
     {"showfps", false},
@@ -126,6 +129,8 @@ Effects::Effects(Desk &desk, QQmlEngine &engine)
     , m_engine(engine)
     , m_config(KSharedConfig::openConfig(QStringLiteral("kwinrc")))
 {
+    QDBusConnection::sessionBus().connect({}, QStringLiteral("/KGlobalSettings"), QStringLiteral("org.kde.KGlobalSettings"), QStringLiteral("notifyChange"), this,
+                                          SLOT(settingsChanged(int, int)));
     tellTone();
     findScenes();
     for (const Known &each : known) {
@@ -232,6 +237,8 @@ void Effects::unload(const QString &name)
         zoomTo(1, false);
     } else if (name == blurName) {
         tellBlurring();
+    } else if (name == shakeName) {
+        tellShaking();
     }
     Q_EMIT loaded(name, false);
 }
@@ -258,18 +265,31 @@ void Effects::read(const QString &name)
         if (m_zoom.target != 1 && (before.grid != m_zoom.grid || before.pointer != m_zoom.pointer || before.follow != m_zoom.follow)) {
             zoomTo(m_zoom.target, false);
         }
+    } else if (name == shakeName) {
+        tellShaking();
     } else if (name == cornersName) {
-        kdp::desk::reconfigure(m_desk.channel(), m_desk.id());
-        m_desk.flushLater();
+        rereadEngine();
     }
+}
+
+void Effects::settingsChanged(int kind, int)
+{
+    if (kind == cursorChanged) {
+        rereadEngine();
+    }
+}
+
+void Effects::rereadEngine()
+{
+    kdp::desk::reconfigure(m_desk.channel(), m_desk.id());
+    m_desk.flushLater();
 }
 
 void Effects::reconfigure()
 {
     m_config->reparseConfiguration();
     KSharedConfig::openConfig(QStringLiteral("kdeglobals"))->reparseConfiguration();
-    kdp::desk::reconfigure(m_desk.channel(), m_desk.id());
-    m_desk.flushLater();
+    rereadEngine();
     const auto settle = [this](const QString &name, bool byDefault) {
         const bool now = wanted(name, byDefault);
         const bool before = std::exchange(m_wished[name], now);
@@ -411,6 +431,17 @@ void Effects::tellTone()
 {
     const auto filter = m_filter ? std::as_bytes(std::span(*m_filter)) : std::span<const std::byte>();
     kdp::desk::set_tone(m_desk.channel(), m_desk.id(), filter, m_inverted);
+    m_desk.flushLater();
+}
+
+void Effects::tellShaking()
+{
+    const KConfigGroup group = m_config->group(QStringLiteral("Effect-shakecursor"));
+    const auto number = [&group](const char *key, double usual, double least, double most) {
+        return static_cast<float>(std::clamp(group.readEntry(key, usual), least, most));
+    };
+    kdp::desk::watch_shakes(m_desk.channel(), m_desk.id(), m_loaded.contains(shakeName), std::min(group.readEntry("TimeInterval", 1000u), 60000u), number("Sensitivity", 4, 1, 1000),
+                            number("Magnification", 3, 1, 16), number("OverMagnification", 1, 0, 4));
     m_desk.flushLater();
 }
 

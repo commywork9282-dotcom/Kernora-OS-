@@ -69,6 +69,9 @@ public Q_SLOTS:
 Q_SIGNALS:
     void loaded(const QString &name, bool on);
 
+private Q_SLOTS:
+    void settingsChanged(int kind, int detail);
+
 private:
     struct Scene {
         QString id;
@@ -93,6 +96,8 @@ private:
     void read(const QString &name);
     void tellTone();
     void tellBlurring();
+    void tellShaking();
+    void rereadEngine();
     void zoomTo(double target, bool animated);
     void keepZoom();
 

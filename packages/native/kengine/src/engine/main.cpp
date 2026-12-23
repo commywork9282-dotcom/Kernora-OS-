@@ -159,6 +159,14 @@ void refresh(kengine::Engine::Options &options)
     options.ornament = kengine::Ornament::read(windows);
 }
 
+std::string besideMe(const char *program)
+{
+    std::error_code problem;
+    const std::filesystem::path own = std::filesystem::read_symlink("/proc/self/exe", problem);
+    const std::string beside = own.parent_path() / program;
+    return !problem && access(beside.c_str(), X_OK) == 0 ? beside : std::string();
+}
+
 std::string readDisplays()
 {
     const std::vector<std::string> places = kengine::Settings::places(displaysFile);
@@ -232,6 +240,7 @@ int main(int count, char **words)
     options.displays = readDisplays();
     options.keepDisplays = keepDisplays;
     options.props = kengine::effects::taste();
+    options.cursorPress = besideMe("kdp-cursors");
     int code = 0;
     {
         kengine::Engine engine(loop, *backend, options);

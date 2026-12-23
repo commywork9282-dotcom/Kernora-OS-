@@ -9,6 +9,7 @@
 #include "drag.h"
 
 #include "../effects/magnifier.h"
+#include "../effects/shaker.h"
 #include "../effects/theatre.h"
 #include "../scene.h"
 #include "../shot.h"
@@ -281,6 +282,7 @@ public:
     void setSnapping(const Snapping &snapping);
     void setOrnament(Ornament ornament);
     void setCursorTheme(std::string theme, uint32_t size);
+    void setCursorPainter(CursorPainter painter);
     void setBlurs(bool on);
     void setReader(std::function<void()> reader);
     void reconfigure();
@@ -319,6 +321,8 @@ public:
     void pan(Point share);
     bool advanceLens(Nanoseconds time);
     float lens() const { return m_magnifier.zoom(); }
+    void watchShakes(std::optional<effects::Shaking> wish);
+    float cursorGrowth() const { return m_shaker.size(); }
     bool blurs() const { return m_blurs; }
     View roomFor(const View &view, bool lens) const;
     void lookThrough(Frame &frame, const View &view, const View &room, bool lens) const;
@@ -471,6 +475,9 @@ private:
     void drag(Point to);
     void endGrab();
     void makeCursor();
+    void askForCursors();
+    void askForCursors(float scale, uint32_t shape);
+    void noticeShake(Nanoseconds time);
     void dropCursor();
     void placeCursor();
 
@@ -509,6 +516,7 @@ private:
     Tone m_tone;
     std::set<WindowId> m_turned;
     effects::Magnifier m_magnifier;
+    effects::Shaker m_shaker;
     bool m_blurs = true;
     std::function<void()> m_reader;
     bool m_desktopShown = false;
@@ -533,6 +541,7 @@ private:
     LayerId m_clientCursorSpace = 0;
     uint32_t m_cursorShape = 1;
     CursorTheme m_cursorTheme;
+    CursorPainter m_cursorPainter;
     std::shared_ptr<Buffer> m_arrow;
     std::shared_ptr<Buffer> m_cursorImage;
     float m_cursorScale = 0;
