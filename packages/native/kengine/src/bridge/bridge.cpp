@@ -60,6 +60,7 @@ Bridge::Bridge(std::unique_ptr<kdp::Display> engine)
 Bridge::~Bridge()
 {
     m_xwayland.reset();
+    m_sandboxes.clear();
     wl_display_destroy_clients(m_wayland);
     m_inputMethod.reset();
     if (m_source) {
@@ -113,6 +114,7 @@ bool Bridge::start(const std::string &display)
     announceDialog(m_wayland);
     announceContentType(m_wayland);
     announceTearing(m_wayland);
+    m_sandboxes.announce(m_wayland);
     m_keyStates.announce(m_wayland);
     m_foreign = std::make_unique<Foreign>(m_wayland);
     if (m_roles & shellRole) {
@@ -167,6 +169,20 @@ wl_client *Bridge::connectXwayland(int fd)
     wl_client *client = wl_client_create(m_wayland, fd);
     m_creatingXwayland = false;
     return client;
+}
+
+void Bridge::connectSandboxed(kdp::UniqueFd program, const std::string &application)
+{
+    m_sandboxApplication = application;
+    if (wl_client_create(m_wayland, program.get())) {
+        program.release();
+    }
+    m_sandboxApplication.clear();
+}
+
+const std::string &Bridge::sandboxApplication() const
+{
+    return m_sandboxApplication;
 }
 
 bool Bridge::isXwayland(const wl_client *client) const
@@ -249,7 +265,7 @@ void Bridge::introduce(kdp::UniqueFd socket, pid_t process, uint32_t roles)
         return;
     }
     uint32_t granted = m_creatingXwayland ? bridgeRole : m_roles & roles;
-    if (!m_creatingXwayland && process > 0) {
+    if (!m_creatingXwayland && m_sandboxApplication.empty() && process > 0) {
         if (const auto program = Programs::running(process)) {
             granted |= mayUseLockOverlay(*program) ? lockOverlayRole : 0;
             granted |= m_programs.mayUse(*program, Windows::name) ? launchRole : 0;
@@ -300,18 +316,25 @@ void Bridge::clientCreated(wl_listener *listener, void *data)
 bool Bridge::visible(const wl_client *client, const wl_global *global, void *data)
 {
     const std::string_view interface = wl_global_get_interface(global)->name;
+    const std::string &sandbox = Client::of(const_cast<wl_client *>(client)).sandbox();
+    if (interface == Sandboxes::name) {
+        return sandbox.empty();
+    }
     if (interface == "xwayland_shell_v1") {
         return static_cast<Bridge *>(data)->isXwayland(client);
     }
     if (interface == "zwp_input_method_v1" || interface == "zwp_input_panel_v1") {
-        return static_cast<Bridge *>(data)->inputMethod().allows(client);
+        return sandbox.empty() && static_cast<Bridge *>(data)->inputMethod().allows(client);
     }
     if (interface == lockOverlayName) {
         const auto &program = Client::of(const_cast<wl_client *>(client)).program();
-        return program && mayUseLockOverlay(*program);
+        return sandbox.empty() && program && mayUseLockOverlay(*program);
     }
     if (interface != Windows::name && interface != Screencast::name && interface != KeyStates::name && interface != Launches::name) {
         return true;
+    }
+    if (!sandbox.empty()) {
+        return static_cast<Bridge *>(data)->m_programs.applicationMayUse(sandbox, interface);
     }
     if (interface == KeyStates::name && isGreeter(static_cast<Bridge *>(data)->wayland(), client)) {
         return true;

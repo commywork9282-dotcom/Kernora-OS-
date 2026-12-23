@@ -55,6 +55,7 @@ public:
     kdp::Channel &channel();
     Seat &seat();
     const std::optional<std::filesystem::path> &program() const;
+    const std::string &sandbox() const;
 
     kdp::Channel &change();
     uint32_t transaction() const;
@@ -92,6 +93,7 @@ private:
     wl_client *m_client;
     std::unique_ptr<kdp::Display> m_display;
     std::optional<std::filesystem::path> m_program;
+    std::string m_sandbox;
     std::unique_ptr<Seat> m_seat;
     wl_event_source *m_source = nullptr;
     wl_event_source *m_slow = nullptr;

@@ -21,6 +21,7 @@ public:
 
     static std::optional<std::filesystem::path> running(pid_t process);
     bool mayUse(const std::filesystem::path &program, std::string_view interface);
+    bool applicationMayUse(const std::string &application, std::string_view interface);
     std::string iconOf(const std::string &application);
     bool announcesLaunch(const std::string &application) const;
 

@@ -94,6 +94,13 @@ bool Programs::mayUse(const fs::path &program, std::string_view interface)
     return at != m_allowed.end() && at->second.contains(interface);
 }
 
+bool Programs::applicationMayUse(const std::string &application, std::string_view interface)
+{
+    refresh();
+    const auto at = m_entries.find(application);
+    return at != m_entries.end() && at->second.interfaces.contains(interface);
+}
+
 std::string Programs::iconOf(const std::string &application)
 {
     refresh();

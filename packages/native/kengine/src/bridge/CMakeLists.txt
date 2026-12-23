@@ -22,6 +22,7 @@ set(protocols
   staging/cursor-shape/cursor-shape-v1
   staging/ext-data-control/ext-data-control-v1
   staging/fractional-scale/fractional-scale-v1
+  staging/security-context/security-context-v1
   staging/ext-idle-notify/ext-idle-notify-v1
   staging/tearing-control/tearing-control-v1
   staging/xdg-activation/xdg-activation-v1
@@ -108,6 +109,7 @@ add_library(kdp_bridge STATIC
   programs.cpp
   region.cpp
   retired.cpp
+  sandbox.cpp
   screens.cpp
   seat.cpp
   session_lock.cpp
