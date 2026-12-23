@@ -8,10 +8,14 @@
 
 class QDBusArgument;
 
+namespace KWin
+{
+class VirtualDesktop;
+}
+
 namespace desk
 {
 class Desk;
-class DesktopItem;
 
 struct DesktopData {
     uint position = 0;
@@ -37,8 +41,8 @@ class Desktops final : public QObject
 public:
     explicit Desktops(Desk &desk);
     ~Desktops() override;
-    DesktopItem *desktopItem(const QString &id) const;
-    QList<DesktopItem *> desktopItems() const;
+    KWin::VirtualDesktop *desktopItem(const QString &id) const;
+    QList<KWin::VirtualDesktop *> desktopItems() const;
     QSize grid() const;
 
     uint count() const;
@@ -79,7 +83,7 @@ private:
 
     Desk &m_desk;
     DesktopList m_layout;
-    QHash<QString, DesktopItem *> m_items;
+    QHash<QString, KWin::VirtualDesktop *> m_items;
     QString m_current;
     uint m_rows = 2;
     bool m_wrap = false;

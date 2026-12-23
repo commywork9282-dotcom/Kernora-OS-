@@ -33,6 +33,7 @@ KWinComponents.SceneEffect {
         Row {
             Repeater {
                 model: KWinComponents.WindowFilterModel {
+                    desktop: KWinComponents.Workspace.currentDesktop
                     screenName: scene.target.name
                     windowModel: KWinComponents.WindowModel {}
                     windowType: ~KWinComponents.WindowFilterModel.Dock & ~KWinComponents.WindowFilterModel.Desktop

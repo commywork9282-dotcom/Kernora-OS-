@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "thumbnail.h"
 
+#include "virtualdesktop.h"
+
 #include <QRunnable>
 #include <QSGImageNode>
 #include <QSGTextureProvider>

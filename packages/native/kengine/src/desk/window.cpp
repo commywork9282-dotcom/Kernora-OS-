@@ -5,6 +5,7 @@
 #include "desk.h"
 #include "kind.h"
 #include "stage.h"
+#include "virtualdesktop.h"
 
 #include <KConfigGroup>
 #include <KDesktopFile>
@@ -265,13 +266,25 @@ bool Window::demandsAttention() const
 
 QList<VirtualDesktop *> Window::desktops() const
 {
-    const Stage *stage = Stage::get();
-    return stage && !isOnAllDesktops() ? QList<VirtualDesktop *>{stage->desktop()} : QList<VirtualDesktop *>();
+    QList<VirtualDesktop *> result;
+    if (const auto *manager = m_desk ? m_desk->desktopManager() : nullptr) {
+        for (const QString &id : m_desk->windowDesktops(m_number)) {
+            if (VirtualDesktop *desktop = manager->desktopItem(id)) {
+                result.append(desktop);
+            }
+        }
+    }
+    return result;
 }
 
 bool Window::isOnAllDesktops() const
 {
-    return isSpecialWindow();
+    return !m_desk || m_desk->windowDesktops(m_number).isEmpty();
+}
+
+bool Window::isOnDesktop(const VirtualDesktop *desktop) const
+{
+    return !desktop || isOnAllDesktops() || desktops().contains(desktop);
 }
 
 QStringList Window::activities() const

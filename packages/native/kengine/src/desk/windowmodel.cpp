@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "windowmodel.h"
 
+#include "desk.h"
+#include "virtualdesktop.h"
+
 #include <algorithm>
 #include <array>
 
@@ -43,6 +46,10 @@ void WindowModel::follow(Window *window)
             Q_EMIT dataChanged(at, at, {OutputRole});
         }
     });
+    connect(window, &Window::desktopsChanged, this, [this, window] {
+        const QModelIndex at = index(static_cast<int>(m_windows.indexOf(window)), 0);
+        Q_EMIT dataChanged(at, at, {DesktopRole});
+    });
 }
 
 QHash<int, QByteArray> WindowModel::roleNames() const
@@ -66,7 +73,7 @@ QVariant WindowModel::data(const QModelIndex &index, int role) const
     case OutputRole:
         return QVariant::fromValue(window->output());
     case DesktopRole:
-        return QVariant::fromValue(QList<VirtualDesktop *>{Stage::get()->desktop()});
+        return QVariant::fromValue(window->desktops());
     case ActivityRole:
         return QStringList();
     default:
@@ -235,7 +242,7 @@ bool WindowFilterModel::filterAcceptsRow(int row, const QModelIndex &parent) con
         return false;
     }
     const auto *window = m_model->data(m_model->index(row, 0, parent), WindowModel::WindowRole).value<Window *>();
-    if (!window || !window->isClient() || (m_output && window->output() != m_output) || (m_type && !(typeOf(*window) & *m_type))) {
+    if (!window || !window->isClient() || !window->isOnDesktop(m_desktop) || (m_output && window->output() != m_output) || (m_type && !(typeOf(*window) & *m_type))) {
         return false;
     }
     if (!m_filter.isEmpty()) {

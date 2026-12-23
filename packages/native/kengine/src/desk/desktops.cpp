@@ -3,7 +3,7 @@
 #include "desktops.h"
 
 #include "desk.h"
-#include "desktop_scripting.h"
+#include "virtualdesktop.h"
 
 #include <QSize>
 #include "server/gestures.h"
@@ -101,14 +101,14 @@ Desktops::~Desktops()
     m_desk.useDesktops(nullptr);
 }
 
-DesktopItem *Desktops::desktopItem(const QString &id) const
+KWin::VirtualDesktop *Desktops::desktopItem(const QString &id) const
 {
     return m_items.value(id);
 }
 
-QList<DesktopItem *> Desktops::desktopItems() const
+QList<KWin::VirtualDesktop *> Desktops::desktopItems() const
 {
-    QList<DesktopItem *> items;
+    QList<KWin::VirtualDesktop *> items;
     items.reserve(m_layout.size());
     for (const auto &entry : m_layout) {
         items.append(desktopItem(entry.id));
@@ -246,7 +246,7 @@ void Desktops::apply(DesktopList layout, uint rows)
         if (auto *item = m_items.value(entry.id)) {
             item->update(entry);
         } else {
-            m_items.insert(entry.id, new DesktopItem(entry, this));
+            m_items.insert(entry.id, new KWin::VirtualDesktop(entry, this));
         }
     }
     for (const auto &entry : previous) {

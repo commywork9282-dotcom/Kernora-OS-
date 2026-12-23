@@ -81,7 +81,7 @@ void addConverters()
         });
         qRegisterMetaType<QList<KWin::Window *>>();
         qRegisterMetaType<QList<KWin::Output *>>();
-        qRegisterMetaType<QList<desk::DesktopItem *>>();
+        qRegisterMetaType<QList<KWin::VirtualDesktop *>>();
     });
 }
 

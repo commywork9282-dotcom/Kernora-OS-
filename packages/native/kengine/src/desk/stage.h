@@ -43,19 +43,7 @@ private:
     desk::Screen m_screen;
 };
 
-class VirtualDesktop final : public QObject
-{
-    Q_OBJECT
-    Q_PROPERTY(QString id READ id CONSTANT)
-    Q_PROPERTY(QString name READ name CONSTANT)
-    Q_PROPERTY(uint x11DesktopNumber READ number CONSTANT)
-
-public:
-    using QObject::QObject;
-    QString id() const;
-    QString name() const;
-    uint number() const;
-};
+class VirtualDesktop;
 
 class Stage final : public QObject
 {
@@ -76,7 +64,6 @@ public:
     Output *activeOutput() const;
     Window *activeWindow() const;
     void activate(Window &window);
-    VirtualDesktop *desktop() const;
 
 Q_SIGNALS:
     void outputsChanged();
@@ -88,7 +75,6 @@ private:
 
     desk::Desk &m_desk;
     QList<Output *> m_outputs;
-    VirtualDesktop *m_desktop;
     QPointer<Window> m_expected;
     QDeadlineTimer m_expecting;
 };

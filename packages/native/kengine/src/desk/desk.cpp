@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "desk.h"
-#include "desktop_scripting.h"
+#include "virtualdesktop.h"
 
 #include <QDebug>
 #include <QTimer>
@@ -297,7 +297,7 @@ void Desk::opened(uint32_t number, uint32_t process, uint32_t level, uint32_t hi
     if (entry.window) {
         entry.window->update(level, hints);
     } else {
-        entry.window = std::make_unique<DesktopWindow>(*this, number, process, level, hints);
+        entry.window = std::make_unique<KWin::Window>(this, number, process, level, hints);
         connect(entry.window.get(), &KWin::Window::activeChanged, this, &Desk::activeChanged);
     }
 }

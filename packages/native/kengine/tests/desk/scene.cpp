@@ -66,6 +66,11 @@ void checkScene(DeskSession &session, Fingers &fingers, Becomes becomes)
 
     toggle();
     CHECK(becomes(200, 280, blue));
+    CHECK(becomes(50, 25, green) && becomes(150, 25, purple));
+    session.engine.desktop().setWindowDesktops(focused, {"play"});
+    CHECK(becomes(150, 25, blue) && !becomes(50, 25, blue, 100));
+    session.engine.desktop().setWindowDesktops(focused, {"work"});
+    CHECK(becomes(50, 25, green) && becomes(150, 25, purple));
     fingers.tap(KEY_ESC);
     CHECK(becomes(200, 280, black));
 }
@@ -153,7 +158,8 @@ int main(int argc, char **argv)
     put(QStringLiteral("scene/metadata.json"), QStringLiteral("kwin/effects/testscene/metadata.json"));
     put(QStringLiteral("switcher/main.qml"), QStringLiteral("kwin/tabbox/test/contents/ui/main.qml"));
     folder.write(QStringLiteral("kwinrc"),
-                 "[KDE]\nAnimationDurationFactor=0\n[Plugins]\nkwin4_effect_shapecornersEnabled=false\noverviewEnabled=false\n[TabBox]\nLayoutName=test\nDelayTime=0\n");
+                 "[KDE]\nAnimationDurationFactor=0\n[Plugins]\nkwin4_effect_shapecornersEnabled=false\noverviewEnabled=false\n[TabBox]\nLayoutName=test\nDelayTime=0\n"
+                 "[Desktops]\nNumber=2\nRows=1\nId_1=work\nId_2=play\nName_1=Work\nName_2=Play\n");
     QGuiApplication application(argc, argv);
     const QString windows = QStringLiteral("export QT_QPA_PLATFORM=wayland; \"$0\" 60000 200 100 '#00ff00' & sleep 0.5; exec \"$0\" 60000 200 100 '#ff00ff'");
     DeskSession session(folder, argv[1], argv[2], {0, 0, 0, 1}, {QStringLiteral("--"), QStringLiteral("sh"), QStringLiteral("-c"), windows, QString::fromLocal8Bit(argv[5])});

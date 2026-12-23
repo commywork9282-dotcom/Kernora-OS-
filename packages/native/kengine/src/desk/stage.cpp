@@ -61,24 +61,8 @@ void Output::change(const desk::Screen &screen)
     }
 }
 
-QString VirtualDesktop::id() const
-{
-    return QStringLiteral("1");
-}
-
-QString VirtualDesktop::name() const
-{
-    return QStringLiteral("Desktop 1");
-}
-
-uint VirtualDesktop::number() const
-{
-    return 1;
-}
-
 Stage::Stage(desk::Desk &desk, desk::Camera &camera)
     : m_desk(desk)
-    , m_desktop(new VirtualDesktop(this))
 {
     theStage = this;
     desk::Film::use(desk, camera.id());
@@ -176,11 +160,6 @@ Window *Stage::activeWindow() const
     const QList<Window *> all = m_desk.stack();
     const auto active = std::ranges::find_if(all, &Window::isActive);
     return active == all.end() ? nullptr : *active;
-}
-
-VirtualDesktop *Stage::desktop() const
-{
-    return m_desktop;
 }
 
 void Stage::readOutputs()

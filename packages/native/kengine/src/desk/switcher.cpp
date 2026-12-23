@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "switcher.h"
 
+#include "desk.h"
+#include "virtualdesktop.h"
+
 #include <KGlobalAccel>
 #include <KLocalizedString>
 #include <KSharedConfig>
@@ -55,7 +58,12 @@ QVariant SwitcherModel::data(const QModelIndex &index, int role) const
     case CaptionRole:
         return window->isDesktop() ? i18nc("Special entry in alt+tab list for minimizing all windows", "Show Desktop") : window->caption();
     case DesktopNameRole:
-        return Stage::get()->desktop()->name();
+        if (const auto *manager = Stage::get()->desk().desktopManager()) {
+            const QStringList on = Stage::get()->desk().windowDesktops(window->number());
+            const VirtualDesktop *desktop = manager->desktopItem(on.isEmpty() ? manager->current() : on.last());
+            return desktop ? desktop->name() : QString();
+        }
+        return QString();
     case WindowIdRole:
         return window->internalId();
     case MinimizedRole:

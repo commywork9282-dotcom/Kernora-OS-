@@ -191,6 +191,7 @@ public:
     bool isPopupWindow() const;
     bool demandsAttention() const;
     QList<KWin::VirtualDesktop *> desktops() const;
+    bool isOnDesktop(const KWin::VirtualDesktop *desktop) const;
     bool isOnAllDesktops() const;
     QStringList activities() const;
     int layer() const;

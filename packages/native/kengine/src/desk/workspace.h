@@ -3,7 +3,7 @@
 #pragma once
 
 #include "stage.h"
-#include "desktop_scripting.h"
+#include "virtualdesktop.h"
 
 #include <QElapsedTimer>
 #include <QQmlEngine>
@@ -18,8 +18,8 @@ class Workspace final : public QObject
     Q_PROPERTY(KWin::Window *activeWindow READ activeWindow WRITE setActiveWindow NOTIFY windowActivated)
     Q_PROPERTY(QList<KWin::Output *> screens READ screens NOTIFY screensChanged)
     Q_PROPERTY(KWin::Output *activeScreen READ activeScreen NOTIFY screensChanged)
-    Q_PROPERTY(QList<desk::DesktopItem *> desktops READ desktops NOTIFY desktopsChanged)
-    Q_PROPERTY(desk::DesktopItem *currentDesktop READ currentDesktop WRITE setCurrentDesktop NOTIFY currentDesktopChanged)
+    Q_PROPERTY(QList<KWin::VirtualDesktop *> desktops READ desktops NOTIFY desktopsChanged)
+    Q_PROPERTY(KWin::VirtualDesktop *currentDesktop READ currentDesktop WRITE setCurrentDesktop NOTIFY currentDesktopChanged)
     Q_PROPERTY(QStringList activities READ activities CONSTANT)
     Q_PROPERTY(QString currentActivity READ currentActivity CONSTANT)
     Q_PROPERTY(QList<KWin::Output *> screenOrder READ screens NOTIFY screensChanged)
@@ -66,9 +66,9 @@ public:
     void setActiveWindow(KWin::Window *window);
     QList<KWin::Output *> screens() const;
     KWin::Output *activeScreen() const;
-    QList<desk::DesktopItem *> desktops() const;
-    desk::DesktopItem *currentDesktop() const;
-    void setCurrentDesktop(desk::DesktopItem *desktop);
+    QList<KWin::VirtualDesktop *> desktops() const;
+    KWin::VirtualDesktop *currentDesktop() const;
+    void setCurrentDesktop(KWin::VirtualDesktop *desktop);
     QStringList activities() const;
     QString currentActivity() const;
     QList<KWin::Window *> windows() const;
@@ -83,9 +83,9 @@ public:
     Q_INVOKABLE QList<KWin::Window *> windowList() const;
     Q_INVOKABLE void createDesktop(int position, const QString &name);
     Q_INVOKABLE QRectF clientArea(KWin::Workspace::ClientAreaOption option, KWin::Window *window) const;
-    Q_INVOKABLE QRectF clientArea(KWin::Workspace::ClientAreaOption option, KWin::Output *output, desk::DesktopItem *desktop) const;
+    Q_INVOKABLE QRectF clientArea(KWin::Workspace::ClientAreaOption option, KWin::Output *output, KWin::VirtualDesktop *desktop) const;
     Q_INVOKABLE KWin::Output *screenAt(const QPointF &point) const;
-    Q_INVOKABLE void removeDesktop(desk::DesktopItem *desktop);
+    Q_INVOKABLE void removeDesktop(KWin::VirtualDesktop *desktop);
     Q_INVOKABLE void raiseWindow(KWin::Window *window);
     Q_INVOKABLE QList<KWin::Window *> windowAt(const QPointF &point, int count = 1) const;
 
@@ -99,7 +99,7 @@ Q_SIGNALS:
     void stackingOrderChanged();
     void windowsChanged();
     void desktopsChanged();
-    void currentDesktopChanged(desk::DesktopItem *previous, KWin::Output *output);
+    void currentDesktopChanged(KWin::VirtualDesktop *previous, KWin::Output *output);
     void windowAdded(KWin::Window *window);
     void windowRemoved(KWin::Window *window);
     void windowActivated(KWin::Window *window);
@@ -110,7 +110,7 @@ private:
     QRectF area(ClientAreaOption option, const Output *output) const;
 
     Stage &m_stage;
-    QPointer<desk::DesktopItem> m_currentDesktop;
+    QPointer<KWin::VirtualDesktop> m_currentDesktop;
     QElapsedTimer m_lastTile;
     uint32_t m_lastSide = 0;
 };

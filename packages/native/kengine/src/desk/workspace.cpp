@@ -88,19 +88,19 @@ Output *Workspace::activeScreen() const
     return m_stage.activeOutput();
 }
 
-QList<desk::DesktopItem *> Workspace::desktops() const
+QList<VirtualDesktop *> Workspace::desktops() const
 {
     const auto *manager = m_stage.desk().desktopManager();
-    return manager ? manager->desktopItems() : QList<desk::DesktopItem *>();
+    return manager ? manager->desktopItems() : QList<VirtualDesktop *>();
 }
 
-desk::DesktopItem *Workspace::currentDesktop() const
+VirtualDesktop *Workspace::currentDesktop() const
 {
     const auto *manager = m_stage.desk().desktopManager();
     return manager ? manager->desktopItem(manager->current()) : nullptr;
 }
 
-void Workspace::setCurrentDesktop(desk::DesktopItem *desktop)
+void Workspace::setCurrentDesktop(VirtualDesktop *desktop)
 {
     if (auto *manager = m_stage.desk().desktopManager(); manager && desktop) {
         manager->setCurrent(desktop->id());
@@ -155,7 +155,7 @@ QRectF Workspace::clientArea(ClientAreaOption option, Window *window) const
     return area(option, window->output());
 }
 
-QRectF Workspace::clientArea(ClientAreaOption option, Output *output, desk::DesktopItem *) const
+QRectF Workspace::clientArea(ClientAreaOption option, Output *output, VirtualDesktop *) const
 {
     return area(option, output);
 }
@@ -205,7 +205,7 @@ int Workspace::workspaceHeight() const
     return workspaceSize().height();
 }
 
-void Workspace::removeDesktop(desk::DesktopItem *desktop)
+void Workspace::removeDesktop(VirtualDesktop *desktop)
 {
     if (auto *manager = m_stage.desk().desktopManager(); manager && desktop) {
         manager->removeDesktop(desktop->id());
@@ -292,8 +292,7 @@ void registerModule(Stage &stage)
     qmlRegisterType<Switcher>(module, 3, 0, "TabBoxSwitcher");
     qmlRegisterAnonymousType<Window>(module, 3);
     qmlRegisterAnonymousType<Output>(module, 3);
-    qmlRegisterAnonymousType<desk::DesktopItem>(module, 3);
-    qmlRegisterAnonymousType<desk::DesktopWindow>(module, 3);
+    qmlRegisterAnonymousType<VirtualDesktop>(module, 3);
     qmlRegisterAnonymousType<QAbstractItemModel>(module, 3);
 }
 }
