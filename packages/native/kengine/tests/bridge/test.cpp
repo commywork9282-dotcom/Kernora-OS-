@@ -27,6 +27,7 @@
 #include <pointer-constraints-unstable-v1-client.h>
 #include <pointer-gestures-unstable-v1-client.h>
 #include <relative-pointer-unstable-v1-client.h>
+#include <security-context-v1-client.h>
 #include <shadow-client.h>
 #include <tablet-v2-client.h>
 #include <tearing-control-v1-client.h>
@@ -254,9 +255,9 @@ struct World {
 };
 
 struct Client {
-    explicit Client(World *testWorld = nullptr)
+    explicit Client(World *testWorld = nullptr, const std::string &socket = "wayland-test")
         : world(testWorld)
-        , display(wl_display_connect(testWorld ? "wayland-test" : nullptr))
+        , display(wl_display_connect(testWorld ? socket.c_str() : nullptr))
     {
         CHECK(display);
         if (world) {
@@ -785,6 +786,7 @@ void lockSupervision(const char *supervisor, const char *self)
 #include "screens.inc"
 #include "screencast.inc"
 #include "small.inc"
+#include "sandbox.inc"
 #include "errors.inc"
 #include "lifecycle.inc"
 }
@@ -872,6 +874,8 @@ int main(int argc, char **argv)
         launchesTest();
     } else if (mode == "alpha") {
         alphaTest();
+    } else if (mode == "sandbox") {
+        sandboxTest();
     } else if (mode == "key-states") {
         keyStatesTest();
     } else if (mode == "errors") {

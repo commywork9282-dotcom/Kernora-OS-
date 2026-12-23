@@ -9,6 +9,7 @@
 #include "output_order.h"
 #include "panels.h"
 #include "programs.h"
+#include "sandbox.h"
 #include "screens.h"
 #include "spaces.h"
 #include "windows.h"
@@ -44,6 +45,8 @@ public:
     x11::Manager *xwm(const wl_client *client) const;
     const x11::Server &xwayland() const;
     wl_client *connectXwayland(int fd);
+    void connectSandboxed(kdp::UniqueFd program, const std::string &application);
+    const std::string &sandboxApplication() const;
     int run();
     void stop(int code);
 
@@ -84,6 +87,7 @@ private:
     Screens m_screens;
     OutputOrder m_outputOrder;
     KeyStates m_keyStates;
+    Sandboxes m_sandboxes{*this};
     std::unique_ptr<Foreign> m_foreign;
     std::unique_ptr<Dmabuf> m_dmabuf;
     Programs m_programs;
@@ -99,5 +103,6 @@ private:
     std::optional<int> m_code;
     uint32_t m_roles = 0;
     bool m_creatingXwayland = false;
+    std::string m_sandboxApplication;
 };
 }

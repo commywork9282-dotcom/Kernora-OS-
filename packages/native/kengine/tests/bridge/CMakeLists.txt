@@ -22,6 +22,7 @@ foreach(protocol_path
     staging/cursor-shape/cursor-shape-v1
     staging/ext-data-control/ext-data-control-v1
     staging/fractional-scale/fractional-scale-v1
+    staging/security-context/security-context-v1
     staging/tearing-control/tearing-control-v1
     staging/xdg-activation/xdg-activation-v1
     staging/xdg-dialog/xdg-dialog-v1
@@ -88,6 +89,8 @@ add_test(NAME bridge-tearing COMMAND test-bridge tearing)
 set_tests_properties(bridge-content-type bridge-tearing PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_test(NAME bridge-alpha COMMAND test-bridge alpha)
 set_tests_properties(bridge-alpha PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+add_test(NAME bridge-sandbox COMMAND test-bridge sandbox)
+set_tests_properties(bridge-sandbox PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_test(NAME bridge-cursor-shape COMMAND test-bridge cursor-shape)
 set_tests_properties(bridge-cursor-shape PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_test(NAME bridge-shadow COMMAND test-bridge shadow)

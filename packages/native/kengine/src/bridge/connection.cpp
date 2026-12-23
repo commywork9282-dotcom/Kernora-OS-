@@ -118,6 +118,7 @@ Client::Client(Bridge &bridge, wl_client *client, std::unique_ptr<kdp::Display> 
     pid_t process = 0;
     wl_client_get_credentials(client, &process, nullptr, nullptr);
     m_program = Programs::running(process);
+    m_sandbox = bridge.sandboxApplication();
     bridge.arrived(*this);
 }
 
@@ -159,6 +160,11 @@ Seat &Client::seat()
 const std::optional<std::filesystem::path> &Client::program() const
 {
     return m_program;
+}
+
+const std::string &Client::sandbox() const
+{
+    return m_sandbox;
 }
 
 kdp::Channel &Client::change()
