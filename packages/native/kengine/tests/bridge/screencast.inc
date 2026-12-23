@@ -49,8 +49,9 @@ context.modules = [
 };
 
 struct Viewer {
-    explicit Viewer(uint32_t node, uint32_t rate = 60)
+    explicit Viewer(uint32_t node, uint32_t rate = 60, bool wantsGpu = false)
         : loop(pw_loop_new(nullptr))
+        , gpu(wantsGpu)
     {
         CHECK(loop);
         pw_loop_enter(loop);
@@ -73,6 +74,9 @@ struct Viewer {
             made.state_changed = [](void *data, pw_stream_state, pw_stream_state state, const char *) { static_cast<Viewer *>(data)->changed(state); };
             made.param_changed = [](void *data, uint32_t id, const spa_pod *param) { static_cast<Viewer *>(data)->agreed(id, param); };
             made.process = [](void *data) { static_cast<Viewer *>(data)->read(); };
+            made.add_buffer = [](void *data, pw_buffer *buffer) {
+                CHECK(buffer->buffer->n_datas == 1 && buffer->buffer->datas[0].type == static_cast<Viewer *>(data)->kind());
+            };
             return made;
         }();
         pw_stream_add_listener(stream, &hook, &events, this);
@@ -84,11 +88,18 @@ struct Viewer {
         const spa_rectangle most = SPA_RECTANGLE(8192, 8192);
         const spa_fraction any = SPA_FRACTION(0, 1);
         const spa_fraction wanted = SPA_FRACTION(rate, 1);
-        const auto *format = static_cast<const spa_pod *>(spa_pod_builder_add_object(
-            &pod, SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat, SPA_FORMAT_mediaType, SPA_POD_Id(SPA_MEDIA_TYPE_video), SPA_FORMAT_mediaSubtype,
+        spa_pod_frame frame{};
+        spa_pod_builder_push_object(&pod, &frame, SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat);
+        spa_pod_builder_add(
+            &pod, SPA_FORMAT_mediaType, SPA_POD_Id(SPA_MEDIA_TYPE_video), SPA_FORMAT_mediaSubtype,
             SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw), SPA_FORMAT_VIDEO_format, SPA_POD_Id(SPA_VIDEO_FORMAT_BGRA), SPA_FORMAT_VIDEO_size,
             SPA_POD_CHOICE_RANGE_Rectangle(&usual, &least, &most), SPA_FORMAT_VIDEO_framerate, SPA_POD_CHOICE_RANGE_Fraction(&any, &any, &wanted),
-            SPA_FORMAT_VIDEO_maxFramerate, SPA_POD_CHOICE_RANGE_Fraction(&wanted, &any, &wanted)));
+            SPA_FORMAT_VIDEO_maxFramerate, SPA_POD_CHOICE_RANGE_Fraction(&wanted, &any, &wanted), 0);
+        if (gpu) {
+            spa_pod_builder_prop(&pod, SPA_FORMAT_VIDEO_modifier, SPA_POD_PROP_FLAG_MANDATORY);
+            spa_pod_builder_long(&pod, 0);
+        }
+        const auto *format = static_cast<const spa_pod *>(spa_pod_builder_pop(&pod, &frame));
         CHECK(pw_stream_connect(stream, PW_DIRECTION_INPUT, PW_ID_ANY, PW_STREAM_FLAG_MAP_BUFFERS, &format, 1) == 0);
     }
     ~Viewer()
@@ -105,6 +116,10 @@ struct Viewer {
     void turn()
     {
         pw_loop_iterate(loop, 0);
+    }
+    uint32_t kind() const
+    {
+        return gpu ? SPA_DATA_DmaBuf : SPA_DATA_MemFd;
     }
     void changed(pw_stream_state state)
     {
@@ -134,7 +149,7 @@ struct Viewer {
         spa_pod_builder pod = SPA_POD_BUILDER_INIT(bytes.data(), bytes.size());
         std::array<const spa_pod *, 2> params{
             static_cast<const spa_pod *>(spa_pod_builder_add_object(&pod, SPA_TYPE_OBJECT_ParamBuffers, SPA_PARAM_Buffers, SPA_PARAM_BUFFERS_buffers,
-                                                                    SPA_POD_CHOICE_RANGE_Int(8, 2, 16), SPA_PARAM_BUFFERS_dataType, SPA_POD_CHOICE_FLAGS_Int(1 << SPA_DATA_MemFd))),
+                                                                    SPA_POD_CHOICE_RANGE_Int(8, 2, 16), SPA_PARAM_BUFFERS_dataType, SPA_POD_CHOICE_FLAGS_Int(1 << kind()))),
             static_cast<const spa_pod *>(spa_pod_builder_add_object(&pod, SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta, SPA_PARAM_META_type, SPA_POD_Id(SPA_META_Header),
                                                                     SPA_PARAM_META_size, SPA_POD_Int(sizeof(spa_meta_header))))};
         pw_stream_update_params(stream, params.data(), static_cast<uint32_t>(params.size()));
@@ -143,13 +158,18 @@ struct Viewer {
     {
         while (pw_buffer *buffer = pw_stream_dequeue_buffer(stream)) {
             const spa_data &data = buffer->buffer->datas[0];
-            CHECK(data.type == SPA_DATA_MemFd && data.data);
+            CHECK(data.type == kind());
+            void *memory = gpu ? mmap(nullptr, data.maxsize, PROT_READ, MAP_SHARED, static_cast<int>(data.fd), 0) : data.data;
+            CHECK(memory && memory != MAP_FAILED);
             wide = static_cast<int>(video.size.width);
             high = static_cast<int>(video.size.height);
             stride = data.chunk->stride;
             CHECK(stride == wide * 4 && data.chunk->size == static_cast<uint32_t>(stride * high));
-            const auto *first = static_cast<const uint8_t *>(data.data) + data.chunk->offset;
+            const auto *first = static_cast<const uint8_t *>(memory) + data.chunk->offset;
             pixels.assign(first, first + data.chunk->size);
+            if (gpu) {
+                munmap(memory, data.maxsize);
+            }
             const auto *header = static_cast<const spa_meta_header *>(spa_buffer_find_meta_data(buffer->buffer, SPA_META_Header, sizeof(spa_meta_header)));
             CHECK(header && header->pts > 0 && (frames == 0 || header->seq > sequence));
             sequence = header->seq;
@@ -180,6 +200,7 @@ struct Viewer {
     }
 
     pw_loop *loop;
+    bool gpu;
     pw_context *context = nullptr;
     pw_core *core = nullptr;
     pw_stream *stream = nullptr;
@@ -221,14 +242,14 @@ struct Recording {
 };
 
 struct Studio {
-    Studio()
+    explicit Studio(bool gpu = false)
     {
         CHECK(std::filesystem::create_directories(applications.path + "/applications"));
         CHECK(bool(std::ofstream(applications.path + "/applications/org.kernora.test.desktop")
             << "[Desktop Entry]\nName=Test\nExec=" << std::filesystem::read_symlink("/proc/self/exe").string() << "\nX-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1\n"));
         CHECK(setenv("XDG_DATA_DIRS", applications.path.c_str(), 1) == 0);
         pw_init(nullptr, nullptr);
-        world.emplace(false, "default", std::string{}, 1.0f, bridge::captureRole);
+        world.emplace(false, "default", std::string{}, 1.0f, bridge::captureRole, gpu);
         client.emplace(&*world);
         manager = global<zkde_screencast_unstable_v1>(*client, zkde_screencast_unstable_v1_interface);
         CHECK(manager);
@@ -353,6 +374,26 @@ void screencastRate()
     CHECK(std::chrono::steady_clock::now() - began >= 290ms);
     studio.paint(Studio::green, 60, 40);
     studio.wait([&] { return viewer.shows(60, 40, Studio::greenPixel); }, &viewer);
+}
+
+void screencastGpu()
+{
+    Studio studio(true);
+    PipeWireDaemon daemon(studio.world->directory.path);
+    auto cast = studio.record();
+    studio.wait([&] { return cast->node != 0; });
+    for (const bool gpu : {false, true, false, false, true, true}) {
+        Viewer viewer(cast->node, 60, gpu);
+        studio.paint(Studio::red, 60, 40);
+        studio.wait([&] { return viewer.shows(60, 40, Studio::redPixel); }, &viewer);
+        studio.paint(Studio::green, 60, 40);
+        studio.wait([&] { return viewer.shows(60, 40, Studio::greenPixel); }, &viewer);
+        studio.paint(Studio::red, 75, 50);
+        studio.wait([&] { return viewer.shows(75, 50, Studio::redPixel); }, &viewer);
+        studio.paint(Studio::green, 75, 50);
+        studio.wait([&] { return viewer.shows(75, 50, Studio::greenPixel); }, &viewer);
+    }
+    CHECK(cast->why.empty() && cast->closed == 0);
 }
 
 void screencastTrouble()

@@ -38,6 +38,7 @@ constexpr int longestLook = 250;
 constexpr int repeats = 3;
 constexpr int repeatAfter = 40;
 constexpr uint32_t usualRefresh = 60000;
+constexpr uint32_t usualPictures = 3;
 
 int64_t now()
 {
@@ -282,7 +283,6 @@ private:
         m_next = {index, time};
         if (std::exchange(m_fresh, false)) {
             const Picture &like = shape();
-            const bool grown = like.width != m_wide || like.height != m_high;
             m_wide = like.width;
             m_high = like.height;
             if (like.gpu) {
@@ -295,13 +295,7 @@ private:
                 open();
                 return;
             }
-            if (!m_agreement) {
-                if (grown) {
-                    m_feed->offer(offer());
-                }
-            } else {
-                settle();
-            }
+            m_feed->offer(offer());
         }
         if (!m_running) {
             rest(true);
@@ -326,19 +320,10 @@ private:
         rest(true);
     }
 
-    void settle()
+    bool agreedOn(const Picture &picture) const
     {
-        if (!m_agreement || m_held.empty()) {
-            return;
-        }
-        const Picture &like = shape();
-        if (m_agreement->modifier.has_value() != like.gpu && (like.gpu || m_modifier)) {
-            roll(!like.gpu);
-        } else if (m_agreement->width != like.width || m_agreement->height != like.height || (like.gpu && m_agreement->modifier != like.modifier) || m_agreement->modifier.has_value() != like.gpu) {
-            m_feed->offer(offer());
-        } else {
-            m_feed->accept(like, static_cast<uint32_t>(m_held.size()));
-        }
+        return m_agreement && m_agreement->width == picture.width && m_agreement->height == picture.height
+            && m_agreement->modifier == (picture.gpu ? std::optional(picture.modifier) : std::nullopt);
     }
 
     void feedReady(uint32_t node) override
@@ -349,7 +334,18 @@ private:
     void feedAgreed(const std::optional<Feed::Agreement> &agreement) override
     {
         m_agreement = agreement;
-        settle();
+        if (!agreement) {
+            return;
+        }
+        if (!m_held.empty() && agreedOn(shape())) {
+            m_feed->accept(shape(), static_cast<uint32_t>(m_held.size()));
+            return;
+        }
+        m_feed->wait(*agreement, usualPictures);
+        const bool gpu = agreement->modifier.has_value();
+        if (!m_held.empty() && gpu != shape().gpu && (!gpu || m_modifier)) {
+            roll(gpu);
+        }
     }
 
     void feedRuns(bool on) override
@@ -378,7 +374,7 @@ private:
     std::shared_ptr<const Picture> feedPicture() override
     {
         for (auto &[index, held] : m_held) {
-            if (!held.given) {
+            if (!held.given && agreedOn(*held.picture)) {
                 held.given = true;
                 arm(1);
                 return held.picture;

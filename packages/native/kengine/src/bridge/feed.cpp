@@ -11,6 +11,8 @@
 #include <array>
 #include <cerrno>
 #include <span>
+#include <sys/mman.h>
+#include <unistd.h>
 #include <utility>
 
 namespace bridge
@@ -273,15 +275,45 @@ void Feed::offer(const Offer &offer)
 
 void Feed::accept(const Picture &like, uint32_t count)
 {
+    expect({like.height, like.planes.front().stride, static_cast<uint32_t>(like.planes.size()), like.gpu}, count);
+}
+
+void Feed::wait(const Agreement &agreement, uint32_t count)
+{
+    expect({agreement.height, agreement.width * 4, 1, agreement.modifier.has_value()}, count);
+}
+
+std::shared_ptr<const Picture> Feed::blank()
+{
+    if (m_blank) {
+        return m_blank;
+    }
+    auto picture = std::make_shared<Picture>();
+    picture->height = m_shape.height;
+    picture->gpu = m_shape.gpu;
+    for (uint32_t i = 0; i < m_shape.planes; ++i) {
+        kdp::UniqueFd memory(memfd_create("kdp-blank", MFD_CLOEXEC));
+        if (!memory || ftruncate(memory.get(), static_cast<off_t>(m_shape.stride) * m_shape.height) != 0) {
+            return nullptr;
+        }
+        picture->planes.push_back({std::move(memory), 0, m_shape.stride});
+    }
+    m_blank = std::move(picture);
+    return m_blank;
+}
+
+void Feed::expect(const Shape &shape, uint32_t count)
+{
+    m_shape = shape;
+    m_blank.reset();
     Pods pods;
     pods.object(SPA_TYPE_OBJECT_ParamBuffers, SPA_PARAM_Buffers, [&](spa_pod_builder *pod) {
-        const int kind = 1 << (like.gpu ? SPA_DATA_DmaBuf : SPA_DATA_MemFd);
+        const int kind = 1 << (shape.gpu ? SPA_DATA_DmaBuf : SPA_DATA_MemFd);
         spa_pod_builder_add(pod, SPA_PARAM_BUFFERS_buffers, SPA_POD_Int(static_cast<int>(count)), SPA_PARAM_BUFFERS_dataType, SPA_POD_CHOICE_FLAGS_Int(kind),
-                            SPA_PARAM_BUFFERS_blocks, SPA_POD_Int(static_cast<int>(like.planes.size())), 0);
-        if (!like.gpu) {
-            const uint32_t stride = like.planes.front().stride;
-            spa_pod_builder_add(pod, SPA_PARAM_BUFFERS_size, SPA_POD_Int(static_cast<int>(stride * like.height)), SPA_PARAM_BUFFERS_stride,
-                                SPA_POD_Int(static_cast<int>(stride)), 0);
+                            SPA_PARAM_BUFFERS_blocks, SPA_POD_Int(static_cast<int>(shape.planes)), 0);
+        if (!shape.gpu) {
+            spa_pod_builder_add(pod, SPA_PARAM_BUFFERS_size, SPA_POD_Int(static_cast<int>(shape.stride * shape.height)), SPA_PARAM_BUFFERS_stride,
+                                SPA_POD_Int(static_cast<int>(shape.stride)), 0);
         }
     });
     for (const auto &[type, size] : {std::pair{SPA_META_Header, sizeof(spa_meta_header)}, std::pair{SPA_META_VideoDamage, 2 * sizeof(spa_meta_region)}}) {
@@ -299,7 +331,8 @@ void Feed::add(pw_buffer *buffer)
         return;
     }
     const std::span<spa_data> parts(buffer->buffer->datas, buffer->buffer->n_datas);
-    const std::shared_ptr<const Picture> picture = m_listener.feedPicture();
+    const std::shared_ptr<const Picture> real = m_listener.feedPicture();
+    const std::shared_ptr<const Picture> picture = real ? real : blank();
     if (!picture || parts.size() != picture->planes.size() || !(parts[0].type & (1u << (picture->gpu ? SPA_DATA_DmaBuf : SPA_DATA_MemFd)))) {
         return;
     }
@@ -317,7 +350,7 @@ void Feed::add(pw_buffer *buffer)
         parts[i].chunk->stride = static_cast<int32_t>(plane.stride);
         parts[i].chunk->flags = SPA_CHUNK_FLAG_NONE;
     }
-    m_slots[buffer] = {picture, false};
+    m_slots[buffer] = {picture, false, !real};
 }
 
 void Feed::remove(pw_buffer *buffer)
@@ -326,10 +359,10 @@ void Feed::remove(pw_buffer *buffer)
     if (at == m_slots.end()) {
         return;
     }
-    const std::shared_ptr<const Picture> picture = at->second.picture;
+    const Slot slot = std::move(at->second);
     m_slots.erase(at);
-    if (!m_over) {
-        m_listener.feedDropped(*picture);
+    if (!m_over && !slot.blank) {
+        m_listener.feedDropped(*slot.picture);
     }
 }
 
@@ -337,7 +370,7 @@ void Feed::collect()
 {
     while (pw_buffer *buffer = m_over ? nullptr : pw_stream_dequeue_buffer(m_stream)) {
         const auto at = m_slots.find(buffer);
-        if (at == m_slots.end()) {
+        if (at == m_slots.end() || at->second.blank) {
             continue;
         }
         at->second.here = true;

@@ -124,7 +124,7 @@ add_test(NAME bridge-tablets COMMAND test-bridge tablets)
 set_tests_properties(bridge-tablets PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 
 
-foreach(case window screen rate trouble)
+foreach(case window screen rate gpu trouble)
   add_test(NAME bridge-screencast-${case} COMMAND test-bridge screencast ${case})
   set_tests_properties(bridge-screencast-${case} PROPERTIES TIMEOUT 15 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1;PIPEWIRE_DLCLOSE=false")
 endforeach()

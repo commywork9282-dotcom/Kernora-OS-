@@ -102,6 +102,7 @@ public:
 
     void offer(const Offer &offer);
     void accept(const Picture &like, uint32_t count);
+    void wait(const Agreement &agreement, uint32_t count);
     bool send(const Picture &picture, uint64_t time);
     void collect();
 
@@ -111,11 +112,20 @@ private:
     struct Slot {
         std::shared_ptr<const Picture> picture;
         bool here = false;
+        bool blank = false;
+    };
+    struct Shape {
+        uint32_t height = 0;
+        uint32_t stride = 0;
+        uint32_t planes = 1;
+        bool gpu = false;
     };
 
     Feed(std::shared_ptr<PipeWire> server, Listener &listener);
     void state(int state);
     void agreed(uint32_t kind, const spa_pod *format);
+    void expect(const Shape &shape, uint32_t count);
+    std::shared_ptr<const Picture> blank();
     void add(pw_buffer *buffer);
     void remove(pw_buffer *buffer);
 
@@ -124,6 +134,8 @@ private:
     std::unique_ptr<Hook> m_hook;
     pw_stream *m_stream = nullptr;
     std::map<pw_buffer *, Slot> m_slots;
+    Shape m_shape;
+    std::shared_ptr<const Picture> m_blank;
     uint64_t m_sent = 0;
     bool m_ready = false;
     bool m_over = false;

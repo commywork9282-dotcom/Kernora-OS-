@@ -55,6 +55,7 @@
 #include <optional>
 #include <poll.h>
 #include <random>
+#include <set>
 #include <signal.h>
 #include <source_location>
 #include <string>
@@ -127,8 +128,10 @@ struct DmaFeedback final : kengine::DmaBufImporter {
     const std::array<kengine::DmaFormat, 1> supported{{{xrgb, 0, 0}}};
 };
 
+#include "pretend.inc"
+
 struct World {
-    explicit World(bool dmaFeedback = false, std::string cursorTheme = "default", std::string lockProgram = {}, std::optional<float> fixedScale = 1.0f, uint32_t roles = 0)
+    explicit World(bool dmaFeedback = false, std::string cursorTheme = "default", std::string lockProgram = {}, std::optional<float> fixedScale = 1.0f, uint32_t roles = 0, bool pretendsGpu = false)
         : engine(loop, screen, {directory.path, {"evdev", "pc105", "us", "", ""}, fixedScale, {0, 0, 0, 1}, [this] { return now; }, std::move(cursorTheme)})
     {
         CHECK(setenv("XDG_RUNTIME_DIR", directory.path.c_str(), 1) == 0);
@@ -141,7 +144,14 @@ struct World {
         int pair[2];
         CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, pair) == 0);
         CHECK(engine.server().adopt(kdp::UniqueFd(pair[0]), (lockProgram.empty() ? 3 : 11) | roles));
-        worker = std::thread([this, socket = kdp::UniqueFd(pair[1]), lockProgram = std::move(lockProgram)]() mutable {
+        kdp::UniqueFd bridgeSocket(pair[1]);
+        if (pretendsGpu) {
+            int outer[2];
+            CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, outer) == 0);
+            pretender.emplace(kdp::UniqueFd(outer[0]), std::move(bridgeSocket));
+            bridgeSocket = kdp::UniqueFd(outer[1]);
+        }
+        worker = std::thread([this, socket = std::move(bridgeSocket), lockProgram = std::move(lockProgram)]() mutable {
             auto display = kdp::Display::use(std::move(socket), "bridge-test");
             CHECK(display);
             auto *engineDisplay = display.get();
@@ -231,6 +241,7 @@ struct World {
     std::atomic<bool> ready{false};
     std::string xDisplay;
     std::string xAuthority;
+    std::optional<GpuPretender> pretender;
     std::thread worker;
     size_t connections = 1;
 };
@@ -832,7 +843,7 @@ int main(int argc, char **argv)
     } else if (mode == "screencast") {
         CHECK(argc == 3);
         const std::string_view which = argv[2];
-        which == "window" ? screencastWindow() : which == "screen" ? screencastScreen() : which == "rate" ? screencastRate() : screencastTrouble();
+        which == "window" ? screencastWindow() : which == "screen" ? screencastScreen() : which == "rate" ? screencastRate() : which == "gpu" ? screencastGpu() : screencastTrouble();
     } else if (mode == "extensions") {
         World world;
         dialogs(world);
