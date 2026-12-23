@@ -759,6 +759,25 @@ CASE("a frame that goes up at a half leaves neither a gap nor a second shadow at
     }
 }
 
+CASE("a shadow of separate strips is there on every side of a frame at a half")
+{
+    Renderer renderer(gpu());
+    Scene scene;
+    place(scene, 1, std::nullopt, {110, 110, 100, 80}, {});
+    place(scene, 2, 1, {0, 80, 100, 40}, {0, 0, 0, 0.1f});
+    place(scene, 3, 1, {100, 0, 40, 80}, {0, 0, 0, 0.1f});
+    place(scene, 4, 1, {-40, 0, 40, 80}, {0, 0, 0, 0.1f});
+    place(scene, 5, 1, {0, -40, 100, 40}, {0, 0, 0, 0.1f});
+    place(scene, 6, 1, {0, 0, 100, 80}, {0.2f, 0.25f, 0.3f, 1});
+    scene.apply({SetOrder{2, -5}, SetOrder{3, -4}, SetOrder{4, -3}, SetOrder{5, -2}, SetLooks{1, Looks{look(12, 1, 0.16f, 50, 0.5f), {}}}}, 0);
+    scene.showAtTop(1);
+    const Shot shot = shoot(renderer, scene.frame({{0, 0, 300, 300}, 1.05f}, 0), 300, 300, {0.8f, 0.8f, 0.8f, 1});
+    for (const auto &[x, y, outX, outY] : {std::array{168, 114, 0, -1}, std::array{114, 158, -1, 0}, std::array{168, 201, 0, 1}, std::array{222, 158, 1, 0}}) {
+        const int near = shot.at(x, y)[0];
+        CHECK(near < 0.8 * 255 - 20 && shot.at(x + 25 * outX, y + 25 * outY)[0] > near);
+    }
+}
+
 CASE("a window of several layers has one even line")
 {
     Renderer renderer(gpu());

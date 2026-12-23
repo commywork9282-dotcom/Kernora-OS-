@@ -724,7 +724,7 @@ void Scene::finish(const Layer &layer, const Place &inside, size_t first, Frame 
             shadowed = true;
             continue;
         }
-        item.inward = shadowed;
+        item.inward = shadowed && !within.empty();
         if (i <= mostCompared && std::ranges::none_of(items.first(i), [&](const Item &below) {
                        return paints(below) && below.paint != Paint::Around && overlaps(below.rect, within);
                    })) {
