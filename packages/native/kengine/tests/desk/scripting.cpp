@@ -195,6 +195,13 @@ int main(int argc, char **argv)
     CHECK(noted(QStringLiteral("from 200 to 260")));
     CHECK(script(QStringLiteral("unloadScript"), {QStringLiteral("late")}).toBool());
     CHECK(!script(QStringLiteral("unloadScript"), {QStringLiteral("late")}).toBool());
+    CHECK(noted(QStringLiteral("bar 260 150")));
+    put(late, "for (const window of workspace.windowList()) { if (window.caption === 'Test') { window.frameGeometry = {x: 15, y: 70, width: 260, height: 190}; "
+              "window.frameGeometry = {x: 25, y: 80, width: 260, height: 190}; window.frameGeometry = {x: 25, y: 80, width: 250, height: 190}; } }");
+    const int moving = script(QStringLiteral("loadScript"), {late, QStringLiteral("moving")}).toInt();
+    CHECK(call(QStringLiteral("/Scripting/Script%1").arg(moving), QStringLiteral("org.kde.kwin.Script"), QStringLiteral("run")).type() == QDBusMessage::ReplyMessage);
+    CHECK(noted(QStringLiteral("bar 250 150")) && info().place.x == 25 && info().place.y == 80);
+    CHECK(notes.all.count(QStringLiteral("bar 260 150")) == 1);
     const int missing = script(QStringLiteral("loadScript"), {QStringLiteral("/nowhere.js"), QStringLiteral("missing")}).toInt();
     CHECK(call(QStringLiteral("/Scripting/Script%1").arg(missing), QStringLiteral("org.kde.kwin.Script"), QStringLiteral("run")).errorName()
           == QStringLiteral("org.kde.kwin.Scripting.FileError"));
@@ -237,7 +244,7 @@ int main(int argc, char **argv)
     CHECK(query(BTN_RIGHT).errorName() == QStringLiteral("org.kde.KWin.Error.UserCancel"));
     const auto about = QDBusReply<QVariantMap>(query(BTN_LEFT)).value();
     CHECK(about.value(QStringLiteral("resourceClass")) == QStringLiteral("test-window") && about.value(QStringLiteral("caption")) == QStringLiteral("Test"));
-    CHECK(about.value(QStringLiteral("width")).toDouble() == 260 && about.value(QStringLiteral("skipTaskbar")).toBool());
+    CHECK(about.value(QStringLiteral("width")).toDouble() == 250 && about.value(QStringLiteral("skipTaskbar")).toBool());
     const auto same = QDBusReply<QVariantMap>(call(QStringLiteral("/KWin"), kwin, QStringLiteral("getWindowInfo"), {about.value(QStringLiteral("uuid"))})).value();
     CHECK(same == about);
 

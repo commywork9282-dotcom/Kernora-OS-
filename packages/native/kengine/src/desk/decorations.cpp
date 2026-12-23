@@ -123,15 +123,15 @@ public:
             Q_EMIT client->resizeableChanged(isResizeable());
         });
         connect(&m_window, &KWin::Window::frameGeometryChanged, client, [client, this](const QRectF &before) {
-            const QSizeF now = size();
-            if (before.width() != now.width()) {
-                Q_EMIT client->widthChanged(now.width());
+            const QSizeF frame = m_window.frameGeometry().size();
+            if (before.width() != frame.width()) {
+                Q_EMIT client->widthChanged(width());
             }
-            if (before.height() != now.height()) {
-                Q_EMIT client->heightChanged(now.height());
+            if (before.height() != frame.height()) {
+                Q_EMIT client->heightChanged(height());
             }
-            if (before.size() != now) {
-                Q_EMIT client->sizeChanged(now);
+            if (before.size() != frame) {
+                Q_EMIT client->sizeChanged(size());
             }
             rescale(client);
         });

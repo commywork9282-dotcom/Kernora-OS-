@@ -7,7 +7,7 @@ find_package(KDecoration3 REQUIRED)
 
 add_library(test-bar MODULE bar.cpp)
 set_target_properties(test-bar PROPERTIES AUTOMOC ON PREFIX "" LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/plugins/org.kde.kdecoration3)
-target_link_libraries(test-bar PRIVATE KDecoration3::KDecoration KF6::CoreAddons Qt6::Core Qt6::Gui)
+target_link_libraries(test-bar PRIVATE KDecoration3::KDecoration KF6::CoreAddons Qt6::Core Qt6::DBus Qt6::Gui)
 add_executable(test-window window.cpp)
 target_link_libraries(test-window PRIVATE Qt6::Core Qt6::Gui)
 

@@ -5,6 +5,8 @@
 #include <KDecoration3/DecorationButton>
 #include <KPluginFactory>
 
+#include <QDBusConnection>
+#include <QDBusMessage>
 #include <QPainter>
 #include <QTimer>
 
@@ -42,6 +44,11 @@ public:
         setBorders(QMarginsF(0, high, 0, 0));
         setResizeOnlyBorders(QMarginsF(8, 8, 8, 8));
         connect(window(), &KDecoration3::DecoratedWindow::widthChanged, this, &Bar::place);
+        connect(window(), &KDecoration3::DecoratedWindow::sizeChanged, this, [](const QSizeF &size) {
+            QDBusMessage note = QDBusMessage::createMethodCall(QStringLiteral("org.kernora.Test"), QStringLiteral("/notes"), QStringLiteral("org.kernora.Test"), QStringLiteral("note"));
+            note << QStringLiteral("bar %1 %2").arg(size.width()).arg(size.height());
+            QDBusConnection::sessionBus().send(note);
+        });
         place();
         QTimer::singleShot(0, this, [this] {
             setProperty("name", window()->windowClass());
