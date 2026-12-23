@@ -23,12 +23,15 @@ struct StreamWish {
     float scale = 1;
     bool cursor = false;
     bool dma = false;
+    bool content = false;
+    bool whole = false;
 };
 
 struct Portrait {
     Frame frame;
     Rect shown;
     Size size;
+    float scale = 1;
 };
 
 class StreamSink
@@ -49,5 +52,6 @@ public:
     virtual void close(uint32_t stream) = 0;
     virtual bool release(uint32_t stream, uint32_t index) = 0;
     virtual void pause(uint32_t stream, bool on) = 0;
+    virtual void refresh(uint32_t stream) = 0;
 };
 }

@@ -2137,14 +2137,24 @@ std::optional<Portrait> Desktop::portrait(const StreamWish &wish, Nanoseconds no
         if (wish.cursor) {
             layers.push_back(m_cursorSpace);
         }
-        return Portrait{m_scene.picture(layers, {wish.area, wish.scale}, now), wish.area, {wish.area.width, wish.area.height}};
+        return Portrait{m_scene.picture(layers, {wish.area, wish.scale}, now), wish.area, {wish.area.width, wish.area.height}, wish.scale};
     }
     const Window *window = find(wish.window);
     const Size size = window ? sizeOf(*window) : Size{};
     if (size.width <= 0 || size.height <= 0) {
         return std::nullopt;
     }
-    const float scale = wish.scale;
+    const Screen *screen = wish.scale > 0 ? nullptr : homeOf(*window);
+    const float scale = wish.scale > 0 ? wish.scale : screen ? screen->scale : 1;
+    if (wish.content) {
+        const Size content = contentOf(*window);
+        const Rect shown{window->borders.left, window->borders.top, content.width, content.height};
+        std::vector<LayerId> layers{window->frame};
+        if (const auto under = wish.cursor ? hit(m_pointer) : std::nullopt; under && under->window == window->id) {
+            layers.push_back(m_cursorSpace);
+        }
+        return Portrait{m_scene.picture(layers, {{window->at.x + shown.x, window->at.y + shown.y, shown.width, shown.height}, scale}, now, true), shown, size, scale};
+    }
     const Rect frame{0, 0, std::ceil(size.width * scale), std::ceil(size.height * scale)};
     Rect reach = frame;
     const Frame whole = m_scene.picture({window->frame}, {{window->at.x, window->at.y, size.width, size.height}, scale}, now, true);
@@ -2160,7 +2170,7 @@ std::optional<Portrait> Desktop::portrait(const StreamWish &wish, Nanoseconds no
     const float left = std::ceil(-reach.x - 0.01f);
     const float top = std::ceil(-reach.y - 0.01f);
     const Rect shown{-left / scale, -top / scale, (left + std::ceil(reach.right() - 0.01f)) / scale, (top + std::ceil(reach.bottom() - 0.01f)) / scale};
-    return Portrait{m_scene.picture({window->frame}, {{window->at.x + shown.x, window->at.y + shown.y, shown.width, shown.height}, scale}, now, true), shown, size};
+    return Portrait{m_scene.picture({window->frame}, {{window->at.x + shown.x, window->at.y + shown.y, shown.width, shown.height}, scale}, now, true), shown, size, scale};
 }
 
 bool Desktop::takeArea(std::shared_ptr<SharedCanvas> canvas, const View &view, bool cursor, std::function<void(bool, Nanoseconds)> done)

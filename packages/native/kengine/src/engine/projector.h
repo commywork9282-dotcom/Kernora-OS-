@@ -41,6 +41,7 @@ public:
     void close(uint32_t stream) override;
     bool release(uint32_t stream, uint32_t index) override;
     void pause(uint32_t stream, bool on) override;
+    void refresh(uint32_t stream) override;
 
 private:
     static constexpr size_t mostCanvases = 3;
@@ -114,6 +115,7 @@ private:
     void run();
     void draw(uint32_t name, Stream &stream, Reel &reel);
     std::pair<uint32_t, std::shared_ptr<Canvas>> canvasFor(Stream &stream, int width, int height);
+    uint32_t add(Stream &stream, int width, int height);
     std::shared_ptr<Canvas> make(Stream &stream, int width, int height);
     void follow();
     void poll();

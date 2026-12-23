@@ -230,6 +230,12 @@ uint32_t Windows::find(std::string_view wanted) const
     return at == m_entries.end() ? 0 : at->first;
 }
 
+std::string Windows::application(uint32_t window) const
+{
+    const auto at = m_entries.find(window);
+    return at == m_entries.end() ? std::string{} : at->second.app;
+}
+
 void Windows::introduce(wl_resource *manager)
 {
     m_managers.push_back(manager);

@@ -260,6 +260,7 @@ interface stream {
   request destroy();
   request release(index: u32);
   request pause(on: u32);
+  request refresh();
 
   event plane(memory: fd, offset: u32, stride: u32);
   event buffer(index: u32, width: u32, height: u32, format: u32, modifier: u64, shared: u32);

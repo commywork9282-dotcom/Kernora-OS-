@@ -37,6 +37,9 @@
 #include <xdg-shell-client.h>
 #include <xdg-toplevel-drag-v1-client.h>
 #include <xdg-toplevel-icon-v1-client.h>
+#include <zkde-screencast-unstable-v1-client.h>
+#include <pipewire/pipewire.h>
+#include <spa/param/video/format-utils.h>
 
 #include <algorithm>
 #include <array>
@@ -125,7 +128,7 @@ struct DmaFeedback final : kengine::DmaBufImporter {
 };
 
 struct World {
-    explicit World(bool dmaFeedback = false, std::string cursorTheme = "default", std::string lockProgram = {}, std::optional<float> fixedScale = 1.0f)
+    explicit World(bool dmaFeedback = false, std::string cursorTheme = "default", std::string lockProgram = {}, std::optional<float> fixedScale = 1.0f, uint32_t roles = 0)
         : engine(loop, screen, {directory.path, {"evdev", "pc105", "us", "", ""}, fixedScale, {0, 0, 0, 1}, [this] { return now; }, std::move(cursorTheme)})
     {
         CHECK(setenv("XDG_RUNTIME_DIR", directory.path.c_str(), 1) == 0);
@@ -137,7 +140,7 @@ struct World {
         CHECK(quit);
         int pair[2];
         CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, pair) == 0);
-        CHECK(engine.server().adopt(kdp::UniqueFd(pair[0]), lockProgram.empty() ? 3 : 11));
+        CHECK(engine.server().adopt(kdp::UniqueFd(pair[0]), (lockProgram.empty() ? 3 : 11) | roles));
         worker = std::thread([this, socket = kdp::UniqueFd(pair[1]), lockProgram = std::move(lockProgram)]() mutable {
             auto display = kdp::Display::use(std::move(socket), "bridge-test");
             CHECK(display);
@@ -760,6 +763,7 @@ void lockSupervision(const char *supervisor, const char *self)
 #include "blur.inc"
 #include "extensions.inc"
 #include "screens.inc"
+#include "screencast.inc"
 #include "errors.inc"
 #include "lifecycle.inc"
 }
@@ -825,6 +829,10 @@ int main(int argc, char **argv)
         blurs();
     } else if (mode == "screen-settings") {
         screenSettings();
+    } else if (mode == "screencast") {
+        CHECK(argc == 3);
+        const std::string_view which = argv[2];
+        which == "window" ? screencastWindow() : which == "screen" ? screencastScreen() : which == "rate" ? screencastRate() : screencastTrouble();
     } else if (mode == "extensions") {
         World world;
         dialogs(world);

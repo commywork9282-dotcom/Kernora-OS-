@@ -5,6 +5,7 @@ pkg_check_modules(WAYLAND_SERVER REQUIRED IMPORTED_TARGET wayland-server>=1.23)
 pkg_get_variable(WAYLAND_SCANNER wayland-scanner wayland_scanner)
 pkg_get_variable(WAYLAND_PROTOCOLS wayland-protocols pkgdatadir)
 pkg_check_modules(DRM REQUIRED IMPORTED_TARGET libdrm)
+pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3>=1.0)
 pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb xcb-composite xcb-xfixes)
 
 find_path(PLASMA_PROTOCOLS plasma-shell.xml PATHS /usr/share/plasma-wayland-protocols REQUIRED)
@@ -55,6 +56,7 @@ list(APPEND protocols
   ${PLASMA_PROTOCOLS}/server-decoration
   ${PLASMA_PROTOCOLS}/shadow
   ${PLASMA_PROTOCOLS}/text-input-unstable-v2
+  ${PLASMA_PROTOCOLS}/zkde-screencast-unstable-v1
 )
 set(generated)
 foreach(protocol ${protocols})
@@ -122,11 +124,13 @@ add_library(kdp_bridge STATIC
   input_method.cpp
   input_method_program.cpp
   input_panel.cpp
+  feed.cpp
+  screencast.cpp
   ${generated}
 )
 target_compile_definitions(kdp_bridge PRIVATE KDP_LOCK_PATH="${CMAKE_INSTALL_FULL_LIBEXECDIR}/kernora/kdp-lock")
 target_include_directories(kdp_bridge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(kdp_bridge PUBLIC kdp_client PkgConfig::WAYLAND_SERVER PRIVATE kengine_core PkgConfig::DRM PkgConfig::XCB)
+target_link_libraries(kdp_bridge PUBLIC kdp_client PkgConfig::WAYLAND_SERVER PRIVATE kengine_core PkgConfig::DRM PkgConfig::XCB PkgConfig::PIPEWIRE)
 
 add_executable(kdp-bridge main.cpp helper.cpp)
 target_link_libraries(kdp-bridge PRIVATE kdp_bridge)

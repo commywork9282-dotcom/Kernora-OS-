@@ -21,6 +21,7 @@
 #include "manner.h"
 #include "seat.h"
 #include "pointer_extensions.h"
+#include "screencast.h"
 #include "selection.h"
 #include "shadow.h"
 #include "shell.h"
@@ -62,6 +63,7 @@ Bridge::~Bridge()
     if (m_source) {
         wl_event_source_remove(m_source);
     }
+    m_screencast.reset();
     m_windows.reset();
     m_panels.reset();
     m_dmabuf.reset();
@@ -117,6 +119,9 @@ bool Bridge::start(const std::string &display)
         announceDpms(m_wayland, *m_engine);
         m_spaces = std::make_unique<Spaces>(m_wayland);
         m_windows = std::make_unique<Windows>(m_wayland, *m_engine, m_programs, *m_spaces, m_blur);
+        if (m_roles & captureRole) {
+            m_screencast = std::make_unique<Screencast>(m_wayland, *m_engine, *m_windows, m_screens);
+        }
     }
     if (m_dmabuf) {
         m_dmabuf->announce(m_wayland);
@@ -295,7 +300,7 @@ bool Bridge::visible(const wl_client *client, const wl_global *global, void *dat
         const auto &program = Client::of(const_cast<wl_client *>(client)).program();
         return program && mayUseLockOverlay(*program);
     }
-    if (interface != Windows::name) {
+    if (interface != Windows::name && interface != Screencast::name) {
         return true;
     }
     const std::optional<std::filesystem::path> &program = Client::of(const_cast<wl_client *>(client)).program();
@@ -343,6 +348,9 @@ void Bridge::output(uint32_t name, float x, float y, float width, float height, 
         m_xwayland->outputsChanged();
     }
     m_outputOrder.changed();
+    if (m_screencast) {
+        m_screencast->screensChanged();
+    }
 }
 
 void Bridge::output_gone(uint32_t name)
@@ -352,6 +360,9 @@ void Bridge::output_gone(uint32_t name)
         m_xwayland->outputsChanged();
     }
     m_outputOrder.changed();
+    if (m_screencast) {
+        m_screencast->screensChanged();
+    }
 }
 
 void Bridge::dmabuf(uint64_t device, kdp::UniqueFd table, uint32_t count)

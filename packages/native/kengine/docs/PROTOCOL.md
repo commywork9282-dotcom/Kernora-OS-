@@ -241,6 +241,24 @@ These need the role shell (error 6). A value out of range is error 5.
 
 Pictures of the screen show tone and lens like the screen, pictures of a window only the tone, streams neither.
 
+### Streams
+
+`capture.stream` sends new pictures of a window (`kind` 1) or of a part of the desktop (`kind` 2) for as long as
+the object lives. A picture is drawn only when something in it changed and never while the screen is locked.
+`scale` is the number of pixels per unit; 0 stands for the scale that a window is asked to draw with.
+Options: 1 with the cursor (for a window only together with 4, and while the pointer is over it), 2 memory of the
+graphics card when possible, 4 only the content of a window, without title bar and parts outside, 8 all pictures of
+one size are given at once and all of them are forgotten together when the size changes.
+
+* `plane`, `buffer`: a new picture, `index` from 1; `shared` is 1 for memory of the graphics card and 0 for a `memfd`.
+* `frame`: picture `index` is drawn and belongs to the client until `release`. There are at most three; with none
+  free the engine draws later and then shows the newest state.
+* `forget`: the engine will not use this picture again. The memory lives on as long as the client keeps it, and
+  `release` for it does no harm. Releasing a picture that was not given is error 8.
+* `pause(1)` stops drawing, `pause(0)` goes on, with a picture only if something changed meanwhile;
+  `refresh` asks for one picture even when nothing changed.
+* `ended`: the window is gone.
+
 ## Input
 
 * The pointer enters the topmost layer that has a colour or a buffer at that place.

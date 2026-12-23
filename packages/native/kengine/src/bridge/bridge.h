@@ -21,6 +21,7 @@ namespace bridge
 {
 class Foreign;
 class InputMethod;
+class Screencast;
 namespace x11 { class Server; class Manager; }
 
 inline constexpr uint32_t shellRole = 1;
@@ -90,6 +91,7 @@ private:
     std::unique_ptr<x11::Server> m_xwayland;
     std::vector<Client *> m_clients;
     std::unique_ptr<InputMethod> m_inputMethod;
+    std::unique_ptr<Screencast> m_screencast;
     std::string m_name;
     std::optional<int> m_code;
     uint32_t m_roles = 0;
