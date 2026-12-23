@@ -2312,22 +2312,11 @@ void Client::remove(uint32_t id)
     if (at == m_objects.end()) {
         return;
     }
+    const bool layer = at->second->sort == Kind::Layer;
     if (at->second->sort == Kind::Transaction) {
-        for (auto &submission : m_submissions) {
-            if (submission.transaction == id) {
-                submission.transaction = 0;
-            }
-        }
-    } else if (at->second->sort == Kind::Layer && !m_submissions.empty()) {
-        const auto layer = global(id);
-        for (auto &submission : m_submissions) {
-            m_pendingChanges -= std::erase_if(submission.changes, [layer](const Change &change) {
-                if (const auto *parent = std::get_if<SetParent>(&change); parent && parent->parent == layer) {
-                    return true;
-                }
-                return std::visit([layer](const auto &entry) { return entry.layer == layer; }, change);
-            });
-        }
+        m_submissions.transactionGone(id);
+    } else if (layer) {
+        m_submissions.layerGone(global(id));
     }
     --m_counts[at->second->sort];
     std::unique_ptr<Object> object = std::move(at->second);
@@ -2343,6 +2332,9 @@ void Client::remove(uint32_t id)
     });
     object.reset();
     kdp::connection_event::deleted(m_channel, connectionId, id);
+    if (layer) {
+        m_submissions.advance();
+    }
 }
 
 size_t Client::count(Kind kind) const
@@ -2365,16 +2357,29 @@ Client::Client(uint32_t number, kdp::UniqueFd socket, uint32_t roles, uint32_t p
     , m_adopt(std::move(adopt))
     , m_seatInfo(seat)
     , m_dmabuf(dmabuf)
+    , m_submissions(
+          loop,
+          [](const Submission &submission) {
+              for (const Change &change : submission.changes) {
+                  if (const auto *set = std::get_if<SetBuffer>(&change); set && set->buffer) {
+                      if (const int file = static_cast<const Attached &>(*set->buffer).unfinished(); file >= 0) {
+                          return file;
+                      }
+                  }
+              }
+              return -1;
+          },
+          [this](Submission &submission) {
+              return apply(submission);
+          })
 {
 }
 
 Client::~Client()
 {
+    m_dead = true;
     *m_self = nullptr;
     m_desktop.greeterGone(m_number);
-    if (m_awaited >= 0) {
-        m_loop.forget(m_awaited);
-    }
     if (m_watched >= 0) {
         m_loop.forget(m_watched);
     }
@@ -2899,89 +2904,46 @@ std::optional<PointerArea> Client::pointerArea(uint32_t object, uint32_t layer, 
 
 void Client::commit(uint32_t transaction, std::vector<Change> &changes, uint32_t serial, std::vector<PointerArea> *areas)
 {
-    size_t weight = changes.size();
-    if (areas) {
-        for (const PointerArea &area : *areas) {
-            weight += area.region.size() + 1;
-        }
-    }
-    if (m_waiting.size() + m_submissions.size() >= mostWaiting || m_pendingChanges + weight > mostChanges) {
-        fail(transaction, TooMuch, "too many changes or commits waiting for a frame");
+    Submission submission{transaction, serial, std::exchange(changes, {}), areas ? std::exchange(*areas, {}) : std::vector<PointerArea>{}};
+    if (m_waiting.size() + m_submissions.count() >= mostWaiting || m_submissions.weight() + submission.weight() > mostChanges) {
+        fail(transaction, TooMuch,
+             "too much is waiting for a frame: " + std::to_string(m_waiting.size()) + " commits, " + std::to_string(m_submissions.count()) + " unfinished pictures with "
+                 + std::to_string(m_submissions.weight()) + " changes, " + std::to_string(submission.weight()) + " more");
         return;
     }
-    for (const Change &change : changes) {
+    for (const Change &change : submission.changes) {
         if (const auto *attachment = std::get_if<SetBuffer>(&change); attachment && attachment->buffer) {
             static_cast<Attached &>(*attachment->buffer).commit(*this);
         }
     }
-    if (m_submissions.empty() && unfinished(changes) < 0) {
-        apply(transaction, serial, changes, areas);
-        return;
-    }
-    m_pendingChanges += weight;
-    m_submissions.push_back({transaction, serial, std::exchange(changes, {}), areas ? std::exchange(*areas, {}) : std::vector<PointerArea>{}, weight});
-    if (m_awaited < 0) {
-        applyReady();
-    }
+    m_submissions.add(std::move(submission));
 }
 
-int Client::unfinished(const std::vector<Change> &changes) const
+bool Client::apply(Submission &submission)
 {
-    for (const Change &change : changes) {
-        if (const auto *set = std::get_if<SetBuffer>(&change); set && set->buffer) {
-            if (const int file = static_cast<const Attached &>(*set->buffer).unfinished(); file >= 0) {
-                return file;
-            }
-        }
+    if (m_dead) {
+        return false;
     }
-    return -1;
-}
-
-void Client::applyReady()
-{
-    if (m_awaited >= 0) {
-        m_loop.forget(std::exchange(m_awaited, -1));
-    }
-    while (!m_dead && !m_submissions.empty()) {
-        const int file = unfinished(m_submissions.front().changes);
-        if (file >= 0 && m_loop.watch(file, EPOLLIN, [this](uint32_t) {
-                applyReady();
-            })) {
-            m_awaited = file;
-            return;
-        }
-        Submission next = std::move(m_submissions.front());
-        m_submissions.pop_front();
-        m_pendingChanges -= next.weight;
-        apply(next.transaction, next.serial, next.changes, &next.areas);
-    }
-}
-
-void Client::apply(uint32_t transaction, uint32_t serial, std::vector<Change> &changes, std::vector<PointerArea> *areas)
-{
-    for (const Change &change : changes) {
+    for (const Change &change : submission.changes) {
         if (const auto *set = std::get_if<SetProperty>(&change)) {
             m_animations.erase({set->layer, set->property});
         } else if (const auto *spring = std::get_if<AnimateSpring>(&change)) {
-            m_animations.insert_or_assign({spring->layer, spring->property}, transaction);
+            m_animations.insert_or_assign({spring->layer, spring->property}, submission.transaction);
         } else if (const auto *curve = std::get_if<AnimateCurve>(&change)) {
-            m_animations.insert_or_assign({curve->layer, curve->property}, transaction);
+            m_animations.insert_or_assign({curve->layer, curve->property}, submission.transaction);
         } else if (const auto *content = std::get_if<SetBuffer>(&change); content && !content->buffer) {
             m_desktop.emptying(content->layer);
         }
     }
-    m_desktop.scene().apply(changes, m_desktop.frameTime());
-    changes.clear();
-    if (areas) {
-        for (PointerArea &area : *areas) {
-            m_desktop.updatePointerArea(*this, std::move(area));
-        }
-        areas->clear();
+    m_desktop.scene().apply(submission.changes, m_desktop.frameTime());
+    for (PointerArea &area : submission.areas) {
+        m_desktop.updatePointerArea(*this, std::move(area));
     }
-    if (transaction && serial) {
-        m_waiting.push_back({transaction, serial, 0});
+    if (submission.transaction && submission.serial) {
+        m_waiting.push_back({submission.transaction, submission.serial, 0});
     }
     m_desktop.committed(*this);
+    return !m_dead;
 }
 
 void Client::keyboardChanged()

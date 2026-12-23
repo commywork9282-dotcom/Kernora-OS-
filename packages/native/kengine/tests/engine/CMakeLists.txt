@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Kernora Developers
 # SPDX-License-Identifier: GPL-3.0-or-later
-foreach(name cursors displays easing edid habits lights magnifier motion night ornament region scene render desktop server settings shaker theatre)
+foreach(name cursors displays easing edid habits lights magnifier motion night ornament region scene render desktop server settings shaker submissions theatre)
   add_executable(test-${name} ${name}.cpp)
   target_include_directories(test-${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../support)
   target_link_libraries(test-${name} PRIVATE kengine_core)
@@ -16,6 +16,7 @@ pkg_check_modules(TEST_DRM REQUIRED IMPORTED_TARGET libdrm)
 target_link_libraries(test-render PRIVATE kengine_render PkgConfig::TEST_DRM)
 target_link_libraries(test-desktop PRIVATE kengine_server)
 target_link_libraries(test-ornament PRIVATE kengine_server)
+target_link_libraries(test-submissions PRIVATE kengine_server)
 target_link_libraries(test-server PRIVATE kengine_engine)
 target_link_libraries(test-cursors PRIVATE kengine_engine)
 add_subdirectory(drm)

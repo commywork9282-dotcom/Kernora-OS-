@@ -142,7 +142,7 @@ struct Screen {
     int millimetresWide = 0;
     int millimetresHigh = 0;
     uint32_t rank = 0;
-    Size whole;
+    Size whole{};
 
     bool operator==(const Screen &) const = default;
     Rect exact() const

@@ -7,6 +7,7 @@
 #include "desktop.h"
 #include "kdp-protocol.h"
 #include "panels.h"
+#include "submissions.h"
 
 #include <array>
 #include <deque>
@@ -180,16 +181,7 @@ private:
     void commit(uint32_t transaction, std::vector<Change> &changes, uint32_t serial, std::vector<PointerArea> *areas = nullptr);
     std::optional<PointerArea> pointerArea(uint32_t object, uint32_t layer, uint32_t number, std::span<const std::byte> rects,
                                            uint32_t hint, Point at);
-    struct Submission {
-        uint32_t transaction;
-        uint32_t serial;
-        std::vector<Change> changes;
-        std::vector<PointerArea> areas;
-        size_t weight;
-    };
-    void apply(uint32_t transaction, uint32_t serial, std::vector<Change> &changes, std::vector<PointerArea> *areas);
-    void applyReady();
-    int unfinished(const std::vector<Change> &changes) const;
+    bool apply(Submission &submission);
     void remember(uint32_t serial);
     bool remembers(uint32_t serial) const;
     LayerId global(uint32_t layer) const;
@@ -225,9 +217,7 @@ private:
     bool m_watchesSelection = false;
     std::array<uint32_t, 64> m_inputs{};
     size_t m_nextInput = 0;
-    std::deque<Submission> m_submissions;
-    size_t m_pendingChanges = 0;
-    int m_awaited = -1;
+    Submissions m_submissions;
     std::vector<Shown> m_waiting;
     std::vector<Shown> m_drawn;
     std::map<std::pair<LayerId, Property>, uint32_t> m_animations;
