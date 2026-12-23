@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "launches.h"
 #include "programs.h"
 #include "resource.h"
 #include "spaces.h"
@@ -32,6 +33,7 @@ public:
     void giveWindow(wl_resource *manager, uint32_t id, uint32_t window);
     void giveStack(wl_resource *manager, uint32_t id) const;
     uint32_t find(std::string_view label) const;
+    std::string application(uint32_t window) const;
     bool anyVisible(uint32_t except) const;
 
     class Row;
@@ -87,6 +89,7 @@ private:
     void opacity(uint32_t, float) override {}
     void blurring(uint32_t on) override;
     void desktop_shown(uint32_t on) override;
+    void launching(std::string_view app) override;
     void room(uint32_t output, float x, float y, float width, float height) override;
     void outline(uint32_t window, float x, float y, float width, float height) override;
     void icon(uint32_t window, std::string_view name) override;
@@ -101,6 +104,7 @@ private:
     std::map<uint32_t, Entry> m_entries;
     std::vector<uint32_t> m_stack;
     std::vector<wl_resource *> m_managers;
+    Launches m_launches;
     bool m_desktop = false;
 };
 }

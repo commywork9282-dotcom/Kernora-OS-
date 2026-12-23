@@ -10,11 +10,14 @@
 #include "../lock/ipc.h"
 
 #include <blur-client.h>
+#include <content-type-v1-client.h>
 #include <cursor-shape-v1-client.h>
 #include <fractional-scale-v1-client.h>
 #include <kde-output-device-v2-client.h>
 #include <kde-output-management-v2-client.h>
 #include <kde-output-order-v1-client.h>
+#include <keystate-client.h>
+#include <plasma-window-management-client.h>
 #include <keyboard-shortcuts-inhibit-unstable-v1-client.h>
 #include <linux-dmabuf-v1-client.h>
 #include <ext-data-control-v1-client.h>
@@ -25,6 +28,7 @@
 #include <relative-pointer-unstable-v1-client.h>
 #include <shadow-client.h>
 #include <tablet-v2-client.h>
+#include <tearing-control-v1-client.h>
 #include <text-input-unstable-v1-client.h>
 #include <text-input-unstable-v2-client.h>
 #include <text-input-unstable-v3-client.h>
@@ -37,6 +41,9 @@
 #include <xdg-shell-client.h>
 #include <xdg-toplevel-drag-v1-client.h>
 #include <xdg-toplevel-icon-v1-client.h>
+#include <zkde-screencast-unstable-v1-client.h>
+#include <pipewire/pipewire.h>
+#include <spa/param/video/format-utils.h>
 
 #include <algorithm>
 #include <array>
@@ -52,6 +59,7 @@
 #include <optional>
 #include <poll.h>
 #include <random>
+#include <set>
 #include <signal.h>
 #include <source_location>
 #include <string>
@@ -124,8 +132,10 @@ struct DmaFeedback final : kengine::DmaBufImporter {
     const std::array<kengine::DmaFormat, 1> supported{{{xrgb, 0, 0}}};
 };
 
+#include "pretend.inc"
+
 struct World {
-    explicit World(bool dmaFeedback = false, std::string cursorTheme = "default", std::string lockProgram = {}, std::optional<float> fixedScale = 1.0f)
+    explicit World(bool dmaFeedback = false, std::string cursorTheme = "default", std::string lockProgram = {}, std::optional<float> fixedScale = 1.0f, uint32_t roles = 0, bool pretendsGpu = false)
         : engine(loop, screen, {directory.path, {"evdev", "pc105", "us", "", ""}, fixedScale, {0, 0, 0, 1}, [this] { return now; }, std::move(cursorTheme)})
     {
         CHECK(setenv("XDG_RUNTIME_DIR", directory.path.c_str(), 1) == 0);
@@ -137,8 +147,15 @@ struct World {
         CHECK(quit);
         int pair[2];
         CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, pair) == 0);
-        CHECK(engine.server().adopt(kdp::UniqueFd(pair[0]), lockProgram.empty() ? 3 : 11));
-        worker = std::thread([this, socket = kdp::UniqueFd(pair[1]), lockProgram = std::move(lockProgram)]() mutable {
+        CHECK(engine.server().adopt(kdp::UniqueFd(pair[0]), (lockProgram.empty() ? 3 : 11) | roles));
+        kdp::UniqueFd bridgeSocket(pair[1]);
+        if (pretendsGpu) {
+            int outer[2];
+            CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, outer) == 0);
+            pretender.emplace(kdp::UniqueFd(outer[0]), std::move(bridgeSocket));
+            bridgeSocket = kdp::UniqueFd(outer[1]);
+        }
+        worker = std::thread([this, socket = std::move(bridgeSocket), lockProgram = std::move(lockProgram)]() mutable {
             auto display = kdp::Display::use(std::move(socket), "bridge-test");
             CHECK(display);
             auto *engineDisplay = display.get();
@@ -230,6 +247,7 @@ struct World {
     std::string xDisplay;
     std::string xAuthority;
     pid_t workerTid = -1;
+    std::optional<GpuPretender> pretender;
     std::thread worker;
     size_t connections = 1;
 };
@@ -762,6 +780,8 @@ void lockSupervision(const char *supervisor, const char *self)
 #include "blur.inc"
 #include "extensions.inc"
 #include "screens.inc"
+#include "screencast.inc"
+#include "small.inc"
 #include "errors.inc"
 #include "lifecycle.inc"
 }
@@ -827,6 +847,10 @@ int main(int argc, char **argv)
         blurs();
     } else if (mode == "screen-settings") {
         screenSettings();
+    } else if (mode == "screencast") {
+        CHECK(argc == 3);
+        const std::string_view which = argv[2];
+        which == "window" ? screencastWindow() : which == "screen" ? screencastScreen() : which == "rate" ? screencastRate() : which == "gpu" ? screencastGpu() : screencastTrouble();
     } else if (mode == "extensions") {
         World world;
         dialogs(world);
@@ -837,6 +861,14 @@ int main(int argc, char **argv)
         world.clean();
         toplevelIcon(world);
         world.clean();
+    } else if (mode == "content-type") {
+        contentTypeTest();
+    } else if (mode == "tearing") {
+        tearingTest();
+    } else if (mode == "launches") {
+        launchesTest();
+    } else if (mode == "key-states") {
+        keyStatesTest();
     } else if (mode == "errors") {
         errors();
     } else if (mode == "interruptions") {

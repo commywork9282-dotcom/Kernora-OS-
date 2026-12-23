@@ -45,6 +45,8 @@ constexpr uint32_t lockOverlayRole = 32;
 constexpr uint32_t launchRole = 64;
 constexpr uint32_t withCursor = 1;
 constexpr uint32_t sharedMemoryOfGpu = 2;
+constexpr uint32_t onlyContent = 4;
+constexpr uint32_t allPictures = 8;
 constexpr float largestStream = 16384;
 constexpr uint32_t mostStreams = 512;
 constexpr size_t mostShots = 64;
@@ -1672,6 +1674,11 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         kdp::desk_event::desktop_shown(client.m_channel, id, on ? 1 : 0);
         client.send();
     }
+    void launching(std::string_view app) override
+    {
+        kdp::desk_event::launching(client.m_channel, id, app);
+        client.send();
+    }
     void roomChanged(uint32_t screen, const Rect &room) override
     {
         kdp::desk_event::room(client.m_channel, id, screen, room.x, room.y, room.width, room.height);
@@ -2159,6 +2166,12 @@ struct Client::StreamObject final : Object, kdp::StreamRequests, StreamSink {
             projector->pause(name, on);
         }
     }
+    void refresh() override
+    {
+        if (StreamKeeper *projector = client.m_desktop.projector()) {
+            projector->refresh(name);
+        }
+    }
 
     void streamBuffer(uint32_t index, const DmaBuffer &buffer, bool dma) override
     {
@@ -2189,7 +2202,7 @@ struct Client::StreamObject final : Object, kdp::StreamRequests, StreamSink {
 void Client::CaptureObject::stream(uint32_t made, uint32_t kind, uint32_t window, float x, float y, float width, float height, float scale, uint32_t options)
 {
     const bool area = kind == static_cast<uint32_t>(StreamWish::Kind::Area);
-    if ((!area && kind != static_cast<uint32_t>(StreamWish::Kind::Window)) || options > (withCursor | sharedMemoryOfGpu) || !between(scale, 0.001f, 16)
+    if ((!area && kind != static_cast<uint32_t>(StreamWish::Kind::Window)) || options > (withCursor | sharedMemoryOfGpu | onlyContent | allPictures) || !(between(scale, 0.001f, 16) || (scale == 0 && !area))
         || (area && (!between(x, -farthest, farthest) || !between(y, -farthest, farthest) || !between(width * scale, 1, largestStream) || !between(height * scale, 1, largestStream)))) {
         client.fail(id, BadValue, "bad stream");
         return;
@@ -2199,7 +2212,8 @@ void Client::CaptureObject::stream(uint32_t made, uint32_t kind, uint32_t window
         return;
     }
     if (StreamObject *object = client.make<StreamObject>(made)) {
-        object->start({static_cast<StreamWish::Kind>(kind), window, {x, y, width, height}, scale, (options & withCursor) != 0, (options & sharedMemoryOfGpu) != 0});
+        object->start({static_cast<StreamWish::Kind>(kind), window, {x, y, width, height}, scale, (options & withCursor) != 0, (options & sharedMemoryOfGpu) != 0,
+                       !area && (options & onlyContent), (options & allPictures) != 0});
     }
 }
 

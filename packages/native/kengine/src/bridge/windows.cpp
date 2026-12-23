@@ -234,6 +234,7 @@ Windows::Windows(wl_display *display, kdp::Display &engine, Programs &programs, 
             static_cast<Windows *>(data)->introduce(manager);
         }
     });
+    m_launches.announce(display);
 }
 
 Windows::~Windows()
@@ -254,6 +255,12 @@ uint32_t Windows::find(std::string_view wanted) const
         return label(entry.first) == wanted;
     });
     return at == m_entries.end() ? 0 : at->first;
+}
+
+std::string Windows::application(uint32_t window) const
+{
+    const auto at = m_entries.find(window);
+    return at == m_entries.end() ? std::string{} : at->second.app;
 }
 
 void Windows::introduce(wl_resource *manager)
@@ -587,6 +594,15 @@ void Windows::window_desktops(uint32_t window, std::string_view desktops)
         }
     });
     tell(window, entry);
+}
+
+void Windows::launching(std::string_view app)
+{
+    if (const std::string wanted(app); m_programs.announcesLaunch(wanted)) {
+        m_launches.show(wanted);
+    } else {
+        m_launches.finish();
+    }
 }
 
 void Windows::desktop_shown(uint32_t on)

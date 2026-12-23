@@ -21,5 +21,6 @@ inline constexpr uint32_t lockOverlayRole = 32;
 inline constexpr std::string_view lockOverlayName = "kde_lockscreen_overlay_v1";
 bool mayUseLockOverlay(const std::filesystem::path &program);
 void announceLockOverlay(wl_display *display);
+bool isGreeter(wl_display *display, const wl_client *client);
 bool introduceGreeter(wl_display *display, kdp::UniqueFd &socket);
 }

@@ -815,6 +815,11 @@ public:
     {
         outline = {window, place};
     }
+    void launching(std::string_view app) override
+    {
+        launches.emplace_back(app, known.size());
+    }
+    std::vector<std::pair<std::string, size_t>> launches;
     std::map<uint32_t, Rect> rooms;
     std::pair<WindowId, Rect> outline;
     std::map<WindowId, WindowInfo> known;
@@ -822,6 +827,43 @@ public:
     int opened = 0;
     bool desktop = false;
 };
+}
+
+CASE("a program that is being started is announced until its window has the keyboard")
+{
+    using Launches = std::vector<std::pair<std::string, size_t>>;
+    Room room;
+    Owner owner;
+    Watched watcher;
+    const WindowId panel = room.window(owner, room.layer(0, 0, 400, 300), 1);
+    room.desktop.setApp(panel, "org.Panel");
+    room.desktop.watch(watcher);
+    CHECK(watcher.launches.empty());
+    room.desktop.grantActivation(0, 0, "org.One", false);
+    room.desktop.publish();
+    CHECK(watcher.launches.empty());
+    room.desktop.grantActivation(0, 0, "org.One", true);
+    room.desktop.publish();
+    CHECK((watcher.launches == Launches{{"org.One", 1}}));
+    room.desktop.grantActivation(0, 0, "org.One", true);
+    room.desktop.publish();
+    room.desktop.publish();
+    CHECK((watcher.launches == Launches{{"org.One", 1}, {"org.One", 1}}));
+    Watched late;
+    room.desktop.watch(late);
+    CHECK((late.launches == Launches{{"org.One", 1}}));
+    const LayerId root = room.layer(0, 0, 300, 200);
+    const WindowId window = room.desktop.open(owner, 2, root, WindowKind::Normal);
+    room.desktop.setApp(window, "org.One");
+    room.obey(owner, window);
+    room.desktop.publish();
+    CHECK(room.desktop.focused() == window);
+    CHECK((watcher.launches == Launches{{"org.One", 1}, {"org.One", 1}, {"", 2}}));
+    room.desktop.grantActivation(0, 0, "org.One", true);
+    room.desktop.publish();
+    CHECK(watcher.launches.back() == (std::pair<std::string, size_t>{"", 2}));
+    room.desktop.unwatch(watcher);
+    room.desktop.unwatch(late);
 }
 
 CASE("a new window stands in the middle and steps aside when it would hide another")
@@ -978,6 +1020,28 @@ CASE("a framed window waits for its title bar and stands below it")
     room.size(root, 500, 200);
     room.desktop.committed(owner);
     CHECK((room.desktop.scene().bounds(bar, 0) == Rect{300, 226, 500, 48}));
+}
+
+CASE("a window that moves under a resting pointer is not told that the pointer moved, its title bar is")
+{
+    FramedRoom room;
+    Owner owner;
+    const WindowId window = room.framed(owner, room.layer(0, 0, 400, 300));
+    const LayerId bar = room.bar(window);
+    room.point(350, 300);
+    CHECK(owner.last("motion").at.x == 50);
+    owner.told.clear();
+    room.desktop.setPlace(window, {310, 236});
+    room.desktop.committed(owner);
+    CHECK(room.at(window, 310, 284, 400, 300) && owner.list().empty());
+    room.point(351, 300);
+    CHECK(owner.list() == "motion" && owner.last("motion").at.x == 41 && owner.last("motion").at.y == 16);
+    room.point(400, 250);
+    CHECK(room.framer.last("enter").target == bar);
+    room.framer.told.clear();
+    room.desktop.setPlace(window, {320, 236});
+    room.desktop.committed(owner);
+    CHECK(room.framer.list() == "motion" && room.framer.last("motion").at.x == 80);
 }
 
 CASE("a window does not wait for ever when nobody draws its title bar")
@@ -1557,4 +1621,165 @@ CASE("desktop slide follows preview and settles without translating docks or win
     room.now += 150000000;
     CHECK(!room.desktop.advanceSlide(room.now));
     CHECK(position(frame(), right) == 100 && position(frame(), left) == -10000);
+}
+
+namespace
+{
+struct Landing final : DragEndpoint {
+    void enter(uint32_t offer, uint32_t, LayerId over, Point point, bool, uint32_t, std::string_view) override
+    {
+        number = offer;
+        layer = over;
+        at = point;
+        ++enters;
+    }
+    void motion(Nanoseconds, Point point) override
+    {
+        at = point;
+        ++motions;
+    }
+    void leave() override
+    {
+        layer = 0;
+        ++leaves;
+    }
+    void drop(uint32_t) override
+    {
+        ++drops;
+    }
+    void offerAction(uint32_t, uint32_t) override { }
+    void target(uint32_t, std::string_view) override { }
+    void sourceAction(uint32_t, uint32_t) override { }
+    void sourcePosition(uint32_t, Point, bool) override { }
+    void transfer(uint32_t, std::string_view, kdp::UniqueFd) override { }
+    void performed(uint32_t) override { }
+    void finished(uint32_t) override { }
+    void cancelled(uint32_t) override { }
+
+    uint32_t number = 0;
+    LayerId layer = 0;
+    Point at;
+    int enters = 0;
+    int leaves = 0;
+    int motions = 0;
+    int drops = 0;
+};
+
+struct Dragging : FramedRoom {
+    Dragging()
+    {
+        desktop.watch(watcher);
+        from = framed(owner, source, 1);
+        bar(from);
+        to = framed(other, destination, 2);
+        bar(to);
+        desktop.setPlace(from, {20, 20});
+        desktop.setPlace(to, {200, 120});
+        desktop.dataDrag().connect(owner, left);
+        desktop.dataDrag().connect(other, right);
+        desktop.activate(from);
+        point(60, 100);
+        press();
+        CHECK(desktop.dataDrag().start(owner, 1, owner.last("press").serial, source, 0, {}, 3, "text/plain", false));
+        point(61, 100);
+    }
+    ~Dragging()
+    {
+        desktop.unwatch(watcher);
+    }
+    WindowId top()
+    {
+        desktop.publish();
+        return watcher.stack.back();
+    }
+
+    Owner owner;
+    Owner other;
+    Landing left;
+    Landing right;
+    Watched watcher;
+    LayerId source = layer(0, 0, 300, 200);
+    LayerId middle = layer(100, 100, 100, 50, source);
+    LayerId destination = layer(0, 0, 300, 200);
+    WindowId from = 0;
+    WindowId to = 0;
+};
+}
+
+CASE("a drag stays with the window over its frame and its inner layers")
+{
+    Dragging room;
+    const Rect place = *room.desktop.place(room.from);
+    CHECK(room.left.layer == room.source && room.left.enters == 1);
+    room.desktop.dataDrag().accept(room.owner, room.left.number, "text/plain");
+    CHECK(room.desktop.dataDrag().cursor() != 15u);
+    room.point(place.x + 50, place.y - 20);
+    CHECK(room.left.layer == room.source && room.left.enters == 1 && room.left.leaves == 0);
+    NEAR(room.left.at.x, 50, 0.01);
+    NEAR(room.left.at.y, -20, 0.01);
+    room.point(place.x - 5, place.y + 30);
+    CHECK(room.left.leaves == 0);
+    NEAR(room.left.at.x, -5, 0.01);
+    room.point(place.x + 120, place.y + 110);
+    CHECK(room.left.layer == room.source && room.left.enters == 1);
+    NEAR(room.left.at.x, 120, 0.01);
+    NEAR(room.left.at.y, 110, 0.01);
+    room.point(900, 700);
+    CHECK(room.left.layer == 0 && room.left.leaves == 1);
+}
+
+CASE("a drag focuses the window under it at once and raises it after a second of rest")
+{
+    Dragging room;
+    CHECK(room.desktop.focused() == room.from);
+    CHECK(room.top() == room.from);
+    room.point(450, 300);
+    CHECK(room.desktop.focused() == room.to);
+    CHECK(room.right.layer == room.destination);
+    room.now += 900000000;
+    CHECK(room.top() == room.from);
+    room.point(470, 300);
+    room.now += 900000000;
+    CHECK(room.top() == room.from);
+    room.point(473, 303);
+    room.now += 100000000;
+    CHECK(room.top() == room.to);
+
+    room.point(60, 200);
+    CHECK(room.desktop.focused() == room.from);
+    CHECK(room.top() == room.to);
+    room.release();
+    CHECK(room.top() == room.from);
+}
+
+CASE("a click on a window with a modal dialog goes to the dialog")
+{
+    Room room;
+    Owner owner;
+    const WindowId main = room.window(owner, room.layer(0, 0, 400, 300), 1);
+    const WindowId other = room.window(owner, room.layer(0, 0, 200, 100), 2);
+    room.desktop.setPlace(main, {0, 0});
+    room.desktop.setPlace(other, {700, 600});
+    const WindowId dialog = room.desktop.open(owner, 3, room.layer(0, 0, 100, 80), WindowKind::Normal);
+    room.desktop.setParent(dialog, main);
+    room.obey(owner, dialog);
+    room.desktop.setPlace(dialog, {150, 100});
+    const auto click = [&](float x, float y) {
+        room.point(x, y);
+        room.press();
+        room.release();
+    };
+    click(20, 20);
+    CHECK(room.desktop.focused() == main);
+    room.desktop.setManner(dialog, WindowType::Normal, Modal);
+    click(750, 650);
+    CHECK(room.desktop.focused() == other);
+    click(20, 20);
+    CHECK(room.desktop.focused() == dialog);
+    room.desktop.activate(other);
+    room.desktop.activate(main);
+    CHECK(room.desktop.focused() == dialog);
+    room.desktop.closeWindow(dialog);
+    room.desktop.activate(main);
+    CHECK(room.desktop.focused() == main);
 }

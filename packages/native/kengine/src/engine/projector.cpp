@@ -152,6 +152,14 @@ void Projector::pause(uint32_t stream, bool on)
     }
 }
 
+void Projector::refresh(uint32_t stream)
+{
+    if (const auto at = m_streams.find(stream); at != m_streams.end()) {
+        at->second.last = {};
+        wake();
+    }
+}
+
 Projector::Print Projector::printOf(const Portrait &portrait, int width, int height)
 {
     Print print;
@@ -208,8 +216,8 @@ void Projector::draw(uint32_t name, Stream &stream, Reel &reel)
     if (!portrait) {
         return;
     }
-    const int width = std::clamp(static_cast<int>(std::lround(portrait->shown.width * stream.wish.scale)), 1, largestSide);
-    const int height = std::clamp(static_cast<int>(std::lround(portrait->shown.height * stream.wish.scale)), 1, largestSide);
+    const int width = std::clamp(static_cast<int>(nearest(portrait->shown.width * portrait->scale)), 1, largestSide);
+    const int height = std::clamp(static_cast<int>(nearest(portrait->shown.height * portrait->scale)), 1, largestSide);
     Print print = printOf(*portrait, width, height);
     if (stream.lastIndex && print.same(stream.last)) {
         return;
@@ -240,10 +248,11 @@ std::pair<uint32_t, std::shared_ptr<Projector::Canvas>> Projector::canvasFor(Str
     std::vector<uint32_t> old;
     std::pair<uint32_t, std::shared_ptr<Canvas>> found;
     for (const auto &[index, canvas] : stream.canvases) {
-        if (canvas->state != Canvas::State::Free) {
+        const bool fits = canvas->width == width && canvas->height == height;
+        if (canvas->state != Canvas::State::Free && (fits || !stream.wish.whole)) {
             continue;
         }
-        if (canvas->width != width || canvas->height != height) {
+        if (!fits) {
             old.push_back(index);
         } else if (!found.second) {
             found = {index, canvas};
@@ -256,14 +265,25 @@ std::pair<uint32_t, std::shared_ptr<Projector::Canvas>> Projector::canvasFor(Str
     if (found.second || stream.canvases.size() >= mostCanvases) {
         return found;
     }
+    const uint32_t first = add(stream, width, height);
+    while (first && stream.wish.whole && stream.canvases.size() < mostCanvases) {
+        if (!add(stream, width, height)) {
+            break;
+        }
+    }
+    return first ? std::pair{first, stream.canvases.at(first)} : std::pair<uint32_t, std::shared_ptr<Canvas>>{};
+}
+
+uint32_t Projector::add(Stream &stream, int width, int height)
+{
     auto canvas = make(stream, width, height);
     if (!canvas) {
-        return {};
+        return 0;
     }
     const uint32_t index = ++stream.lastIndex;
-    stream.canvases.emplace(index, canvas);
     stream.sink->streamBuffer(index, canvas->buffer, canvas->dma);
-    return {index, canvas};
+    stream.canvases.emplace(index, std::move(canvas));
+    return index;
 }
 
 std::shared_ptr<Projector::Canvas> Projector::make(Stream &stream, int width, int height)

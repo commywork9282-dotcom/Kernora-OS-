@@ -7,6 +7,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <poll.h>
 #include <sys/mman.h>
@@ -276,7 +277,7 @@ void Desk::monitor(uint32_t name, std::string_view connector, std::string_view, 
 
 void Desk::output(uint32_t name, float x, float y, float width, float height, float scale, uint32_t)
 {
-    m_screens.insert_or_assign(name, Screen{QRectF(x, y, width, height), scale});
+    m_screens.insert_or_assign(name, Screen{QRectF(x, y, width, height), std::round(double{scale} * 10000) / 10000});
     Q_EMIT screensChanged();
 }
 

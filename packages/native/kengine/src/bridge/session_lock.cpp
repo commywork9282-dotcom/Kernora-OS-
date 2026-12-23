@@ -47,6 +47,11 @@ public:
         return m_restart && m_engine.roundtrip(5s) && launch();
     }
 
+    bool greets(const wl_client *client) const
+    {
+        return client && client == m_greeter;
+    }
+
     bool introduce(kdp::UniqueFd &socket)
     {
         if (!m_attaching) {
@@ -265,6 +270,12 @@ bool startSessionLock(Bridge &bridge, kdp::Display &engine, std::string_view pro
     }
     auto *locker = new SessionLock(bridge, engine, program);
     return locker->start();
+}
+
+bool isGreeter(wl_display *display, const wl_client *client)
+{
+    const auto *lock = SessionLock::find(display);
+    return lock && lock->greets(client);
 }
 
 bool introduceGreeter(wl_display *display, kdp::UniqueFd &socket)

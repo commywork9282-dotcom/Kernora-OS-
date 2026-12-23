@@ -227,6 +227,7 @@ public:
     virtual void desktopShown(bool on) = 0;
     virtual void roomChanged(uint32_t screen, const Rect &room) = 0;
     virtual void outlineChanged(WindowId window, const Rect &place) = 0;
+    virtual void launching(std::string_view) {}
     virtual void shortcut(uint32_t, uint32_t) {}
     virtual void pointerPressed(uint32_t) {}
     virtual void pointerTurned(float, int32_t) {}
@@ -471,9 +472,11 @@ private:
     void setBar(Window &window, LayerId bar);
     bool awaitsBar(Window &window);
     void showOverdue();
-    std::optional<Grip> gripAt(Point point, WindowId below) const;
+    std::optional<Grip> gripAt(Point point, WindowId below, WindowId ignored = 0) const;
     bool grab(Window &window, uint32_t edges, Point from, std::optional<int32_t> finger);
     void touchWindow(WindowId window);
+    WindowId modalOf(WindowId window) const;
+    void giveKeys(WindowId window);
     WindowOwner *ownerOf(WindowId window) const;
     WindowOwner *ownerOf(const Hit &hit) const;
     WindowId baseOf(WindowId window) const;
@@ -526,6 +529,7 @@ private:
     WindowOwner *keyOwner() const;
     void noteUse();
     void outliveActivation(const Window &window);
+    void forgetActivation();
     bool pointerHeld() const;
     void picked(std::optional<Point> at);
     void pickingKey(uint32_t code);
@@ -536,6 +540,7 @@ private:
     void resetLockInput();
     void dismissGreeter();
     std::optional<Hit> hit(Point point, WindowId ignored = 0) const;
+    std::optional<Hit> dropPlace(Point point, WindowId ignored) const;
     void moveDragWindow(WindowId window, Point content);
     void finishDragWindow(WindowId window, Point pointer, uint32_t state);
     std::pair<uint32_t, Nanoseconds> snapFor(WindowId window, Point pointer) const;
@@ -618,6 +623,8 @@ private:
     uint32_t m_lastLayer = 0;
     WindowId m_focused = 0;
     std::optional<ActivationToken> m_activation;
+    std::pair<uint32_t, std::string> m_launch;
+    std::pair<uint32_t, std::string> m_publishedLaunch;
     Drag m_drag;
     std::string m_currentDesktop = "6b647000-0000-4000-8000-000000000001";
     std::vector<VirtualDesktopInfo> m_desktops{{m_currentDesktop, "Desktop 1"}};
@@ -648,6 +655,7 @@ private:
     LayerId m_cursorPicture = 0;
     Point m_hot;
     Point m_pointer;
+    Point m_toldPointer;
     std::map<LayerId, PointerConstraint> m_pointerConstraints;
     LayerId m_constrainedPointer = 0;
     bool m_pointerSessionActive = true;

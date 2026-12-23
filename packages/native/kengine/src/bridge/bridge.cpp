@@ -9,6 +9,7 @@
 
 #include "activation.h"
 #include "blur.h"
+#include "content_type.h"
 #include "cursor_shape.h"
 #include "data_control.h"
 #include "dialog.h"
@@ -21,10 +22,12 @@
 #include "manner.h"
 #include "seat.h"
 #include "pointer_extensions.h"
+#include "screencast.h"
 #include "selection.h"
 #include "shadow.h"
 #include "shell.h"
 #include "surface.h"
+#include "tearing.h"
 #include "toplevel_drag.h"
 #include "x11/server.h"
 
@@ -62,6 +65,7 @@ Bridge::~Bridge()
     if (m_source) {
         wl_event_source_remove(m_source);
     }
+    m_screencast.reset();
     m_windows.reset();
     m_panels.reset();
     m_dmabuf.reset();
@@ -107,6 +111,9 @@ bool Bridge::start(const std::string &display)
     }
     m_outputOrder.announce(m_wayland);
     announceDialog(m_wayland);
+    announceContentType(m_wayland);
+    announceTearing(m_wayland);
+    m_keyStates.announce(m_wayland);
     m_foreign = std::make_unique<Foreign>(m_wayland);
     if (m_roles & shellRole) {
         announceDataControl(m_wayland);
@@ -117,6 +124,9 @@ bool Bridge::start(const std::string &display)
         announceDpms(m_wayland, *m_engine);
         m_spaces = std::make_unique<Spaces>(m_wayland);
         m_windows = std::make_unique<Windows>(m_wayland, *m_engine, m_programs, *m_spaces, m_blur);
+        if (m_roles & captureRole) {
+            m_screencast = std::make_unique<Screencast>(m_wayland, *m_engine, *m_windows, m_screens);
+        }
     }
     if (m_dmabuf) {
         m_dmabuf->announce(m_wayland);
@@ -223,6 +233,11 @@ Screens &Bridge::screens()
     return m_screens;
 }
 
+KeyStates &Bridge::keyStates()
+{
+    return m_keyStates;
+}
+
 const Dmabuf *Bridge::dmabuf() const
 {
     return m_dmabuf.get();
@@ -295,7 +310,10 @@ bool Bridge::visible(const wl_client *client, const wl_global *global, void *dat
         const auto &program = Client::of(const_cast<wl_client *>(client)).program();
         return program && mayUseLockOverlay(*program);
     }
-    if (interface != Windows::name) {
+    if (interface != Windows::name && interface != Screencast::name && interface != KeyStates::name && interface != Launches::name) {
+        return true;
+    }
+    if (interface == KeyStates::name && isGreeter(static_cast<Bridge *>(data)->wayland(), client)) {
         return true;
     }
     const std::optional<std::filesystem::path> &program = Client::of(const_cast<wl_client *>(client)).program();
@@ -343,6 +361,9 @@ void Bridge::output(uint32_t name, float x, float y, float width, float height, 
         m_xwayland->outputsChanged();
     }
     m_outputOrder.changed();
+    if (m_screencast) {
+        m_screencast->screensChanged();
+    }
 }
 
 void Bridge::output_gone(uint32_t name)
@@ -352,6 +373,9 @@ void Bridge::output_gone(uint32_t name)
         m_xwayland->outputsChanged();
     }
     m_outputOrder.changed();
+    if (m_screencast) {
+        m_screencast->screensChanged();
+    }
 }
 
 void Bridge::dmabuf(uint64_t device, kdp::UniqueFd table, uint32_t count)

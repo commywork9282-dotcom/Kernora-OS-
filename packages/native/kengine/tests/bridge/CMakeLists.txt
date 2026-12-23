@@ -4,6 +4,8 @@ find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
 pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client>=1.23)
 pkg_check_modules(BRIDGE_TEST_XCB REQUIRED IMPORTED_TARGET xcb)
+pkg_check_modules(BRIDGE_TEST_PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
+find_program(BRIDGE_TEST_PIPEWIRE_DAEMON pipewire REQUIRED)
 pkg_get_variable(WAYLAND_SCANNER wayland-scanner wayland_scanner)
 pkg_get_variable(WAYLAND_PROTOCOLS wayland-protocols pkgdatadir)
 
@@ -15,9 +17,11 @@ foreach(protocol_path
     stable/tablet/tablet-v2
     stable/xdg-shell/xdg-shell
     stable/viewporter/viewporter
+    staging/content-type/content-type-v1
     staging/cursor-shape/cursor-shape-v1
     staging/ext-data-control/ext-data-control-v1
     staging/fractional-scale/fractional-scale-v1
+    staging/tearing-control/tearing-control-v1
     staging/xdg-activation/xdg-activation-v1
     staging/xdg-dialog/xdg-dialog-v1
     staging/xdg-toplevel-drag/xdg-toplevel-drag-v1
@@ -39,7 +43,10 @@ foreach(protocol_path
     ${PLASMA_PROTOCOLS}/shadow
     ${PLASMA_PROTOCOLS}/kde-output-device-v2
     ${PLASMA_PROTOCOLS}/kde-output-management-v2
-    ${PLASMA_PROTOCOLS}/kde-output-order-v1)
+    ${PLASMA_PROTOCOLS}/kde-output-order-v1
+    ${PLASMA_PROTOCOLS}/keystate
+    ${PLASMA_PROTOCOLS}/plasma-window-management
+    ${PLASMA_PROTOCOLS}/zkde-screencast-unstable-v1)
   get_filename_component(name "${protocol_path}" NAME)
   if(IS_ABSOLUTE "${protocol_path}")
     set(source "${protocol_path}.xml")
@@ -57,7 +64,7 @@ endforeach()
 
 add_executable(test-bridge test.cpp ${client_headers})
 target_include_directories(test-bridge PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(test-bridge PRIVATE kdp_bridge kengine_engine PkgConfig::WAYLAND_CLIENT PkgConfig::BRIDGE_TEST_XCB Threads::Threads)
+target_link_libraries(test-bridge PRIVATE kdp_bridge kengine_engine PkgConfig::WAYLAND_CLIENT PkgConfig::BRIDGE_TEST_XCB PkgConfig::BRIDGE_TEST_PIPEWIRE Threads::Threads)
 add_dependencies(test-bridge kengine kdp-bridge)
 add_test(NAME bridge-executable COMMAND test-bridge executable $<TARGET_FILE:kengine> $<TARGET_FILE:kdp-bridge>)
 add_test(NAME bridge-surfaces COMMAND test-bridge surfaces)
@@ -72,6 +79,12 @@ set_tests_properties(bridge-killing PROPERTIES TIMEOUT 18 ENVIRONMENT "UBSAN_OPT
 set_tests_properties(bridge-random PROPERTIES TIMEOUT 10)
 set_tests_properties(bridge-executable bridge-surfaces bridge-input bridge-errors bridge-interruptions bridge-random
                      PROPERTIES ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+add_test(NAME bridge-key-states COMMAND test-bridge key-states)
+add_test(NAME bridge-launches COMMAND test-bridge launches)
+set_tests_properties(bridge-key-states bridge-launches PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+add_test(NAME bridge-content-type COMMAND test-bridge content-type)
+add_test(NAME bridge-tearing COMMAND test-bridge tearing)
+set_tests_properties(bridge-content-type bridge-tearing PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_test(NAME bridge-cursor-shape COMMAND test-bridge cursor-shape)
 set_tests_properties(bridge-cursor-shape PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_test(NAME bridge-shadow COMMAND test-bridge shadow)
@@ -120,6 +133,11 @@ set_tests_properties(bridge-gestures PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPT
 add_test(NAME bridge-tablets COMMAND test-bridge tablets)
 set_tests_properties(bridge-tablets PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 
+
+foreach(case window screen rate gpu trouble)
+  add_test(NAME bridge-screencast-${case} COMMAND test-bridge screencast ${case})
+  set_tests_properties(bridge-screencast-${case} PROPERTIES TIMEOUT 15 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1;PIPEWIRE_DLCLOSE=false")
+endforeach()
 
 add_executable(test-input-method input_method.cpp ${client_headers})
 target_include_directories(test-input-method PRIVATE ${CMAKE_CURRENT_BINARY_DIR})

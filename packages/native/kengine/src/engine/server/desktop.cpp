@@ -2204,14 +2204,24 @@ std::optional<Portrait> Desktop::portrait(const StreamWish &wish, Nanoseconds no
         if (wish.cursor) {
             layers.push_back(m_cursorSpace);
         }
-        return Portrait{m_scene.picture(layers, {wish.area, wish.scale}, now), wish.area, {wish.area.width, wish.area.height}};
+        return Portrait{m_scene.picture(layers, {wish.area, wish.scale}, now), wish.area, {wish.area.width, wish.area.height}, wish.scale};
     }
     const Window *window = find(wish.window);
     const Size size = window ? sizeOf(*window) : Size{};
     if (size.width <= 0 || size.height <= 0) {
         return std::nullopt;
     }
-    const float scale = wish.scale;
+    const Screen *screen = wish.scale > 0 ? nullptr : homeOf(*window);
+    const float scale = wish.scale > 0 ? wish.scale : screen ? screen->scale : 1;
+    if (wish.content) {
+        const Size content = contentOf(*window);
+        const Rect shown{window->borders.left, window->borders.top, content.width, content.height};
+        std::vector<LayerId> layers{window->frame};
+        if (const auto under = wish.cursor ? hit(m_pointer) : std::nullopt; under && under->window == window->id) {
+            layers.push_back(m_cursorSpace);
+        }
+        return Portrait{m_scene.picture(layers, {{window->at.x + shown.x, window->at.y + shown.y, shown.width, shown.height}, scale}, now, true), shown, size, scale};
+    }
     const Rect frame{0, 0, std::ceil(size.width * scale), std::ceil(size.height * scale)};
     Rect reach = frame;
     const Frame whole = m_scene.picture({window->frame}, {{window->at.x, window->at.y, size.width, size.height}, scale}, now, true);
@@ -2227,7 +2237,7 @@ std::optional<Portrait> Desktop::portrait(const StreamWish &wish, Nanoseconds no
     const float left = std::ceil(-reach.x - 0.01f);
     const float top = std::ceil(-reach.y - 0.01f);
     const Rect shown{-left / scale, -top / scale, (left + std::ceil(reach.right() - 0.01f)) / scale, (top + std::ceil(reach.bottom() - 0.01f)) / scale};
-    return Portrait{m_scene.picture({window->frame}, {{window->at.x + shown.x, window->at.y + shown.y, shown.width, shown.height}, scale}, now, true), shown, size};
+    return Portrait{m_scene.picture({window->frame}, {{window->at.x + shown.x, window->at.y + shown.y, shown.width, shown.height}, scale}, now, true), shown, size, scale};
 }
 
 bool Desktop::takeArea(std::shared_ptr<SharedCanvas> canvas, const View &view, bool cursor, std::function<void(bool, Nanoseconds)> done)
@@ -2618,10 +2628,7 @@ void Desktop::activate(WindowId id)
         setDesktopShown(false);
         arrangeStack();
     }
-    raise(*window);
-    if (window->shown && takesKeys(*window, Keys::OnClick) && !within(m_focused, id)) {
-        focus(id);
-    }
+    touchWindow(id);
 }
 
 void Desktop::activate(WindowId id, bool authorized)
@@ -2651,6 +2658,9 @@ std::string Desktop::grantActivation(WindowId origin, uint32_t serial, std::stri
     const WindowId focused = baseOf(m_focused);
     if (!text.empty() && (trusted || !focused || origin == focused)) {
         m_activation = {text, std::string(app), origin, std::min(serial, m_lastSerial), trusted};
+        const Window *active = find(focused);
+        m_launch = {m_launch.first + 1, active && active->app == app ? std::string{} : std::string(app)};
+        changed();
     }
     return text;
 }
@@ -2664,14 +2674,23 @@ bool Desktop::honoursActivation(std::string_view token)
     if (m_activation->trusted || !focused || focused->id == m_activation->owner || focused->usedAt < m_activation->serial) {
         return true;
     }
-    m_activation.reset();
+    forgetActivation();
     return false;
+}
+
+void Desktop::forgetActivation()
+{
+    m_activation.reset();
+    if (!m_launch.second.empty()) {
+        m_launch = {m_launch.first + 1, {}};
+        changed();
+    }
 }
 
 void Desktop::outliveActivation(const Window &window)
 {
     if (m_activation && (window.app == m_activation->app || window.usedAt >= m_activation->serial)) {
-        m_activation.reset();
+        forgetActivation();
     }
 }
 
@@ -3174,6 +3193,7 @@ void Desktop::watch(DeskWatcher &watcher)
         m_published.clear();
         m_publishedStack.clear();
         m_publishedDesktop = false;
+        m_publishedLaunch = {};
         m_publishedRooms.clear();
         m_publishedOutline = {};
         m_watchers.push_back(&watcher);
@@ -3190,6 +3210,9 @@ void Desktop::watch(DeskWatcher &watcher)
     }
     watcher.stackChanged(m_publishedStack);
     watcher.desktopShown(m_publishedDesktop);
+    if (!m_publishedLaunch.second.empty()) {
+        watcher.launching(m_publishedLaunch.second);
+    }
 }
 
 void Desktop::unwatch(DeskWatcher &watcher)
@@ -3290,6 +3313,12 @@ void Desktop::publish()
         m_publishedDesktop = m_desktopShown;
         for (DeskWatcher *watcher : m_watchers) {
             watcher->desktopShown(m_desktopShown);
+        }
+    }
+    if (m_publishedLaunch != m_launch) {
+        m_publishedLaunch = m_launch;
+        for (DeskWatcher *watcher : m_watchers) {
+            watcher->launching(m_launch.second);
         }
     }
 }
@@ -3521,14 +3550,25 @@ std::optional<Desktop::Hit> Desktop::hit(Point point, WindowId ignored) const
     return std::nullopt;
 }
 
-std::optional<Desktop::Grip> Desktop::gripAt(Point point, WindowId below) const
+std::optional<Desktop::Hit> Desktop::dropPlace(Point point, WindowId ignored) const
+{
+    const auto found = hit(point, ignored);
+    const auto grip = gripAt(point, found ? found->window : 0, ignored);
+    const Window *window = find(grip ? grip->window : found ? found->window : 0);
+    if (!window) {
+        return std::nullopt;
+    }
+    return Hit{window->root, window->id, inside(window->root, point)};
+}
+
+std::optional<Desktop::Grip> Desktop::gripAt(Point point, WindowId below, WindowId ignored) const
 {
     if (locked() || !m_offer || m_offer->grip <= 0) {
         return std::nullopt;
     }
     for (auto id = m_order.rbegin(); id != m_order.rend() && *id != below; ++id) {
         const Window &window = *find(*id);
-        if (!acceptsInput(window) || bordersOf(window) == Borders{} || window.states & Maximised) {
+        if (!acceptsInput(window) || bordersOf(window) == Borders{} || window.states & Maximised || belongs(window.id, ignored)) {
             continue;
         }
         const Size size = sizeOf(window);
@@ -3578,11 +3618,13 @@ void Desktop::refreshPointer(Nanoseconds time)
         m_grip = grip;
         placeCursor();
     }
+    const Point told = std::exchange(m_toldPointer, m_pointer);
+    const bool walked = told.x != m_pointer.x || told.y != m_pointer.y;
     if (m_under && now && m_under->layer == now->layer) {
         updatePointerConstraint();
         if (m_under->at.x != now->at.x || m_under->at.y != now->at.y) {
             m_under = now;
-            if (WindowOwner *owner = pointerHeld() ? nullptr : ownerOf(*now)) {
+            if (WindowOwner *owner = pointerHeld() ? nullptr : ownerOf(*now); owner && (walked || owner == m_framer)) {
                 owner->pointerMotion(time, now->at);
             }
         }
@@ -3695,8 +3737,35 @@ void Desktop::touchWindow(WindowId id)
         return;
     }
     raise(*window);
-    if (takesKeys(*window, Keys::OnClick) && !within(m_focused, id)) {
-        focus(id);
+    if (const WindowId modal = modalOf(id)) {
+        raise(*find(modal));
+    }
+    giveKeys(id);
+}
+
+WindowId Desktop::modalOf(WindowId id) const
+{
+    for (const auto &[other, window] : m_windows) {
+        if (window->parent != id || !window->shown || window->popup() || window->states & Minimised) {
+            continue;
+        }
+        if (window->traits & Modal) {
+            return other;
+        }
+        if (const WindowId further = modalOf(other)) {
+            return further;
+        }
+    }
+    return 0;
+}
+
+void Desktop::giveKeys(WindowId id)
+{
+    const WindowId modal = modalOf(id);
+    const WindowId taker = modal ? modal : id;
+    const Window *window = find(taker);
+    if (window && window->shown && !window->popup() && takesKeys(*window, Keys::OnClick) && !within(m_focused, taker)) {
+        focus(taker);
     }
 }
 

@@ -117,8 +117,28 @@ The dialog extension stores the modal hint. The foreign extensions track handles
 revoke their imports when the export or its toplevel is destroyed. Cross-client
 parenting in the engine needs a KDP request.
 
-Later, because KDP needs more for them, the bridge can add text input, pointer
-constraints and relative motion, idle inhibition and screen capture.
+Added since: text input 1, 2 and 3, input method 1, pointer constraints, relative motion and
+gestures, tablets 2, idle inhibition and notification, shortcut inhibition, the output device and
+management protocols, and recording.
+
+## Recording
+
+`zkde_screencast_unstable_v1` 5 is there for programs whose desktop file asks for it in
+`X-KDE-Wayland-Interfaces`, like the window list: the panel for its previews, the desktop portal for
+screen sharing, the recorder.
+
+* Every stream is one engine stream and one PipeWire node named `kwin-screencast-` and the app, the
+  screen or the region. Three pictures of the engine are the three buffers of the node, so nothing is
+  copied. The first offer is memory of the graphics card; a reader that cannot take it gets `memfd`.
+* `created` comes with the node when the size is known. Without a reader the engine draws nothing;
+  a new reader gets a fresh picture at once. The highest frame rate a reader asks for is kept by
+  pausing the engine in between.
+* A window is recorded without title bar, shadow and rounding, also while it is covered or minimised.
+  A new size is negotiated with the reader. Region scale 0 means the highest scale of the screens it touches.
+* The cursor modes `embedded` and `metadata` both draw the cursor into the picture.
+* `failed` names the reason: unknown window or screen, bad region, no PipeWire. A virtual output is
+  refused. When the window or the screen goes away or PipeWire ends, `closed` follows; the next
+  request connects to PipeWire again.
 
 ## Activation
 

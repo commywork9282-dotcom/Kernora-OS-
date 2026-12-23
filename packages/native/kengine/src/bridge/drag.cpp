@@ -267,7 +267,11 @@ void Drag::windowChanged(Surface &surface)
 
 void Drag::enter(uint32_t number, uint32_t serial, uint32_t layer, float x, float y, uint32_t sourced, uint32_t actions, std::string_view types)
 {
-    const auto hit = std::ranges::find_if(m_client.surfaces, [&](const Surface *surface) { return surface->picture() == layer; });
+    const auto hit = std::ranges::find_if(m_client.surfaces, [&](const Surface *surface) { return surface->node() == layer; });
+    if (hit != m_client.surfaces.end()) {
+        m_shiftX = static_cast<float>((*hit)->originX());
+        m_shiftY = static_cast<float>((*hit)->originY());
+    }
     if (auto *xwm = m_client.bridge().xwm(m_client.wayland()); xwm && hit != m_client.surfaces.end() && sourced) {
         xwm->dragEnter(number, **hit, x, y, actions, types);
         return;
@@ -291,7 +295,7 @@ void Drag::enter(uint32_t number, uint32_t serial, uint32_t layer, float x, floa
         offer->offered(actions, types);
     }
     const float scale = m_client.bridge().xscale(m_client.wayland());
-    wl_data_device_send_enter(m_device, serial, (*hit)->resource(), wl_fixed_from_double(x * scale), wl_fixed_from_double(y * scale), resource);
+    wl_data_device_send_enter(m_device, serial, (*hit)->resource(), wl_fixed_from_double((x + m_shiftX) * scale), wl_fixed_from_double((y + m_shiftY) * scale), resource);
 }
 
 void Drag::motion(uint64_t time, float x, float y)
@@ -301,7 +305,7 @@ void Drag::motion(uint64_t time, float x, float y)
     }
     if (m_device) {
         const float scale = m_client.bridge().xscale(m_client.wayland());
-        wl_data_device_send_motion(m_device, static_cast<uint32_t>(time / 1000000), wl_fixed_from_double(x * scale), wl_fixed_from_double(y * scale));
+        wl_data_device_send_motion(m_device, static_cast<uint32_t>(time / 1000000), wl_fixed_from_double((x + m_shiftX) * scale), wl_fixed_from_double((y + m_shiftY) * scale));
     }
 }
 

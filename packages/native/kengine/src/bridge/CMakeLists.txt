@@ -5,6 +5,7 @@ pkg_check_modules(WAYLAND_SERVER REQUIRED IMPORTED_TARGET wayland-server>=1.23)
 pkg_get_variable(WAYLAND_SCANNER wayland-scanner wayland_scanner)
 pkg_get_variable(WAYLAND_PROTOCOLS wayland-protocols pkgdatadir)
 pkg_check_modules(DRM REQUIRED IMPORTED_TARGET libdrm)
+pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3>=1.0)
 pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb xcb-composite xcb-xfixes)
 
 find_path(PLASMA_PROTOCOLS plasma-shell.xml PATHS /usr/share/plasma-wayland-protocols REQUIRED)
@@ -16,10 +17,12 @@ set(protocols
   stable/tablet/tablet-v2
   stable/viewporter/viewporter
   stable/xdg-shell/xdg-shell
+  staging/content-type/content-type-v1
   staging/cursor-shape/cursor-shape-v1
   staging/ext-data-control/ext-data-control-v1
   staging/fractional-scale/fractional-scale-v1
   staging/ext-idle-notify/ext-idle-notify-v1
+  staging/tearing-control/tearing-control-v1
   staging/xdg-activation/xdg-activation-v1
   staging/xdg-dialog/xdg-dialog-v1
   staging/xdg-toplevel-drag/xdg-toplevel-drag-v1
@@ -45,6 +48,7 @@ list(APPEND protocols
   ${PLASMA_PROTOCOLS}/blur
   ${PLASMA_PROTOCOLS}/dpms
   ${PLASMA_PROTOCOLS}/kde-lockscreen-overlay-v1
+  ${PLASMA_PROTOCOLS}/keystate
   ${PLASMA_PROTOCOLS}/kde-external-brightness-v1
   ${PLASMA_PROTOCOLS}/kde-output-device-v2
   ${PLASMA_PROTOCOLS}/kde-output-management-v2
@@ -55,6 +59,7 @@ list(APPEND protocols
   ${PLASMA_PROTOCOLS}/server-decoration
   ${PLASMA_PROTOCOLS}/shadow
   ${PLASMA_PROTOCOLS}/text-input-unstable-v2
+  ${PLASMA_PROTOCOLS}/zkde-screencast-unstable-v1
 )
 set(generated)
 foreach(protocol ${protocols})
@@ -75,6 +80,7 @@ add_library(kdp_bridge STATIC
   blur.cpp
   bridge.cpp
   connection.cpp
+  content_type.cpp
   cursor_shape.cpp
   data_control.cpp
   dialog.cpp
@@ -87,6 +93,8 @@ add_library(kdp_bridge STATIC
   inhibit.cpp
   idle.cpp
   image.cpp
+  key_states.cpp
+  launches.cpp
   layer.cpp
   lock_overlay.cpp
   manner.cpp
@@ -107,6 +115,7 @@ add_library(kdp_bridge STATIC
   shell.cpp
   spaces.cpp
   surface.cpp
+  tearing.cpp
   text.cpp
   toplevel_drag.cpp
   windows.cpp
@@ -122,11 +131,13 @@ add_library(kdp_bridge STATIC
   input_method.cpp
   input_method_program.cpp
   input_panel.cpp
+  feed.cpp
+  screencast.cpp
   ${generated}
 )
 target_compile_definitions(kdp_bridge PRIVATE KDP_LOCK_PATH="${CMAKE_INSTALL_FULL_LIBEXECDIR}/kernora/kdp-lock")
 target_include_directories(kdp_bridge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(kdp_bridge PUBLIC kdp_client PkgConfig::WAYLAND_SERVER PRIVATE kengine_core PkgConfig::DRM PkgConfig::XCB)
+target_link_libraries(kdp_bridge PUBLIC kdp_client PkgConfig::WAYLAND_SERVER PRIVATE kengine_core PkgConfig::DRM PkgConfig::XCB PkgConfig::PIPEWIRE)
 
 add_executable(kdp-bridge main.cpp helper.cpp)
 target_link_libraries(kdp-bridge PRIVATE kdp_bridge)

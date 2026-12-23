@@ -288,6 +288,7 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     void closed(uint32_t) override {}
     void stack(std::span<const std::byte>) override {}
     void desktop_shown(uint32_t) override {}
+    void launching(std::string_view) override {}
     void room(uint32_t, float, float, float, float) override {}
     void outline(uint32_t, float, float, float, float) override {}
     void icon(uint32_t, std::string_view) override {}
@@ -1964,6 +1965,92 @@ CASE("a stream of a part of the desktop follows the windows and stops while the 
     CHECK(watching.quiet("frame"));
 }
 
+CASE("a stream can show only the content of a window, and the cursor while it is over it")
+{
+    World world;
+    Trusted trusted(world);
+    Peer &peer = trusted.peer;
+    Watching watching{world, peer};
+    const uint32_t desk = peer.desk();
+    kdp::desk::offer_frames(peer.channel, desk, 0, 20, 0, 0, 8, 20);
+    peer.talk();
+    Shown shown(world, 100, 60, {1, 0, 0, 1});
+    const uint32_t seat = shown.peer.seat();
+    kdp::window::set_framed(shown.peer.channel, shown.window, 1);
+    shown.peer.talk();
+    const uint32_t bar = peer.layer();
+    const uint32_t change = peer.transaction();
+    peer.colored(change, bar, 100, 20, {0, 1, 0, 1});
+    kdp::transaction::commit(peer.channel, change, 1);
+    kdp::desk::set_frame(peer.channel, desk, newest(world), bar);
+    peer.talk();
+    shown.peer.answer(shown.window);
+    shown.peer.colored(shown.change, shown.root, 100, 60, {1, 0, 0, 1});
+    kdp::transaction::commit(shown.peer.channel, shown.change, 2);
+    shown.peer.talk();
+    world.step();
+
+    const uint32_t camera = peer.capture();
+    peer.stream(camera, 1, newest(world), {});
+    CHECK(watching.until("frame", 1));
+    CHECK((peer.around == Rect{0, 0, 100, 80}));
+    const uint32_t stream = peer.stream(camera, 1, newest(world), {}, 0, 1 | 4);
+    CHECK(watching.until("frame", 2));
+    CHECK((peer.around == Rect{0, 20, 100, 60}));
+    CHECK(peer.last("picture").x == 100 && peer.last("picture").y == 60);
+    CHECK((peer.seen(peer.last("frame").a, 50, 0) == std::array{255, 0, 0, 255}));
+
+    const auto place = *world.engine.desktop().place(newest(world));
+    const auto redAt = [&](int x, int y) {
+        return peer.seen(peer.last("frame").a, static_cast<uint32_t>(x), static_cast<uint32_t>(y)) == std::array{255, 0, 0, 255};
+    };
+    const auto pointed = [&](float x, float y, size_t frames) {
+        kdp::stream::release(peer.channel, stream, peer.last("frame").a);
+        world.screen.input().pointerPlaced(world.now, (place.x + x) / 400, (place.y + y) / 300);
+        shown.peer.talk();
+        kdp::seat::set_cursor_shape(shown.peer.channel, seat, shown.peer.last("enter").a, 1);
+        shown.peer.talk();
+        return watching.until("frame", frames);
+    };
+    CHECK(pointed(30, 20, 3));
+    CHECK(!redAt(31, 24) && redAt(80, 50));
+    CHECK(pointed(-50, 20, 4));
+    CHECK(redAt(31, 24));
+}
+
+CASE("a stream can have all its pictures at once and show a picture again")
+{
+    World world;
+    Shown shown(world, 100, 60, {1, 0, 0, 1});
+    Trusted trusted(world);
+    Peer &peer = trusted.peer;
+    Watching watching{world, peer};
+    const uint32_t stream = peer.stream(peer.capture(), 1, newest(world), {}, 1, 4 | 8);
+    CHECK(watching.until("frame", 1));
+    CHECK(peer.count("picture") == 3 && peer.last("frame").a == 1);
+    CHECK(watching.quiet("frame"));
+    kdp::stream::refresh(peer.channel, stream);
+    peer.talk();
+    CHECK(watching.until("frame", 2));
+    CHECK(peer.last("frame").a == 2 && peer.count("picture") == 3);
+    CHECK((peer.seen(2, 50, 30) == std::array{255, 0, 0, 255}));
+
+    shown.peer.colored(shown.change, shown.root, 120, 60, {0, 1, 0, 1});
+    kdp::transaction::commit(shown.peer.channel, shown.change, 9);
+    shown.peer.talk();
+    CHECK(watching.until("frame", 3));
+    CHECK(peer.count("forget") == 3 && peer.count("picture") == 6 && peer.last("picture").x == 120);
+    CHECK(peer.last("frame").a == 4 && (peer.seen(4, 119, 59) == std::array{0, 255, 0, 255}));
+    kdp::stream::release(peer.channel, stream, 1);
+    kdp::stream::release(peer.channel, stream, 2);
+    kdp::stream::release(peer.channel, stream, 4);
+    peer.talk();
+    CHECK(peer.count("error") == 0);
+    kdp::stream::release(peer.channel, stream, 5);
+    peer.talk();
+    CHECK(peer.count("error") == 1);
+}
+
 CASE("the desk holds the keys while the window under it stays the active one")
 {
     World world;
@@ -2574,9 +2661,11 @@ CASE("bad streams are refused")
     CHECK(refused(2, {0, 0, 0, 10}, 1, 0));
     CHECK(refused(2, {0, 0, 20000, 10}, 1, 0));
     CHECK(refused(2, {2e6f, 0, 10, 10}, 1, 0));
-    CHECK(refused(1, {}, 0, 0));
-    CHECK(refused(1, {}, 1, 4));
-    CHECK(!refused(1, {}, 1, 3));
+    CHECK(refused(2, {0, 0, 10, 10}, 0, 0));
+    CHECK(refused(1, {}, 0.0005f, 0));
+    CHECK(refused(1, {}, 1, 16));
+    CHECK(!refused(1, {}, 0, 0));
+    CHECK(!refused(1, {}, 1, 15));
 }
 
 CASE("brightness and night light change the screen and not the pictures taken of it")

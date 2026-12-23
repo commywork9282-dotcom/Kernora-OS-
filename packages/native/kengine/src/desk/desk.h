@@ -137,6 +137,7 @@ private:
     void closed(uint32_t window) override;
     void stack(std::span<const std::byte> windows) override;
     void desktop_shown(uint32_t on) override;
+    void launching(std::string_view) override {}
     void shortcut(uint32_t token, uint32_t phase) override;
     void pressed(uint32_t button) override;
     void turned(float value, int32_t steps) override;
