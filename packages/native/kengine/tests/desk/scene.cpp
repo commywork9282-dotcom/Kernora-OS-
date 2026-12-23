@@ -207,6 +207,7 @@ void checkWindows(DeskSession &session, Fingers &fingers, Becomes becomes)
 
     shortcut(KEY_F9);
     CHECK(shown(blue));
+    CHECK(becomes(390, 10, green));
     CHECK(desktop.focused() == first);
     shortcut(KEY_F10);
     CHECK(shown(yellow));
