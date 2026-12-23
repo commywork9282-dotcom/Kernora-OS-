@@ -52,6 +52,78 @@ void contentTypeTest()
     world.clean(2);
 }
 
+struct KeyWatch {
+    explicit KeyWatch(org_kde_kwin_keystate *watched)
+        : watch(watched)
+    {
+        static const org_kde_kwin_keystate_listener listener{[](void *data, org_kde_kwin_keystate *, uint32_t key, uint32_t state) {
+            static_cast<KeyWatch *>(data)->states[key] = state;
+        }};
+        org_kde_kwin_keystate_add_listener(watch, &listener, this);
+    }
+    bool is(uint32_t key, uint32_t state) const
+    {
+        return states.contains(key) && states.at(key) == state;
+    }
+
+    org_kde_kwin_keystate *watch;
+    std::map<uint32_t, uint32_t> states;
+};
+
+void keyStatesTest()
+{
+    World world;
+    Client client(&world);
+    Window window(client);
+    window.configure(client);
+    Buffer base(client, 70, 56, redWord);
+    painted(client, window.surface, base);
+    Input input(client);
+    client.wait([&] { return input.focus == window.surface; });
+    Client other(&world);
+    KeyWatch now(global<org_kde_kwin_keystate>(other, org_kde_kwin_keystate_interface));
+    KeyWatch before(global<org_kde_kwin_keystate>(other, org_kde_kwin_keystate_interface, {}, 4));
+    other.sync();
+    CHECK(now.states.empty() && before.states.empty());
+    org_kde_kwin_keystate_fetchStates(now.watch);
+    org_kde_kwin_keystate_fetchStates(before.watch);
+    other.sync();
+    CHECK(now.states == (std::map<uint32_t, uint32_t>{{0, 0}, {1, 0}, {2, 0}, {3, 0}, {4, 0}, {5, 0}, {6, 0}, {7, 0}}));
+    CHECK(before.states == (std::map<uint32_t, uint32_t>{{0, 0}, {1, 0}, {2, 0}}));
+
+    const auto key = [&](uint32_t code, bool pressed) {
+        world.screen.input().keyChanged(world.now, code, pressed);
+    };
+    key(KEY_CAPSLOCK, true);
+    key(KEY_CAPSLOCK, false);
+    other.wait([&] { return now.is(ORG_KDE_KWIN_KEYSTATE_KEY_CAPSLOCK, ORG_KDE_KWIN_KEYSTATE_STATE_LOCKED); });
+    other.wait([&] { return before.is(ORG_KDE_KWIN_KEYSTATE_KEY_CAPSLOCK, ORG_KDE_KWIN_KEYSTATE_STATE_LOCKED); });
+    KeyWatch late(global<org_kde_kwin_keystate>(other, org_kde_kwin_keystate_interface));
+    org_kde_kwin_keystate_fetchStates(late.watch);
+    other.sync();
+    CHECK(late.is(ORG_KDE_KWIN_KEYSTATE_KEY_CAPSLOCK, ORG_KDE_KWIN_KEYSTATE_STATE_LOCKED));
+
+    for (const auto &[code, shown] : std::initializer_list<std::pair<uint32_t, uint32_t>>{{KEY_LEFTSHIFT, ORG_KDE_KWIN_KEYSTATE_KEY_SHIFT},
+                                                                                          {KEY_LEFTCTRL, ORG_KDE_KWIN_KEYSTATE_KEY_CONTROL},
+                                                                                          {KEY_LEFTALT, ORG_KDE_KWIN_KEYSTATE_KEY_ALT},
+                                                                                          {KEY_LEFTMETA, ORG_KDE_KWIN_KEYSTATE_KEY_META}}) {
+        key(code, true);
+        other.wait([&] { return now.is(shown, ORG_KDE_KWIN_KEYSTATE_STATE_PRESSED); });
+        key(code, false);
+        other.wait([&] { return now.is(shown, ORG_KDE_KWIN_KEYSTATE_STATE_UNLOCKED); });
+    }
+    CHECK(before.states == (std::map<uint32_t, uint32_t>{{0, 2}, {1, 0}, {2, 0}}));
+
+    other.forget(now.watch);
+    org_kde_kwin_keystate_destroy(now.watch);
+    other.sync();
+    now.states.clear();
+    key(KEY_CAPSLOCK, true);
+    key(KEY_CAPSLOCK, false);
+    other.wait([&] { return before.is(ORG_KDE_KWIN_KEYSTATE_KEY_CAPSLOCK, ORG_KDE_KWIN_KEYSTATE_STATE_UNLOCKED); });
+    CHECK(now.states.empty());
+}
+
 void tearingTest()
 {
     World world;

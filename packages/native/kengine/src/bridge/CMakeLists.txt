@@ -48,6 +48,7 @@ list(APPEND protocols
   ${PLASMA_PROTOCOLS}/blur
   ${PLASMA_PROTOCOLS}/dpms
   ${PLASMA_PROTOCOLS}/kde-lockscreen-overlay-v1
+  ${PLASMA_PROTOCOLS}/keystate
   ${PLASMA_PROTOCOLS}/kde-external-brightness-v1
   ${PLASMA_PROTOCOLS}/kde-output-device-v2
   ${PLASMA_PROTOCOLS}/kde-output-management-v2
@@ -92,6 +93,7 @@ add_library(kdp_bridge STATIC
   inhibit.cpp
   idle.cpp
   image.cpp
+  key_states.cpp
   layer.cpp
   lock_overlay.cpp
   manner.cpp

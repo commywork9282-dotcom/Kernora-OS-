@@ -1,20 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 template<class T>
-T *global(Client &client, const wl_interface &interface, const std::function<void(T *)> &bound = {})
+T *global(Client &client, const wl_interface &interface, const std::function<void(T *)> &bound = {}, uint32_t newest = UINT32_MAX)
 {
     struct Find {
         Client &client;
         const wl_interface &interface;
         const std::function<void(T *)> &bound;
+        uint32_t newest;
         T *object = nullptr;
-    } search{client, interface, bound};
+    } search{client, interface, bound, newest};
     auto *registryProxy = wl_display_get_registry(client.display);
     const wl_registry_listener listener{
         [](void *data, wl_registry *registry, uint32_t name, const char *type, uint32_t version) {
             auto &find = *static_cast<Find *>(data);
             const T *before = find.object;
-            find.client.bind(registry, name, type, version, find.interface, find.object);
+            find.client.bind(registry, name, type, std::min(version, find.newest), find.interface, find.object);
             if (find.object != before && find.bound) {
                 find.bound(find.object);
             }

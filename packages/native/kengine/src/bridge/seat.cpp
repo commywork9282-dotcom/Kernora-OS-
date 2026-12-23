@@ -485,6 +485,7 @@ void Seat::sendKey(uint32_t serial, uint32_t time, uint32_t key, uint32_t presse
 
 void Seat::modifiers(uint32_t serial, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group)
 {
+    m_client.bridge().keyStates().modifiers(depressed, latched, locked);
     m_modifiers = {serial, depressed, latched, locked, group};
     if (!m_client.bridge().inputMethod().modifiers(*this, serial, depressed, latched, locked, group)) {
         sendModifiers(serial, depressed, latched, locked, group);

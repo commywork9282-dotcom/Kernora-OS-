@@ -113,6 +113,7 @@ bool Bridge::start(const std::string &display)
     announceDialog(m_wayland);
     announceContentType(m_wayland);
     announceTearing(m_wayland);
+    m_keyStates.announce(m_wayland);
     m_foreign = std::make_unique<Foreign>(m_wayland);
     if (m_roles & shellRole) {
         announceDataControl(m_wayland);
@@ -230,6 +231,11 @@ wl_display *Bridge::wayland() const
 Screens &Bridge::screens()
 {
     return m_screens;
+}
+
+KeyStates &Bridge::keyStates()
+{
+    return m_keyStates;
 }
 
 const Dmabuf *Bridge::dmabuf() const

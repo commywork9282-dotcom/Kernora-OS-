@@ -5,6 +5,7 @@
 #include "blur.h"
 #include "connection.h"
 #include "dmabuf.h"
+#include "key_states.h"
 #include "output_order.h"
 #include "panels.h"
 #include "programs.h"
@@ -49,6 +50,7 @@ public:
     wl_event_loop *loop() const;
     wl_display *wayland() const;
     Screens &screens();
+    KeyStates &keyStates();
     const Dmabuf *dmabuf() const;
     void introduce(kdp::UniqueFd socket, pid_t process, uint32_t roles);
     void arrived(Client &client);
@@ -81,6 +83,7 @@ private:
     Watcher m_watcher{};
     Screens m_screens;
     OutputOrder m_outputOrder;
+    KeyStates m_keyStates;
     std::unique_ptr<Foreign> m_foreign;
     std::unique_ptr<Dmabuf> m_dmabuf;
     Programs m_programs;
