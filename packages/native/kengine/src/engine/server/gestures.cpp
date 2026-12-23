@@ -96,7 +96,7 @@ void Desktop::pointerGesture(const Gesture &event)
             cancelPointerGesture(event.time);
             return;
         }
-        if (event.kind == GestureKind::Swipe && (event.fingers == 3 || event.fingers == 4) && m_desktops.size() > 1 && !shortcutsBlocked()
+        if (event.kind == GestureKind::Swipe && (event.fingers == 3 || event.fingers == 4) && !shortcutsBlocked()
             && std::ranges::any_of(m_watchers, &DeskWatcher::wantsWorkspaceSwipes)) {
             gesture.total.x = std::clamp(gesture.total.x + event.delta.x, -10000.0f, 10000.0f);
             gesture.total.y = std::clamp(gesture.total.y + event.delta.y, -10000.0f, 10000.0f);
