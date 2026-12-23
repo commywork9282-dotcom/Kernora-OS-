@@ -354,7 +354,8 @@ int main(int argc, char **argv)
     CHECK(session.until([&] { return !told() && !watch.windows.contains(window); }));
     CHECK(noted(QStringLiteral("gone Test")));
     kengine::Screen screen = session.engine.desktop().screens().begin()->second;
-    screen.whole = {399.5F, 299.75F};
+    screen.scale = 1.05F;
+    screen.whole = {400 / 1.05F, 300 / 1.05F};
     session.engine.desktop().addScreen(screen);
     session.engine.server().showOutput(screen);
     const QString areas = folder.path() + QStringLiteral("/areas.js");
@@ -362,9 +363,9 @@ int main(int argc, char **argv)
                "const sizes = [0, 1, 2, 3, 4, 5, 6, 7].map(kind => workspace.clientArea(kind, workspace.screens[0], workspace.currentDesktop));\n"
                "const text = 'areas ' + sizes.map(area => area.width + 'x' + area.height).concat(workspace.screens[0].geometry.width).join(' ');\n"
                "note(text);");
-    const QString exact = QStringLiteral("399.5x299.75");
-    const QString whole = QStringLiteral("400x300");
-    const QString expected = QStringList{QStringLiteral("areas"), exact, exact, exact, exact, exact, whole, whole, exact, QStringLiteral("400")}.join(QLatin1Char(' '));
+    const QString exact = QStringLiteral("380.95238095238096x285.7142857142857");
+    const QString whole = QStringLiteral("381x286");
+    const QString expected = QStringList{QStringLiteral("areas"), exact, exact, exact, exact, exact, whole, whole, exact, QStringLiteral("381")}.join(QLatin1Char(' '));
     session.until([] { return false; }, 200);
     script(QStringLiteral("loadScript"), {areas});
     script(QStringLiteral("start"));

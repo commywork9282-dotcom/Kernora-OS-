@@ -282,7 +282,11 @@ void Desk::monitor_code(uint32_t name, std::string_view code)
 
 void Desk::output(uint32_t name, float x, float y, float width, float height, float scale, uint32_t)
 {
-    m_screens.insert_or_assign(name, Screen{QRectF(x, y, std::round(width), std::round(height)), std::round(double{scale} * 10000) / 10000, QRectF(x, y, width, height)});
+    const double times = std::round(double{scale} * 10000) / 10000;
+    const auto whole = [times](float length) {
+        return std::round(length * times) / times;
+    };
+    m_screens.insert_or_assign(name, Screen{QRectF(x, y, std::round(width), std::round(height)), times, QRectF(whole(x), whole(y), whole(width), whole(height))});
     Q_EMIT screensChanged();
 }
 
@@ -510,7 +514,12 @@ void Desk::opacity(uint32_t number, float opacity)
 
 void Desk::room(uint32_t output, float x, float y, float width, float height)
 {
-    m_rooms[output] = QRectF(x, y, width, height);
+    const auto screen = m_screens.find(output);
+    const QRectF exact = screen == m_screens.end() ? QRectF() : screen->second.exact;
+    const auto edge = [](qreal told, qreal end) {
+        return std::abs(told - end) < 0.001 ? end : told;
+    };
+    m_rooms[output] = QRectF(QPointF(edge(x, exact.left()), edge(y, exact.top())), QPointF(edge(double{x} + width, exact.right()), edge(double{y} + height, exact.bottom())));
     Q_EMIT screensChanged();
 }
 
