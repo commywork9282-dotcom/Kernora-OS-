@@ -396,6 +396,17 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
     for (const QString &effect : effects.loadedEffects()) {
         offer(effect, true);
     }
+    KWin::Workspace::setRunner([this](const QByteArray &name) {
+        const auto run = m_runs.find(name);
+        if (run != m_runs.end()) {
+            run->second();
+        }
+    });
+}
+
+Actions::~Actions()
+{
+    KWin::Workspace::setRunner({});
 }
 
 void Actions::offer(const QString &effect, bool on)

@@ -256,6 +256,36 @@ int main(int argc, char **argv)
         session.engine.desktop().setTile(window, 0);
         CHECK(session.until([&] { return info().place.width == 250 && info().place.height == 190; }));
     }
+    const auto runs = [&](const QString &slot) {
+        const QString path = folder.path() + QLatin1Char('/') + slot + QStringLiteral(".js");
+        put(path, QStringLiteral("workspace.activeWindow = workspace.windowList().find(each => each.caption === 'Test'); workspace.%1();").arg(slot).toUtf8());
+        const int slotted = script(QStringLiteral("loadScript"), {path, slot}).toInt();
+        CHECK(call(QStringLiteral("/Scripting/Script%1").arg(slotted), QStringLiteral("org.kde.kwin.Script"), QStringLiteral("run")).type() == QDBusMessage::ReplyMessage);
+        CHECK(script(QStringLiteral("unloadScript"), {slot}).toBool());
+    };
+    const kengine::Rect kept = info().place;
+    runs(QStringLiteral("slotWindowMoveLeft"));
+    CHECK(session.until([&] { return info().place.x == 0 && info().place.y == kept.y; }));
+    runs(QStringLiteral("slotWindowMaximize"));
+    CHECK(session.until([&] { return info().states & kengine::Maximised; }));
+    runs(QStringLiteral("slotWindowMaximize"));
+    CHECK(session.until([&] { return !(info().states & kengine::Maximised); }));
+    runs(QStringLiteral("slotWindowOnAllDesktops"));
+    CHECK(session.until([&] { return info().desktops.empty(); }));
+    runs(QStringLiteral("slotWindowOnAllDesktops"));
+    CHECK(session.until([&] { return !info().desktops.empty(); }));
+    runs(QStringLiteral("slotIncreaseWindowOpacity"));
+    CHECK(session.until([&] { return info().opacity > 0.51f; }));
+    runs(QStringLiteral("slotLowerWindowOpacity"));
+    CHECK(session.until([&] { return info().opacity < 0.51f; }));
+    runs(QStringLiteral("slotWindowMinimize"));
+    CHECK(session.until([&] { return info().states & kengine::Minimised; }));
+    runs(QStringLiteral("slotToggleShowDesktop"));
+    CHECK(session.until([&] { return watch.desktop; }));
+    runs(QStringLiteral("slotWindowRaise"));
+    CHECK(session.until([&] { return !watch.desktop && !(info().states & kengine::Minimised); }));
+    session.engine.desktop().setRect(window, kept);
+    CHECK(session.until([&] { return info().place.x == kept.x && info().place.y == kept.y; }));
     const int missing = script(QStringLiteral("loadScript"), {QStringLiteral("/nowhere.js"), QStringLiteral("missing")}).toInt();
     CHECK(call(QStringLiteral("/Scripting/Script%1").arg(missing), QStringLiteral("org.kde.kwin.Script"), QStringLiteral("run")).errorName()
           == QStringLiteral("org.kde.kwin.Scripting.FileError"));

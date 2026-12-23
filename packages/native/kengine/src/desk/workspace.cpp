@@ -23,6 +23,7 @@ constexpr uint32_t rightEdge = 4;
 constexpr uint32_t bottomEdge = 8;
 constexpr uint32_t sides = leftEdge | rightEdge;
 constexpr uint32_t ends = topEdge | bottomEdge;
+std::function<void(const QByteArray &)> theRunner;
 }
 
 Workspace::Workspace(Stage &stage)
@@ -305,6 +306,238 @@ void Workspace::slotWindowQuickTileBottomLeft()
 void Workspace::slotWindowQuickTileBottomRight()
 {
     quickTile(bottomEdge | rightEdge);
+}
+
+void Workspace::setRunner(std::function<void(const QByteArray &)> runner)
+{
+    theRunner = std::move(runner);
+}
+
+void Workspace::run(const char *action)
+{
+    if (theRunner) {
+        theRunner(QByteArray(action));
+    }
+}
+
+void Workspace::slotSwitchDesktopNext()
+{
+    run("Switch to Next Desktop");
+}
+
+void Workspace::slotSwitchDesktopPrevious()
+{
+    run("Switch to Previous Desktop");
+}
+
+void Workspace::slotSwitchDesktopRight()
+{
+    run("Switch One Desktop to the Right");
+}
+
+void Workspace::slotSwitchDesktopLeft()
+{
+    run("Switch One Desktop to the Left");
+}
+
+void Workspace::slotSwitchDesktopUp()
+{
+    run("Switch One Desktop Up");
+}
+
+void Workspace::slotSwitchDesktopDown()
+{
+    run("Switch One Desktop Down");
+}
+
+void Workspace::slotWindowToNextScreen()
+{
+    run("Window to Next Screen");
+}
+
+void Workspace::slotWindowToPrevScreen()
+{
+    run("Window to Previous Screen");
+}
+
+void Workspace::slotToggleShowDesktop()
+{
+    run("Show Desktop");
+}
+
+void Workspace::slotWindowMaximize()
+{
+    run("Window Maximize");
+}
+
+void Workspace::slotWindowMinimize()
+{
+    run("Window Minimize");
+}
+
+void Workspace::slotWindowRaise()
+{
+    run("Window Raise");
+}
+
+void Workspace::slotWindowLower()
+{
+    run("Window Lower");
+}
+
+void Workspace::slotWindowRaiseOrLower()
+{
+    run("Toggle Window Raise/Lower");
+}
+
+void Workspace::slotActivateAttentionWindow()
+{
+    run("Activate Window Demanding Attention");
+}
+
+void Workspace::slotWindowMoveLeft()
+{
+    run("Window Pack Left");
+}
+
+void Workspace::slotWindowMoveRight()
+{
+    run("Window Pack Right");
+}
+
+void Workspace::slotWindowMoveUp()
+{
+    run("Window Pack Up");
+}
+
+void Workspace::slotWindowMoveDown()
+{
+    run("Window Pack Down");
+}
+
+void Workspace::slotWindowExpandHorizontal()
+{
+    run("Window Grow Horizontal");
+}
+
+void Workspace::slotWindowExpandVertical()
+{
+    run("Window Grow Vertical");
+}
+
+void Workspace::slotWindowShrinkHorizontal()
+{
+    run("Window Shrink Horizontal");
+}
+
+void Workspace::slotWindowShrinkVertical()
+{
+    run("Window Shrink Vertical");
+}
+
+void Workspace::slotSwitchWindowUp()
+{
+    run("Switch Window Up");
+}
+
+void Workspace::slotSwitchWindowDown()
+{
+    run("Switch Window Down");
+}
+
+void Workspace::slotSwitchWindowRight()
+{
+    run("Switch Window Right");
+}
+
+void Workspace::slotSwitchWindowLeft()
+{
+    run("Switch Window Left");
+}
+
+void Workspace::slotIncreaseWindowOpacity()
+{
+    run("Increase Opacity");
+}
+
+void Workspace::slotLowerWindowOpacity()
+{
+    run("Decrease Opacity");
+}
+
+void Workspace::slotWindowOperations()
+{
+    run("Window Operations Menu");
+}
+
+void Workspace::slotWindowClose()
+{
+    run("Window Close");
+}
+
+void Workspace::slotWindowMove()
+{
+    run("Window Move");
+}
+
+void Workspace::slotWindowResize()
+{
+    run("Window Resize");
+}
+
+void Workspace::slotWindowAbove()
+{
+    run("Window Above Other Windows");
+}
+
+void Workspace::slotWindowBelow()
+{
+    run("Window Below Other Windows");
+}
+
+void Workspace::slotWindowOnAllDesktops()
+{
+    run("Window On All Desktops");
+}
+
+void Workspace::slotWindowFullScreen()
+{
+    run("Window Fullscreen");
+}
+
+void Workspace::slotWindowNoBorder()
+{
+    run("Window No Border");
+}
+
+void Workspace::slotWindowToNextDesktop()
+{
+    run("Window to Next Desktop");
+}
+
+void Workspace::slotWindowToPreviousDesktop()
+{
+    run("Window to Previous Desktop");
+}
+
+void Workspace::slotWindowToDesktopRight()
+{
+    run("Window One Desktop to the Right");
+}
+
+void Workspace::slotWindowToDesktopLeft()
+{
+    run("Window One Desktop to the Left");
+}
+
+void Workspace::slotWindowToDesktopUp()
+{
+    run("Window One Desktop Up");
+}
+
+void Workspace::slotWindowToDesktopDown()
+{
+    run("Window One Desktop Down");
 }
 
 void registerModule(Stage &stage)

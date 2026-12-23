@@ -9,6 +9,8 @@
 #include <QElapsedTimer>
 #include <QQmlEngine>
 
+#include <functional>
+
 namespace KWin
 {
 class Workspace final : public QObject
@@ -61,6 +63,7 @@ public:
     Q_ENUM(ElectricBorder)
 
     explicit Workspace(Stage &stage);
+    static void setRunner(std::function<void(const QByteArray &)> runner);
 
     QList<KWin::Window *> stackingOrder() const;
     KWin::Window *activeWindow() const;
@@ -101,6 +104,50 @@ public Q_SLOTS:
     void slotWindowQuickTileTopRight();
     void slotWindowQuickTileBottomLeft();
     void slotWindowQuickTileBottomRight();
+    void slotSwitchDesktopNext();
+    void slotSwitchDesktopPrevious();
+    void slotSwitchDesktopRight();
+    void slotSwitchDesktopLeft();
+    void slotSwitchDesktopUp();
+    void slotSwitchDesktopDown();
+    void slotWindowToNextScreen();
+    void slotWindowToPrevScreen();
+    void slotToggleShowDesktop();
+    void slotWindowMaximize();
+    void slotWindowMinimize();
+    void slotWindowRaise();
+    void slotWindowLower();
+    void slotWindowRaiseOrLower();
+    void slotActivateAttentionWindow();
+    void slotWindowMoveLeft();
+    void slotWindowMoveRight();
+    void slotWindowMoveUp();
+    void slotWindowMoveDown();
+    void slotWindowExpandHorizontal();
+    void slotWindowExpandVertical();
+    void slotWindowShrinkHorizontal();
+    void slotWindowShrinkVertical();
+    void slotSwitchWindowUp();
+    void slotSwitchWindowDown();
+    void slotSwitchWindowRight();
+    void slotSwitchWindowLeft();
+    void slotIncreaseWindowOpacity();
+    void slotLowerWindowOpacity();
+    void slotWindowOperations();
+    void slotWindowClose();
+    void slotWindowMove();
+    void slotWindowResize();
+    void slotWindowAbove();
+    void slotWindowBelow();
+    void slotWindowOnAllDesktops();
+    void slotWindowFullScreen();
+    void slotWindowNoBorder();
+    void slotWindowToNextDesktop();
+    void slotWindowToPreviousDesktop();
+    void slotWindowToDesktopRight();
+    void slotWindowToDesktopLeft();
+    void slotWindowToDesktopUp();
+    void slotWindowToDesktopDown();
 
 Q_SIGNALS:
     void stackingOrderChanged();
@@ -113,6 +160,7 @@ Q_SIGNALS:
     void screensChanged();
 
 private:
+    void run(const char *action);
     void quickTile(uint32_t side);
     QRectF area(ClientAreaOption option, const Output *output) const;
 

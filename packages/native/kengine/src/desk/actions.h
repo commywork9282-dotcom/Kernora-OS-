@@ -30,6 +30,7 @@ class Actions final : public QObject, protected QDBusContext
 
 public:
     Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBox, Effects &effects, Accelerator &accelerator, Message &message, Desktops &desktops);
+    ~Actions() override;
 
     bool showingDesktop() const;
     void onMenu(const std::function<void(KWin::Window *, const QPoint &)> &open) { m_openMenu = open; }
