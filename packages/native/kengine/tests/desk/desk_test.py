@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 WIDTH, HEIGHT = 640, 480
@@ -21,7 +22,10 @@ def script(folder, name, text):
 
 def run(engine, *rest, runtime=None, whole=False):
     environment = {**os.environ, **({"XDG_RUNTIME_DIR": runtime} if runtime else {})}
-    done = subprocess.run([*(["dbus-run-session", "--"] if not whole else []), engine, *([] if whole else ["--headless", f"{WIDTH}x{HEIGHT}"]), *rest], capture_output=True, text=True, timeout=18, env=environment)
+    try:
+        done = subprocess.run([*(["dbus-run-session", "--"] if not whole else []), engine, *([] if whole else ["--headless", f"{WIDTH}x{HEIGHT}"]), *rest], capture_output=True, text=True, timeout=18, env=environment)
+    except subprocess.TimeoutExpired as late:
+        raise AssertionError(f"the session does not end: {(late.stderr or b'').decode()}") from None
     assert done.returncode == 0, done.stderr
     return done.stderr
 
@@ -37,8 +41,7 @@ def read(path):
     return pixel
 
 
-def check_bar(path, told):
-    pixel = read(path)
+def check_bar(pixel, told):
     green = [(x, y) for y in range(HEIGHT) for x in range(WIDTH) if pixel(x, y) == GREEN]
     if not green:
         seen = {}
@@ -61,7 +64,7 @@ def check_bar(path, told):
 def shown(folder, engine, bridge, desk, window, doing):
     path = os.path.join(folder, "picture.pam")
     told = run(engine, "--picture", path, "--", "sh", "-c", f'"$0" --desk "$1" -- "$2" 20000 & {doing}', bridge, desk, window, runtime=folder)
-    check_bar(path, f"{doing}\n{told}")
+    check_bar(read(path), f"{doing}\n{told}")
     return told
 
 
@@ -127,18 +130,39 @@ def stranger(folder, engine, bridge, desk, window, shooter, _):
     assert not os.path.exists(os.path.join(folder, "secret"))
 
 
-def crash_after(folder, engine, bridge, desk, window, seconds):
+def dressed(shooter, screen):
+    last = "there was no picture"
+    end = time.monotonic() + 15
+    while time.monotonic() < end:
+        if subprocess.run([shooter, "CaptureWorkspace", screen], capture_output=True).returncode == 0:
+            try:
+                check_bar(raw(screen)[2], "")
+                front = subprocess.run([shooter, "CaptureActiveWindow", screen], capture_output=True, text=True)
+                assert front.returncode == 0, "there is no active window: " + front.stderr
+                *size, pixel = raw(screen)
+                assert size == [400, 240], size
+                ends = pixel(2, 20), pixel(200, 39), pixel(398, 2), pixel(200, 200)
+                assert ends == (RED, ORANGE, BLUE, GREEN), f"the picture of the window has {ends}"
+                return
+            except AssertionError as error:
+                last = error
+        time.sleep(0.05)
+    sys.exit(f"the bar did not come back: {last}")
+
+
+def crash_after(folder, engine, bridge, desk, window, shooter, seconds):
     own = os.path.join(folder, f"after-{seconds}")
     os.mkdir(own)
     number = os.path.join(own, "number")
-    marked = script(own, "marked", f'[ -e "{number}" ] || echo $$ > "{number}"\nexec "{desk}"\n')
-    told = shown(own, engine, bridge, marked, window, f'until [ -s "{number}" ]; do sleep 0.01; done; sleep {seconds}; kill -9 $(cat "{number}"); sleep 2.5')
+    marked = script(own, "marked", f'[ -e "{number}" ] || echo $$ > "{number}"\nexport KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1\nexec "{desk}"\n')
+    told = run(engine, "--", "sh", "-c", f'"$0" --desk "$1" -- "$2" 20000 & until [ -s "{number}" ]; do sleep 0.01; done; sleep {seconds}; kill -9 $(cat "{number}"); '
+               '"$3" "$4" dressed "$5" "$6"', bridge, marked, window, sys.executable, os.path.abspath(__file__), shooter, os.path.join(own, "screen"), runtime=own)
     assert "starts again" in told, told
 
 
 def crash(*programs):
     with ThreadPoolExecutor() as pool:
-        list(pool.map(lambda seconds: crash_after(*programs[:-2], seconds), (0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 1)))
+        list(pool.map(lambda seconds: crash_after(*programs[:-1], seconds), (0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 1)))
 
 
 def order(folder, engine, bridge, *_):
@@ -158,6 +182,10 @@ def order(folder, engine, bridge, *_):
     with open(notes) as stream:
         assert stream.read() == "program \n", told
 
+
+if sys.argv[1] == "dressed":
+    dressed(*sys.argv[2:])
+    sys.exit()
 
 with tempfile.TemporaryDirectory(prefix="kdp-desk-") as directory:
     case, *programs = sys.argv[1:]
