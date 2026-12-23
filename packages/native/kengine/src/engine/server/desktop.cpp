@@ -3214,11 +3214,13 @@ void Desktop::refreshPointer(Nanoseconds time)
         m_grip = grip;
         placeCursor();
     }
+    const Point told = std::exchange(m_toldPointer, m_pointer);
+    const bool walked = told.x != m_pointer.x || told.y != m_pointer.y;
     if (m_under && now && m_under->layer == now->layer) {
         updatePointerConstraint();
         if (m_under->at.x != now->at.x || m_under->at.y != now->at.y) {
             m_under = now;
-            if (WindowOwner *owner = pointerHeld() ? nullptr : ownerOf(*now)) {
+            if (WindowOwner *owner = pointerHeld() ? nullptr : ownerOf(*now); owner && (walked || owner == m_framer)) {
                 owner->pointerMotion(time, now->at);
             }
         }

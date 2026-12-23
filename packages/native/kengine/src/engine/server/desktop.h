@@ -599,6 +599,7 @@ private:
     std::optional<LayerId> m_clientCursor;
     Point m_hot;
     Point m_pointer;
+    Point m_toldPointer;
     std::map<LayerId, PointerConstraint> m_pointerConstraints;
     LayerId m_constrainedPointer = 0;
     bool m_pointerSessionActive = true;

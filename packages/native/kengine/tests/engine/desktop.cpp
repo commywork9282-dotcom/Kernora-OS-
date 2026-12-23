@@ -980,6 +980,28 @@ CASE("a framed window waits for its title bar and stands below it")
     CHECK((room.desktop.scene().bounds(bar, 0) == Rect{300, 226, 500, 48}));
 }
 
+CASE("a window that moves under a resting pointer is not told that the pointer moved, its title bar is")
+{
+    FramedRoom room;
+    Owner owner;
+    const WindowId window = room.framed(owner, room.layer(0, 0, 400, 300));
+    const LayerId bar = room.bar(window);
+    room.point(350, 300);
+    CHECK(owner.last("motion").at.x == 50);
+    owner.told.clear();
+    room.desktop.setPlace(window, {310, 236});
+    room.desktop.committed(owner);
+    CHECK(room.at(window, 310, 284, 400, 300) && owner.list().empty());
+    room.point(351, 300);
+    CHECK(owner.list() == "motion" && owner.last("motion").at.x == 41 && owner.last("motion").at.y == 16);
+    room.point(400, 250);
+    CHECK(room.framer.last("enter").target == bar);
+    room.framer.told.clear();
+    room.desktop.setPlace(window, {320, 236});
+    room.desktop.committed(owner);
+    CHECK(room.framer.list() == "motion" && room.framer.last("motion").at.x == 80);
+}
+
 CASE("a window does not wait for ever when nobody draws its title bar")
 {
     FramedRoom room;
