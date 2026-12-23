@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <spawn.h>
+#include <sys/inotify.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -14,8 +15,15 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
+#include <cstring>
 #include <cstdlib>
+#include <filesystem>
 #include <optional>
+
+extern "C" {
+#include <sys/pidfd.h>
+}
 
 extern char **environ;
 
@@ -143,6 +151,110 @@ std::vector<std::string> executable(const std::string &desktop)
 }
 }
 
+InputMethod::~InputMethod()
+{
+    for (auto *source : {m_timer, m_configSource, m_childSource}) {
+        if (source) {
+            wl_event_source_remove(source);
+        }
+    }
+    if (m_child > 0) {
+        pidfd_send_signal(m_childWatch.get(), SIGKILL, nullptr, 0);
+        while (waitpid(m_child, nullptr, 0) < 0 && errno == EINTR) {
+        }
+    }
+}
+
+void InputMethod::watchProgramConfiguration()
+{
+    m_timer = wl_event_loop_add_timer(m_bridge.loop(), [](void *data) {
+        static_cast<InputMethod *>(data)->programDeadline();
+        return 0;
+    }, this);
+    if (m_timer) {
+        openConfigurationWatch();
+        programConfigurationChanged();
+        report();
+    }
+}
+
+void InputMethod::openConfigurationWatch()
+{
+    kdp::UniqueFd watch(inotify_init1(IN_CLOEXEC | IN_NONBLOCK));
+    if (!watch) {
+        return;
+    }
+    std::map<int, std::map<std::string, bool>> names;
+    for (const auto &file : kengine::Settings::places("kwinrc")) {
+        const auto config = std::filesystem::path(file).lexically_normal();
+        for (auto path = config; path.has_relative_path(); path = path.parent_path()) {
+            const auto folder = path.parent_path();
+            const int id = inotify_add_watch(watch.get(), folder.c_str(),
+                IN_ONLYDIR | IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_CREATE | IN_DELETE | IN_DELETE_SELF | IN_MOVE_SELF);
+            if (id >= 0) {
+                names[id][path.filename().string()] |= path != config;
+                break;
+            }
+        }
+    }
+    auto *source = wl_event_loop_add_fd(m_bridge.loop(), watch.get(), WL_EVENT_READABLE, [](int fd, uint32_t, void *data) {
+        auto &method = *static_cast<InputMethod *>(data);
+        std::array<char, 8192> events;
+        const ssize_t count = read(fd, events.data(), events.size());
+        for (ssize_t offset = 0; count - offset >= static_cast<ssize_t>(sizeof(inotify_event));) {
+            inotify_event event;
+            std::memcpy(&event, events.data() + offset, sizeof(event));
+            offset += sizeof(event);
+            if (event.mask & (IN_IGNORED | IN_Q_OVERFLOW | IN_MOVE_SELF | IN_DELETE_SELF)) {
+                method.openConfigurationWatch();
+                method.programConfigurationChanged();
+                return 0;
+            }
+            const auto watched = method.m_configNames.find(event.wd);
+            if (event.len && watched != method.m_configNames.end()) {
+                const auto name = watched->second.find(events.data() + offset);
+                if (name != watched->second.end()) {
+                    if (name->second) {
+                        method.openConfigurationWatch();
+                        method.programConfigurationChanged();
+                        return 0;
+                    }
+                    if (!(event.mask & IN_CREATE)) {
+                        method.programConfigurationChanged();
+                    }
+                }
+            }
+            offset += event.len;
+        }
+        return 0;
+    }, this);
+    if (source) {
+        if (m_configSource) {
+            wl_event_source_remove(m_configSource);
+        }
+        m_configSource = source;
+        m_configWatch = std::move(watch);
+        m_configNames = std::move(names);
+    }
+}
+
+void InputMethod::programConfigurationChanged()
+{
+    auto wanted = configured();
+    if (wanted == m_desktop) {
+        return;
+    }
+    m_desktop = std::move(wanted);
+    m_crashes = 0;
+    m_replacing = m_child > 0;
+    if (m_replacing) {
+        stopProgram();
+    } else {
+        wl_event_source_timer_update(m_timer, 0);
+        restartProgram();
+    }
+}
+
 bool InputMethod::startProgram(const std::string &desktop)
 {
     auto words = executable(desktop);
@@ -174,19 +286,44 @@ bool InputMethod::startProgram(const std::string &desktop)
     if (posix_spawn_file_actions_init(&actions) != 0) {
         return false;
     }
+    posix_spawnattr_t attributes;
+    const bool attributed = posix_spawnattr_init(&attributes) == 0;
+    sigset_t signals;
+    sigemptyset(&signals);
     const bool spawned = posix_spawn_file_actions_adddup2(&actions, remote.get(), socketNumber) == 0
-        && posix_spawnp(&m_child, args.front(), &actions, nullptr, args.data(), environment.data()) == 0;
+        && attributed
+        && posix_spawnattr_setsigmask(&attributes, &signals) == 0
+        && posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK) == 0
+        && posix_spawnp(&m_child, args.front(), &actions, &attributes, args.data(), environment.data()) == 0;
     posix_spawn_file_actions_destroy(&actions);
+    if (attributed) {
+        posix_spawnattr_destroy(&attributes);
+    }
     if (!spawned) {
         m_child = -1;
         return false;
     }
 
+    m_childWatch = kdp::UniqueFd(pidfd_open(m_child, 0));
+    if (m_childWatch) {
+        m_childSource = wl_event_loop_add_fd(m_bridge.loop(), m_childWatch.get(), WL_EVENT_READABLE, [](int, uint32_t, void *data) {
+            static_cast<InputMethod *>(data)->programExited();
+            return 0;
+        }, this);
+    }
+    if (!m_childSource) {
+        kill(m_child, SIGKILL);
+        while (waitpid(m_child, nullptr, 0) < 0 && errno == EINTR) {
+        }
+        m_child = -1;
+        m_childWatch = {};
+        return false;
+    }
     m_started = Clock::now();
     m_peer = wl_client_create(m_bridge.wayland(), server.get());
     if (!m_peer) {
         stopProgram();
-        return false;
+        return true;
     }
     server.release();
     m_watcher.gone.notify = [](wl_listener *listener, void *) {
@@ -200,59 +337,65 @@ bool InputMethod::startProgram(const std::string &desktop)
 void InputMethod::peerGone()
 {
     m_peer = nullptr;
-    deactivate();
     m_method = nullptr;
-    if (m_child > 0 && m_stopDeadline == Clock::time_point{}) {
-        kill(m_child, SIGTERM);
-        m_stopDeadline = Clock::now() + 1s;
-    }
+    deactivate();
+    stopProgram();
 }
 
 void InputMethod::stopProgram()
 {
+    if (m_child > 0 && !m_stopping) {
+        m_stopping = true;
+        pidfd_send_signal(m_childWatch.get(), SIGTERM, nullptr, 0);
+        wl_event_source_timer_update(m_timer, 1000);
+    }
     if (m_peer) {
         wl_client_destroy(m_peer);
     }
-    if (m_child > 0 && m_stopDeadline == Clock::time_point{}) {
-        kill(m_child, SIGTERM);
-        m_stopDeadline = Clock::now() + 1s;
+}
+
+void InputMethod::programExited()
+{
+    pid_t waited;
+    do {
+        waited = waitpid(m_child, nullptr, WNOHANG);
+    } while (waited < 0 && errno == EINTR);
+    if (waited == 0 || (waited < 0 && errno != ECHILD)) {
+        return;
+    }
+    wl_event_source_remove(std::exchange(m_childSource, nullptr));
+    m_childWatch = {};
+    wl_event_source_timer_update(m_timer, 0);
+    m_child = -1;
+    m_stopping = false;
+    if (m_peer) {
+        wl_client_destroy(m_peer);
+    }
+    if (std::exchange(m_replacing, false)) {
+        restartProgram();
+        return;
+    }
+    if (Clock::now() - m_started > 20s) {
+        m_crashes = 0;
+    }
+    if (++m_crashes < 5) {
+        wl_event_source_timer_update(m_timer, 250);
     }
 }
 
-void InputMethod::programTick()
+void InputMethod::programDeadline()
 {
-    const auto now = Clock::now();
-    const auto wanted = configured();
-    if (wanted != m_desktop) {
-        m_desktop = wanted;
-        m_crashes = 0;
-        m_tryAgain = {};
-        m_replacing = m_child > 0;
-        stopProgram();
+    if (m_stopping) {
+        pidfd_send_signal(m_childWatch.get(), SIGKILL, nullptr, 0);
+    } else {
+        restartProgram();
     }
-    if (m_child > 0) {
-        const pid_t waited = waitpid(m_child, nullptr, WNOHANG);
-        if (waited == m_child || (waited < 0 && errno == ECHILD)) {
-            m_child = -1;
-            m_stopDeadline = {};
-            if (m_peer) {
-                wl_client_destroy(m_peer);
-            }
-            if (m_started != Clock::time_point{} && now - m_started > 20s) {
-                m_crashes = 0;
-            }
-            if (!std::exchange(m_replacing, false)) {
-                ++m_crashes;
-                m_tryAgain = now + 250ms;
-            }
-        } else if (m_stopDeadline != Clock::time_point{} && now >= m_stopDeadline) {
-            kill(m_child, SIGKILL);
-        }
+}
+
+void InputMethod::restartProgram()
+{
+    if (m_child < 0 && !m_desktop.empty() && m_crashes < 5 && !startProgram(m_desktop) && ++m_crashes < 5) {
+        wl_event_source_timer_update(m_timer, 250);
     }
-    if (m_child < 0 && !m_desktop.empty() && m_crashes < 5 && now >= m_tryAgain && !startProgram(m_desktop)) {
-        ++m_crashes;
-        m_tryAgain = now + 250ms;
-    }
-    report();
 }
 }

@@ -125,6 +125,7 @@ interface seat {
   request set_layout(group: u32);
   request watch_tablets();
   request show_virtual_keyboard(shown: u32);
+  request set_tablet_cursor(tool: u32, serial: u32, layer: object? layer, hot_x: f32, hot_y: f32);
 
   event capabilities(mask: u32);
   event keymap(format: u32, memory: fd, size: u32);

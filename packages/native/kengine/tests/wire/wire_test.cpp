@@ -230,6 +230,7 @@ struct ConnectionRequestsLog : ConnectionRequests {
 
 struct SeatRequestsLog : SeatRequests {
     void watch_tablets() override {}
+    void set_tablet_cursor(uint32_t, uint32_t, uint32_t, float, float) override {}
     void show_virtual_keyboard(uint32_t) override {}
     void constrain_pointer(uint32_t, uint32_t, uint32_t, uint32_t, std::span<const std::byte>) override {}
     void set_layout(uint32_t) override {}

@@ -1019,6 +1019,7 @@ struct Client::SeatObject final : Object, kdp::SeatRequests {
             }
         }
         client.m_desktop.clearPointerConstraints(client);
+        client.m_desktop.forgetTabletClient(client);
         client.m_seat = 0;
         client.remove(id);
     }
@@ -1034,6 +1035,19 @@ struct Client::SeatObject final : Object, kdp::SeatRequests {
             return;
         }
         client.m_desktop.setCursor(client, serial, layer ? std::optional(client.global(layer)) : std::nullopt, {hot_x, hot_y});
+    }
+    void set_tablet_cursor(uint32_t tool, uint32_t serial, uint32_t layer, float hot_x, float hot_y) override
+    {
+        const LayerObject *picture = client.find<LayerObject>(layer);
+        if (layer && (!picture || picture->window || picture->hasParent)) {
+            client.fail(layer, BadValue, "the layer cannot be a cursor");
+            return;
+        }
+        if (!between(hot_x, -1024, 1024) || !between(hot_y, -1024, 1024)) {
+            client.fail(id, BadValue, "bad hot spot");
+            return;
+        }
+        client.m_desktop.setTabletCursor(client, tool, serial, layer ? std::optional(client.global(layer)) : std::nullopt, {hot_x, hot_y});
     }
     void set_selection(uint32_t kind, uint32_t serial, uint32_t source) override;
     void receive(uint32_t kind, uint32_t number, std::string_view type, kdp::UniqueFd to) override

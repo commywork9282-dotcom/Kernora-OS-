@@ -11,11 +11,32 @@ struct TextLog {
     uint32_t after = 0;
 };
 
+unsigned bridgeSleeps(pid_t tid)
+{
+    std::ifstream status("/proc/self/task/" + std::to_string(tid) + "/status");
+    std::string field;
+    while (status >> field) {
+        if (field == "voluntary_ctxt_switches:") {
+            unsigned count = 0;
+            CHECK(status >> count);
+            return count;
+        }
+        std::getline(status, field);
+    }
+    CHECK(false);
+    return 0;
+}
+
 void textInput(std::string_view version, const char *program)
 {
     Directory configuration;
     CHECK(setenv("XDG_CONFIG_HOME", configuration.path.c_str(), 1) == 0);
     World world;
+    if (version == "3") {
+        const auto before = bridgeSleeps(world.workerTid);
+        std::this_thread::sleep_for(1100ms);
+        CHECK(bridgeSleeps(world.workerTid) <= before + 1);
+    }
     Client client(&world);
     Window window(client);
     Input input(client);
@@ -157,7 +178,13 @@ void textInput(std::string_view version, const char *program)
     const std::string pids = configuration.path + "/pids";
     const std::string file = configuration.path + "/test.desktop";
     std::ofstream(file) << "[Desktop Entry]\nName=Test Input Method\nExec=\"" << program << "\" \"" << pids << "\"\n";
-    std::ofstream(configuration.path + "/kwinrc") << "[Wayland]\nInputMethod=" << file << "\n";
+    const auto replaceConfig = [&](std::string_view content) {
+        const auto temporary = configuration.path + "/kwinrc.new";
+        const auto target = configuration.path + "/kwinrc";
+        CHECK(bool(std::ofstream(temporary) << content));
+        CHECK(rename(temporary.c_str(), target.c_str()) == 0);
+    };
+    replaceConfig("[Wayland]\nInputMethod=" + file + "\n");
 
     client.wait([&] { return !log.commits.empty() && (version != "3" || log.applicationSerial == 1); });
     CHECK(log.commits == std::vector<std::string>{"composed"});
@@ -222,7 +249,7 @@ void textInput(std::string_view version, const char *program)
         client.wait([&] { return input.keys.size() == 2; });
         CHECK(log.commits.size() == 2);
         CHECK(input.keys == std::vector<std::pair<uint32_t, uint32_t>>{{KEY_C, 1}, {KEY_C, 0}});
-        std::ofstream(configuration.path + "/kwinrc") << "[Wayland]\n";
+        replaceConfig("[Wayland]\n");
         world.until([&] { return kill(second, 0) < 0 && errno == ESRCH; });
         input.keys.clear();
         type(KEY_C);

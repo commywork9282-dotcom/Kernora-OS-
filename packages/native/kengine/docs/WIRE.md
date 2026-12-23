@@ -178,6 +178,11 @@ down/up (4/5), tool button (6), pad enter/leave (7/8), pad button (9), ring
 [0, 1], and tilt is in degrees. For pad enter the code is the associated
 tablet id. Pad axes use degrees or [0, 1], with -1 signaling stop.
 
+`seat.set_tablet_cursor` uses the serial of the named tool's current
+proximity enter on this connection. The layer must be an owned, standalone
+cursor layer. The hot spot is in desktop units, and a null layer hides the
+cursor. Proximity out clears the cursor assignment.
+
 ## Keyboard layouts
 
 The seat reports the effective XKB group and the layout names in keymap order,

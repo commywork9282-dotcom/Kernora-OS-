@@ -119,8 +119,10 @@ The bridge reads the configured desktop file from `kwinrc [Wayland] InputMethod`
 and starts its command with a private Wayland socket. Text input v1, v2 and
 v3 follow the engine's keyboard focus. Input method and input panel globals
 are visible only on the private connection. With no desktop file configured,
-keyboard delivery follows the ordinary seat path. The bridge stops the old
-process on a configuration change and limits rapid restarts.
+keyboard delivery follows the ordinary seat path. The bridge watches the
+configuration directories for changes to kwinrc, including atomic replacement.
+It watches the child with a pidfd and schedules timers for restart delays
+and termination deadlines.
 
 The desk publishes `org.kde.kwin.VirtualKeyboard` on `/VirtualKeyboard`.
 The engine marks lock-screen keyboard focus before forwarding it and handles

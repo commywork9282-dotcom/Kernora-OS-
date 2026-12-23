@@ -7,6 +7,7 @@
 #include <chrono>
 #include <deque>
 #include <list>
+#include <map>
 #include <set>
 #include <string>
 #include <sys/types.h>
@@ -61,7 +62,12 @@ private:
     void sendModifiers(uint32_t serial, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group);
 
     using Clock = std::chrono::steady_clock;
-    void programTick();
+    void watchProgramConfiguration();
+    void openConfigurationWatch();
+    void programConfigurationChanged();
+    void programExited();
+    void programDeadline();
+    void restartProgram();
     void stopProgram();
     bool startProgram(const std::string &desktop);
     void peerGone();
@@ -94,12 +100,16 @@ private:
     std::set<uint32_t> m_grabbedDown;
     std::string m_desktop;
     wl_event_source *m_timer = nullptr;
+    wl_event_source *m_configSource = nullptr;
+    wl_event_source *m_childSource = nullptr;
+    kdp::UniqueFd m_configWatch;
+    kdp::UniqueFd m_childWatch;
+    std::map<int, std::map<std::string, bool>> m_configNames;
     pid_t m_child = -1;
-    Clock::time_point m_stopDeadline{};
-    Clock::time_point m_tryAgain{};
     Clock::time_point m_started{};
     unsigned m_crashes = 0;
     bool m_replacing = false;
+    bool m_stopping = false;
 };
 
 void announceInputPanel(Bridge &bridge);

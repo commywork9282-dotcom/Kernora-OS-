@@ -77,29 +77,6 @@ const struct zwp_tablet_pad_strip_v2_interface stripCalls{
     .destroy = letGo,
 };
 
-struct ToolResource {
-    Handle handle;
-    uint32_t device = 0;
-    uint32_t proximity = 0;
-    bool down = false;
-    std::set<uint32_t> buttons;
-
-    void cursor(uint32_t serial, Resource *target, int32_t, int32_t)
-    {
-        if (serial != proximity || !proximity || !target) {
-            return;
-        }
-        auto &surface = *from<Surface>(target);
-        if (surface.role() || !surface.take(RoleKind::Cursor)) {
-            wl_resource_post_error(handle.resource, ZWP_TABLET_TOOL_V2_ERROR_ROLE, "the surface has another role");
-        }
-    }
-};
-const struct zwp_tablet_tool_v2_interface toolCalls{
-    .set_cursor = on<&ToolResource::cursor>,
-    .destroy = letGo,
-};
-
 struct PadGroup {
     uint32_t modes = 0;
     uint32_t mode = 0;
@@ -156,6 +133,24 @@ struct Tablets::Tool {
     uint32_t capabilities;
 };
 
+struct Tablets::ToolResource {
+    ToolResource(Tablets &tablets, uint32_t number, uint32_t deviceId)
+        : owner(tablets), id(number), device(deviceId) {}
+
+    void cursor(uint32_t serial, Resource *target, int32_t x, int32_t y)
+    {
+        owner.setCursor(*this, serial, target, x, y);
+    }
+
+    Tablets &owner;
+    Handle handle;
+    uint32_t id;
+    uint32_t device;
+    uint32_t proximity = 0;
+    bool down = false;
+    std::set<uint32_t> buttons;
+};
+
 struct Tablets::Subscription {
     struct Group {
         Handle handle;
@@ -179,6 +174,42 @@ struct Tablets::Subscription {
 
 Tablets::Tablets(Seat &seat) : m_seat(seat) {}
 Tablets::~Tablets() = default;
+
+void Tablets::setCursor(ToolResource &tool, uint32_t serial, Resource *target, int32_t x, int32_t y)
+{
+    if (!tool.proximity || serial != tool.proximity) {
+        return;
+    }
+    auto *surface = from<Surface>(target);
+    if (surface && (surface->role() || !surface->take(RoleKind::Cursor))) {
+        wl_resource_post_error(tool.handle.resource, ZWP_TABLET_TOOL_V2_ERROR_ROLE, "the surface has another role");
+        return;
+    }
+    constexpr int32_t limit = 1024;
+    const Cursor cursor{surface ? surface->link() : Link<Surface>{}, serial, std::clamp(x, -limit, limit), std::clamp(y, -limit, limit)};
+    m_cursors.insert_or_assign(tool.id, cursor);
+    m_seat.m_client.commit({}, false);
+    sendCursor(tool.id, cursor);
+}
+
+void Tablets::sendCursor(uint32_t tool, const Cursor &cursor)
+{
+    const auto *surface = cursor.surface.get();
+    kdp::seat::set_tablet_cursor(m_seat.m_client.channel(), m_seat.id(), tool, cursor.serial, surface ? surface->node() : 0,
+                                 static_cast<float>(cursor.x), static_cast<float>(cursor.y));
+}
+
+void Tablets::shiftCursor(Surface &surface, int32_t x, int32_t y)
+{
+    constexpr int64_t limit = 1024;
+    for (auto &[tool, cursor] : m_cursors) {
+        if (cursor.surface.get() == &surface) {
+            cursor.x = std::clamp(int64_t{cursor.x} - x, -limit, limit);
+            cursor.y = std::clamp(int64_t{cursor.y} - y, -limit, limit);
+            sendCursor(tool, cursor);
+        }
+    }
+}
 
 void Tablets::announce(wl_display *display)
 {
@@ -302,7 +333,13 @@ void Tablets::device(uint32_t id, uint32_t, uint32_t kind, uint32_t vendor, uint
 void Tablets::removed(uint32_t id)
 {
     m_devices.erase(id);
-    std::erase_if(m_tools, [id](const auto &entry) { return entry.second.device == id; });
+    std::erase_if(m_tools, [&](const auto &entry) {
+        if (entry.second.device != id) {
+            return false;
+        }
+        m_cursors.erase(entry.first);
+        return true;
+    });
     for (const auto &subscription : m_subscriptions) {
         const auto removed = subscription->devices.extract(id);
         if (removed) {
@@ -343,6 +380,9 @@ void Tablets::input(uint32_t serial, uint64_t time, uint32_t layer, uint32_t dev
                     uint32_t group, uint32_t mode, float value)
 {
     const auto use = static_cast<TabletPhase>(phase);
+    if (use == TabletPhase::ProximityOut) {
+        m_cursors.erase(toolId);
+    }
     auto surface = m_seat.byPicture(layer);
     if (use == TabletPhase::PadEnter && m_seat.m_focus && m_seat.m_focus->surface && m_seat.m_focus->surface->node() == layer) {
         surface = m_seat.m_focus->surface;
@@ -441,13 +481,16 @@ void Tablets::input(uint32_t serial, uint64_t time, uint32_t layer, uint32_t dev
                 wl_resource_post_no_memory(seat);
                 continue;
             }
-            auto objects = std::make_unique<ToolResource>();
+            static const struct zwp_tablet_tool_v2_interface toolCalls{
+                .set_cursor = on<&ToolResource::cursor>,
+                .destroy = letGo,
+            };
+            auto objects = std::make_unique<ToolResource>(*this, toolId, device);
             auto *resource = makePlain(m_seat.m_client.wayland(), zwp_tablet_tool_v2_interface, &toolCalls,
                                        wl_resource_get_version(seat), 0, objects.get());
             if (!resource) {
                 continue;
             }
-            objects->device = device;
             objects->handle.track(resource);
             foundTool = subscription->tools.emplace(toolId, std::move(objects)).first;
             zwp_tablet_seat_v2_send_tool_added(seat, resource);

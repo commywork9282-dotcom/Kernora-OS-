@@ -355,6 +355,7 @@ public:
     bool advanceCursor(Nanoseconds time);
     void setCursorShape(const WindowOwner &owner, uint32_t serial, uint32_t shape);
     bool setCursor(const WindowOwner &owner, uint32_t serial, std::optional<LayerId> layer, Point hot);
+    void setTabletCursor(const WindowOwner &owner, uint32_t tool, uint32_t serial, std::optional<LayerId> layer, Point hot);
 
     void pointerMoved(Nanoseconds time, float dx, float dy, std::optional<Point> raw = {});
     bool constrainPointer(WindowOwner &owner, PointerArea area, bool lock, bool persistent);
@@ -380,6 +381,7 @@ public:
     void pointerGesture(const Gesture &event);
     void cancelPointerGesture(Nanoseconds time);
     void watchTablets(WindowOwner &owner);
+    void forgetTabletClient(WindowOwner &owner);
     void tabletDevice(const TabletDevice &device);
     void tabletRemoved(uint32_t device);
     void tabletTool(const TabletTool &tool);
@@ -554,6 +556,7 @@ private:
         std::set<uint32_t> buttons;
         std::optional<int32_t> finger;
         bool moved = false;
+        std::optional<Point> pen;
     };
     std::optional<Picking> m_picking;
     std::set<uint32_t> m_pickingKeys;
@@ -594,6 +597,7 @@ private:
     std::shared_ptr<Buffer> m_cursorImage;
     float m_cursorScale = 0;
     std::optional<LayerId> m_clientCursor;
+    LayerId m_cursorPicture = 0;
     Point m_hot;
     Point m_pointer;
     std::map<LayerId, PointerConstraint> m_pointerConstraints;
@@ -629,6 +633,10 @@ private:
         Hit hit;
         bool down = false;
         bool mouse = false;
+        Point point{};
+        uint32_t proximity = 0;
+        std::optional<LayerId> cursor{};
+        Point hot{};
     };
     std::set<WindowOwner *> m_tabletClients;
     std::map<uint32_t, TabletDevice> m_tabletDevices;
@@ -636,11 +644,13 @@ private:
     std::map<uint32_t, TabletFocus> m_tabletFocus;
     std::map<uint32_t, Hit> m_padFocus;
     std::optional<uint32_t> m_tabletMouse;
+    std::optional<uint32_t> m_cursorTool;
+    std::set<uint32_t> m_pickingTips;
+    bool m_tabletCursorMode = false;
     void endTabletTool(uint32_t tool, Nanoseconds time);
     void endTabletPad(uint32_t pad, Nanoseconds time);
     void tabletPadInput(const TabletEvent &event, const TabletDevice &device);
     std::optional<Hit> tabletPadTarget() const;
-    void forgetTabletClient(WindowOwner &owner);
     WindowOwner *m_virtualKeyboardOwner = nullptr;
     uint32_t m_virtualKeyboardState = 0;
 };

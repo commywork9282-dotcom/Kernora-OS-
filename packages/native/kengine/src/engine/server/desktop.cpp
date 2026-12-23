@@ -894,9 +894,11 @@ void Desktop::greet(WindowOwner &owner)
 void Desktop::layerGone(LayerId layer)
 {
     for (auto it = m_tabletFocus.begin(); it != m_tabletFocus.end();) {
-        const auto &[tool, focus] = *it++;
+        auto &[tool, focus] = *it++;
         if (focus.hit.layer == layer) {
             endTabletTool(tool, frameTime());
+        } else if (focus.cursor == layer) {
+            focus.cursor.reset();
         }
     }
     for (auto it = m_padFocus.begin(); it != m_padFocus.end();) {
@@ -921,6 +923,8 @@ void Desktop::layerGone(LayerId layer)
     });
     if (m_clientCursor == layer) {
         m_clientCursor.reset();
+    }
+    if (m_cursorPicture == layer) {
         placeCursor();
     }
     if (const auto bar = m_bars.find(layer); bar != m_bars.end()) {
@@ -1774,7 +1778,13 @@ void Desktop::pickWindow(DeskWatcher &asker, uint32_t cursor)
         asker.windowPicked(0, m_pointer);
         return;
     }
-    m_picking = Picking{&asker, cursor, {}, std::nullopt, false};
+    for (const auto &[tool, focus] : m_tabletFocus) {
+        if (focus.down) {
+            m_pickingTips.insert(tool);
+        }
+    }
+    resetTablets(frameTime());
+    m_picking = Picking{&asker, cursor, {}, std::nullopt, false, std::nullopt};
     refreshPointer(frameTime());
     placeCursor();
     changed();
@@ -1814,7 +1824,7 @@ void Desktop::pickingKey(uint32_t code)
     case enterKey:
     case keypadEnterKey:
     case spaceKey:
-        picked(m_pointer);
+        picked(m_picking->pen.value_or(m_pointer));
         break;
     case leftKey:
     case rightKey:
@@ -2841,7 +2851,7 @@ void Desktop::publish()
     dress();
     m_drag.refresh(frameTime());
     if (m_picking && std::exchange(m_picking->moved, false)) {
-        m_picking->asker->pointed(m_pointer);
+        m_picking->asker->pointed(m_picking->pen.value_or(m_pointer));
     }
     for (const auto &[id, window] : m_windows) {
         if (window->owner && window->shown) {
@@ -3245,10 +3255,11 @@ void Desktop::movePointer(Nanoseconds time, Point to)
         return;
     }
     m_pointer = best;
-    placeCursor();
     if (m_picking) {
+        m_picking->pen.reset();
         m_picking->moved = true;
     }
+    placeCursor();
     if (m_drag.active()) {
         m_drag.pointer(time, m_pointer);
     } else if (m_grab && !m_grab->finger) {
@@ -3268,6 +3279,7 @@ void Desktop::movePointer(Nanoseconds time, Point to)
 
 void Desktop::pointerMoved(Nanoseconds time, float dx, float dy, std::optional<Point> raw)
 {
+    m_tabletCursorMode = false;
     movePointer(time, {m_pointer.x + dx, m_pointer.y + dy});
     noticeShake(time);
     if (m_pointerSessionActive && !m_grab && !m_drag.active() && m_under && !pointerHeld()) {
@@ -3281,6 +3293,7 @@ void Desktop::pointerMoved(Nanoseconds time, float dx, float dy, std::optional<P
 void Desktop::pointerPlaced(Nanoseconds time, float across, float along)
 {
     if (!m_screens.empty()) {
+        m_tabletCursorMode = false;
         const Rect area = m_screens.begin()->second.area;
         movePointer(time, {area.x + across * area.width, area.y + along * area.height});
         noticeShake(time);
@@ -3639,13 +3652,10 @@ bool Desktop::setCursor(const WindowOwner &owner, uint32_t number, std::optional
         return false;
     }
     if (m_clientCursor != layer) {
-        dropCursor();
+        m_cursorShape = 1;
     }
     m_clientCursor = layer.value_or(LayerId{0});
     m_hot = hot;
-    if (layer) {
-        m_scene.apply({SetParent{*layer, m_clientCursorSpace}}, frameTime());
-    }
     placeCursor();
     changed();
     return true;
@@ -3654,9 +3664,6 @@ bool Desktop::setCursor(const WindowOwner &owner, uint32_t number, std::optional
 void Desktop::dropCursor()
 {
     m_cursorShape = 1;
-    if (m_clientCursor && m_scene.exists(*m_clientCursor)) {
-        m_scene.apply({SetParent{*m_clientCursor, std::nullopt}}, frameTime());
-    }
     m_clientCursor.reset();
     placeCursor();
 }
@@ -3752,16 +3759,32 @@ void Desktop::placeCursor()
 
 bool Desktop::advanceCursor(Nanoseconds time)
 {
-    const uint32_t edges = m_grab ? m_grab->edges : m_grip ? m_grip->edges : 0;
     const bool growing = m_shaker.step(time);
-    const float growth = m_shaker.size();
     const std::optional<uint32_t> dragged = m_drag.cursor();
-    const bool clientImage = m_clientCursor && !dragged && !m_grab && !m_grip && !m_picking && growth == 1;
-    Point hot = m_hot;
-    if (!clientImage) {
-        const auto *screen = screenAt(m_pointer);
+    const bool tablet = m_tabletCursorMode && !m_picking && !m_grab && !m_drag.active();
+    const auto tool = tablet && m_cursorTool ? m_tabletFocus.find(*m_cursorTool) : m_tabletFocus.end();
+    const TabletFocus *pen = tool != m_tabletFocus.end() && !tool->second.mouse ? &tool->second : nullptr;
+    const bool visible = !tablet || tool != m_tabletFocus.end();
+    const float growth = pen || m_picking ? 1 : m_shaker.size();
+    const uint32_t edges = m_grab ? m_grab->edges : m_grip && !pen ? m_grip->edges : 0;
+    const Point at = pen ? pen->point : m_picking ? m_picking->pen.value_or(m_pointer) : m_pointer;
+    const auto picture = pen ? pen->cursor : m_clientCursor;
+    const bool custom = picture && visible && !dragged && !m_grab && (!m_grip || pen) && !m_picking && growth == 1;
+    const LayerId imageLayer = custom ? *picture : 0;
+    if (imageLayer != m_cursorPicture) {
+        if (m_scene.exists(m_cursorPicture)) {
+            m_scene.apply({SetParent{m_cursorPicture, std::nullopt}}, time);
+        }
+        m_cursorPicture = imageLayer;
+        if (m_cursorPicture) {
+            m_scene.apply({SetParent{m_cursorPicture, m_clientCursorSpace}}, time);
+        }
+    }
+    Point hot = pen ? pen->hot : m_hot;
+    if (visible && !custom) {
+        const auto *screen = screenAt(at);
         const float scale = screen ? screen->scale : 1;
-        const uint32_t shape = growth != 1 ? 1 : dragged ? *dragged : m_picking ? m_picking->cursor : m_grab || edges ? resizeCursorShape(edges) : m_grip ? 1 : m_cursorShape;
+        const uint32_t shape = growth != 1 ? 1 : dragged ? *dragged : m_picking ? m_picking->cursor : m_grab || edges ? resizeCursorShape(edges) : m_grip || pen ? 1 : m_cursorShape;
         const CursorFrame *frame = m_cursorTheme.at(shape, growth != 1 ? m_shaker.largest() : scale, time);
         const auto &image = frame ? frame->buffer : m_arrow;
         const float bufferScale = (frame ? frame->density : arrowPictureScale) / growth;
@@ -3773,12 +3796,12 @@ bool Desktop::advanceCursor(Nanoseconds time)
             m_cursorScale = bufferScale;
         }
     }
-    m_scene.apply({SetProperty{m_ownCursor, Property::Alpha, clientImage ? 0.0f : 1.0f},
-                   SetProperty{m_clientCursorSpace, Property::Alpha, clientImage ? 1.0f : 0.0f},
-                   SetProperty{m_cursorSpace, Property::X, m_pointer.x - hot.x},
-                   SetProperty{m_cursorSpace, Property::Y, m_pointer.y - hot.y}}, time);
+    m_scene.apply({SetProperty{m_ownCursor, Property::Alpha, visible && !custom ? 1.0f : 0.0f},
+                   SetProperty{m_clientCursorSpace, Property::Alpha, custom ? 1.0f : 0.0f},
+                   SetProperty{m_cursorSpace, Property::X, at.x - hot.x},
+                   SetProperty{m_cursorSpace, Property::Y, at.y - hot.y}}, time);
     m_scene.setLoose(m_cursorSpace, growth != 1 || m_magnifier.zoom() != 1);
-    return growing || (!clientImage && m_cursorTheme.animated());
+    return growing || (visible && !custom && m_cursorTheme.animated());
 }
 
 Point Desktop::pointer() const
