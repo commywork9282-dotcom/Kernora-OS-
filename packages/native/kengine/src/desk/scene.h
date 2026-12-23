@@ -64,6 +64,7 @@ private:
     std::unique_ptr<QQuickItem> m_root;
     QTimer m_patience;
     bool m_opened = false;
+    bool m_repeating = false;
 };
 
 class SceneEffect : public QObject, private desk::KeyTaker

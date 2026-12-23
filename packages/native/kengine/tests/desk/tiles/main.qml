@@ -42,17 +42,19 @@ Rectangle {
         DragHandler {
             id: drag
 
-            property point from
-            property int gone: 0
-
+            dragThreshold: 0
             target: null
-            onActiveChanged: from = centroid.scenePosition
-            onCentroidChanged: gone = active ? centroid.scenePosition.x - from.x : gone
         }
         Rectangle {
             width: 10
             height: 10
-            color: drag.gone === -30 ? "#ffffff" : "#000000"
+            color: usual.active ? "#ff00ff" : "#000000"
+        }
+        DragHandler {
+            id: usual
+
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
+            target: null
         }
     }
 

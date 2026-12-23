@@ -7,7 +7,6 @@
 #include <QAction>
 #include <QCoreApplication>
 #include <QMouseEvent>
-#include <QPointingDevice>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlIncubator>
@@ -89,22 +88,19 @@ SceneView::~SceneView()
 
 bool SceneView::eventFilter(QObject *watched, QEvent *event)
 {
-    static const QPointingDevice mouse(QStringLiteral("scene mouse"), 1, QInputDevice::DeviceType::Mouse, QPointingDevice::PointerType::Generic,
-                                       QInputDevice::Capability::Position | QInputDevice::Capability::Hover, 1, 16);
     const auto type = event->type();
-    if (type != QEvent::MouseMove && type != QEvent::MouseButtonPress && type != QEvent::MouseButtonRelease && type != QEvent::MouseButtonDblClick) {
+    if (m_repeating || (type != QEvent::MouseMove && type != QEvent::MouseButtonPress && type != QEvent::MouseButtonRelease && type != QEvent::MouseButtonDblClick)) {
         return QObject::eventFilter(watched, event);
     }
     const auto &told = static_cast<QMouseEvent &>(*event);
-    if (told.device() == &mouse) {
-        return false;
-    }
     const auto whole = [type](const QPointF &at) {
         return type == QEvent::MouseButtonDblClick ? at : QPointF(at.toPoint());
     };
-    QMouseEvent again(type, whole(told.position()), whole(told.globalPosition()), told.button(), told.buttons(), told.modifiers(), &mouse);
+    QMouseEvent again(type, whole(told.position()), whole(told.globalPosition()), told.button(), told.buttons(), told.modifiers());
     again.setAccepted(false);
+    m_repeating = true;
     QCoreApplication::sendEvent(watched, &again);
+    m_repeating = false;
     event->setAccepted(again.isAccepted());
     return true;
 }
