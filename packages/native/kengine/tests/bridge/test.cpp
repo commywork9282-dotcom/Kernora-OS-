@@ -10,6 +10,7 @@
 #include "../lock/ipc.h"
 
 #include <blur-client.h>
+#include <content-type-v1-client.h>
 #include <cursor-shape-v1-client.h>
 #include <fractional-scale-v1-client.h>
 #include <kde-output-device-v2-client.h>
@@ -25,6 +26,7 @@
 #include <relative-pointer-unstable-v1-client.h>
 #include <shadow-client.h>
 #include <tablet-v2-client.h>
+#include <tearing-control-v1-client.h>
 #include <text-input-unstable-v1-client.h>
 #include <text-input-unstable-v2-client.h>
 #include <text-input-unstable-v3-client.h>
@@ -775,6 +777,7 @@ void lockSupervision(const char *supervisor, const char *self)
 #include "extensions.inc"
 #include "screens.inc"
 #include "screencast.inc"
+#include "small.inc"
 #include "errors.inc"
 #include "lifecycle.inc"
 }
@@ -854,6 +857,10 @@ int main(int argc, char **argv)
         world.clean();
         toplevelIcon(world);
         world.clean();
+    } else if (mode == "content-type") {
+        contentTypeTest();
+    } else if (mode == "tearing") {
+        tearingTest();
     } else if (mode == "errors") {
         errors();
     } else if (mode == "interruptions") {

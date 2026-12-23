@@ -17,9 +17,11 @@ foreach(protocol_path
     stable/tablet/tablet-v2
     stable/xdg-shell/xdg-shell
     stable/viewporter/viewporter
+    staging/content-type/content-type-v1
     staging/cursor-shape/cursor-shape-v1
     staging/ext-data-control/ext-data-control-v1
     staging/fractional-scale/fractional-scale-v1
+    staging/tearing-control/tearing-control-v1
     staging/xdg-activation/xdg-activation-v1
     staging/xdg-dialog/xdg-dialog-v1
     staging/xdg-toplevel-drag/xdg-toplevel-drag-v1
@@ -75,6 +77,9 @@ set_tests_properties(bridge-killing PROPERTIES TIMEOUT 18 ENVIRONMENT "UBSAN_OPT
 set_tests_properties(bridge-random PROPERTIES TIMEOUT 10)
 set_tests_properties(bridge-executable bridge-surfaces bridge-input bridge-errors bridge-interruptions bridge-random
                      PROPERTIES ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+add_test(NAME bridge-content-type COMMAND test-bridge content-type)
+add_test(NAME bridge-tearing COMMAND test-bridge tearing)
+set_tests_properties(bridge-content-type bridge-tearing PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_test(NAME bridge-cursor-shape COMMAND test-bridge cursor-shape)
 set_tests_properties(bridge-cursor-shape PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_test(NAME bridge-shadow COMMAND test-bridge shadow)

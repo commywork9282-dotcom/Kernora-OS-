@@ -9,6 +9,7 @@
 
 #include "activation.h"
 #include "blur.h"
+#include "content_type.h"
 #include "cursor_shape.h"
 #include "data_control.h"
 #include "dialog.h"
@@ -26,6 +27,7 @@
 #include "shadow.h"
 #include "shell.h"
 #include "surface.h"
+#include "tearing.h"
 #include "toplevel_drag.h"
 #include "x11/server.h"
 
@@ -109,6 +111,8 @@ bool Bridge::start(const std::string &display)
     }
     m_outputOrder.announce(m_wayland);
     announceDialog(m_wayland);
+    announceContentType(m_wayland);
+    announceTearing(m_wayland);
     m_foreign = std::make_unique<Foreign>(m_wayland);
     if (m_roles & shellRole) {
         announceDataControl(m_wayland);

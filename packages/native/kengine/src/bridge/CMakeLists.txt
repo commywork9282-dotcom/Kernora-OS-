@@ -17,10 +17,12 @@ set(protocols
   stable/tablet/tablet-v2
   stable/viewporter/viewporter
   stable/xdg-shell/xdg-shell
+  staging/content-type/content-type-v1
   staging/cursor-shape/cursor-shape-v1
   staging/ext-data-control/ext-data-control-v1
   staging/fractional-scale/fractional-scale-v1
   staging/ext-idle-notify/ext-idle-notify-v1
+  staging/tearing-control/tearing-control-v1
   staging/xdg-activation/xdg-activation-v1
   staging/xdg-dialog/xdg-dialog-v1
   staging/xdg-toplevel-drag/xdg-toplevel-drag-v1
@@ -77,6 +79,7 @@ add_library(kdp_bridge STATIC
   blur.cpp
   bridge.cpp
   connection.cpp
+  content_type.cpp
   cursor_shape.cpp
   data_control.cpp
   dialog.cpp
@@ -109,6 +112,7 @@ add_library(kdp_bridge STATIC
   shell.cpp
   spaces.cpp
   surface.cpp
+  tearing.cpp
   text.cpp
   toplevel_drag.cpp
   windows.cpp
