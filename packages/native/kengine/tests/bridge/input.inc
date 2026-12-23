@@ -27,23 +27,32 @@ struct Input {
             },
             .button = [](void *user, wl_pointer *, uint32_t stamp, uint32_t, uint32_t button, uint32_t state) {
                 auto &self = *static_cast<Input *>(user);
-                CHECK(button == BTN_LEFT);
+                self.buttonCodes.push_back(button);
                 self.buttons.push_back(state);
                 self.buttonSerial = stamp;
             },
             .axis = [](void *user, wl_pointer *, uint32_t, uint32_t axis, wl_fixed_t amount) {
-                CHECK(axis == WL_POINTER_AXIS_VERTICAL_SCROLL);
-                static_cast<Input *>(user)->wheelAmount = amount;
+                CHECK(axis < 2);
+                auto &self = *static_cast<Input *>(user);
+                self.axisOrder.emplace_back(axis, 2);
+                self.wheelAmount[axis] = amount;
             },
             .frame = [](void *user, wl_pointer *) { ++static_cast<Input *>(user)->pointerFrames; },
             .axis_source = [](void *user, wl_pointer *, uint32_t source) { static_cast<Input *>(user)->wheelSource = source; },
             .axis_stop = [](void *, wl_pointer *, uint32_t, uint32_t) {},
             .axis_discrete = [](void *, wl_pointer *, uint32_t, int32_t) { CHECK(false); },
             .axis_value120 = [](void *user, wl_pointer *, uint32_t axis, int32_t steps) {
-                CHECK(axis == WL_POINTER_AXIS_VERTICAL_SCROLL);
-                static_cast<Input *>(user)->wheel = steps;
+                CHECK(axis < 2);
+                auto &self = *static_cast<Input *>(user);
+                self.axisOrder.emplace_back(axis, 0);
+                self.wheel[axis] = steps;
             },
-            .axis_relative_direction = [](void *, wl_pointer *, uint32_t, uint32_t) {},
+            .axis_relative_direction = [](void *user, wl_pointer *, uint32_t axis, uint32_t direction) {
+                CHECK(axis < 2);
+                auto &self = *static_cast<Input *>(user);
+                self.axisOrder.emplace_back(axis, 1);
+                self.wheelDirection[axis] = direction;
+            },
         };
         wl_pointer_add_listener(pointer, &pointerListener, this);
         static const wl_keyboard_listener keyboardListener{
@@ -129,11 +138,13 @@ struct Input {
     wl_fixed_t y = 0;
     wl_fixed_t touchX = 0;
     wl_fixed_t touchY = 0;
-    wl_fixed_t wheelAmount = 0;
+    std::array<wl_fixed_t, 2> wheelAmount{};
+    std::array<uint32_t, 2> wheelDirection{UINT32_MAX, UINT32_MAX};
+    std::vector<std::pair<uint32_t, int>> axisOrder;
     int32_t touchId = -1;
     int32_t rate = 0;
     int32_t delay = 0;
-    int32_t wheel = 0;
+    std::array<int32_t, 2> wheel{};
     int pointerFrames = 0;
     int motions = 0;
     int downs = 0;
@@ -144,6 +155,7 @@ struct Input {
     bool keymap = false;
     std::vector<std::pair<uint32_t, uint32_t>> keys;
     std::vector<uint32_t> buttons;
+    std::vector<uint32_t> buttonCodes;
 };
 
 xdg_positioner *positioner(Client &client, int x = 5, int y = 6, int edge = 12)
@@ -200,8 +212,30 @@ void inputAndPopups(World &world)
 
     const int pointerFrames = input.pointerFrames;
     world.screen.input().pointerAxis(world.now, false, 3.5f, 60, kengine::AxisSource::Wheel);
-    client.wait([&] { return input.wheel && input.pointerFrames > pointerFrames; });
-    CHECK(input.wheel == 60 && input.wheelAmount == wl_fixed_from_double(3.5) && input.wheelSource == WL_POINTER_AXIS_SOURCE_WHEEL);
+    static_cast<kengine::SeatActivity &>(world.engine).invertedPointerAxis(
+        world.now, true, -1.75f, -30, static_cast<uint32_t>(kengine::AxisSource::Wheel));
+    client.wait([&] { return input.wheel[0] && input.wheel[1] && input.pointerFrames > pointerFrames; });
+    CHECK(input.wheel == std::array<int32_t, 2>{60, -30});
+    CHECK(input.wheelAmount == std::array<wl_fixed_t, 2>{wl_fixed_from_double(3.5), wl_fixed_from_double(-1.75)});
+    CHECK(input.wheelDirection == std::array<uint32_t, 2>{
+        WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL, WL_POINTER_AXIS_RELATIVE_DIRECTION_INVERTED});
+    CHECK(input.axisOrder == std::vector<std::pair<uint32_t, int>>{{0, 0}, {0, 1}, {0, 2}, {1, 0}, {1, 1}, {1, 2}});
+    CHECK(input.wheelSource == WL_POINTER_AXIS_SOURCE_WHEEL);
+
+    for (uint32_t button = BTN_MOUSE; button < BTN_JOYSTICK; ++button) {
+        world.screen.input().pointerButton(world.now, button, true);
+        world.screen.input().pointerButton(world.now, button, false);
+    }
+    client.wait([&] { return input.buttons.size() >= 2 * (BTN_JOYSTICK - BTN_MOUSE); });
+    CHECK(input.buttons.size() == 2 * (BTN_JOYSTICK - BTN_MOUSE));
+    for (uint32_t button = BTN_MOUSE; button < BTN_JOYSTICK; ++button) {
+        const auto index = 2 * (button - BTN_MOUSE);
+        CHECK(input.buttonCodes[index] == button && input.buttonCodes[index + 1] == button);
+        CHECK(input.buttons[index] == WL_POINTER_BUTTON_STATE_PRESSED);
+        CHECK(input.buttons[index + 1] == WL_POINTER_BUTTON_STATE_RELEASED);
+    }
+    input.buttons.clear();
+    input.buttonCodes.clear();
 
     world.screen.input().keyChanged(world.now, KEY_LEFTSHIFT, true);
     client.wait([&] { return input.modifiers != 0; });
@@ -276,5 +310,6 @@ void inputAndPopups(World &world)
     world.click(x + 50, y + 45);
     client.wait([&] { return popup.done == 1 && nested.done == 1 && input.focus == window.surface; });
     CHECK(input.buttons.size() == 4);
+    CHECK(input.buttonCodes == std::vector<uint32_t>(4, BTN_LEFT));
     world.until([&] { return world.screen.pixel(x + 24, y + 20) == red; });
 }

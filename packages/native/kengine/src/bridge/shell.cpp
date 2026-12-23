@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "shell.h"
+#include "input_method.h"
 
 #include "seat.h"
 
@@ -1033,6 +1034,10 @@ void ShellSurface::bounds(float width, float height)
 
 void ShellSurface::placed(float x, float y)
 {
+    m_screenPosition = std::pair{x, y};
+    if (m_surface) {
+        m_client.bridge().inputMethod().positionChanged(*m_surface.get());
+    }
     if (m_popup) {
         m_popup->placed(x, y);
     }

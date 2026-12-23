@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "bridge.h"
+#include "tablets.h"
+#include "input_method.h"
 #include "inhibit.h"
 #include "idle.h"
 #include "session_lock.h"
@@ -56,6 +58,7 @@ Bridge::~Bridge()
 {
     m_xwayland.reset();
     wl_display_destroy_clients(m_wayland);
+    m_inputMethod.reset();
     if (m_source) {
         wl_event_source_remove(m_source);
     }
@@ -85,6 +88,10 @@ bool Bridge::start(const std::string &display)
     Image::announce(m_wayland);
     Seat::announce(m_wayland);
     announcePointerExtensions(m_wayland);
+    Seat::announceGestures(m_wayland);
+    Tablets::announce(m_wayland);
+    m_inputMethod = std::make_unique<InputMethod>(*this);
+    m_inputMethod->announce(m_roles & shellRole);
     announceShortcutInhibit(m_wayland);
     announceIdle(m_wayland);
     announceCursorShape(m_wayland);
@@ -236,6 +243,25 @@ void Bridge::introduce(kdp::UniqueFd socket, pid_t process, uint32_t roles)
     kdp::connection::open_connection(m_engine->channel(), Client::home, std::move(socket), granted, static_cast<uint32_t>(process));
 }
 
+InputMethod &Bridge::inputMethod()
+{
+    return *m_inputMethod;
+}
+
+void Bridge::reportInputMethod(uint32_t state)
+{
+    if (m_roles & shellRole) {
+        kdp::connection::report_input_method(m_engine->channel(), Client::home, state);
+    }
+}
+
+void Bridge::virtual_keyboard_visibility(uint32_t shown)
+{
+    if (m_inputMethod) {
+        m_inputMethod->showPanel(shown != 0);
+    }
+}
+
 void Bridge::arrived(Client &client)
 {
     m_clients.push_back(&client);
@@ -243,6 +269,7 @@ void Bridge::arrived(Client &client)
 
 void Bridge::left(Client &client)
 {
+    m_inputMethod->clientGone(client);
     std::erase(m_clients, &client);
 }
 
@@ -260,6 +287,9 @@ bool Bridge::visible(const wl_client *client, const wl_global *global, void *dat
     const std::string_view interface = wl_global_get_interface(global)->name;
     if (interface == "xwayland_shell_v1") {
         return static_cast<Bridge *>(data)->isXwayland(client);
+    }
+    if (interface == "zwp_input_method_v1" || interface == "zwp_input_panel_v1") {
+        return static_cast<Bridge *>(data)->inputMethod().allows(client);
     }
     if (interface == lockOverlayName) {
         const auto &program = Client::of(const_cast<wl_client *>(client)).program();

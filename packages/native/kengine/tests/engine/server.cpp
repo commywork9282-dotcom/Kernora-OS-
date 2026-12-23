@@ -300,6 +300,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "pressed", .a = button});
     }
+    void workspace_swipe(uint32_t phase, uint32_t fingers, uint32_t direction, float progress) override
+    {
+        note({.what = "workspace swipe", .a = phase, .b = fingers, .x = progress, .y = static_cast<float>(direction)});
+    }
     void blurring(uint32_t on) override
     {
         note({.what = "blurring", .a = on});
@@ -377,6 +381,7 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "output gone", .a = name});
     }
+    void virtual_keyboard_visibility(uint32_t) override {}
     void dmabuf(uint64_t device, kdp::UniqueFd table, uint32_t entries) override
     {
         note({.what = "dmabuf", .a = entries, .time = device});
@@ -580,6 +585,15 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "leave", .a = serial, .b = layer_id});
     }
+    void pointer_axis_inverted(uint64_t, uint32_t, float, int32_t, uint32_t) override {}
+    void pointer_gesture(uint32_t, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, float, float, float, float) override {}
+    void tablet_device(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, std::string_view, std::string_view, std::span<const std::byte>) override {}
+    void tablet_removed(uint32_t) override {}
+    void virtual_keyboard_state(uint32_t) override {}
+    void keyboard_protected(uint32_t) override {}
+    void tablet_tool(uint32_t, uint32_t, uint32_t, uint64_t, uint64_t, uint32_t) override {}
+    void tablet_input(uint32_t, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, float, float, float, float, float, uint32_t,
+                      uint32_t, uint32_t, uint32_t, float) override {}
     void layouts(uint32_t group, std::string_view names) override
     {
         note({.what = "layouts", .a = group});
@@ -2333,6 +2347,41 @@ CASE("a program and a desk make a window see through, and the other desks hear o
     kdp::window::set_opacity(shown.peer.channel, shown.window, 1.5f);
     settled();
     CHECK(shown.peer.count("error") == 1);
+}
+
+CASE("workspace swipes report direction and progress")
+{
+    World world;
+    Trusted shell(world, 1);
+    shell.peer.seat();
+    shell.peer.desk();
+    shell.peer.talk();
+    auto &input = static_cast<SeatActivity &>(world.engine);
+
+    input.pointerGesture({world.now, GestureKind::Swipe, GesturePhase::Begin, 3});
+    input.pointerGesture({world.now, GestureKind::Swipe, GesturePhase::Update, 3, {-100, 2}});
+    shell.peer.talk();
+    CHECK(shell.peer.count("workspace swipe") == 2);
+    auto event = shell.peer.last("workspace swipe");
+    CHECK(event.a == 2 && event.b == 3 && event.x == 0.5f && event.y == 1);
+    input.pointerGesture({world.now, GestureKind::Swipe, GesturePhase::Update, 3, {-110, 0}});
+    input.pointerGesture({world.now, GestureKind::Swipe, GesturePhase::End, 3});
+    shell.peer.talk();
+    CHECK(shell.peer.count("workspace swipe") == 4);
+    event = shell.peer.last("workspace swipe");
+    CHECK(event.a == 3 && event.b == 3 && event.x == 1 && event.y == 1);
+
+    input.pointerGesture({world.now, GestureKind::Swipe, GesturePhase::Begin, 3});
+    input.pointerGesture({world.now, GestureKind::Swipe, GesturePhase::Update, 3, {5, -50}});
+    world.engine.desktop().beginLock();
+    input.pointerGesture({world.now, GestureKind::Swipe, GesturePhase::End, 3});
+    input.pointerGesture({world.now, GestureKind::Swipe, GesturePhase::Begin, 3});
+    input.pointerGesture({world.now, GestureKind::Swipe, GesturePhase::Update, 3, {0, -150}});
+    input.pointerGesture({world.now, GestureKind::Swipe, GesturePhase::End, 3});
+    shell.peer.talk();
+    CHECK(shell.peer.count("workspace swipe") == 7);
+    event = shell.peer.last("workspace swipe");
+    CHECK(event.a == 4 && event.b == 3 && event.x == 0.25f && event.y == 3);
 }
 
 CASE("the desk can filter, turn and magnify the picture, and pictures of the screen show it")

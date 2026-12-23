@@ -55,6 +55,7 @@ private:
     void monitor(uint32_t name, std::string_view connector, std::string_view maker, std::string_view model, uint32_t wide, uint32_t high, uint32_t rank) override;
     void output(uint32_t name, float x, float y, float width, float height, float scale, uint32_t refresh) override;
     void output_gone(uint32_t name) override;
+    void virtual_keyboard_visibility(uint32_t) override {}
     void dmabuf(uint64_t device, kdp::UniqueFd table, uint32_t count) override;
     void released() override;
     void failed() override;
@@ -72,6 +73,16 @@ private:
     void repeat(uint32_t delay, uint32_t interval) override;
     void pointer_enter(uint32_t serial, uint32_t layer, float x, float y) override;
     void pointer_leave(uint32_t serial, uint32_t layer) override;
+    void pointer_axis_inverted(uint64_t, uint32_t, float, int32_t, uint32_t) override {}
+    void pointer_gesture(uint32_t, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, float, float, float, float) override {}
+    void tablet_device(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, std::string_view, std::string_view, std::span<const std::byte>) override {}
+    void tablet_removed(uint32_t) override {}
+    void virtual_keyboard_state(uint32_t) override {}
+    void keyboard_protected(uint32_t) override {}
+    void tablet_tool(uint32_t, uint32_t, uint32_t, uint64_t, uint64_t, uint32_t) override {}
+    void tablet_input(uint32_t, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, float, float, float, float, float, uint32_t,
+                      uint32_t, uint32_t, uint32_t, float) override {}
+    void workspace_swipe(uint32_t, uint32_t, uint32_t, float) override {}
     void layouts(uint32_t, std::string_view) override {}
     void relative_motion(uint64_t, float, float, float, float) override {}
     void pointer_constraint(uint32_t, uint32_t) override {}

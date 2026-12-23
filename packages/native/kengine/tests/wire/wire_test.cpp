@@ -123,6 +123,16 @@ struct SeatListener : SeatEvents {
     void repeat(uint32_t, uint32_t) override { ++calls; }
     void pointer_enter(uint32_t, uint32_t, float, float) override { ++calls; }
     void pointer_leave(uint32_t, uint32_t) override { ++calls; }
+    void pointer_axis_inverted(uint64_t, uint32_t, float, int32_t, uint32_t) override { ++calls; }
+    void pointer_gesture(uint32_t, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, float, float, float, float) override { ++calls; }
+    void tablet_device(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, std::string_view, std::string_view, std::span<const std::byte>) override { ++calls; }
+    void tablet_removed(uint32_t) override { ++calls; }
+    void virtual_keyboard_state(uint32_t) override { ++calls; }
+    void keyboard_protected(uint32_t) override { ++calls; }
+    void tablet_tool(uint32_t, uint32_t, uint32_t, uint64_t, uint64_t, uint32_t) override { ++calls; }
+    void tablet_input(uint32_t, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, float, float, float, float, float, uint32_t,
+                      uint32_t, uint32_t, uint32_t, float) override { ++calls; }
+    void workspace_swipe(uint32_t, uint32_t, uint32_t, float) override { ++calls; }
     void layouts(uint32_t, std::string_view) override { ++calls; }
     void relative_motion(uint64_t, float, float, float, float) override { ++calls; }
     void pointer_constraint(uint32_t, uint32_t) override { ++calls; }
@@ -215,9 +225,12 @@ struct ConnectionRequestsLog : ConnectionRequests {
     void get_lock(uint32_t) override { ++calls; }
     void allow_lock_overlay(uint32_t) override { ++calls; }
     void get_input_settings(uint32_t) override { ++calls; }
+    void report_input_method(uint32_t) override { ++calls; }
 };
 
 struct SeatRequestsLog : SeatRequests {
+    void watch_tablets() override {}
+    void show_virtual_keyboard(uint32_t) override {}
     void constrain_pointer(uint32_t, uint32_t, uint32_t, uint32_t, std::span<const std::byte>) override {}
     void set_layout(uint32_t) override {}
     void unconstrain_pointer(uint32_t, uint32_t) override {}
@@ -563,9 +576,10 @@ void queue_limit(bool descriptors)
 
 void fuzz()
 {
-    constexpr std::array<uint16_t, 7> opcodes{
+    constexpr std::array<uint16_t, 10> opcodes{
         SeatEvent::capabilities, SeatEvent::pointer_motion, SeatEvent::keyboard_enter, SeatEvent::pointer_axis,
         SeatEvent::relative_motion, SeatEvent::pointer_constraint, SeatEvent::layouts,
+        SeatEvent::pointer_axis_inverted, SeatEvent::pointer_gesture, SeatEvent::tablet_input,
     };
     const auto before = descriptor_count();
     std::mt19937 random(0x4b445031);
@@ -579,12 +593,12 @@ void fuzz()
             for (auto &byte : bytes)
                 byte = static_cast<std::byte>(random() & 255);
         } else if (iteration % 3 == 1) {
-            bytes = frame(2, static_cast<uint16_t>(random() % 24), 12 + (random() % 24) * 4);
+            bytes = frame(2, static_cast<uint16_t>(random() % (SeatEvent::virtual_keyboard_state + 4)), 12 + (random() % 24) * 4);
             for (size_t i = 12; i < bytes.size(); ++i)
                 bytes[i] = static_cast<std::byte>(random() & 255);
         } else {
             const size_t which = random() % opcodes.size();
-            constexpr std::array<uint32_t, 7> sizes{16, 28, 24, 36, 36, 20, 20};
+            constexpr std::array<uint32_t, 10> sizes{16, 28, 24, 36, 36, 20, 20, 36, 56, 80};
             bytes = frame(2, opcodes[which], sizes[which]);
             const size_t index = random() % bytes.size();
             bytes[index] ^= static_cast<std::byte>(1u << (random() % 8));
@@ -620,6 +634,7 @@ struct ConnectionEventsLog : ConnectionEvents {
     void monitor(uint32_t, std::string_view, std::string_view, std::string_view, uint32_t, uint32_t, uint32_t) override {}
     void output(uint32_t, float, float, float, float, float, uint32_t) override {}
     void output_gone(uint32_t) override {}
+    void virtual_keyboard_visibility(uint32_t) override {}
     void dmabuf(uint64_t, UniqueFd, uint32_t) override {}
 };
 

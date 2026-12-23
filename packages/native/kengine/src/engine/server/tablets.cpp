@@ -1,0 +1,218 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "desktop.h"
+
+#include <linux/input-event-codes.h>
+
+#include <algorithm>
+#include <cmath>
+
+namespace kengine
+{
+void Desktop::watchTablets(WindowOwner &owner)
+{
+    if (m_tabletClients.insert(&owner).second) {
+        for (const auto &[id, device] : m_tabletDevices) {
+            owner.tabletDevice(device);
+        }
+    }
+}
+
+void Desktop::forgetTabletClient(WindowOwner &owner)
+{
+    m_tabletClients.erase(&owner);
+    std::erase_if(m_tabletFocus, [&](const auto &entry) { return !entry.second.mouse && ownerOf(entry.second.hit) == &owner; });
+    std::erase_if(m_padFocus, [&](const auto &entry) { return ownerOf(entry.second) == &owner; });
+}
+
+void Desktop::tabletDevice(const TabletDevice &device)
+{
+    if (device.id && m_tabletDevices.size() < 64 && m_tabletDevices.emplace(device.id, device).second) {
+        for (WindowOwner *owner : m_tabletClients) {
+            owner->tabletDevice(device);
+        }
+    }
+}
+
+void Desktop::tabletRemoved(uint32_t device)
+{
+    if (!m_tabletDevices.contains(device)) {
+        return;
+    }
+    const uint32_t group = m_tabletDevices.at(device).group;
+    for (auto it = m_padFocus.begin(); it != m_padFocus.end();) {
+        const uint32_t pad = it++->first;
+        if (m_tabletDevices.at(pad).group == group) {
+            endTabletPad(pad, frameTime());
+        }
+    }
+    for (auto it = m_tabletTools.begin(); it != m_tabletTools.end();) {
+        if (it->second.device == device) {
+            endTabletTool(it->first, frameTime());
+            it = m_tabletTools.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    m_tabletDevices.erase(device);
+    for (WindowOwner *owner : m_tabletClients) {
+        owner->tabletRemoved(device);
+    }
+}
+
+void Desktop::tabletTool(const TabletTool &tool)
+{
+    const auto device = m_tabletDevices.find(tool.device);
+    if (tool.id && device != m_tabletDevices.end() && device->second.kind & TabletPenDevice && m_tabletTools.size() < 256) {
+        m_tabletTools.try_emplace(tool.id, tool);
+    }
+}
+
+void Desktop::endTabletTool(uint32_t tool, Nanoseconds time)
+{
+    auto entry = m_tabletFocus.extract(tool);
+    if (!entry) {
+        return;
+    }
+    const TabletFocus &focus = entry.mapped();
+    if (focus.mouse) {
+        m_tabletMouse.reset();
+        if (focus.down) {
+            pointerButton(time, BTN_LEFT, false);
+        }
+        return;
+    }
+    if (WindowOwner *owner = ownerOf(focus.hit); owner && m_tabletClients.contains(owner)) {
+        const uint32_t device = m_tabletTools.at(tool).device;
+        owner->tabletInput(serial(), focus.hit.layer, {time, device, tool, TabletPhase::ProximityOut});
+    }
+}
+
+void Desktop::endTabletPad(uint32_t pad, Nanoseconds time)
+{
+    auto entry = m_padFocus.extract(pad);
+    if (entry) {
+        const auto &focus = entry.mapped();
+        if (WindowOwner *owner = ownerOf(focus); owner && m_tabletClients.contains(owner)) {
+            owner->tabletInput(serial(), focus.layer, {time, pad, 0, TabletPhase::PadLeave});
+        }
+    }
+}
+
+void Desktop::resetTablets(Nanoseconds time)
+{
+    while (!m_tabletFocus.empty()) {
+        endTabletTool(m_tabletFocus.begin()->first, time);
+    }
+    while (!m_padFocus.empty()) {
+        endTabletPad(m_padFocus.begin()->first, time);
+    }
+}
+
+void Desktop::tabletPadInput(const TabletEvent &event, const TabletDevice &device)
+{
+    const auto target = tabletPadTarget();
+    WindowOwner *owner = target ? ownerOf(*target) : nullptr;
+    if (!owner || !m_tabletClients.contains(owner)) {
+        endTabletPad(device.id, event.time);
+        return;
+    }
+    const auto tablet = std::ranges::find_if(m_tabletDevices, [&](const auto &entry) {
+        return entry.second.group == device.group && (entry.second.kind & TabletPenDevice);
+    });
+    if (tablet == m_tabletDevices.end()) {
+        return;
+    }
+    if (!m_padFocus.contains(device.id)) {
+        m_padFocus.emplace(device.id, *target);
+        TabletEvent enter = event;
+        enter.phase = TabletPhase::PadEnter;
+        enter.code = tablet->first;
+        owner->tabletInput(serial(), target->layer, enter);
+    }
+    owner->tabletInput(serial(), target->layer, event);
+}
+
+void Desktop::tabletInput(const TabletEvent &event)
+{
+    const auto device = m_tabletDevices.find(event.device);
+    if (!m_pointerSessionActive || device == m_tabletDevices.end()) {
+        return;
+    }
+    if (event.phase == TabletPhase::PadButton || event.phase == TabletPhase::PadRing || event.phase == TabletPhase::PadStrip) {
+        if (device->second.kind & TabletPadDevice) {
+            tabletPadInput(event, device->second);
+        }
+        return;
+    }
+
+    const auto tool = m_tabletTools.find(event.tool);
+    if (tool == m_tabletTools.end() || tool->second.device != event.device) {
+        return;
+    }
+    if (event.phase == TabletPhase::ProximityOut) {
+        endTabletTool(event.tool, event.time);
+        return;
+    }
+    if (m_screens.empty() || !std::isfinite(event.point.x) || !std::isfinite(event.point.y)) {
+        return;
+    }
+    const Screen &screen = m_screens.begin()->second;
+    const Point point{screen.area.x + std::clamp(event.point.x, 0.0f, 1.0f) * screen.area.width,
+                      screen.area.y + std::clamp(event.point.y, 0.0f, 1.0f) * screen.area.height};
+    const auto target = hit(point);
+    auto at = m_tabletFocus.find(event.tool);
+    if (at != m_tabletFocus.end() && !at->second.down
+        && (at->second.mouse ? target && m_tabletClients.contains(ownerOf(*target)) : !target || at->second.hit.layer != target->layer)) {
+        endTabletTool(event.tool, event.time);
+        at = m_tabletFocus.end();
+    }
+    if (at == m_tabletFocus.end()) {
+        WindowOwner *owner = target ? ownerOf(*target) : nullptr;
+        if (owner && m_tabletClients.contains(owner)) {
+            at = m_tabletFocus.emplace(event.tool, TabletFocus{*target}).first;
+            owner->tabletTool(tool->second);
+            auto enter = event;
+            enter.phase = TabletPhase::ProximityIn;
+            enter.point = target->at;
+            owner->tabletInput(serial(), target->layer, enter);
+            if (event.phase == TabletPhase::ProximityIn) {
+                return;
+            }
+        } else if (!m_tabletMouse && !pointerHeld() && m_buttons.empty()) {
+            at = m_tabletFocus.emplace(event.tool, TabletFocus{{}, false, true}).first;
+            m_tabletMouse = event.tool;
+        } else {
+            return;
+        }
+    }
+    auto &focus = at->second;
+    if (event.phase == TabletPhase::Down) {
+        if (focus.down) {
+            return;
+        }
+        focus.down = true;
+        if (!focus.mouse) {
+            touchWindow(baseOf(focus.hit.window));
+        }
+    } else if (event.phase == TabletPhase::Up) {
+        if (!focus.down) {
+            return;
+        }
+        focus.down = false;
+    }
+
+    if (focus.mouse) {
+        movePointer(event.time, point);
+        if (event.phase == TabletPhase::Down || event.phase == TabletPhase::Up) {
+            pointerButton(event.time, BTN_LEFT, focus.down);
+        }
+        return;
+    }
+    if (WindowOwner *owner = ownerOf(focus.hit); owner && m_tabletClients.contains(owner)) {
+        auto routed = event;
+        routed.point = inside(focus.hit.layer, point);
+        owner->tabletInput(serial(), focus.hit.layer, routed);
+    }
+}
+}

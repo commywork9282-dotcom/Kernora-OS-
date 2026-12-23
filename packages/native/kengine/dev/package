@@ -9,7 +9,7 @@ build="$work/package"
 [[ -e "$work/root/.ready" ]] || { echo "start dev/build-service first" >&2; exit 1; }
 exec 9> "$work/building"
 flock 9
-jobs=$(awk '/^MemAvailable/ {n = int($2 / 1000000); print n < 1 ? 1 : n > 6 ? 6 : n}' /proc/meminfo)
+jobs=$(awk '/^MemAvailable/ {n = int($2 / 1000000); print (n < 1 ? 1 : (n > 6 ? 6 : n))}' /proc/meminfo)
 rm -rf "$build"
 mkdir -p "$build/kengine"
 tar -C "$tree" --exclude=./.build -cf - . | tar -C "$build/kengine" -xf -

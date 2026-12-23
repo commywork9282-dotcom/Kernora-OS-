@@ -7,6 +7,8 @@
 
 #include "activation.h"
 #include "drag.h"
+#include "gestures.h"
+#include "tablets.h"
 
 #include "../effects/magnifier.h"
 #include "../effects/shaker.h"
@@ -176,6 +178,16 @@ public:
     virtual void touchMotion(Nanoseconds time, int32_t finger, Point at) = 0;
     virtual void touchUp(uint32_t serial, Nanoseconds time, int32_t finger) = 0;
     virtual void touchCancel() = 0;
+    virtual void invertedPointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source)
+    {
+        pointerAxis(time, horizontal, value, steps, source);
+    }
+    virtual void pointerGesture(uint32_t, LayerId, const Gesture &) {}
+    virtual void tabletDevice(const TabletDevice &) {}
+    virtual void tabletRemoved(uint32_t) {}
+    virtual void tabletTool(const TabletTool &) {}
+    virtual void tabletInput(uint32_t, LayerId, const TabletEvent &) {}
+    virtual void showVirtualKeyboard(bool) {}
 };
 
 using WindowId = uint32_t;
@@ -210,6 +222,9 @@ public:
     virtual void blursChanged(bool) {}
     virtual void windowPicked(WindowId, Point) {}
     virtual void pointed(Point) {}
+    virtual void virtualKeyboardState(uint32_t) {}
+    virtual bool wantsWorkspaceSwipes() const { return false; }
+    virtual void workspaceSwipe(GesturePhase, uint32_t, GestureDirection, float) {}
 };
 
 class ContentWatcher
@@ -349,7 +364,7 @@ public:
     void setPointerSessionActive(bool active);
     void pointerPlaced(Nanoseconds time, float across, float along);
     void pointerButton(Nanoseconds time, uint32_t button, bool pressed);
-    void pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source);
+    void pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source, bool inverted = false);
     void key(Nanoseconds time, uint32_t code, bool pressed);
     void setModifiers(const Modifiers &modifiers);
     void touchDown(Nanoseconds time, int32_t finger, float across, float along);
@@ -362,6 +377,17 @@ public:
     const WindowOwner *focusedOwner() const;
     std::optional<Rect> place(WindowId window) const;
     Rect room(uint32_t screen) const;
+    void pointerGesture(const Gesture &event);
+    void cancelPointerGesture(Nanoseconds time);
+    void watchTablets(WindowOwner &owner);
+    void tabletDevice(const TabletDevice &device);
+    void tabletRemoved(uint32_t device);
+    void tabletTool(const TabletTool &tool);
+    void tabletInput(const TabletEvent &event);
+    void resetTablets(Nanoseconds time);
+    uint32_t virtualKeyboardState() const { return m_virtualKeyboardState; }
+    void virtualKeyboardState(WindowOwner &owner, uint32_t mask);
+    void showVirtualKeyboard(bool shown);
 
 private:
     friend class Drag;
@@ -586,5 +612,36 @@ private:
     std::optional<Grab> m_grab;
     std::pair<WindowId, Rect> m_outline;
     std::pair<WindowId, Rect> m_publishedOutline;
+
+    struct PointerGesture {
+        GestureKind kind;
+        uint32_t fingers;
+        LayerId layer;
+        Point total{};
+        GestureDirection direction = GestureDirection::None;
+        float progress = 0;
+    };
+    std::optional<PointerGesture> m_pointerGesture;
+    void sendPointerGesture(const Gesture &event);
+    void sendWorkspaceSwipe(GesturePhase phase);
+
+    struct TabletFocus {
+        Hit hit;
+        bool down = false;
+        bool mouse = false;
+    };
+    std::set<WindowOwner *> m_tabletClients;
+    std::map<uint32_t, TabletDevice> m_tabletDevices;
+    std::map<uint32_t, TabletTool> m_tabletTools;
+    std::map<uint32_t, TabletFocus> m_tabletFocus;
+    std::map<uint32_t, Hit> m_padFocus;
+    std::optional<uint32_t> m_tabletMouse;
+    void endTabletTool(uint32_t tool, Nanoseconds time);
+    void endTabletPad(uint32_t pad, Nanoseconds time);
+    void tabletPadInput(const TabletEvent &event, const TabletDevice &device);
+    std::optional<Hit> tabletPadTarget() const;
+    void forgetTabletClient(WindowOwner &owner);
+    WindowOwner *m_virtualKeyboardOwner = nullptr;
+    uint32_t m_virtualKeyboardState = 0;
 };
 }

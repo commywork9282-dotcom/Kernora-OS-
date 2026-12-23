@@ -12,7 +12,7 @@ if [[ ! -e "$root/.ready" ]]; then
 fi
 
 workers() {
-  awk '/^MemAvailable/ {n = int($2 / 1000000); print n < 1 ? 1 : n > 6 ? 6 : n}' /proc/meminfo
+  awk '/^MemAvailable/ {n = int($2 / 1000000); print (n < 1 ? 1 : (n > 6 ? 6 : n))}' /proc/meminfo
 }
 
 run() {

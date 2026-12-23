@@ -148,6 +148,7 @@ private:
             return output.name == name;
         });
     }
+    void virtual_keyboard_visibility(uint32_t) override {}
     void dmabuf(uint64_t device, kdp::UniqueFd table, uint32_t count) override
     {
         summary_.dmabuf.given = true;
@@ -170,6 +171,16 @@ private:
     }
     void pointer_enter(uint32_t, uint32_t, float, float) override {}
     void pointer_leave(uint32_t, uint32_t) override {}
+    void pointer_axis_inverted(uint64_t, uint32_t, float, int32_t, uint32_t) override {}
+    void pointer_gesture(uint32_t, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, float, float, float, float) override {}
+    void tablet_device(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, std::string_view, std::string_view, std::span<const std::byte>) override {}
+    void tablet_removed(uint32_t) override {}
+    void virtual_keyboard_state(uint32_t) override {}
+    void keyboard_protected(uint32_t) override {}
+    void tablet_tool(uint32_t, uint32_t, uint32_t, uint64_t, uint64_t, uint32_t) override {}
+    void tablet_input(uint32_t, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, float, float, float, float, float, uint32_t,
+                      uint32_t, uint32_t, uint32_t, float) override {}
+    void workspace_swipe(uint32_t, uint32_t, uint32_t, float) override {}
     void layouts(uint32_t, std::string_view) override {}
     void relative_motion(uint64_t, float, float, float, float) override {}
     void pointer_constraint(uint32_t, uint32_t) override {}

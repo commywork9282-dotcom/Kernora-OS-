@@ -20,6 +20,7 @@
 namespace bridge
 {
 class Foreign;
+class InputMethod;
 namespace x11 { class Server; class Manager; }
 
 inline constexpr uint32_t shellRole = 1;
@@ -51,6 +52,8 @@ public:
     void introduce(kdp::UniqueFd socket, pid_t process, uint32_t roles);
     void arrived(Client &client);
     void left(Client &client);
+    InputMethod &inputMethod();
+    void reportInputMethod(uint32_t state);
 
 private:
     struct Watcher {
@@ -62,6 +65,7 @@ private:
     static bool visible(const wl_client *client, const wl_global *global, void *data);
 
     void welcome(uint32_t version, uint32_t roles, uint32_t capabilities) override;
+    void virtual_keyboard_visibility(uint32_t shown) override;
     void done(uint32_t serial) override;
     void error(uint32_t object, uint32_t code, std::string_view message) override;
     void deleted(uint32_t id) override;
@@ -85,6 +89,7 @@ private:
     std::unique_ptr<Windows> m_windows;
     std::unique_ptr<x11::Server> m_xwayland;
     std::vector<Client *> m_clients;
+    std::unique_ptr<InputMethod> m_inputMethod;
     std::string m_name;
     std::optional<int> m_code;
     uint32_t m_roles = 0;

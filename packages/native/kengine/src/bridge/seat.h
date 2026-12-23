@@ -8,11 +8,13 @@
 
 #include <map>
 #include <optional>
+#include <set>
 #include <vector>
 
 namespace bridge
 {
 class PointerConstraint;
+class Tablets;
 
 class Seat final : private kdp::SeatEvents
 {
@@ -42,8 +44,13 @@ public:
     Drag &drag() { return m_drag; }
     void watchSelection();
     Selection &selection(Selection::Kind kind);
+    static void announceGestures(wl_display *display);
+    Tablets &tablets();
+    void addGesture(wl_resource *manager, wl_resource *pointer, uint32_t id, uint32_t kind);
 
 private:
+    friend class Tablets;
+    friend class InputMethod;
     struct Under {
         Link<Surface> surface;
         uint32_t serial = 0;
@@ -77,6 +84,8 @@ private:
     void pointer_enter(uint32_t serial, uint32_t layer, float x, float y) override;
     void pointer_leave(uint32_t serial, uint32_t layer) override;
     void layouts(uint32_t, std::string_view) override {}
+    void pointer_axis_inverted(uint64_t time, uint32_t axis, float value, int32_t steps, uint32_t source) override;
+    void scroll(uint64_t time, uint32_t axis, float value, int32_t steps, uint32_t source, bool inverted);
     void relative_motion(uint64_t microseconds, float dx, float dy, float rawX, float rawY) override;
     void pointer_constraint(uint32_t number, uint32_t active) override;
     void pointer_motion(uint64_t time, float x, float y) override;
@@ -122,5 +131,32 @@ private:
     Selection m_primary;
     Drag m_drag;
     uint32_t m_lastEnter = 0;
+    uint32_t m_axisSource = 0;
+
+    struct GestureResource {
+        wl_resource *pointer;
+        uint32_t kind;
+        bool active = false;
+    };
+    std::map<wl_resource *, GestureResource> m_gestures;
+    uint32_t m_gestureTime = 0;
+    void pointer_gesture(uint32_t serial, uint64_t time, uint32_t layer, uint32_t kind, uint32_t phase,
+                         uint32_t fingers, float dx, float dy, float scale, float angle) override;
+    void cancelGestures(uint32_t serial, wl_resource *pointer = nullptr);
+    void workspace_swipe(uint32_t, uint32_t, uint32_t, float) override {}
+    void tablet_device(uint32_t id, uint32_t group, uint32_t kind, uint32_t vendor, uint32_t product, uint32_t buttons,
+                       std::string_view name, std::string_view path, std::span<const std::byte> groups) override;
+    void tablet_removed(uint32_t id) override;
+    void tablet_tool(uint32_t id, uint32_t device, uint32_t type, uint64_t serial, uint64_t hardware, uint32_t capabilities) override;
+    void tablet_input(uint32_t serial, uint64_t time, uint32_t layer, uint32_t device, uint32_t tool, uint32_t phase,
+                      float x, float y, float pressure, float tiltX, float tiltY, uint32_t code, uint32_t pressed,
+                      uint32_t group, uint32_t mode, float value) override;
+    std::unique_ptr<Tablets> m_tablets;
+    bool m_protectedKeyboard = false;
+    std::set<uint32_t> m_skipReleases;
+    void virtual_keyboard_state(uint32_t) override {}
+    void keyboard_protected(uint32_t on) override { m_protectedKeyboard = on != 0; }
+    void sendKey(uint32_t serial, uint32_t time, uint32_t key, uint32_t pressed);
+    void sendModifiers(uint32_t serial, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group);
 };
 }
