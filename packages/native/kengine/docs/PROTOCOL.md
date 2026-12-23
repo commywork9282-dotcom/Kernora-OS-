@@ -34,7 +34,9 @@ in nanoseconds of the monotonic clock.
   x counts from the right edge of the parent to the right edge of the layer. With 1 and 4 the
   layer reaches from x to the right edge, and its width is the room left free there. The same
   goes for 2 and 8 with y and height. So a layer follows when the engine changes the size of its
-  parent, without a new commit. The layer of a window cannot be tied (error 5).
+  parent, without a new commit. The layer of a window cannot be tied (error 5). 16, always alone, is for
+  layers that lie side by side: the right and the lower edge are rounded to pixels where they are, not the
+  width and the height, so that two neighbours share the edge.
 
 * `set_panes` limits the blur of a layer to rectangles in its coordinates, four f32 each, at most
   1024. Without any the whole layer has it. The blur and the zoom are the same as without panes; they only

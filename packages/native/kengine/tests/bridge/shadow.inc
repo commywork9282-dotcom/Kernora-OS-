@@ -50,6 +50,19 @@ void shadows()
     pixel(world, x - 3, y + 24, green);
     pixel(world, x, y, red);
 
+    for (float scale = 1; scale < 2; scale += 0.05f) {
+        std::vector<kengine::Rect> parts;
+        for (const auto &item : world.engine.desktop().scene().frame({{0, 0, width, height}, scale}, world.now).items) {
+            if (item.buffer && item.buffer->width() <= 5) {
+                parts.push_back(item.rect);
+            }
+        }
+        CHECK(parts.size() == 8);
+        for (size_t i = 0; i < parts.size(); ++i) {
+            CHECK(std::ranges::none_of(std::span(parts).first(i), [&](const kengine::Rect &other) { return !other.intersected(parts[i]).empty(); }));
+        }
+    }
+
     world.aim(x + 12, y + 12);
     client.wait([&] { return input.under == window.surface; });
     world.aim(x - 2, y - 2);

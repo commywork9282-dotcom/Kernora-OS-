@@ -343,6 +343,26 @@ CASE("a still layer is as large as its picture wherever it stands")
     }
 }
 
+CASE("joined layers have no pixel twice and leave none out")
+{
+    for (float scale = 1; scale < 3; scale += 0.05f) {
+        Scene scene;
+        box(scene, 1, 454, 214, 920, 580);
+        scene.showAtTop(1);
+        const std::vector<float> parts{0, 13, 17, 50.5f, 333, 907};
+        for (size_t i = 0; i + 1 < parts.size(); ++i) {
+            box(scene, 2 + i, parts[i], parts[i] / 2, parts[i + 1] - parts[i], (parts[i + 1] - parts[i]) / 2);
+            scene.apply({SetParent{2 + i, 1}, SetHold{2 + i, joined}}, 0);
+        }
+        const auto items = scene.frame({{0, 0, 2000, 1100}, scale}, 0).items;
+        CHECK(items.size() == parts.size());
+        for (size_t i = 2; i < items.size(); ++i) {
+            CHECK(items[i].rect.x == items[i - 1].rect.right() && items[i].rect.y == items[i - 1].rect.bottom());
+        }
+        CHECK(items[1].rect.x == items[0].rect.x && items.back().rect.right() == items[0].rect.x + std::round(907 * scale));
+    }
+}
+
 CASE("an edge exactly between two pixels goes where KWin puts it")
 {
     for (const auto &[at, wanted] : std::initializer_list<std::pair<int, int>>{{10, 11}, {30, 31}, {70, 74}, {110, 115}, {130, 137}, {150, 158}, {170, 178}}) {

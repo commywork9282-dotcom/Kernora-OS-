@@ -651,6 +651,10 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
             const float bottom = onGrid(place.bottom, -place.scale * (place.size.height - box.bottom()));
             (layer.hold & TopEdge ? rect.height : rect.y) = bottom - (layer.hold & TopEdge ? rect.y : rect.height);
         }
+        if (layer.hold & joined) {
+            rect.width = onGrid(place.x, place.scale * box.right()) - rect.x;
+            rect.height = onGrid(place.y, place.scale * box.bottom()) - rect.y;
+        }
         body = {rect.width, rect.height};
         if (dressed) {
             const Size length{box.width * inside.scale, box.height * inside.scale};

@@ -17,6 +17,7 @@ using Layout = SurfaceShadow;
 constexpr uint32_t xProperty = 1;
 constexpr uint32_t yProperty = 2;
 constexpr uint32_t alphaProperty = 4;
+constexpr uint32_t joined = 16;
 constexpr float limit = 1 << 20;
 
 struct Tile {
@@ -183,6 +184,7 @@ bool SurfaceShadow::apply()
                 kdp::transaction::set_parent(client.change(), transaction, m_layers[i], m_surface.node());
                 kdp::transaction::set_order(client.change(), transaction, m_layers[i], std::numeric_limits<int32_t>::min() + 1);
                 kdp::transaction::set_input(client.change(), transaction, m_layers[i], 1, 0, 0, 0, 0);
+                kdp::transaction::set_hold(client.change(), transaction, m_layers[i], joined);
             }
             kdp::transaction::set_buffer(client.change(), transaction, m_layers[i], buffer, 1);
         }
