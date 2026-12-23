@@ -42,6 +42,7 @@ foreach(protocol_path
     unstable/xdg-decoration/xdg-decoration-unstable-v1
     ${PROJECT_SOURCE_DIR}/protocol/wayland/wlr-data-control-unstable-v1
     ${PLASMA_PROTOCOLS}/blur
+    ${PLASMA_PROTOCOLS}/contrast
     ${PLASMA_PROTOCOLS}/shadow
     ${PLASMA_PROTOCOLS}/server-decoration-palette
     ${PLASMA_PROTOCOLS}/kde-output-device-v2

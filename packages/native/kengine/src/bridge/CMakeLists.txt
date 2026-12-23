@@ -48,6 +48,7 @@ list(APPEND protocols
   ${OWN_PROTOCOLS}/wlr-data-control-unstable-v1
   ${OWN_PROTOCOLS}/wlr-layer-shell-unstable-v1
   ${PLASMA_PROTOCOLS}/blur
+  ${PLASMA_PROTOCOLS}/contrast
   ${PLASMA_PROTOCOLS}/dpms
   ${PLASMA_PROTOCOLS}/kde-lockscreen-overlay-v1
   ${PLASMA_PROTOCOLS}/keystate
@@ -84,6 +85,7 @@ add_library(kdp_bridge STATIC
   bridge.cpp
   connection.cpp
   content_type.cpp
+  contrast.cpp
   cursor_shape.cpp
   data_control.cpp
   dialog.cpp

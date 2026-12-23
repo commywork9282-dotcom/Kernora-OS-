@@ -96,6 +96,7 @@ private:
     void read(const QString &name);
     void tellTone();
     void tellBlurring();
+    void sayBlurring();
     void tellShaking();
     void rereadEngine();
     void zoomTo(double target, bool animated);
@@ -108,6 +109,7 @@ private:
     bool m_showing = false;
     std::set<QString> m_loaded;
     std::map<QString, bool> m_wished;
+    bool m_sayingBlurring = false;
     bool m_inverted = false;
     std::set<uint32_t> m_turned;
     std::optional<std::array<float, 9>> m_filter;

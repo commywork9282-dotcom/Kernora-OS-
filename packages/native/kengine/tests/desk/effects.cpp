@@ -166,4 +166,9 @@ int main(int argc, char **argv)
     CHECK(session.until([&] { return !session.engine.desktop().blurs(); }));
     CHECK(effects("loadEffect", QStringLiteral("kernorablur")).toBool());
     CHECK(session.until([&] { return session.engine.desktop().blurs(); }));
+    CHECK(effects("isEffectLoaded", QStringLiteral("contrast")).toBool() && session.engine.desktop().behind() == kengine::anyBehind);
+    configure("Plugins", "contrastEnabled", false);
+    CHECK(session.until([&] { return session.engine.desktop().behind() == kengine::BlurBehind; }));
+    configure("Plugins", "contrastEnabled", true);
+    CHECK(session.until([&] { return session.engine.desktop().behind() == kengine::anyBehind; }));
 }

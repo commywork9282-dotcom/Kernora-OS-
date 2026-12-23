@@ -4,6 +4,7 @@
 
 #include "blur.h"
 #include "connection.h"
+#include "contrast.h"
 #include "dmabuf.h"
 #include "key_states.h"
 #include "output_order.h"
@@ -56,6 +57,7 @@ public:
     KeyStates &keyStates();
     const Dmabuf *dmabuf() const;
     void introduce(kdp::UniqueFd socket, pid_t process, uint32_t roles);
+    void trust(pid_t desk);
     void arrived(Client &client);
     void left(Client &client);
     InputMethod &inputMethod();
@@ -94,6 +96,7 @@ private:
     std::unique_ptr<Panels> m_panels;
     std::unique_ptr<Spaces> m_spaces;
     BlurManager m_blur;
+    ContrastManager m_contrast;
     std::unique_ptr<Windows> m_windows;
     std::unique_ptr<x11::Server> m_xwayland;
     std::vector<Client *> m_clients;
@@ -101,6 +104,7 @@ private:
     std::unique_ptr<Screencast> m_screencast;
     std::string m_name;
     std::optional<int> m_code;
+    pid_t m_desk = -1;
     uint32_t m_roles = 0;
     bool m_creatingXwayland = false;
     std::string m_sandboxApplication;

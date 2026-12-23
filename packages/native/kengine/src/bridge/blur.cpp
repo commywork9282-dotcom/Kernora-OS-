@@ -252,21 +252,17 @@ void SurfaceBlur::place()
     kdp::transaction::set_panes(change, transaction, m_glass, std::as_bytes(std::span(panes)));
 }
 
-void BlurManager::announce(wl_display *display)
+void BlurManager::offer(wl_display *display, bool on)
 {
-    if (m_global) {
+    if (!on && m_global) {
+        m_retired.add(std::exchange(m_global, nullptr));
+    }
+    if (!on || m_global) {
         return;
     }
     m_global = wl_global_create(display, &org_kde_kwin_blur_manager_interface, 1, nullptr, [](wl_client *client, void *, uint32_t version, uint32_t id) {
         makePlain(client, org_kde_kwin_blur_manager_interface, &managerCalls, static_cast<int>(version), id);
     });
-}
-
-void BlurManager::retire()
-{
-    if (m_global) {
-        m_retired.add(std::exchange(m_global, nullptr));
-    }
 }
 
 void BlurManager::clear()

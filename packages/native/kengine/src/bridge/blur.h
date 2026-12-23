@@ -65,8 +65,7 @@ private:
 class BlurManager
 {
 public:
-    void announce(wl_display *display);
-    void retire();
+    void offer(wl_display *display, bool on);
     void clear();
 
 private:

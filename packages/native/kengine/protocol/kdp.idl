@@ -215,7 +215,7 @@ interface desk {
   request turn_window(window: u32, on: u32);
   request magnify(zoom: f32, duration: u32, follow: u32, pointer: u32, grid: f32);
   request pan(x: f32, y: f32);
-  request set_blurring(on: u32);
+  request set_blurring(kinds: u32);
   request watch_shakes(on: u32, interval: u32, sensitivity: f32, growth: f32, more: f32);
   request reconfigure();
   request set_rect(window: u32, x: f32, y: f32, width: f32, height: f32);
@@ -248,7 +248,7 @@ interface desk {
   event outline(window: u32, x: f32, y: f32, width: f32, height: f32);
   event icon(window: u32, name: string);
   event icon_picture(window: u32, memory: fd, width: u32, height: u32);
-  event blurring(on: u32);
+  event blurring(kinds: u32);
   event shortcut(token: u32, phase: u32);
   event pressed(button: u32);
   event turned(value: f32, steps: i32);

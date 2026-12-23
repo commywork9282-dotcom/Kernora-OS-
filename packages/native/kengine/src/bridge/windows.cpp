@@ -4,6 +4,7 @@
 
 #include "blur.h"
 #include "connection.h"
+#include "contrast.h"
 #include "kind.h"
 #include "surface.h"
 #include "plasma-window-management-server.h"
@@ -20,6 +21,8 @@ namespace bridge
 {
 namespace
 {
+constexpr uint32_t blurBehind = 1;
+constexpr uint32_t contrastBehind = 2;
 constexpr uint32_t normalLevel = 2;
 constexpr uint32_t notInTaskBar = 1;
 constexpr uint32_t notInSwitcher = 2;
@@ -217,12 +220,13 @@ bool Windows::Entry::shown() const
     return told && !(hints & (docked | unmanagedTrait << traitShift));
 }
 
-Windows::Windows(wl_display *display, kdp::Display &engine, Programs &programs, Spaces &spaces, BlurManager &blur)
+Windows::Windows(wl_display *display, kdp::Display &engine, Programs &programs, Spaces &spaces, BlurManager &blur, ContrastManager &contrast)
     : m_engine(engine)
     , m_programs(programs)
     , m_spaces(spaces)
     , m_wayland(display)
     , m_blur(blur)
+    , m_contrast(contrast)
     , m_desk(engine.allocate_id(kdp::ObjectType::desk))
 {
     kdp::connection::get_desk(engine.channel(), Client::home, m_desk);
@@ -538,13 +542,10 @@ void Windows::outline(uint32_t, float, float, float, float)
 {
 }
 
-void Windows::blurring(uint32_t on)
+void Windows::blurring(uint32_t kinds)
 {
-    if (on) {
-        m_blur.announce(m_wayland);
-    } else {
-        m_blur.retire();
-    }
+    m_blur.offer(m_wayland, kinds & blurBehind);
+    m_contrast.offer(m_wayland, kinds & contrastBehind);
 }
 
 void Windows::desktop_info(std::string_view id, std::string_view label)

@@ -28,6 +28,20 @@ public Q_SLOTS:
         desktop.append(on);
     }
 };
+
+struct Starts final : kengine::DeskWatcher {
+    void windowChanged(kengine::WindowId, const kengine::WindowInfo *, const kengine::WindowInfo &) override {}
+    void windowClosed(kengine::WindowId) override {}
+    void stackChanged(const std::vector<kengine::WindowId> &) override {}
+    void desktopShown(bool) override {}
+    void roomChanged(uint32_t, const kengine::Rect &) override {}
+    void outlineChanged(kengine::WindowId, const kengine::Rect &) override {}
+    void launching(std::string_view app) override
+    {
+        apps.emplace_back(app);
+    }
+    std::vector<std::string> apps;
+};
 }
 
 int main(int argc, char **argv)
@@ -38,6 +52,13 @@ int main(int argc, char **argv)
     folder.write(QStringLiteral("kglobalshortcutsrc"), "[kwin]\n_k_friendly_name=KWin\nShow Desktop=Meta+F8,Meta+D,Show Desktop\n"
                                                        "Custom Effect=Ctrl+F11,none,Custom Effect\n");
     folder.write(QStringLiteral("kwinrc"), "[org.kde.kdecoration2]\nlibrary=test-bar\n");
+    const QString data = folder.path() + QStringLiteral("/data");
+    CHECK(QDir().mkpath(data + QStringLiteral("/kglobalaccel")));
+    qputenv("XDG_DATA_HOME", data.toUtf8());
+    QFile program(data + QStringLiteral("/kglobalaccel/org.kernora.probe.desktop"));
+    CHECK(program.open(QIODevice::WriteOnly));
+    program.write("[Desktop Entry]\nType=Application\nName=Probe\nExec=/bin/touch " + folder.path().toUtf8() + "/started\nStartupNotify=true\nX-KDE-Shortcuts=Meta+F9\n");
+    program.close();
     QGuiApplication application(argc, argv);
     application.setApplicationName(QStringLiteral("desk-shortcut-test"));
 
@@ -66,6 +87,15 @@ int main(int argc, char **argv)
     QDBusInterface component(accelName, kwin.value().path(), QStringLiteral("org.kde.kglobalaccel.Component"), bus);
     CHECK(component.call(QStringLiteral("invokeShortcut"), QStringLiteral("Show Desktop")).type() == QDBusMessage::ReplyMessage);
     CHECK(until([&] { return observer.desktop == QList<bool>{true, false}; }));
+
+    Starts starts;
+    session.engine.desktop().watch(starts);
+    key(KEY_LEFTMETA, true);
+    tap(KEY_F9);
+    key(KEY_LEFTMETA, false);
+    CHECK(until([&] { return !starts.apps.empty() && QFile::exists(folder.path() + QStringLiteral("/started")); }));
+    CHECK(!starts.apps.empty() && starts.apps.front() == "org.kernora.probe");
+    session.engine.desktop().unwatch(starts);
 
     QAction volume(QStringLiteral("A global volume test"));
     volume.setObjectName(QStringLiteral("Test Volume"));

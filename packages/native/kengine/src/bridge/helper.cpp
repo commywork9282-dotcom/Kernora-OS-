@@ -111,6 +111,7 @@ void Helper::start()
         settle();
         return;
     }
+    m_bridge.trust(m_process);
     m_bridge.introduce(std::move(ours), m_process, shellRole | captureRole);
     if (m_settled) {
         m_word = wl_event_loop_add_fd(m_bridge.loop(), listening.get(), WL_EVENT_READABLE, told, this);
@@ -124,6 +125,7 @@ void Helper::reap()
         return;
     }
     m_process = -1;
+    m_bridge.trust(-1);
     m_pause = Clock::now() - m_started >= longLife ? firstPause : std::clamp(m_pause * 2, std::chrono::milliseconds(firstPause), longestPause);
     std::fprintf(stderr, "kdp-bridge: %s has ended, it starts again in %lld ms\n", m_program.c_str(), static_cast<long long>(m_pause.count()));
     settle();

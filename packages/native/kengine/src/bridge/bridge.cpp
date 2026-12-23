@@ -73,6 +73,7 @@ Bridge::~Bridge()
     m_dmabuf.reset();
     m_screens.clear();
     m_blur.clear();
+    m_contrast.clear();
     wl_list_remove(&m_watcher.listener.link);
     wl_display_destroy(m_wayland);
 }
@@ -108,9 +109,9 @@ bool Bridge::start(const std::string &display, kdp::UniqueFd door)
     Shell::announce(m_wayland);
     announceIcons(m_wayland);
     announceShadow(m_wayland);
-    if (kengine::Settings::read(kengine::Settings::places("kwinrc")).flag("Plugins", "kernorablurEnabled", true)) {
-        m_blur.announce(m_wayland);
-    }
+    const auto settings = kengine::Settings::read(kengine::Settings::places("kwinrc"));
+    m_blur.offer(m_wayland, settings.flag("Plugins", "kernorablurEnabled", true));
+    m_contrast.offer(m_wayland, settings.flag("Plugins", "contrastEnabled", true));
     m_outputOrder.announce(m_wayland);
     announceDialog(m_wayland);
     announceContentType(m_wayland);
@@ -127,7 +128,7 @@ bool Bridge::start(const std::string &display, kdp::UniqueFd door)
         m_panels = std::make_unique<Panels>(m_wayland, *m_engine);
         announceDpms(m_wayland, *m_engine);
         m_spaces = std::make_unique<Spaces>(m_wayland);
-        m_windows = std::make_unique<Windows>(m_wayland, *m_engine, m_programs, *m_spaces, m_blur);
+        m_windows = std::make_unique<Windows>(m_wayland, *m_engine, m_programs, *m_spaces, m_blur, m_contrast);
         if (m_roles & captureRole) {
             m_screencast = std::make_unique<Screencast>(m_wayland, *m_engine, *m_windows, m_screens);
         }
@@ -275,10 +276,15 @@ void Bridge::introduce(kdp::UniqueFd socket, pid_t process, uint32_t roles)
     if (!m_creatingXwayland && m_sandboxApplication.empty() && process > 0) {
         if (const auto program = Programs::running(process)) {
             granted |= mayUseLockOverlay(*program) ? lockOverlayRole : 0;
-            granted |= m_programs.mayUse(*program, Windows::name) ? launchRole : 0;
+            granted |= process == m_desk || m_programs.mayUse(*program, Windows::name) ? launchRole : 0;
         }
     }
     kdp::connection::open_connection(m_engine->channel(), Client::home, std::move(socket), granted, static_cast<uint32_t>(process));
+}
+
+void Bridge::trust(pid_t desk)
+{
+    m_desk = desk;
 }
 
 InputMethod &Bridge::inputMethod()

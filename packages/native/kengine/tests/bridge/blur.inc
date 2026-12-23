@@ -1,5 +1,65 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
+bool offered(World &world, const wl_interface &interface)
+{
+    Client client(&world);
+    struct Search {
+        std::string_view name;
+        bool found = false;
+    } search{interface.name};
+    static const wl_registry_listener listener{
+        [](void *data, wl_registry *, uint32_t, const char *name, uint32_t) {
+            auto &wanted = *static_cast<Search *>(data);
+            wanted.found = wanted.found || wanted.name == name;
+        },
+        [](void *, wl_registry *, uint32_t) {},
+    };
+    wl_registry_add_listener(client.keep(wl_display_get_registry(client.display)), &listener, &search);
+    client.sync();
+    return search.found;
+}
+
+void contrasts()
+{
+    World world;
+    {
+        Client client(&world);
+        auto *manager = global<org_kde_kwin_contrast_manager>(client, org_kde_kwin_contrast_manager_interface);
+        Window window(client);
+        window.configure(client);
+        Buffer memory(client, 40, 32, redWord);
+        painted(client, window.surface, memory);
+        auto *contrast = org_kde_kwin_contrast_manager_create(manager, window.surface);
+        org_kde_kwin_contrast_set_region(contrast, nullptr);
+        org_kde_kwin_contrast_set_contrast(contrast, wl_fixed_from_double(0.2));
+        org_kde_kwin_contrast_set_intensity(contrast, wl_fixed_from_double(2));
+        org_kde_kwin_contrast_set_saturation(contrast, -1);
+        org_kde_kwin_contrast_set_frost(contrast, 1, 2, 3, -4);
+        org_kde_kwin_contrast_unset_frost(contrast);
+        org_kde_kwin_contrast_commit(contrast);
+        wl_surface_commit(window.surface);
+        org_kde_kwin_contrast_manager_unset(manager, window.surface);
+        org_kde_kwin_contrast_release(contrast);
+        client.sync();
+        CHECK(wl_display_get_error(client.display) == 0);
+    }
+    world.clean();
+    kengine::Desktop &desktop = world.engine.desktop();
+    const auto offers = [&](bool blur, bool contrast) {
+        world.until([&] {
+            return offered(world, org_kde_kwin_blur_manager_interface) == blur && offered(world, org_kde_kwin_contrast_manager_interface) == contrast;
+        }, true, 3s);
+    };
+    offers(true, true);
+    desktop.setBehind(kengine::BlurBehind);
+    offers(true, false);
+    desktop.setBehind(kengine::ContrastBehind);
+    offers(false, true);
+    desktop.setBehind(kengine::anyBehind);
+    offers(true, true);
+    world.clean();
+}
+
 void blurs()
 {
     using kengine::Rect;

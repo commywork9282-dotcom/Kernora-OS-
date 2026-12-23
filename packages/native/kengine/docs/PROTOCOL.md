@@ -241,7 +241,9 @@ These need the role shell (error 6). A value out of range is error 5.
   lens does with the cursor: 0 the place under it stays under it, 1 it is in the middle, 2 it pushes the
   edges, 3 nothing. `pointer` is 0 enlarged, 1 as it is, 2 hidden. From the zoom `grid` on lines show between the
   pixels. `pan` moves the lens by a share of what it shows. Input is not changed.
-* `set_blurring` turns all blur off or on; `blurring` tells every desk when it changes, and first if it is off.
+* `set_blurring` says what is done to the picture behind windows: 1 blur, 2 contrast, 3 both. `blurring` tells
+  every desk when it changes, and first if it is not 3. The engine draws no contrast yet, the bridge only
+  offers its protocol, because the themes of Plasma have clear backgrounds only when it is there.
 * `watch_shakes` with `on` 1 makes the cursor grow while the mouse is shaken: when the way of the last `interval` ms is more than `sensitivity`
   times as long as the diagonal of the area it covers, and that is at least 100. It then stands `growth` times as large, `more` is added for every
   further shake, and two seconds after the last one it goes back. Held buttons and locked pointers do not count.

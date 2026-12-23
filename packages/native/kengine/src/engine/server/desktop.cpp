@@ -2469,14 +2469,14 @@ void Desktop::askForCursors(float scale, uint32_t shape)
     }
 }
 
-void Desktop::setBlurs(bool on)
+void Desktop::setBehind(uint32_t kinds)
 {
-    if (std::exchange(m_blurs, on) == on) {
+    if (std::exchange(m_behind, kinds) == kinds) {
         return;
     }
-    m_scene.setBlurs(on);
+    m_scene.setBlurs(blurs());
     for (DeskWatcher *watcher : m_watchers) {
-        watcher->blursChanged(on);
+        watcher->behindChanged(kinds);
     }
     changed();
 }
@@ -3347,8 +3347,8 @@ void Desktop::refreshDesktopVisibility(bool restoreFocus)
 void Desktop::watch(DeskWatcher &watcher)
 {
     tellDesktops(watcher);
-    if (!m_blurs) {
-        watcher.blursChanged(false);
+    if (m_behind != anyBehind) {
+        watcher.behindChanged(m_behind);
     }
     if (m_watchers.empty()) {
         m_published.clear();

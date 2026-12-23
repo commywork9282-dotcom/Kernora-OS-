@@ -1396,16 +1396,16 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         client.m_desktop.pan({x, y});
     }
 
-    void set_blurring(uint32_t on) override
+    void set_blurring(uint32_t kinds) override
     {
         if (!client.allowed(shellRole, id)) {
             return;
         }
-        if (on > 1) {
+        if (kinds > anyBehind) {
             client.fail(id, BadValue, "bad blurring");
             return;
         }
-        client.m_desktop.setBlurs(on);
+        client.m_desktop.setBehind(kinds);
     }
     void reconfigure() override
     {
@@ -1611,9 +1611,9 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         kdp::desk_event::pressed(client.m_channel, id, button);
         client.send();
     }
-    void blursChanged(bool on) override
+    void behindChanged(uint32_t kinds) override
     {
-        kdp::desk_event::blurring(client.m_channel, id, on);
+        kdp::desk_event::blurring(client.m_channel, id, kinds);
         client.send();
     }
     void virtualKeyboardState(uint32_t mask) override

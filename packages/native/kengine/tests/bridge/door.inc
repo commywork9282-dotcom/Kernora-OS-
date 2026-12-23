@@ -140,10 +140,10 @@ void supervisedDoor(const char *supervisor, const char *bridge, const char *self
         Session session(world, supervisor, {"--announce", script.c_str(), bridge});
         const auto announced = [&](int wanted) {
             world.until([&] {
-                std::ifstream file(words);
+                std::ifstream said(words);
                 std::string line;
                 int found = 0;
-                while (std::getline(file, line)) {
+                while (std::getline(said, line)) {
                     found += line == "WAYLAND_DISPLAY=wayland-0";
                 }
                 return found == wanted;

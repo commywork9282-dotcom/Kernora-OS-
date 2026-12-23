@@ -54,6 +54,8 @@ enum WindowState : uint32_t {
     Undressed = 65536,
 };
 inline constexpr uint32_t anyKeeping = KeptAbove | KeptBelow;
+enum Behind : uint32_t { BlurBehind = 1, ContrastBehind = 2 };
+inline constexpr uint32_t anyBehind = BlurBehind | ContrastBehind;
 inline constexpr uint32_t anyTile = TiledLeft | TiledTop | TiledRight | TiledBottom;
 inline constexpr uint32_t tileShift = 8;
 
@@ -238,7 +240,7 @@ public:
     virtual void shortcut(uint32_t, uint32_t) {}
     virtual void pointerPressed(uint32_t) {}
     virtual void pointerTurned(float, int32_t) {}
-    virtual void blursChanged(bool) {}
+    virtual void behindChanged(uint32_t) {}
     virtual void windowPicked(WindowId, Point) {}
     virtual void pointed(Point) {}
     virtual void virtualKeyboardState(uint32_t) {}
@@ -328,7 +330,7 @@ public:
     void setOrnament(Ornament ornament);
     void setCursorTheme(std::string theme, uint32_t size);
     void setCursorPainter(CursorPainter painter);
-    void setBlurs(bool on);
+    void setBehind(uint32_t kinds);
     void setReader(std::function<void()> reader);
     void reconfigure();
     void setCamera(std::function<void(Shot)> camera);
@@ -382,7 +384,8 @@ public:
     float lens() const { return m_magnifier.zoom(); }
     void watchShakes(std::optional<effects::Shaking> wish);
     float cursorGrowth() const { return m_shaker.size(); }
-    bool blurs() const { return m_blurs; }
+    uint32_t behind() const { return m_behind; }
+    bool blurs() const { return m_behind & BlurBehind; }
     View roomFor(const View &view, bool lens) const;
     void lookThrough(Frame &frame, const View &view, const View &room, bool lens) const;
     bool advanceCursor(Nanoseconds time);
@@ -629,7 +632,7 @@ private:
     std::set<WindowId> m_turned;
     effects::Magnifier m_magnifier;
     effects::Shaker m_shaker;
-    bool m_blurs = true;
+    uint32_t m_behind = anyBehind;
     std::function<void()> m_reader;
     bool m_desktopShown = false;
     std::vector<DeskWatcher *> m_watchers;

@@ -46,6 +46,7 @@ const QString filterName = QStringLiteral("colorblindnesscorrection");
 const QString zoomName = QStringLiteral("zoom");
 const QString shakeName = QStringLiteral("shakecursor");
 const QString blurName = QStringLiteral("kernorablur");
+const QString contrastName = QStringLiteral("contrast");
 const QString cornersName = QStringLiteral("kwin4_effect_shapecorners");
 
 constexpr Known known[] = {
@@ -69,7 +70,7 @@ constexpr Known known[] = {
     {"blur", true},
     {"colorblindnesscorrection", false, true},
     {"colorpicker", true},
-    {"contrast", true},
+    {"contrast", true, true},
     {"diminactive", false},
     {"fallapart", false},
     {"glide", false},
@@ -211,7 +212,7 @@ void Effects::load(const QString &name)
     }
     m_loaded.insert(name);
     read(name);
-    if (name == blurName) {
+    if (name == blurName || name == contrastName) {
         tellBlurring();
     }
     Q_EMIT loaded(name, true);
@@ -236,7 +237,7 @@ void Effects::unload(const QString &name)
     } else if (name == zoomName) {
         keepZoom();
         zoomTo(1, false);
-    } else if (name == blurName) {
+    } else if (name == blurName || name == contrastName) {
         tellBlurring();
     } else if (name == shakeName) {
         tellShaking();
@@ -396,7 +397,7 @@ QStringList Effects::activeEffects() const
 {
     QStringList result;
     for (const QString &name : m_loaded) {
-        const bool active = name == invertName ? m_inverted || !m_turned.empty() : name == zoomName ? m_zoom.target != 1 : name == filterName || name == blurName || name == cornersName;
+        const bool active = name == invertName ? m_inverted || !m_turned.empty() : name == zoomName ? m_zoom.target != 1 : name == filterName || name == blurName || name == contrastName || name == cornersName;
         if (active) {
             result.append(name);
         }
@@ -458,7 +459,15 @@ void Effects::tellShaking()
 
 void Effects::tellBlurring()
 {
-    kdp::desk::set_blurring(m_desk.channel(), m_desk.id(), m_loaded.contains(blurName));
+    if (!std::exchange(m_sayingBlurring, true)) {
+        QMetaObject::invokeMethod(this, &Effects::sayBlurring, Qt::QueuedConnection);
+    }
+}
+
+void Effects::sayBlurring()
+{
+    m_sayingBlurring = false;
+    kdp::desk::set_blurring(m_desk.channel(), m_desk.id(), (m_loaded.contains(blurName) ? 1u : 0u) | (m_loaded.contains(contrastName) ? 2u : 0u));
     m_desk.flushLater();
 }
 

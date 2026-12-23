@@ -16,13 +16,14 @@
 namespace bridge
 {
 class BlurManager;
+class ContrastManager;
 
 class Windows final : private kdp::DeskEvents
 {
 public:
     static constexpr std::string_view name = "org_kde_plasma_window_management";
 
-    Windows(wl_display *display, kdp::Display &engine, Programs &programs, Spaces &spaces, BlurManager &blur);
+    Windows(wl_display *display, kdp::Display &engine, Programs &programs, Spaces &spaces, BlurManager &blur, ContrastManager &contrast);
     ~Windows() override;
 
     static std::string label(uint32_t window);
@@ -101,6 +102,7 @@ private:
     Spaces &m_spaces;
     wl_display *m_wayland;
     BlurManager &m_blur;
+    ContrastManager &m_contrast;
     uint32_t m_desk;
     std::map<uint32_t, Entry> m_entries;
     std::vector<uint32_t> m_stack;

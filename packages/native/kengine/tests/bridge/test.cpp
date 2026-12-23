@@ -11,6 +11,7 @@
 
 #include <alpha-modifier-v1-client.h>
 #include <blur-client.h>
+#include <contrast-client.h>
 #include <content-type-v1-client.h>
 #include <cursor-shape-v1-client.h>
 #include <fractional-scale-v1-client.h>
@@ -859,6 +860,7 @@ int main(int argc, char **argv)
         shadows();
     } else if (mode == "blur") {
         blurs();
+        contrasts();
     } else if (mode == "screen-settings") {
         screenSettings();
     } else if (mode == "screencast") {
