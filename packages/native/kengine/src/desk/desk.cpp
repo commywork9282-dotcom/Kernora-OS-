@@ -486,6 +486,11 @@ void Desk::picked(uint32_t number, float x, float y)
     Q_EMIT windowPicked(window(number), QPointF(x, y));
 }
 
+void Desk::menu_wanted(uint32_t number, float x, float y)
+{
+    Q_EMIT menuWanted(window(number), QPointF(x, y));
+}
+
 void Desk::pointed(float x, float y)
 {
     Q_EMIT pointerMoved(QPointF(x, y));

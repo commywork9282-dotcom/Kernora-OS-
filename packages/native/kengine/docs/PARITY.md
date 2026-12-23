@@ -30,7 +30,7 @@ or a second switcher; we give the existing ones what they ask for.
 | `kde_output_order_v1` 1 | which screen is the main one | bridge | works |
 | `org_kde_plasma_window_management` 18 | task bar, previews, "show desktop" | engine: window list; bridge | compared; `client_geometry` still counts the title bar |
 | `org_kde_plasma_virtual_desktop_management` 2 | task bar, pager | engine; bridge | works |
-| `kde_screen_edge_manager_v1` | hidden panel comes back | engine; bridge | in work |
+| `kde_screen_edge_manager_v1` | hidden panel comes back | engine; bridge | works |
 | `zkde_screencast_unstable_v1` 5 | previews of the task bar, recents, screen recording | engine: capture; PipeWire | works |
 | work area, maximised windows leave the panel free | everybody | engine | compared |
 | order of levels: desktop, below, normal, above, notification, active full screen, popup, critical, OSD, overlay | everybody | engine | works |
@@ -44,7 +44,7 @@ or a second switcher; we give the existing ones what they ask for.
 | `zxdg_decoration_manager_v1`, `org_kde_kwin_server_decoration` answer "server" | Qt, GTK | bridge | compared |
 | Corners 12, outline 1 px (active white 40, inactive 28), the exceptions in `xdg-kwinrc` | normal windows | engine | compared, also at half pixels |
 | Shadow of the title bar and `org_kde_kwin_shadow` | menus, tooltips, panels | desk; bridge | compared |
-| `org_kde_kwin_blur`, `org_kde_kwin_contrast` with a region; the Android filter of `kernoralaunch` | shade, panel, terminal, menus | engine; bridge | blur compared, contrast missing |
+| `org_kde_kwin_blur`, `org_kde_kwin_contrast` with a region; the Android filter of `kernoralaunch` | shade, panel, terminal, menus | engine; bridge | compared |
 | `org_kde_kwin_slide` | panel popups | engine; bridge | missing |
 | Pointer of the theme and `wp_cursor_shape_v1`, 24 px, moving pointers | everybody | engine; bridge | compared |
 
@@ -58,7 +58,9 @@ from the eye. The engine runs them.
 
 | What | Who asks | Here | Done |
 | --- | --- | --- | --- |
-| `org.kde.kglobalaccel` with all actions of `[kwin]` in `kglobalshortcutsrc` | every shortcut | desk (libKGlobalAccelD) + key grabs of the engine | works, some window actions missing |
+| `org.kde.kglobalaccel` with all actions of `[kwin]` in `kglobalshortcutsrc` | every shortcut | desk (libKGlobalAccelD) + key grabs of the engine | works; missing: maximise in one direction, "Setup Window Shortcut", tiles editor (Meta+T) |
+| Actions of corners and edges, also by touch: `[ElectricBorders]`, `[TouchEdges]`, `[ScreenEdges]`, `[TabBox] BorderActivate` | Settings | engine tells the border, desk acts | works |
+| "Present Windows" (`windowview`): Ctrl+F9, Ctrl+F10, Ctrl+F7, a group of the task bar | the user | desk | missing |
 | Meta alone opens the launcher | the launcher | engine tells, desk asks plasmashell | works |
 | Alt+Tab `org.kernora.switcher` | the user | desk | compared |
 | Edges and quick tiles, outline, tiles with 4 px between them | the user | engine; desk draws the outline | compared |
@@ -87,7 +89,8 @@ needs.
 * **The picture of a window and its frame.** KWin draws a window with round corners into
   a picture of its own, and again only when something in it changed. The picture stands 0
   or 1 px beside the frame, decided at that moment, and keeps this distance while the
-  window moves. `Scene::settled` does the same.
+  window moves. It is also drawn again when the window takes another number of pixels, which
+  depends on where it stands. `Scene::settled` does the same.
 * **A window is announced early.** The panel hears of a window at its first commit, before
   it has a picture, not active and without a place. The start of its program ends later,
   when the window becomes active. With another order the button in the panel loses the

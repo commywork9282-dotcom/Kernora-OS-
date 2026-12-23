@@ -243,6 +243,7 @@ public:
     virtual void pointerTurned(float, int32_t) {}
     virtual void behindChanged(uint32_t) {}
     virtual void windowPicked(WindowId, Point) {}
+    virtual void menuWanted(WindowId, Point) {}
     virtual void pointed(Point) {}
     virtual void virtualKeyboardState(uint32_t) {}
     virtual bool wantsWorkspaceSwipes() const { return false; }
@@ -311,6 +312,7 @@ public:
     void setDock(WindowId window, const Dock &dock);
     void setLevel(WindowId window, uint32_t level);
     void setPlace(WindowId window, Point at);
+    void showMenu(WindowId window, Point at);
     void setKeys(WindowId window, Keys keys);
     void setHints(WindowId window, uint32_t hints);
     void setManner(WindowId window, WindowType type, uint32_t traits);

@@ -352,21 +352,13 @@ void TabBox::reconfigure()
     m_other = read(all->group(QStringLiteral("TabBoxAlternative")));
     m_delayTime = std::max(0, all->group(QStringLiteral("TabBox")).readEntry("DelayTime", 90));
     const auto main = all->group(QStringLiteral("TabBox"));
-    const auto alternative = all->group(QStringLiteral("TabBoxAlternative"));
     QList<desk::ScreenEdgeCallback> callbacks;
     for (bool touch : {false, true}) {
-        const char *key = touch ? "TouchBorderActivate" : "BorderActivate";
-        const char *alternateKey = touch ? "TouchBorderAlternativeActivate" : "BorderAlternativeActivate";
-        auto other = desk::screenEdgeNumbers(main, alternateKey, touch);
-        for (uint32_t border : desk::screenEdgeNumbers(alternative, key, touch)) {
-            if (!other.contains(border)) {
-                other.append(border);
-            }
-        }
+        const auto other = desk::screenEdgeNumbers(main, touch ? "TouchBorderAlternativeActivate" : "BorderAlternativeActivate", touch);
         for (uint32_t border : other) {
             callbacks.append({border, touch, [this] { return toggleEdge(WindowsAlternative); }});
         }
-        for (uint32_t border : desk::screenEdgeNumbers(main, key, touch)) {
+        for (uint32_t border : desk::screenEdgeNumbers(main, touch ? "TouchBorderActivate" : "BorderActivate", touch)) {
             if (!other.contains(border)) {
                 callbacks.append({border, touch, [this] { return toggleEdge(Windows); }});
             }
@@ -777,7 +769,7 @@ void TabBox::key(QKeyEvent &event)
     if (direction == Direction::Steady) {
         if (event.key() == Qt::Key_Escape) {
             close();
-        } else if (m_edgeGrab && (event.key() == Qt::Key_Return || event.key() == Qt::Key_Enter)) {
+        } else if (m_edgeGrab && (event.key() == Qt::Key_Return || event.key() == Qt::Key_Enter || event.key() == Qt::Key_Space)) {
             accept(true);
         } else if (QQuickWindow *view = m_shown ? window() : nullptr) {
             QKeyEvent plain(QEvent::KeyPress, event.key(), Qt::NoModifier);

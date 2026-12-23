@@ -3,8 +3,6 @@
 #include "effects.h"
 
 #include "desk.h"
-#include "scene.h"
-#include "screen_edges.h"
 #include "window.h"
 
 #include <KConfigGroup>
@@ -253,20 +251,6 @@ void Effects::unload(const QString &name)
 void Effects::read(const QString &name)
 {
     const KConfigGroup group = m_config->group(QStringLiteral("Effect-") + name);
-    if (Scene *loaded = scene(name)) {
-        if (auto *effect = qobject_cast<KWin::SceneEffect *>(loaded->effect.get())) {
-            QList<ScreenEdgeCallback> callbacks;
-            for (bool touch : {false, true}) {
-                for (uint32_t border : screenEdgeNumbers(group, touch ? "TouchBorderActivate" : "BorderActivate", touch)) {
-                    callbacks.append({border, touch, [effect] {
-                        effect->setVisible(!effect->isVisible());
-                        return true;
-                    }});
-                }
-            }
-            m_desk.setScreenEdgeCallbacks(*effect, std::move(callbacks));
-        }
-    }
     if (name == slideName) {
         const double speed = pace();
         const auto duration = static_cast<uint32_t>(300 * (std::isfinite(speed) ? speed : 1));

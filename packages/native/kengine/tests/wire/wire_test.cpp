@@ -193,6 +193,7 @@ struct WindowListener : WindowRequests {
     void set_manner(uint32_t, uint32_t) override { ++calls; }
     void set_colours(std::string_view) override { ++calls; }
     void set_screen_edge(uint32_t) override { ++calls; }
+    void show_menu(float, float) override { ++calls; }
 };
 
 struct ConnectionRequestsLog : ConnectionRequests {

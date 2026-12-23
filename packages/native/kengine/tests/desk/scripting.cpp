@@ -184,8 +184,12 @@ int main(int argc, char **argv)
     CHECK(noted(QStringLiteral("registered true true false false")));
     auto &edgeInput = session.backend.input();
     auto edgeTime = kengine::monotonicNow();
-    edgeInput.pointerPlaced(edgeTime, 0, 0.5f);
-    CHECK(noted(QStringLiteral("pointer edge true")));
+    CHECK(session.until([&] {
+        edgeTime += 1000000000;
+        edgeInput.pointerPlaced(edgeTime, 0.5f, 0.5f);
+        edgeInput.pointerPlaced(edgeTime, 0, 0.5f);
+        return notes.all.contains(QStringLiteral("pointer edge true"));
+    }));
     edgeInput.touchDown(edgeTime, 1, 1, 0.5f);
     edgeInput.touchMoved(edgeTime, 1, 0.8f, 0.5f);
     edgeInput.touchUp(edgeTime, 1);

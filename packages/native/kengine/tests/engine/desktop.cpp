@@ -2018,14 +2018,74 @@ CASE("fullscreen edge settings allow shell actions and desktop switching while t
     CHECK(watcher.edges.empty());
     CHECK(watcher.current == "one");
     CHECK(room.desktop.setScreenEdges(watcher, 1, 0, 0, true, 40));
-    room.point(450, 0);
+    room.desktop.setDesktopEdges(0, false, 75000000, 350000000, 0);
+    room.point(100, 0);
     CHECK(watcher.edges.size() == 1);
-    CHECK(room.desktop.setScreenEdges(watcher, 0, 0, 0, true, 40));
-    room.point(450, 0);
-    room.desktop.publish();
-    CHECK(watcher.known.at(panel).states & Unseen);
+    room.desktop.setDesktopEdges(2, false, 75000000, 350000000, 0);
     room.point(1000, 400);
     CHECK(watcher.current == "two");
+    room.point(500, 5);
+    CHECK(panelOwner.count("enter") == 0);
+    room.desktop.unwatch(watcher);
+}
+
+CASE("desktops at the edges go before actions, corners keep theirs and a moved window triggers none")
+{
+    Room room;
+    Owner owner;
+    Watched watcher;
+    room.desktop.watch(watcher);
+    CHECK(room.desktop.configureDesktops({{"one", "One"}, {"two", "Two"}}, 1, "one"));
+    CHECK(room.desktop.setScreenEdges(watcher, 255, 0, 0, false, 40));
+    const auto again = [&] { room.now += 1000000000; };
+    room.desktop.setDesktopEdges(2, false, 75000000, 350000000, 0);
+    room.point(1000, 0);
+    CHECK(watcher.edges.size() == 1);
+    CHECK(watcher.edges.back() == std::pair(1u, false));
+    CHECK(watcher.current == "one");
+    again();
+    room.point(0, 400);
+    CHECK(watcher.edges.size() == 1);
+    room.point(1000, 400);
+    CHECK(watcher.edges.size() == 1);
+    CHECK(watcher.current == "two");
+
+    room.desktop.setDesktopEdges(0, false, 75000000, 350000000, 1);
+    const auto window = room.window(owner, room.layer(0, 0, 200, 100));
+    const auto held = room.desktop.place(window);
+    room.point(held->x + 50, held->y + 50);
+    room.press();
+    CHECK(room.desktop.beginMove(window, owner.last("press").serial));
+    again();
+    room.point(1000, 400);
+    CHECK(room.desktop.pointer().x == 998);
+    room.now += 75000000;
+    room.point(1000, 400);
+    CHECK(room.desktop.pointer().x == 999);
+    CHECK(watcher.edges.size() == 1);
+    room.release();
+    again();
+    room.point(500, 400);
+    room.desktop.unwatch(watcher);
+}
+
+CASE("an action at the edge and a hidden panel at the same edge both come")
+{
+    Room room;
+    Owner panelOwner;
+    Watched watcher;
+    room.desktop.watch(watcher);
+    const auto panel = room.desktop.open(panelOwner, 1, room.layer(0, 0, 1000, 30), WindowKind::Docked);
+    room.desktop.setDock(panel, {.output = 1, .edges = BottomEdge, .size = {1000, 30}});
+    room.obey(panelOwner, panel);
+    room.desktop.setScreenEdge(panel, BottomEdge);
+    room.point(500, 790);
+    CHECK(panelOwner.count("enter") == 0);
+    room.desktop.setDesktopEdges(0, false, 75000000, 350000000, 0);
+    CHECK(room.desktop.setScreenEdges(watcher, 1u << 4, 0, 0, false, 40));
+    room.point(500, 800);
+    CHECK(watcher.edges.size() == 1);
+    CHECK(panelOwner.count("enter") == 1);
     room.desktop.unwatch(watcher);
 }
 

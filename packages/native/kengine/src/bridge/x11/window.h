@@ -24,6 +24,7 @@ public:
     void state(uint32_t action, xcb_atom_t first, xcb_atom_t second);
     void minimize();
     void moveResize(uint32_t direction, uint32_t serial);
+    void showMenu(int32_t rootX, int32_t rootY);
     void close() override;
     void kill() override;
 

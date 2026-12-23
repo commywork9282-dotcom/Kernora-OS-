@@ -10,6 +10,7 @@
 
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusPendingCall>
 #include <QFontDatabase>
 #include <QFontMetrics>
 #include <QPointer>
@@ -71,7 +72,7 @@ void Desk::reloadScreenEdges()
                 return value.compare(QLatin1String(name), Qt::CaseInsensitive) == 0;
             });
             m_edgeActions[touch][border] = validBorder(border, touch) && action != std::end(actions)
-                ? static_cast<unsigned>(action - std::begin(actions)) : None;
+                ? static_cast<unsigned>(action - std::begin(actions)) : unsigned{None};
         }
     }
     m_edgesOnFullscreen = config->group(QStringLiteral("ScreenEdges")).readEntry("RemainActiveOnFullscreen", false);
@@ -143,7 +144,11 @@ void Desk::publishScreenEdges()
         }
     }
     for (const auto &entry : m_edgeCallbacks) {
-        settings[entry.callback.touch] |= 1u << entry.callback.border;
+        const uint32_t bit = 1u << entry.callback.border;
+        settings[entry.callback.touch] |= bit;
+        if (!entry.callback.touch && m_edgeActions[0][entry.callback.border] == None) {
+            settings[2] |= bit;
+        }
     }
     if (std::exchange(m_edgeSettings, settings) != settings) {
         kdp::desk::set_screen_edges(channel(), id(), settings[0], settings[1], settings[2], settings[3], settings[4]);

@@ -705,6 +705,17 @@ void Window::moveResize(uint32_t direction, uint32_t serial)
     }
 }
 
+void Window::showMenu(int32_t rootX, int32_t rootY)
+{
+    if (!m_window) {
+        return;
+    }
+    const auto beside = [this](int32_t root, int16_t corner) {
+        return std::clamp((static_cast<float>(root) - corner) / m_manager.scale(), -16384.0f, 16384.0f);
+    };
+    kdp::window::show_menu(m_manager.client().channel(), m_window, beside(rootX, m_x), beside(rootY, m_y));
+}
+
 void Window::applyGeometry(uint16_t mask)
 {
     const std::array<uint32_t, 5> fields{static_cast<uint32_t>(m_x), static_cast<uint32_t>(m_y), m_width, m_height, 0};

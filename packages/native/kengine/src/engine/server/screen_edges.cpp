@@ -151,26 +151,31 @@ Point Desktop::screenEdge(Nanoseconds time, Point at)
             edge.pressure.leave(at);
         }
     }
+    const Point shown = panelEdge(time, at);
     if (!hit || (!m_edgesOnFullscreen && edgeBlocked(hit->pointer))) {
-        return panelEdge(time, at);
+        return shown;
     }
 
     const uint32_t sides = borderSides[hit->border];
-    const uint32_t reserved = m_drag.active() ? m_dragEdges : m_pointerEdges;
-    const bool action = !m_grab && (reserved & (1u << hit->border));
-    const bool desktop = m_desktopEdgeMode == 2 || (m_desktopEdgeMode == 1 && moving);
-    const auto target = desktop && (!action || hit->border % 2 == 0) ? desktopAcross(sides) : std::nullopt;
-    if (!target && !action) {
-        return panelEdge(time, at);
+    const bool corner = hit->border % 2;
+    const bool everywhere = m_desktopEdgeMode == 2;
+    const bool reserved = (m_drag.active() && !everywhere ? m_dragEdges : m_pointerEdges) & (1u << hit->border);
+    const bool switching = moving ? m_desktopEdgeMode != 0 : everywhere && !corner;
+    const auto target = switching || (everywhere && !reserved) ? desktopAcross(sides) : std::nullopt;
+    if (!target && !reserved) {
+        return shown;
     }
 
     const auto contact = hit->pressure.press(time, at, m_edgeDelay, m_edgeCooldown, m_edgePushback == 0);
     if (contact == EdgePressure::Wait) {
-        return at;
+        return shown;
     }
     if (contact == EdgePressure::Trigger) {
         if (target) {
             return crossDesktop(at, sides, *target, moving);
+        }
+        if (moving || switching) {
+            return shown;
         }
         m_edgeWatcher->screenEdge(hit->border, false);
     }

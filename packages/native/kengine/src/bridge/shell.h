@@ -87,6 +87,7 @@ public:
     static ShellSurface *fromToplevel(wl_resource *resource);
     void stageIcon(std::shared_ptr<WindowIcon> icon);
     void postShellError(uint32_t code, const char *why) const;
+    const std::optional<Box> &geometry() const { return m_geometry; }
 
 private:
     void open();
