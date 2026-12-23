@@ -2891,7 +2891,7 @@ void Desktop::publish()
         }
     }
     for (const auto &[id, window] : m_windows) {
-        if (!window->listed && !(window->framed && m_framer)) {
+        if (!window->listed && window->kind != WindowKind::Normal) {
             continue;
         }
         const auto known = m_published.find(id);

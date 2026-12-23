@@ -955,7 +955,8 @@ CASE("the desk hears of windows, their order and their end")
     CHECK(watcher.known[first].states == (Focused | Resizable));
     const WindowId second = room.desktop.open(owner, 2, room.layer(0, 0, 200, 200), WindowKind::Normal);
     room.desktop.publish();
-    CHECK(watcher.opened == 1);
+    CHECK(watcher.opened == 2 && watcher.known[second].states & Unseen && !(watcher.known[second].states & Focused));
+    CHECK((watcher.stack == std::vector<WindowId>{first}));
     room.obey(owner, second);
     room.desktop.setLimits(second, {200, 200}, {200, 200});
     room.desktop.publish();

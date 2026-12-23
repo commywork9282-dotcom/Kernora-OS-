@@ -63,7 +63,7 @@ struct Watch : kengine::DeskWatcher {
     kengine::WindowId title(std::string_view title) const
     {
         for (const auto &[id, info] : windows) {
-            if (info.title == title) {
+            if (info.title == title && !(info.states & kengine::Unseen)) {
                 return id;
             }
         }

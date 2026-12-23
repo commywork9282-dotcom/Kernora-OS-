@@ -221,6 +221,12 @@ struct Window {
         }
         wl_surface_commit(surface);
         client.until([&] { return configures > 0; });
+        if (wide && high) {
+            paint(wide, high);
+        }
+    }
+    void paint(int wide, int high)
+    {
         wl_surface_attach(surface, client.picture(wide, high), 0, 0);
         wl_surface_commit(surface);
         client.sync();
@@ -349,7 +355,7 @@ void desktopClient(const char *result)
     Window first(client, "First", 200, 100);
     CHECK(first.roomWidth == 400 && first.roomHeight == 260);
     List list(client);
-    client.until([&] { return list.named("First"); });
+    client.until([&] { return list.named("First") && list.named("First")->width == 200; });
     CHECK(list.rows.size() == 1);
     Row &one = *list.named("First");
     CHECK(one.app == "org.kernora.test" && one.icon == "test-picture" && one.process == static_cast<uint32_t>(getpid()));
@@ -364,12 +370,26 @@ void desktopClient(const char *result)
     client.until([&] { return !(one.state & ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_ACTIVE); });
     client.until([&] { return list.order == std::vector{one.uuid, two.uuid}; });
 
+    {
+        Window slow(client, "Slow", 0, 0);
+        client.until([&] { return list.named("Slow"); });
+        const Row &early = *list.named("Slow");
+        CHECK(early.app == "org.kernora.test" && early.width == 0);
+        CHECK(!(early.state & ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_ACTIVE));
+        client.sync();
+        CHECK(second.active && std::ranges::find(list.order, early.uuid) == list.order.end());
+        slow.paint(80, 60);
+        client.until([&] { return early.state & ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_ACTIVE && early.width == 80; });
+        client.until([&] { return !list.order.empty() && list.order.back() == early.uuid; });
+    }
+    client.until([&] { return second.active; });
+
     Window tip(client, "Tip", 60, 20, [](org_kde_plasma_surface *rules) {
         org_kde_plasma_surface_set_role(rules, ORG_KDE_PLASMA_SURFACE_ROLE_TOOLTIP);
         org_kde_plasma_surface_set_position(rules, 11, 22);
         org_kde_plasma_surface_set_skip_taskbar(rules, 1);
     });
-    client.until([&] { return list.named("Tip"); });
+    client.until([&] { return list.named("Tip") && list.named("Tip")->width == 60; });
     CHECK(list.named("Tip")->x == 11 && list.named("Tip")->y == 22);
     CHECK(list.named("Tip")->state & ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_SKIPTASKBAR);
     CHECK(second.active && !tip.active);

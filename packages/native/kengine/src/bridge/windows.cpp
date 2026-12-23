@@ -4,6 +4,7 @@
 
 #include "blur.h"
 #include "connection.h"
+#include "kind.h"
 #include "surface.h"
 #include "plasma-window-management-server.h"
 #include "text.h"
@@ -24,6 +25,7 @@ constexpr uint32_t notInTaskBar = 1;
 constexpr uint32_t notInSwitcher = 2;
 constexpr uint32_t docked = 8;
 constexpr uint32_t special = docked | 16 | 32 | 64;
+constexpr uint32_t traitShift = 24;
 
 enum State : uint32_t {
     Focused = 1,
@@ -187,7 +189,7 @@ bool Windows::anyVisible(uint32_t except) const
 
 bool Windows::Entry::shown() const
 {
-    return told && !(hints & docked);
+    return told && !(hints & (docked | unmanagedTrait << traitShift));
 }
 
 Windows::Windows(wl_display *display, kdp::Display &engine, Programs &programs, Spaces &spaces, BlurManager &blur)
@@ -295,10 +297,10 @@ void Windows::giveWindow(wl_resource *manager, uint32_t id, uint32_t window)
     if (since(resource) >= ORG_KDE_PLASMA_WINDOW_VIRTUAL_DESKTOP_ENTERED_SINCE_VERSION) {
         org_kde_plasma_window_send_virtual_desktop_entered(resource, m_spaces.current().c_str());
     }
-    if (since(resource) >= ORG_KDE_PLASMA_WINDOW_GEOMETRY_SINCE_VERSION) {
+    if (entry.width && since(resource) >= ORG_KDE_PLASMA_WINDOW_GEOMETRY_SINCE_VERSION) {
         org_kde_plasma_window_send_geometry(resource, entry.x, entry.y, entry.width, entry.height);
     }
-    if (since(resource) >= ORG_KDE_PLASMA_WINDOW_CLIENT_GEOMETRY_SINCE_VERSION) {
+    if (entry.width && since(resource) >= ORG_KDE_PLASMA_WINDOW_CLIENT_GEOMETRY_SINCE_VERSION) {
         org_kde_plasma_window_send_client_geometry(resource, entry.x, entry.y, entry.width, entry.height);
     }
     if (since(resource) >= ORG_KDE_PLASMA_WINDOW_INITIAL_STATE_SINCE_VERSION) {
@@ -347,7 +349,7 @@ void Windows::sendStack(wl_resource *manager) const
 
 void Windows::tell(uint32_t window, Entry &entry)
 {
-    if (entry.told || !entry.placed || entry.states & Unseen) {
+    if (entry.told || !entry.placed) {
         return;
     }
     entry.told = true;
