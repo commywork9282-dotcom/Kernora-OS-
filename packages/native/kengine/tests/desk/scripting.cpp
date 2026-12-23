@@ -375,6 +375,7 @@ int main(int argc, char **argv)
     put(folder.path() + QStringLiteral("/again"), "now");
     CHECK(session.until([&] { return watch.find("Test") != 0; }));
     const kengine::WindowId second = watch.find("Test");
+    CHECK(noted(QStringLiteral("ratio 1")) && noted(QStringLiteral("ratio 1.05")));
     CHECK(session.until([&] { return watch.windows.at(second).place.x == 10; }));
     session.engine.desktop().setPlace(second, {100 / 1.05F, 77 / 1.05F});
     CHECK(session.until([&] { return watch.windows.at(second).place.x == 100 / 1.05F; }));

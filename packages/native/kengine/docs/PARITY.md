@@ -159,6 +159,12 @@ needs.
 * **Places of windows are exact numbers in the desk.** The engine tells them as 32 bit numbers;
   the desk takes the whole unit or the whole pixel they stand for (`Desk::settled`). Without it
   two windows with the same centre changed sides in Present Windows.
+* **The screens of the desk have their exact scale.** Qt's Wayland platform knows only whole
+  scales, so styles asked for icons twice as large and shrank them. The desk brings its own small
+  platform (`src/desk/platform.cpp`) over the one of Qt; it is called `wayland-kdp` until Qt asks
+  for the theme and `wayland` from then on, because KWindowSystem looks for that name.
+* **Qt drops a move of the mouse to the point it saw last.** KWin does not ask Qt there, so the
+  desk tells it the point whenever the mouse enters one of its windows (`Places::eventFilter`).
 * **Windows of the desk itself** (switcher, outline, messages) get no corners and no line,
   because the corners effect leaves out the windows of KWin.
 

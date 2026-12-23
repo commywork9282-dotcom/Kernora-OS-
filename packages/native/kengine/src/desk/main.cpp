@@ -65,7 +65,7 @@ int main(int count, char **words)
         std::fputs("kdp-desk: there is no display engine\n", stderr);
         return cannotStart;
     }
-    qputenv("QT_QPA_PLATFORM", "wayland");
+    qputenv("QT_QPA_PLATFORM", "wayland-kdp");
     qputenv("QT_WAYLAND_DISABLE_FIXED_POSITIONS", "1");
     QGuiApplication::setQuitOnLastWindowClosed(false);
     QApplication application(count, words);
@@ -98,6 +98,8 @@ int main(int count, char **words)
     desk::Camera camera(desk);
     desk::Keys keys(desk);
     KWin::Stage stage(desk, camera);
+    QObject::connect(&stage, &KWin::Stage::outputsChanged, &application, &QGuiApplicationPrivate::resetCachedDevicePixelRatio);
+    QGuiApplicationPrivate::resetCachedDevicePixelRatio();
     desk::Tilings tilings(stage);
     KWin::registerModule(stage);
     QQmlEngine engine;
