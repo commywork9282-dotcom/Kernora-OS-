@@ -10,7 +10,7 @@
 namespace
 {
 using Pixel = std::array<int, 3>;
-constexpr Pixel black{0, 0, 0}, white{255, 255, 255}, blue{0, 0, 255}, green{0, 255, 0}, yellow{255, 255, 0}, purple{255, 0, 255}, grey{128, 128, 128};
+constexpr Pixel black{0, 0, 0}, white{255, 255, 255}, blue{0, 0, 255}, green{0, 255, 0}, yellow{255, 255, 0}, purple{255, 0, 255}, grey{128, 128, 128}, cyan{0, 255, 255};
 
 struct Fingers {
     DeskSession &session;
@@ -296,6 +296,15 @@ void checkTiles(DeskSession &session, const DeskFolder &folder, Fingers &fingers
     CHECK(columns({0, 100, 200, 300, 400}));
     fingers.tap(KEY_G);
     CHECK(columns({0, 140, 200, 300, 400}));
+    place(365, 275);
+    CHECK(becomes(385, 255, cyan));
+    fingers.tap(KEY_ESC);
+    CHECK(becomes(5, 290, black));
+    place(200, 295);
+    toggle();
+    CHECK(becomes(385, 255, black) && becomes(365, 265, green));
+    place(365, 275);
+    CHECK(becomes(385, 255, cyan));
     fingers.tap(KEY_ESC);
     CHECK(becomes(5, 290, black));
     CHECK(desktop.focused() == window);

@@ -3,10 +3,12 @@
 #include "places.h"
 
 #include <LayerShellQt/Window>
+#include <QtGui/private/qguiapplication_p.h>
 #include <QtWaylandClient/private/qwaylanddisplay_p.h>
 #include <QtWaylandClient/private/qwaylandintegration_p.h>
 #include <QtWaylandClient/private/qwaylandwindow_p.h>
 
+#include <QEnterEvent>
 #include <QGuiApplication>
 #include <QPainter>
 #include <QPlatformSurfaceEvent>
@@ -58,6 +60,8 @@ bool Places::eventFilter(QObject *watched, QEvent *event)
         if (auto *window = qobject_cast<QWindow *>(watched)) {
             put(*window);
         }
+    } else if (event->type() == QEvent::Enter && watched->isWindowType()) {
+        QGuiApplicationPrivate::lastCursorPosition = static_cast<QEnterEvent *>(event)->globalPosition();
     }
     return QObject::eventFilter(watched, event);
 }

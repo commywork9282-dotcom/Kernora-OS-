@@ -50,6 +50,15 @@ Rectangle {
             height: 10
             color: usual.active ? "#ff00ff" : "#000000"
         }
+        Rectangle {
+            x: 30
+            width: 10
+            height: 10
+            color: hover.hovered ? "#00ffff" : "#000000"
+        }
+        HoverHandler {
+            id: hover
+        }
         DragHandler {
             id: usual
 
