@@ -620,7 +620,11 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
     }
     void set_state(uint32_t state, uint32_t on) override
     {
-        if (state != Maximised && state != FullScreen && state != Minimised) {
+        if (state == KeptAbove || state == KeptBelow) {
+            if (!client.allowed(bridgeRole, id)) {
+                return;
+            }
+        } else if (state != Maximised && state != FullScreen && state != Minimised) {
             client.fail(id, BadValue, "bad state");
             return;
         }

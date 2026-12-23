@@ -285,7 +285,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     void title(uint32_t, std::string_view) override {}
     void app(uint32_t, std::string_view) override {}
     void parent(uint32_t, uint32_t) override {}
-    void states(uint32_t, uint32_t) override {}
+    void states(uint32_t window_id, uint32_t mask) override
+    {
+        note({.what = "states", .a = window_id, .b = mask});
+    }
     void place(uint32_t, float, float, float, float) override {}
     void closed(uint32_t) override {}
     void stack(std::span<const std::byte>) override {}
@@ -2732,6 +2735,52 @@ CASE("bad filters and magnifications are refused")
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::magnify(channel, desk, 2, 0, 4, 0, 15); }));
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::magnify(channel, desk, 2, 0, 0, 3, 15); }));
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::pan(channel, desk, 100, 0); }));
+}
+
+CASE("only the bridge keeps its windows above and below, and hears when the user does it")
+{
+    World world;
+    Trusted bridge(world, 2);
+    Peer &peer = bridge.peer;
+    const uint32_t root = peer.layer();
+    const uint32_t own = peer.window(root);
+    const uint32_t change = peer.transaction();
+    kdp::window::set_manner(peer.channel, own, 0, 8);
+    peer.talk();
+    peer.answer(own);
+    peer.colored(change, root, 100, 60, {1, 0, 0, 1});
+    kdp::transaction::commit(peer.channel, change, 1);
+    peer.talk();
+    world.step();
+    Trusted shell(world, 1);
+    const uint32_t desk = shell.peer.desk();
+    shell.peer.talk();
+    const uint32_t window = newest(world);
+    const auto told = [&](uint32_t states) {
+        shell.peer.talk();
+        peer.talk();
+        world.step();
+        peer.talk();
+        shell.peer.talk();
+        CHECK((shell.peer.last("states").b & (16384 | 32768)) == states);
+        CHECK((peer.last("configure").b & (16384 | 32768)) == states);
+    };
+    kdp::window::set_state(peer.channel, own, 16384, 1);
+    told(16384);
+    kdp::window::set_state(peer.channel, own, 32768, 1);
+    told(32768);
+    kdp::window::set_state(peer.channel, own, 32768, 0);
+    told(0);
+    kdp::desk::set_state(shell.peer.channel, desk, window, 16384, 1);
+    told(16384);
+    CHECK(peer.count("error") == 0 && shell.peer.count("error") == 0);
+
+    Shown plain(world, 100, 60, {1, 0, 0, 1});
+    kdp::window::set_state(plain.peer.channel, plain.window, 16384, 1);
+    for (int i = 0; i < 10 && plain.peer.open; ++i) {
+        plain.peer.talk();
+    }
+    CHECK(plain.peer.last("error").a == 6 && !plain.peer.open);
 }
 
 CASE("the keys go back to the active window when the desk dies")

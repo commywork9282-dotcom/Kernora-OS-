@@ -24,6 +24,8 @@ constexpr uint32_t focused = 1;
 constexpr uint32_t maximised = 2;
 constexpr uint32_t fullscreen = 4;
 constexpr uint32_t minimised = 16;
+constexpr uint32_t above = 16384;
+constexpr uint32_t below = 32768;
 constexpr uint32_t demandsAttention = 8192;
 constexpr uint32_t bareHint = 16;
 constexpr uint32_t menuHint = 32;
@@ -349,7 +351,7 @@ void Window::open()
     if (m_unmanaged || popupHint()) {
         kdp::window::set_place(client.channel(), m_window, m_x / m_manager.scale(), m_y / m_manager.scale());
     }
-    for (uint32_t state : {maximised, fullscreen, minimised}) {
+    for (uint32_t state : {maximised, fullscreen, minimised, above, below}) {
         if (m_wanted & state) {
             kdp::window::set_state(client.channel(), m_window, state, 1);
         }
@@ -565,6 +567,12 @@ void Window::state(uint32_t action, xcb_atom_t first, xcb_atom_t second)
     if (has(Atom::_NET_WM_STATE_HIDDEN)) {
         setState(minimised, value(m_wanted & minimised));
     }
+    if (has(Atom::_NET_WM_STATE_ABOVE)) {
+        setState(above, value(m_wanted & above));
+    }
+    if (has(Atom::_NET_WM_STATE_BELOW)) {
+        setState(below, value(m_wanted & below));
+    }
     if (has(Atom::_NET_WM_STATE_MODAL)) {
         m_modal = value(m_modal);
         setManner();
@@ -598,6 +606,8 @@ void Window::publishState()
     add(maximised, Atom::_NET_WM_STATE_MAXIMIZED_HORZ);
     add(fullscreen, Atom::_NET_WM_STATE_FULLSCREEN);
     add(minimised, Atom::_NET_WM_STATE_HIDDEN);
+    add(above, Atom::_NET_WM_STATE_ABOVE);
+    add(below, Atom::_NET_WM_STATE_BELOW);
     add(focused, Atom::_NET_WM_STATE_FOCUSED);
     add(demandsAttention, Atom::_NET_WM_STATE_DEMANDS_ATTENTION);
     if (m_modal) {
