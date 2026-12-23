@@ -8,7 +8,6 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlIncubator>
-#include <qpa/qwindowsysteminterface.h>
 
 #include <algorithm>
 #include <chrono>
@@ -267,7 +266,14 @@ void SceneEffect::activateView(SceneView *view)
     if (!view || (view == activeView() && view->window().activeFocusItem())) {
         return;
     }
-    QWindowSystemInterface::handleFocusWindowChanged<QWindowSystemInterface::SynchronousDelivery>(&view->window(), Qt::ActiveWindowFocusReason);
+    for (const auto &other : m_views) {
+        const bool active = other->window().activeFocusItem();
+        if (other.get() == view && !active) {
+            desk::tellFocus(other->window(), QEvent::FocusIn, Qt::ActiveWindowFocusReason);
+        } else if (other.get() != view && active) {
+            desk::tellFocus(other->window(), QEvent::FocusOut, Qt::ActiveWindowFocusReason);
+        }
+    }
     Q_EMIT activeViewChanged(view);
 }
 
@@ -392,9 +398,6 @@ void SceneEffect::addScreen(Output *screen)
         view->fill();
         activateView(activeView());
     });
-    if (!m_views.empty()) {
-        view->window().setTransientParent(&m_views.front()->window());
-    }
     m_views.push_back(std::move(view));
 }
 

@@ -48,13 +48,6 @@ Item {
         }
     }
 
-    Rectangle {
-        x: 380
-        width: 20
-        height: 20
-        color: Window.active ? "#00ff00" : "#ff0000"
-    }
-
     ExpoLayout {
         id: heap
 
