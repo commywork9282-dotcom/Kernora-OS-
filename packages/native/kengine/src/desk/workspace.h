@@ -3,6 +3,7 @@
 #pragma once
 
 #include "stage.h"
+#include "tiles.h"
 #include "virtualdesktop.h"
 
 #include <QElapsedTimer>
@@ -81,6 +82,8 @@ public:
     QRect virtualScreenGeometry() const;
 
     Q_INVOKABLE QList<KWin::Window *> windowList() const;
+    Q_INVOKABLE KWin::TileManager *tilingForScreen(const QString &connector) const;
+    Q_INVOKABLE KWin::TileManager *tilingForScreen(KWin::Output *output) const;
     Q_INVOKABLE void createDesktop(int position, const QString &name);
     Q_INVOKABLE QRectF clientArea(KWin::Workspace::ClientAreaOption option, KWin::Window *window) const;
     Q_INVOKABLE QRectF clientArea(KWin::Workspace::ClientAreaOption option, KWin::Output *output, KWin::VirtualDesktop *desktop) const;

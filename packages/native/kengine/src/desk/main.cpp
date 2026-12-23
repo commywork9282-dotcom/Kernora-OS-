@@ -21,6 +21,7 @@
 #include "screenshot.h"
 #include "scripting.h"
 #include "switcher.h"
+#include "tilings.h"
 #include "window_menu.h"
 #include "workspace.h"
 
@@ -97,6 +98,7 @@ int main(int count, char **words)
     desk::Camera camera(desk);
     desk::Keys keys(desk);
     KWin::Stage stage(desk, camera);
+    desk::Tilings tilings(stage);
     KWin::registerModule(stage);
     QQmlEngine engine;
     engine.setProperty("_kirigamiTheme", QStringLiteral("KirigamiPlasmaStyle"));

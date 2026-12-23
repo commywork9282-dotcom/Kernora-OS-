@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "check.h"
+#include "edid.h"
 #include "engine.h"
 #include "headless.h"
 #include "loop.h"
@@ -340,6 +341,14 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
         note({.what = "opacity", .a = window_id, .x = value});
     }
     void screen_edge(uint32_t, uint32_t) override {}
+    void tile(uint32_t window_id, uint32_t tile) override
+    {
+        note({.what = "tile", .a = window_id, .b = tile});
+    }
+    void tile_pulled(uint32_t tile, uint32_t edges, float x, float y) override
+    {
+        note({.what = "tile pulled", .a = tile, .b = edges, .x = x, .y = y});
+    }
     void colours(uint32_t window_id, std::string_view scheme) override
     {
         note({.what = "colours", .text = std::string(scheme), .a = window_id});
@@ -402,6 +411,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
         note({.what = "output gone", .a = name});
     }
     void virtual_keyboard_visibility(uint32_t) override {}
+    void monitor_code(uint32_t name, std::string_view code) override
+    {
+        codes[name] = code;
+    }
     void dmabuf(uint64_t device, kdp::UniqueFd table, uint32_t entries) override
     {
         note({.what = "dmabuf", .a = entries, .time = device});
@@ -675,6 +688,7 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     std::string offered;
     std::string layoutNames;
     std::map<uint32_t, std::string> monitors;
+    std::map<uint32_t, std::string> codes;
     std::map<uint32_t, uint32_t> hints;
     std::map<uint32_t, uint32_t> processes;
     uint32_t ids = 1;
@@ -2736,6 +2750,83 @@ CASE("bad filters and magnifications are refused")
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::magnify(channel, desk, 2, 0, 4, 0, 15); }));
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::magnify(channel, desk, 2, 0, 0, 3, 15); }));
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::pan(channel, desk, 100, 0); }));
+}
+
+CASE("the shell divides a screen into tiles, puts windows into them and hears when one is pulled")
+{
+    struct Record {
+        uint32_t id;
+        float area[4];
+        float gaps[4];
+        uint32_t pulls, anchors;
+    };
+    std::vector<Record> tiles{{11, {0, 0, 100, 300}, {4, 4, 2, 4}, 4, 1}, {12, {100, 0, 300, 300}, {2, 4, 4, 4}, 1, 0}};
+    World world(severalModes);
+    Trusted bridge(world, 2);
+    Peer &peer = bridge.peer;
+    const uint32_t root = peer.layer();
+    const uint32_t own = peer.window(root);
+    const uint32_t change = peer.transaction();
+    kdp::window::set_manner(peer.channel, own, 0, 8);
+    peer.talk();
+    peer.answer(own);
+    peer.colored(change, root, 100, 60, {1, 0, 0, 1});
+    kdp::transaction::commit(peer.channel, change, 1);
+    peer.talk();
+    world.step();
+    Trusted shell(world, 1);
+    const uint32_t desk = shell.peer.desk();
+    shell.peer.talk();
+    const uint32_t window = newest(world);
+    const uint32_t output = shell.peer.last("output").a;
+    CHECK(shell.peer.codes[output] == screenCode("DP-3", "Model", std::nullopt));
+    CHECK(shell.peer.count("tile") == 0);
+    kdp::desk::set_tiles(shell.peer.channel, desk, output, std::as_bytes(std::span(tiles)));
+    kdp::desk::put_in_tile(shell.peer.channel, desk, window, 12);
+    const auto turn = [&] {
+        shell.peer.talk();
+        peer.talk();
+        world.step();
+        peer.talk();
+        shell.peer.talk();
+    };
+    turn();
+    CHECK(shell.peer.count("tile") == 1 && shell.peer.last("tile").a == window && shell.peer.last("tile").b == 12);
+    CHECK((shell.peer.last("states").b & (131072 | 3840)) == 131072);
+    CHECK(peer.last("configure").x == 294 && peer.last("configure").y == 292);
+    kdp::desk::put_in_tile(shell.peer.channel, desk, window, 11);
+    turn();
+    CHECK(shell.peer.last("tile").b == 11 && (shell.peer.last("states").b & (131072 | 3840)) == (131072 | 256));
+    kdp::desk::set_tiles(shell.peer.channel, desk, output, {});
+    turn();
+    CHECK(shell.peer.last("tile").b == 0 && !(shell.peer.last("states").b & (131072 | 3840)));
+    CHECK(shell.peer.count("error") == 0 && peer.count("error") == 0);
+
+    const auto refused = [&](auto spoil, size_t left = 0) {
+        World other;
+        Trusted trusted(other);
+        auto bad = tiles;
+        spoil(bad);
+        const auto bytes = std::as_bytes(std::span(bad));
+        kdp::desk::set_tiles(trusted.peer.channel, trusted.peer.desk(), trusted.peer.last("output").a, bytes.first(bytes.size() - left));
+        trusted.peer.talk();
+        return trusted.peer.count("error") == 1 && trusted.peer.last("error").a == 5;
+    };
+    CHECK(!refused([](auto &) {}));
+    CHECK(refused([](auto &) {}, 4));
+    CHECK(refused([](auto &bad) { bad[0].id = 0; }));
+    CHECK(refused([](auto &bad) { bad[0].id = 12; }));
+    CHECK(refused([](auto &bad) { bad[1].area[0] = std::numeric_limits<float>::quiet_NaN(); }));
+    CHECK(refused([](auto &bad) { bad[1].area[2] = -1; }));
+    CHECK(refused([](auto &bad) { bad[1].gaps[3] = -1; }));
+    CHECK(refused([](auto &bad) { bad[1].gaps[0] = std::numeric_limits<float>::infinity(); }));
+    CHECK(refused([](auto &bad) { bad[0].pulls = 16; }));
+    CHECK(refused([](auto &bad) { bad[0].anchors = 16; }));
+    CHECK(refused([](auto &bad) {
+        for (uint32_t id = 100; bad.size() < 1025; ++id) {
+            bad.push_back({id, {0, 0, 1, 1}, {}, 0, 0});
+        }
+    }));
 }
 
 CASE("only the bridge keeps its windows above and below, and hears when the user does it")

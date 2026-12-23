@@ -5,6 +5,7 @@
 #include "desk.h"
 #include "kind.h"
 #include "stage.h"
+#include "tilings.h"
 #include "virtualdesktop.h"
 
 #include <KConfigGroup>
@@ -46,15 +47,49 @@ QString iconName(const QString &app)
 
 namespace KWin
 {
-Tile::Tile(Window *window)
+SideTile::SideTile(Window *window)
     : m_window(window)
 {
-    connect(window, &Window::frameGeometryChanged, this, &Tile::absoluteGeometryChanged);
+    connect(window, &Window::frameGeometryChanged, this, &SideTile::absoluteGeometryChanged);
 }
 
-QRectF Tile::absoluteGeometry() const
+QRectF SideTile::relativeGeometry() const
 {
-    return m_window->frameGeometry();
+    const Output *output = m_window->output();
+    const uint32_t edges = m_window->tileEdges();
+    if (!output || !edges) {
+        return {};
+    }
+    const QRectF screen = output->exact();
+    const QRectF frame = m_window->frameGeometry();
+    QRectF share(0, 0, 1, 1);
+    if (!(edges & 1)) {
+        share.setLeft((frame.left() - screen.left()) / screen.width());
+    }
+    if (!(edges & 2)) {
+        share.setTop((frame.top() - screen.top()) / screen.height());
+    }
+    if (!(edges & 4)) {
+        share.setRight((frame.right() - screen.left()) / screen.width());
+    }
+    if (!(edges & 8)) {
+        share.setBottom((frame.bottom() - screen.top()) / screen.height());
+    }
+    return share;
+}
+
+QRectF SideTile::absoluteGeometryInScreen() const
+{
+    const Output *output = m_window->output();
+    const QSizeF size = output ? output->exact().size() : QSizeF();
+    const QRectF share = relativeGeometry();
+    return {std::round(share.x() * size.width()), std::round(share.y() * size.height()), std::round(share.width() * size.width()), std::round(share.height() * size.height())};
+}
+
+QRectF SideTile::absoluteGeometry() const
+{
+    const Output *output = m_window->output();
+    return output ? absoluteGeometryInScreen().translated(output->exact().topLeft()) : QRectF();
 }
 
 Window::Window(desk::Desk *desk, uint32_t number, uint32_t process, uint32_t level, uint32_t hints)
@@ -557,19 +592,44 @@ bool Window::isMoving() const
 
 QObject *Window::tile() const
 {
-    return m_tile.get();
+    return m_tile ? static_cast<QObject *>(m_tile) : m_side.get();
 }
 
 void Window::setTile(QObject *tile)
 {
-    if (!tile && m_tile && m_desk && !m_deleted) {
-        m_desk->setTile(*this, 0);
+    if (!m_desk || m_deleted || tile == this->tile()) {
+        return;
     }
+    if (!tile) {
+        m_desk->setTile(*this, 0);
+    } else if (auto *into = qobject_cast<Tile *>(tile); into && !into->isLayout() && desk::Tilings::get()) {
+        desk::Tilings::get()->put(*this, into);
+    }
+}
+
+void Window::seat(Tile *tile)
+{
+    if (m_tile == tile) {
+        return;
+    }
+    if (m_tile) {
+        m_tile->removeWindow(*this);
+    }
+    m_tile = tile;
+    if (tile) {
+        tile->addWindow(*this);
+    }
+    Q_EMIT tileChanged();
+}
+
+Tile *Window::seatedIn() const
+{
+    return m_tile;
 }
 
 uint32_t Window::tileEdges() const
 {
-    return m_states & (desk::Maximised | desk::FullScreen) ? 0 : m_states >> desk::tileShift & desk::allEdges;
+    return m_states & (desk::Maximised | desk::FullScreen | desk::InFreeTile) ? 0 : m_states >> desk::tileShift & desk::allEdges;
 }
 
 uint32_t Window::states() const
@@ -718,8 +778,8 @@ void Window::setStates(uint32_t states)
     if (changed & desk::KeptBelow) {
         Q_EMIT keepBelowChanged();
     }
-    if (bool(tileEdges()) != bool(m_tile)) {
-        const std::unique_ptr<Tile> before = std::exchange(m_tile, tileEdges() ? std::make_unique<Tile>(this) : nullptr);
+    if (bool(tileEdges()) != bool(m_side)) {
+        const std::unique_ptr<SideTile> before = std::exchange(m_side, tileEdges() ? std::make_unique<SideTile>(this) : nullptr);
         Q_EMIT tileChanged();
     }
     if (changed & desk::Resizable) {

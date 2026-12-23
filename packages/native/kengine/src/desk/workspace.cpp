@@ -6,6 +6,7 @@
 #include "scene.h"
 #include "switcher.h"
 #include "thumbnail.h"
+#include "tilings.h"
 #include "windowmodel.h"
 
 #include <utility>
@@ -113,6 +114,17 @@ void Workspace::createDesktop(int position, const QString &name)
     if (auto *manager = m_stage.desk().desktopManager()) {
         manager->createDesktop(static_cast<uint>(std::max(0, position)), name);
     }
+}
+
+TileManager *Workspace::tilingForScreen(const QString &connector) const
+{
+    return tilingForScreen(m_stage.output(connector));
+}
+
+TileManager *Workspace::tilingForScreen(Output *output) const
+{
+    const desk::Tilings *tilings = desk::Tilings::get();
+    return tilings ? tilings->of(output) : nullptr;
 }
 
 QStringList Workspace::activities() const
@@ -308,6 +320,9 @@ void registerModule(Stage &stage)
     qmlRegisterType<ShortcutHandler>(module, 3, 0, "ShortcutHandler");
     qmlRegisterUncreatableType<SceneView>(module, 3, 0, "SceneView", QStringLiteral("SceneView only tells about the screen"));
     qmlRegisterType<SceneEffect>(module, 3, 0, "SceneEffect");
+    qmlRegisterUncreatableType<Tile>(module, 3, 0, "Tile", QStringLiteral("tiles are made by splitting others"));
+    qmlRegisterUncreatableType<Tile>(module, 3, 0, "CustomTile", QStringLiteral("tiles are made by splitting others"));
+    qmlRegisterAnonymousType<TileManager>(module, 3);
     qmlRegisterType<Switcher>(module, 3, 0, "TabBoxSwitcher");
     qmlRegisterAnonymousType<Window>(module, 3);
     qmlRegisterAnonymousType<Output>(module, 3);

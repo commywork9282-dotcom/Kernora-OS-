@@ -53,11 +53,13 @@ enum WindowState : uint32_t {
     KeptAbove = 16384,
     KeptBelow = 32768,
     Undressed = 65536,
+    TiledFree = 131072,
 };
 inline constexpr uint32_t anyKeeping = KeptAbove | KeptBelow;
 enum Behind : uint32_t { BlurBehind = 1, ContrastBehind = 2 };
 inline constexpr uint32_t anyBehind = BlurBehind | ContrastBehind;
-inline constexpr uint32_t anyTile = TiledLeft | TiledTop | TiledRight | TiledBottom;
+inline constexpr uint32_t anySide = TiledLeft | TiledTop | TiledRight | TiledBottom;
+inline constexpr uint32_t anyTile = anySide | TiledFree;
 inline constexpr uint32_t tileShift = 8;
 
 enum class WindowKind : uint32_t {
@@ -115,6 +117,15 @@ struct Snapping {
     bool operator==(const Snapping &) const = default;
 };
 
+struct FreeTile {
+    uint32_t id = 0;
+    Rect area;
+    Borders gaps;
+    uint32_t pulls = 0;
+    uint32_t anchors = 0;
+    bool operator==(const FreeTile &) const = default;
+};
+
 struct FrameOffer {
     Borders borders;
     float grip = 0;
@@ -147,6 +158,7 @@ struct Screen {
     int millimetresHigh = 0;
     uint32_t rank = 0;
     Size whole{};
+    std::string code{};
 
     bool operator==(const Screen &) const = default;
     Rect exact() const
@@ -225,6 +237,7 @@ struct WindowInfo {
     float opacity = 1;
     std::vector<std::string> desktops;
     std::string colours;
+    uint32_t tile = 0;
 };
 
 class DeskWatcher
@@ -252,6 +265,7 @@ public:
     virtual void currentDesktopChanged(std::string_view) {}
     virtual void desktopAction(uint32_t, WindowId, std::string_view, uint32_t, std::string_view) {}
     virtual void screenEdge(uint32_t, bool) {}
+    virtual void tilePulled(uint32_t, uint32_t, Point) {}
 };
 
 class ContentWatcher
@@ -328,6 +342,8 @@ public:
     void setState(WindowId window, uint32_t state, bool on);
     void setTile(WindowId window, uint32_t edges);
     void pushTile(WindowId window, uint32_t sides);
+    void setFreeTiles(DeskWatcher &tiler, uint32_t screen, std::vector<FreeTile> tiles);
+    void putInTile(WindowId window, uint32_t tile);
     void take(WindowId window, bool resize);
     void setBare(WindowId window, bool bare);
     void setSnapping(const Snapping &snapping);
@@ -463,6 +479,15 @@ private:
         uint32_t edges = 0;
         bool operator==(const Grip &) const = default;
     };
+    struct Target {
+        uint32_t states = 0;
+        uint32_t tile = 0;
+        Nanoseconds delay = 0;
+    };
+    struct TileOnScreen {
+        const FreeTile *tile = nullptr;
+        const Screen *screen = nullptr;
+    };
     struct Grab {
         WindowId window = 0;
         uint32_t edges = 0;
@@ -472,7 +497,8 @@ private:
         Rect start;
         uint32_t before = 0;
         std::optional<int32_t> finger;
-        uint32_t snap = 0;
+        uint32_t tile = 0;
+        Target snap;
         std::optional<Nanoseconds> snapping;
     };
 
@@ -538,6 +564,12 @@ private:
     std::optional<Rect> largePlace(const Window &window, const Screen *screen = nullptr) const;
     Rect tilePlace(const Screen &screen, uint32_t edges) const;
     void arrangeTiles(uint32_t screen);
+    Rect tilePlace(const TileOnScreen &at) const;
+    TileOnScreen freeTile(uint32_t id) const;
+    const FreeTile *freeTileAt(const Screen &screen, Point point) const;
+    void enter(Window &window, const TileOnScreen &at);
+    void houseWindows();
+    bool choosingTile() const;
     void dress();
     void moveSplit(const Window &window, Point to);
     Point snapped(const Window &window, Point corner) const;
@@ -574,8 +606,8 @@ private:
     std::optional<Hit> hit(Point point, WindowId ignored = 0) const;
     std::optional<Hit> dropPlace(Point point, WindowId ignored) const;
     void moveDragWindow(WindowId window, Point content);
-    void finishDragWindow(WindowId window, Point pointer, uint32_t state);
-    std::pair<uint32_t, Nanoseconds> snapFor(WindowId window, Point pointer) const;
+    Target snapFor(WindowId window, Point pointer) const;
+    Rect snapPlace(const Screen &screen, const Target &snap) const;
     Point inside(LayerId layer, Point point) const;
     void refreshPointer(Nanoseconds time);
     void refreshPointerWithin(Nanoseconds time);
@@ -630,6 +662,9 @@ private:
     std::map<uint32_t, Rect> m_areas;
     std::map<uint32_t, Rect> m_publishedRooms;
     std::map<uint32_t, Point> m_splits;
+    std::map<uint32_t, std::vector<FreeTile>> m_freeTiles;
+    DeskWatcher *m_tiler = nullptr;
+    bool m_homeless = false;
     Snapping m_snapping;
     Ornament m_ornament;
     std::function<void(Shot)> m_camera;

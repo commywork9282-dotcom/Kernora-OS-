@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "engine.h"
+#include "edid.h"
 
 #include "habits.h"
 #include "json.h"
@@ -279,7 +280,8 @@ void Engine::arrange()
             }
         }
         right = area.right();
-        const Screen screen{id, area, scale, head.output->refreshMillihertz(), monitor.connector, monitor.maker, monitor.model, monitor.millimetresWide, monitor.millimetresHigh, place, whole};
+        const Screen screen{id, area, scale, head.output->refreshMillihertz(), monitor.connector, monitor.maker, monitor.model, monitor.millimetresWide, monitor.millimetresHigh, place, whole,
+                            screenCode(monitor.connector, monitor.model, Edid::read(monitor.edid))};
         if (head.screen == screen) {
             continue;
         }

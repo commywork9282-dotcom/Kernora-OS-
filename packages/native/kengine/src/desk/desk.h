@@ -73,6 +73,7 @@ public:
     const std::map<uint32_t, Screen> &screens() const;
     const Screen &screenOf(const QRectF &place) const;
     QString screenName(uint32_t output) const;
+    QString screenCode(uint32_t output) const;
 
     void activate(const KWin::Window &window);
     void close(const KWin::Window &window);
@@ -120,6 +121,8 @@ Q_SIGNALS:
     void menuWanted(KWin::Window *window, const QPointF &at);
     void pointerMoved(const QPointF &at);
     void desktopShownChanged(bool on);
+    void tileGiven(KWin::Window *window, uint32_t tile);
+    void tilePulled(uint32_t tile, uint32_t edges, const QPointF &to);
     void keymapGiven(int memory, uint32_t size);
     void repeatGiven(uint32_t delay, uint32_t interval);
     void keyGiven(uint32_t code, bool pressed);
@@ -142,6 +145,7 @@ private:
     void output(uint32_t name, float x, float y, float width, float height, float scale, uint32_t refresh) override;
     void output_gone(uint32_t name) override;
     void virtual_keyboard_visibility(uint32_t) override {}
+    void monitor_code(uint32_t name, std::string_view code) override;
     void dmabuf(uint64_t device, kdp::UniqueFd table, uint32_t count) override;
 
     void opened(uint32_t window, uint32_t process, uint32_t level, uint32_t hints) override;
@@ -174,6 +178,8 @@ private:
     void icon_picture(uint32_t number, kdp::UniqueFd memory, uint32_t width, uint32_t height) override;
     void colours(uint32_t number, std::string_view scheme) override;
     void screen_edge(uint32_t border, uint32_t touch) override;
+    void tile(uint32_t window, uint32_t tile) override;
+    void tile_pulled(uint32_t tile, uint32_t edges, float x, float y) override;
     void removeScreenEdgeCallbacks(QObject *owner);
     void publishScreenEdges();
 
@@ -237,6 +243,7 @@ private:
     std::map<uint32_t, Screen> m_screens;
     std::map<uint32_t, QRectF> m_rooms;
     std::map<uint32_t, QString> m_connectors;
+    std::map<uint32_t, QString> m_codes;
     QHash<uint32_t, PointerTarget *> m_targets;
     uint32_t m_under = 0;
     Qt::MouseButtons m_buttons;

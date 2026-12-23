@@ -35,6 +35,7 @@ interface connection {
   event output_gone(name: u32);
   event dmabuf(device: u64, table: fd, count: u32);
   event virtual_keyboard_visibility(shown: u32);
+  event monitor_code(name: u32, code: string);
 }
 
 interface activation {
@@ -237,6 +238,8 @@ interface desk {
   request set_bare(window: u32, bare: u32);
   request set_desktop_edges(mode: u32, wrap: u32, delay: u32, cooldown: u32, pushback: u32);
   request set_screen_edges(pointer: u32, touch: u32, drag: u32, fullscreen: u32, corner_offset: u32);
+  request set_tiles(output: u32, tiles: bytes);
+  request put_in_tile(window: u32, tile: u32);
 
   event opened(window: u32, process: u32, level: u32, hints: u32);
   event title(window: u32, title: string);
@@ -267,6 +270,8 @@ interface desk {
   event colours(window: u32, scheme: string);
   event menu_wanted(window: u32, x: f32, y: f32);
   event screen_edge(border: u32, touch: u32);
+  event tile(window: u32, tile: u32);
+  event tile_pulled(tile: u32, edges: u32, x: f32, y: f32);
 }
 
 interface capture {

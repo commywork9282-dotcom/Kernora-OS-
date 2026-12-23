@@ -68,6 +68,7 @@ private:
 class SceneEffect : public QObject, private desk::KeyTaker
 {
     Q_OBJECT
+    friend class SceneView;
     Q_PROPERTY(QQmlListProperty<QObject> data READ data)
     Q_PROPERTY(QQmlComponent *delegate READ delegate WRITE setDelegate NOTIFY delegateChanged)
     Q_PROPERTY(KWin::SceneView *activeView READ activeView NOTIFY activeViewChanged)
@@ -101,6 +102,7 @@ Q_SIGNALS:
 protected:
     bool isRunning() const;
     void tellScenes(const char *method);
+    virtual QVariantMap propertiesFor(Output &screen);
 
 private:
     void start();
@@ -118,6 +120,30 @@ private:
     QTimer m_ending;
     bool m_visible = false;
     bool m_running = false;
+};
+
+class FadingScene : public SceneEffect
+{
+    Q_OBJECT
+    Q_PROPERTY(int animationDuration READ animationDuration NOTIFY animationDurationChanged)
+
+public:
+    int animationDuration() const;
+    Q_INVOKABLE void deactivate(int milliseconds);
+
+Q_SIGNALS:
+    void animationDurationChanged();
+
+protected:
+    FadingScene(QQmlEngine &engine, const QString &file);
+    void setAnimationDuration(int duration);
+    void begin();
+
+private:
+    void keysLost() override;
+
+    QTimer m_leaving;
+    int m_duration = 0;
 };
 
 class ShortcutHandler : public QObject, public QQmlParserStatus

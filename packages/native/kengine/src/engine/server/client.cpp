@@ -51,6 +51,7 @@ constexpr float largestStream = 16384;
 constexpr uint32_t mostStreams = 512;
 constexpr size_t mostShots = 64;
 constexpr size_t mostPanels = 64;
+constexpr size_t mostTiles = 1024;
 constexpr uint32_t longestGlow = 3600000;
 constexpr uint32_t longestZoom = 60000;
 constexpr uint32_t longestShake = 60000;
@@ -1623,6 +1624,51 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         }
     }
 
+    void set_tiles(uint32_t output, std::span<const std::byte> tiles) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        struct Record {
+            uint32_t id;
+            float area[4];
+            float gaps[4];
+            uint32_t pulls;
+            uint32_t anchors;
+        };
+        static_assert(sizeof(Record) == 44);
+        std::vector<Record> records(tiles.size() / sizeof(Record));
+        if (!records.empty()) {
+            std::memcpy(records.data(), tiles.data(), records.size() * sizeof(Record));
+        }
+        std::set<uint32_t> met;
+        const bool good = tiles.size() % sizeof(Record) == 0 && records.size() <= mostTiles && std::ranges::all_of(records, [&met](const Record &each) {
+            return each.id && met.insert(each.id).second && between(each.area[0], -farthest, farthest) && between(each.area[1], -farthest, farthest)
+                && between(each.area[2], 0, farthest) && between(each.area[3], 0, farthest) && std::ranges::all_of(each.gaps, [](float gap) { return between(gap, 0, farthest); })
+                && each.pulls <= allEdges && each.anchors <= allEdges;
+        });
+        if (!good) {
+            client.fail(id, BadValue, "bad tiles");
+            return;
+        }
+        std::vector<FreeTile> made;
+        for (const auto &[number, area, gaps, pulls, anchors] : records) {
+            made.push_back({number, {area[0], area[1], area[2], area[3]}, {gaps[0], gaps[1], gaps[2], gaps[3]}, pulls, anchors});
+        }
+        client.m_desktop.setFreeTiles(*this, output, std::move(made));
+    }
+    void put_in_tile(uint32_t window, uint32_t tile) override
+    {
+        if (client.allowed(shellRole, id)) {
+            client.m_desktop.putInTile(window, tile);
+        }
+    }
+    void tilePulled(uint32_t tile, uint32_t edges, Point to) override
+    {
+        kdp::desk_event::tile_pulled(client.m_channel, id, tile, edges, to.x, to.y);
+        client.send();
+    }
+
     void screenEdge(uint32_t border, bool touch) override
     {
         kdp::desk_event::screen_edge(client.m_channel, id, border, touch);
@@ -1748,6 +1794,9 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         }
         if ((!before && !now.colours.empty()) || (before && before->colours != now.colours)) {
             kdp::desk_event::colours(channel, id, window, now.colours);
+        }
+        if ((before ? before->tile : 0) != now.tile) {
+            kdp::desk_event::tile(channel, id, window, now.tile);
         }
         client.send();
     }
@@ -3071,6 +3120,7 @@ void Client::showOutput(const Screen &screen)
     if (m_greeted) {
         kdp::connection_event::monitor(m_channel, connectionId, screen.name, screen.connector, screen.maker, screen.model, static_cast<uint32_t>(screen.millimetresWide),
                                        static_cast<uint32_t>(screen.millimetresHigh), screen.rank);
+        kdp::connection_event::monitor_code(m_channel, connectionId, screen.name, screen.code);
         const Rect area = screen.exact();
         kdp::connection_event::output(m_channel, connectionId, screen.name, area.x, area.y, area.width, area.height, screen.scale, screen.refresh);
         send();

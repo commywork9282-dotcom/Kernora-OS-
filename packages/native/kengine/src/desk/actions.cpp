@@ -3,6 +3,8 @@
 #include "actions.h"
 #include "desktops.h"
 #include "packing.h"
+#include "tiles_editor.h"
+#include "tilings.h"
 #include "window_view.h"
 
 #include <KConfigGroup>
@@ -149,7 +151,7 @@ struct Owner {
 
 constexpr Owner owners[] = {
     {"Cycle Overview", "overview", false}, {"Grid View", "overview", false}, {"Overview", "overview", false},
-    {"Expose", "windowview", true},        {"Invert", "invert", true},       {"Edit Tiles", "tileseditor", false},
+    {"Expose", "windowview", true},        {"Invert", "invert", true},       {"Edit Tiles", "tileseditor", true},
     {"MoveMouse", "zoom", true},           {"MoveZoom", "zoom", true},       {"view_", "zoom", true},
 };
 
@@ -255,6 +257,13 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
             window.setFrameGeometry(place(window.frameGeometry(), around));
         });
     };
+    const auto tiled = [&active](Qt::Edge edge) {
+        return active([edge](KWin::Window &window) {
+            if (Tilings *tilings = Tilings::get(); tilings && !window.isAppletPopup()) {
+                tilings->step(window, edge);
+            }
+        });
+    };
     m_runs = {
         {"Window Close", active([this](KWin::Window &window) { m_desk.close(window); })},
         {"Window Maximize", state(maximised)},
@@ -274,6 +283,10 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
         {"Window Quick Tile Top Right", [this] { m_workspace.slotWindowQuickTileTopRight(); }},
         {"Window Quick Tile Bottom Left", [this] { m_workspace.slotWindowQuickTileBottomLeft(); }},
         {"Window Quick Tile Bottom Right", [this] { m_workspace.slotWindowQuickTileBottomRight(); }},
+        {"Window Custom Quick Tile Left", tiled(Qt::LeftEdge)},
+        {"Window Custom Quick Tile Right", tiled(Qt::RightEdge)},
+        {"Window Custom Quick Tile Top", tiled(Qt::TopEdge)},
+        {"Window Custom Quick Tile Bottom", tiled(Qt::BottomEdge)},
         {"Window Move", active([this](KWin::Window &window) { m_desk.take(window, false); })},
         {"Window Resize", active([this](KWin::Window &window) { m_desk.take(window, true); })},
         {"Window No Border", active([](KWin::Window &window) { window.setNoBorder(!window.noBorder()); })},
@@ -329,6 +342,7 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
         {"MoveZoomRight", [&effects] { effects.moveZoom(1, 0); }},
         {"MoveZoomUp", [&effects] { effects.moveZoom(0, -1); }},
         {"MoveZoomDown", [&effects] { effects.moveZoom(0, 1); }},
+        {"Edit Tiles", [&effects] { effects.tilesEditor()->toggle(); }},
         {"Expose", [&effects] { effects.windowView()->toggle(KWin::WindowView::ModeCurrentDesktop); }},
         {"ExposeAll", [&effects] { effects.windowView()->toggle(KWin::WindowView::ModeAllDesktops); }},
         {"ExposeClass", [&effects] { effects.windowView()->toggle(KWin::WindowView::ModeWindowClass); }},

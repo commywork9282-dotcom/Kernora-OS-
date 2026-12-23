@@ -247,6 +247,76 @@ void checkWindows(DeskSession &session, Fingers &fingers, Becomes becomes)
     fingers.tap(KEY_ESC);
     CHECK(becomes(20, 290, black));
 }
+
+template<typename Becomes>
+void checkTiles(DeskSession &session, const DeskFolder &folder, Fingers &fingers, Becomes becomes)
+{
+    auto &desktop = session.engine.desktop();
+    const auto place = [&](float x, float y) {
+        session.backend.input().pointerPlaced(kengine::monotonicNow(), x / 400, y / 300);
+        session.until([] { return false; }, 30);
+    };
+    const auto toggle = [&] {
+        fingers.key(KEY_LEFTMETA, true);
+        fingers.tap(KEY_T);
+        fingers.key(KEY_LEFTMETA, false);
+    };
+    const auto columns = [&](std::vector<int> borders) {
+        bool right = true;
+        for (size_t i = 0; i + 1 < borders.size(); ++i) {
+            right = right && becomes(borders[i] + 5, 150, blue) && becomes(borders[i] + 14, 150, white) && becomes(borders[i + 1] - 14, 150, white);
+        }
+        return right;
+    };
+    const auto window = desktop.focused();
+    CHECK(window);
+    const auto stands = [&](kengine::Rect wanted) {
+        return session.until([&] {
+            const auto at = desktop.place(window);
+            return at && at->x == wanted.x && at->right() == wanted.right() && at->bottom() == wanted.bottom() && at->y >= wanted.y;
+        });
+    };
+    const auto start = desktop.place(window).value_or(kengine::Rect{});
+
+    place(200, 295);
+    toggle();
+    CHECK(columns({0, 100, 300, 400}));
+    fingers.tap(KEY_S);
+    CHECK(columns({0, 100, 200, 300, 400}));
+    fingers.tap(KEY_G);
+    CHECK(columns({0, 140, 200, 300, 400}));
+    fingers.tap(KEY_ESC);
+    CHECK(becomes(5, 290, black));
+    CHECK(desktop.focused() == window);
+
+    fingers.key(KEY_LEFTMETA, true);
+    place(start.x + 60, start.y + 40);
+    session.backend.input().pointerButton(kengine::monotonicNow(), BTN_LEFT, true);
+    place(200, 150);
+    fingers.key(KEY_LEFTSHIFT, true);
+    place(60, 150);
+    session.backend.input().pointerButton(kengine::monotonicNow(), BTN_LEFT, false);
+    fingers.key(KEY_LEFTSHIFT, false);
+    fingers.key(KEY_LEFTMETA, false);
+    CHECK(stands({4, 4, 134, 292}));
+
+    place(200, 295);
+    toggle();
+    CHECK(becomes(14, 150, yellow) && becomes(154, 150, white) && becomes(5, 150, blue));
+    fingers.tap(KEY_P);
+    CHECK(stands({20, 20, 110, 260}));
+    fingers.tap(KEY_R);
+    CHECK(columns({140, 250, 400}));
+    toggle();
+    CHECK(becomes(5, 290, black));
+
+    const auto kept = [&] {
+        QFile file(folder.config() + QStringLiteral("/kwinrc"));
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    CHECK(session.until([&] { return kept().contains(R"(tiles={"layoutDirection":"horizontal","tiles":[{"width":0.35},{"width":0.275},{"width":0.375}]})"); }));
+    CHECK(kept().contains("padding=20\n"));
+}
 }
 
 int main(int argc, char **argv)
@@ -266,6 +336,7 @@ int main(int argc, char **argv)
     put(QStringLiteral("scene/metadata.json"), QStringLiteral("kwin/effects/testscene/metadata.json"));
     put(QStringLiteral("switcher/main.qml"), QStringLiteral("kwin/tabbox/test/contents/ui/main.qml"));
     put(QStringLiteral("windows/main.qml"), QStringLiteral("kwin/effects/windowview/qml/main.qml"));
+    put(QStringLiteral("tiles/main.qml"), QStringLiteral("kwin/effects/tileseditor/qml/main.qml"));
     folder.write(QStringLiteral("kwinrc"),
                  "[KDE]\nAnimationDurationFactor=" + QByteArray(subject == "windows" ? "0.5" : "0") + "\n[Plugins]\nkwin4_effect_shapecornersEnabled=false\noverviewEnabled=false\n[TabBox]\nLayoutName=test\nDelayTime=0\n"
                  "[Desktops]\nNumber=2\nRows=1\nId_1=work\nId_2=play\nName_1=Work\nName_2=Play\n");
@@ -296,6 +367,8 @@ int main(int argc, char **argv)
         checkScene(session, fingers, becomes);
     } else if (subject == "windows") {
         checkWindows(session, fingers, becomes);
+    } else if (subject == "tiles") {
+        checkTiles(session, folder, fingers, becomes);
     } else {
         checkSwitcher(session, folder, fingers, becomes);
     }

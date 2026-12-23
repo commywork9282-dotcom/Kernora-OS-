@@ -149,6 +149,7 @@ private:
         });
     }
     void virtual_keyboard_visibility(uint32_t) override {}
+    void monitor_code(uint32_t, std::string_view) override {}
     void dmabuf(uint64_t device, kdp::UniqueFd table, uint32_t count) override
     {
         summary_.dmabuf.given = true;

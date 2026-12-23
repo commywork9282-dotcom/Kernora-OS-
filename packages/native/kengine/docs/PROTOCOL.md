@@ -220,6 +220,15 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
 * `push_tile` is the same with the keys: the sides are added to the tile the window has already. A half
   and a side across give a quarter, the opposite side takes back or turns over, a window that is there
   already goes on to the next screen on that side. Several sides at once are taken as they are.
+* `set_tiles` divides a screen into tiles of any size, at most 1024. A tile has 44 bytes: number, area (x, y, width,
+  height), gaps (left, top, right, bottom), the edges that can be pulled and the ones the window touches. Numbers are
+  not 0 and not used twice. The room beside the panels cuts the area before the gaps are taken off. The tiles belong
+  to the desk that has set some last. `put_in_tile` puts a window into one, 0 takes it out; `tile` tells every
+  change. A window whose tile is gone goes to the nearest one of the screen. State 131072 says that a window is in
+  such a tile.
+* `tile_pulled` says to where the user has dragged edges of a window in a tile. The engine changes nothing by itself:
+  the desk divides the screen anew. An edge that cannot be pulled takes the window out of the tile.
+* `monitor_code` of the connection is the name under which settings for a screen are kept: the same UUID as in KWin.
 * `take` puts the pointer on the window and lets it follow without a button: on the middle for a move, on
   the lower right corner for a new size. A click, Enter or Space ends it, Escape takes it back, the arrows
   go 8 units, with Ctrl 1, with Alt 32. No other key arrives anywhere meanwhile.

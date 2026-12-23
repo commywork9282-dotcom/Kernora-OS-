@@ -831,7 +831,12 @@ public:
     {
         edges.emplace_back(border, touch);
     }
+    void tilePulled(uint32_t tile, uint32_t sides, Point to) override
+    {
+        pulls.emplace_back(tile, sides, to.x, to.y);
+    }
     std::string current;
+    std::vector<std::tuple<uint32_t, uint32_t, float, float>> pulls;
     std::vector<std::pair<uint32_t, bool>> edges;
     std::vector<std::pair<std::string, size_t>> launches;
     std::map<uint32_t, Rect> rooms;
@@ -1650,6 +1655,234 @@ CASE("a window pulled to an edge shows an outline and takes that place")
     CHECK(room.at(room.window, 300, 274, 400, 300));
     CHECK((watcher.rooms[1] == Rect{0, 0, 1000, 800}));
     room.desktop.unwatch(watcher);
+}
+
+namespace
+{
+struct FreeTiles : Tiles {
+    FreeTiles()
+    {
+        desktop.watch(watcher);
+        divide(columns);
+    }
+    ~FreeTiles()
+    {
+        desktop.unwatch(watcher);
+    }
+    void divide(const std::vector<FreeTile> &tiles)
+    {
+        desktop.setFreeTiles(watcher, 1, tiles);
+        desktop.publish();
+    }
+    void hold(uint32_t keys)
+    {
+        desktop.setModifiers({keys, 0, 0, 0});
+        desktop.publish();
+    }
+    void go(float x, float y)
+    {
+        point(x, y);
+        desktop.publish();
+    }
+    uint32_t states()
+    {
+        return owner.last("configure").states;
+    }
+    uint32_t tile()
+    {
+        desktop.publish();
+        return watcher.known[window].tile;
+    }
+    bool stands(const Rect &frame)
+    {
+        follow();
+        desktop.publish();
+        return at(window, frame.x, frame.y + 48, frame.width, frame.height - 48);
+    }
+
+    static constexpr uint32_t shift = 1;
+    static constexpr uint32_t meta = 1 << 6;
+    const std::vector<FreeTile> columns{{11, {0, 0, 250, 800}, {4, 4, 2, 4}, RightEdge, 0}, {12, {250, 0, 500, 800}, {2, 4, 2, 4}, LeftEdge | RightEdge, 0},
+                                        {13, {750, 0, 250, 800}, {2, 4, 4, 4}, LeftEdge, 0}};
+    Watched watcher;
+};
+}
+
+CASE("a window dropped with Shift held goes into the tile under the pointer")
+{
+    FreeTiles room;
+    room.grabBar();
+    room.go(600, 300);
+    CHECK(room.watcher.outline.first == 0);
+    room.hold(FreeTiles::shift);
+    CHECK(room.watcher.outline == std::pair(room.window, Rect{252, 4, 496, 792}));
+    room.go(15, 400);
+    CHECK(room.watcher.outline == std::pair(room.window, Rect{4, 4, 244, 792}));
+    room.hold(0);
+    CHECK(room.watcher.outline == std::pair(room.window, Rect{0, 0, 500, 800}));
+    room.go(600, 300);
+    CHECK(room.watcher.outline.first == 0);
+    room.hold(FreeTiles::shift);
+    room.release();
+    CHECK(room.states() & TiledFree && !(room.states() & anySide));
+    CHECK(room.stands({252, 4, 496, 792}) && room.tile() == 12 && room.watcher.outline.first == 0);
+    room.hold(0);
+    room.desktop.setTile(room.window, 0);
+    CHECK(!(room.states() & anyTile) && room.tile() == 0);
+    room.follow();
+    CHECK(room.at(room.window, 400, 334, 400, 300));
+}
+
+CASE("a window pulled out of its tile has its old size again, and Escape puts it back")
+{
+    FreeTiles room;
+    room.desktop.putInTile(room.window, 11);
+    CHECK(room.stands({4, 4, 244, 792}) && room.tile() == 11);
+    room.point(100, 20);
+    room.press();
+    CHECK(room.desktop.beginMove(room.framer, room.window, room.framer.last("press").serial));
+    room.go(500, 400);
+    CHECK(room.owner.last("configure").size.width == 400 && !(room.states() & anyTile) && room.tile() == 0);
+    room.follow();
+    room.desktop.key(room.now, 1, true);
+    room.desktop.key(room.now, 1, false);
+    CHECK(room.stands({4, 4, 244, 792}) && room.tile() == 11);
+    room.release();
+    room.desktop.setTile(room.window, 0);
+    room.follow();
+    CHECK(room.at(room.window, 300, 274, 400, 300));
+}
+
+CASE("without tiles Shift shows the whole room and leaves the window alone")
+{
+    FreeTiles room;
+    room.divide({});
+    room.grabBar();
+    room.hold(FreeTiles::shift);
+    room.go(600, 300);
+    CHECK(room.watcher.outline == std::pair(room.window, Rect{0, 0, 1000, 800}));
+    room.release();
+    room.desktop.publish();
+    CHECK(room.watcher.outline.first == 0 && room.tile() == 0 && !(room.watcher.known[room.window].states & (anyTile | Maximised)));
+}
+
+CASE("a window of a fixed size shows the tile but does not go into it")
+{
+    FreeTiles room;
+    room.desktop.setLimits(room.window, {400, 300}, {400, 300});
+    room.grabBar();
+    room.hold(FreeTiles::shift);
+    room.go(600, 300);
+    CHECK(room.watcher.outline == std::pair(room.window, Rect{252, 4, 496, 792}));
+    room.release();
+    CHECK(room.tile() == 0);
+}
+
+CASE("an inner edge of a tiled window pulls the tile, an outer one frees the window")
+{
+    FreeTiles room;
+    room.desktop.putInTile(room.window, 11);
+    CHECK(room.stands({4, 4, 244, 792}));
+    room.hold(FreeTiles::meta);
+    room.point(240, 400);
+    room.desktop.pointerButton(room.now, 0x111, true);
+    CHECK(room.watcher.pulls.empty());
+    room.go(300, 410);
+    CHECK((room.watcher.pulls == decltype(room.watcher.pulls){{11, RightEdge, 300, 410}}));
+    CHECK(room.owner.last("configure").size.width == 244 && room.states() & Resizing);
+    room.follow();
+    auto moved = room.columns;
+    moved[0].area.width = 304;
+    moved[1].area = {304, 0, 446, 800};
+    room.divide(moved);
+    CHECK(room.stands({4, 4, 298, 792}));
+    room.desktop.pointerButton(room.now, 0x111, false);
+    CHECK(room.tile() == 11 && !(room.states() & Resizing) && room.stands({4, 4, 298, 792}));
+    room.watcher.pulls.clear();
+    room.point(12, 400);
+    room.desktop.pointerButton(room.now, 0x111, true);
+    room.follow();
+    room.go(32, 400);
+    CHECK(room.watcher.pulls.empty() && room.tile() == 0 && !(room.states() & anyTile) && room.states() & Resizing);
+    CHECK(room.stands({24, 4, 278, 792}));
+    room.desktop.pointerButton(room.now, 0x111, false);
+    CHECK(room.stands({24, 4, 278, 792}));
+}
+
+CASE("the keys take a window out of its tile, or straight into a corner")
+{
+    FreeTiles room;
+    room.desktop.putInTile(room.window, 12);
+    room.follow();
+    room.desktop.pushTile(room.window, LeftEdge);
+    CHECK(!(room.states() & anyTile) && room.tile() == 0);
+    room.follow();
+    CHECK(room.at(room.window, 300, 274, 400, 300));
+    room.desktop.putInTile(room.window, 12);
+    room.follow();
+    room.desktop.pushTile(room.window, LeftEdge | TopEdge);
+    CHECK((room.states() & anyTile) == (TiledLeft | TiledTop) && room.tile() == 0);
+    CHECK(room.stands({0, 0, 500, 400}));
+    room.desktop.putInTile(room.window, 13);
+    CHECK((room.states() & anyTile) == TiledFree && room.stands({752, 4, 244, 792}));
+    room.desktop.setTile(room.window, 0);
+    room.follow();
+    CHECK(room.at(room.window, 300, 274, 400, 300));
+}
+
+CASE("a maximised window goes into a tile, and out of it to its own size")
+{
+    FreeTiles room;
+    room.desktop.setState(room.window, Maximised, true);
+    room.follow();
+    room.desktop.putInTile(room.window, 999);
+    CHECK(room.states() & Maximised);
+    room.desktop.putInTile(room.window, 13);
+    CHECK(!(room.states() & Maximised) && room.stands({752, 4, 244, 792}));
+    room.desktop.setState(room.window, Maximised, true);
+    room.follow();
+    CHECK(room.at(room.window, 0, 48, 1000, 752) && !(room.states() & anyTile) && room.tile() == 0);
+    room.desktop.putInTile(room.window, 13);
+    room.follow();
+    room.desktop.putInTile(room.window, 0);
+    room.follow();
+    CHECK(room.at(room.window, 300, 274, 400, 300));
+}
+
+CASE("a window whose tile is gone takes the nearest one, or its own place when there is none")
+{
+    FreeTiles room;
+    room.desktop.putInTile(room.window, 11);
+    CHECK(room.stands({4, 4, 244, 792}));
+    room.divide({{21, {0, 0, 1000, 400}, {}, BottomEdge, LeftEdge | TopEdge | RightEdge}, {22, {0, 400, 1000, 400}, {}, TopEdge, LeftEdge | BottomEdge | RightEdge}});
+    CHECK(room.tile() == 22 && (room.states() & anySide) == (TiledLeft | TiledBottom | TiledRight));
+    CHECK(room.stands({0, 400, 1000, 400}));
+    Watched next;
+    room.desktop.watch(next);
+    room.desktop.setFreeTiles(next, 1, {{22, {0, 0, 500, 800}, {}, 0, 0}, {23, {500, 0, 500, 800}, {}, 0, 0}});
+    room.desktop.publish();
+    CHECK(room.tile() == 23 && room.stands({500, 0, 500, 800}));
+    room.desktop.unwatch(next);
+    room.divide({});
+    CHECK(room.tile() == 0 && !(room.states() & anyTile));
+    room.follow();
+    CHECK(room.at(room.window, 300, 274, 400, 300));
+}
+
+CASE("the windows in the tiles of a screen that is taken away get their own places back")
+{
+    FreeTiles room;
+    room.desktop.addScreen({2, {1000, 0, 800, 600}});
+    room.desktop.setFreeTiles(room.watcher, 2, {{31, {1000, 0, 800, 600}, {}, 0, 0}});
+    room.desktop.setFreeTiles(room.watcher, 3, {{41, {0, 0, 800, 600}, {}, 0, 0}});
+    room.desktop.putInTile(room.window, 41);
+    CHECK(room.tile() == 0);
+    room.desktop.putInTile(room.window, 31);
+    CHECK(room.stands({1000, 0, 800, 600}) && room.tile() == 31);
+    room.desktop.removeScreen(2);
+    CHECK(room.tile() == 0 && !(room.states() & anyTile));
+    room.follow();
+    CHECK(room.at(room.window, 300, 274, 400, 300));
 }
 
 CASE("half a screen lets its window go after a few points, and the window follows the pointer exactly")

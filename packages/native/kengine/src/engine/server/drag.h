@@ -100,9 +100,6 @@ private:
         uint32_t target = 0;
         Point settled{-1, -1};
         Nanoseconds raisesAt = 0;
-        uint32_t snap = 0;
-        uint32_t snapScreen = 0;
-        Nanoseconds snapsAt = 0;
         std::optional<Offer> offer;
         LayerId rejected = 0;
         bool x11 = false;

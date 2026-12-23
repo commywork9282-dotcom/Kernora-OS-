@@ -3,6 +3,7 @@
 #include "effects.h"
 
 #include "desk.h"
+#include "tiles_editor.h"
 #include "window.h"
 #include "window_view.h"
 
@@ -42,6 +43,7 @@ struct Known {
 };
 
 const QString windowViewName = QStringLiteral("windowview");
+const QString tilesEditorName = QStringLiteral("tileseditor");
 const QString slideName = QStringLiteral("slide");
 const QString invertName = QStringLiteral("invert");
 const QString filterName = QStringLiteral("colorblindnesscorrection");
@@ -101,7 +103,7 @@ constexpr Known known[] = {
     {"startupfeedback", true},
     {"systembell", true},
     {"thumbnailaside", false},
-    {"tileseditor", true},
+    {"tileseditor", true, true},
     {"touchpoints", false},
     {"trackmouse", false},
     {"windowview", true, true},
@@ -218,6 +220,12 @@ void Effects::load(const QString &name)
         }
         KWin::WindowView::registerTypes(m_engine);
         m_windowView = std::make_unique<KWin::WindowView>(m_engine, file);
+    } else if (name == tilesEditorName) {
+        const QString file = KWin::TilesEditor::file();
+        if (file.isEmpty()) {
+            return;
+        }
+        m_tilesEditor = std::make_unique<KWin::TilesEditor>(m_engine, file);
     }
     m_loaded.insert(name);
     read(name);
@@ -236,6 +244,8 @@ void Effects::unload(const QString &name)
         gone->effect.reset();
     } else if (name == windowViewName) {
         m_windowView.reset();
+    } else if (name == tilesEditorName) {
+        m_tilesEditor.reset();
     } else if (name == invertName) {
         m_inverted = false;
         for (const uint32_t window : std::exchange(m_turned, {})) {
@@ -292,6 +302,8 @@ void Effects::read(const QString &name)
         tellShaking();
     } else if (name == windowViewName) {
         m_windowView->reconfigure(group, pace());
+    } else if (name == tilesEditorName) {
+        m_tilesEditor->reconfigure(pace());
     } else if (name == cornersName) {
         rereadEngine();
     }
@@ -410,7 +422,7 @@ QStringList Effects::activeEffects() const
 {
     QStringList result;
     for (const QString &name : m_loaded) {
-        const bool active = name == invertName ? m_inverted || !m_turned.empty() : name == zoomName ? m_zoom.target != 1 : name == windowViewName ? m_windowView->isVisible() : name == filterName || name == blurName || name == contrastName || name == cornersName;
+        const bool active = name == invertName ? m_inverted || !m_turned.empty() : name == zoomName ? m_zoom.target != 1 : name == windowViewName ? m_windowView->isVisible() : name == tilesEditorName ? m_tilesEditor->isVisible() : name == filterName || name == blurName || name == contrastName || name == cornersName;
         if (active) {
             result.append(name);
         }
@@ -438,6 +450,11 @@ QStringList Effects::listOfEffects() const
 KWin::WindowView *Effects::windowView() const
 {
     return m_windowView.get();
+}
+
+KWin::TilesEditor *Effects::tilesEditor() const
+{
+    return m_tilesEditor.get();
 }
 
 void Effects::invert()

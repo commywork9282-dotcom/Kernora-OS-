@@ -639,6 +639,7 @@ struct ConnectionEventsLog : ConnectionEvents {
     void output(uint32_t, float, float, float, float, float, uint32_t) override {}
     void output_gone(uint32_t) override {}
     void virtual_keyboard_visibility(uint32_t) override {}
+    void monitor_code(uint32_t, std::string_view) override {}
     void dmabuf(uint64_t, UniqueFd, uint32_t) override {}
 };
 

@@ -145,7 +145,10 @@ void SceneView::fill()
     }
     m_context = std::make_unique<QQmlContext>(around ? around : delegate->engine()->rootContext());
     m_maker = std::make_unique<Maker>(*this);
-    m_maker->setInitialProperties({{QStringLiteral("width"), m_screen->geometry().width()}, {QStringLiteral("height"), m_screen->geometry().height()}});
+    QVariantMap properties = m_effect.propertiesFor(*m_screen);
+    properties.insert(QStringLiteral("width"), m_screen->geometry().width());
+    properties.insert(QStringLiteral("height"), m_screen->geometry().height());
+    m_maker->setInitialProperties(properties);
     delegate->create(*m_maker, m_context.get());
     m_window->contentItem()->setFocus(false);
 }
@@ -342,6 +345,11 @@ void SceneEffect::tellScenes(const char *method)
     }
 }
 
+QVariantMap SceneEffect::propertiesFor(Output &)
+{
+    return {};
+}
+
 bool SceneEffect::isVisible() const
 {
     return m_visible;
@@ -421,6 +429,49 @@ void SceneEffect::modifiers(Qt::KeyboardModifiers)
 
 void SceneEffect::keysLost()
 {
+}
+
+FadingScene::FadingScene(QQmlEngine &engine, const QString &file)
+{
+    QQmlEngine::setObjectOwnership(this, QQmlEngine::CppOwnership);
+    setDelegate(new QQmlComponent(&engine, QUrl::fromLocalFile(file), this));
+    m_leaving.setSingleShot(true);
+    connect(&m_leaving, &QTimer::timeout, this, [this] {
+        setVisible(false);
+    });
+}
+
+int FadingScene::animationDuration() const
+{
+    return m_duration;
+}
+
+void FadingScene::setAnimationDuration(int duration)
+{
+    if (std::exchange(m_duration, duration) != duration) {
+        Q_EMIT animationDurationChanged();
+    }
+}
+
+void FadingScene::begin()
+{
+    m_leaving.stop();
+    setVisible(true);
+    if (!isRunning()) {
+        setVisible(false);
+    }
+}
+
+void FadingScene::deactivate(int milliseconds)
+{
+    tellScenes("stop");
+    m_leaving.start(milliseconds);
+}
+
+void FadingScene::keysLost()
+{
+    m_leaving.stop();
+    setVisible(false);
 }
 
 void ShortcutHandler::classBegin()

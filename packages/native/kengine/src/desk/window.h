@@ -5,6 +5,7 @@
 #include <QIcon>
 #include <QImage>
 #include <QObject>
+#include <QPointer>
 #include <QRectF>
 #include <QUuid>
 
@@ -23,6 +24,7 @@ enum State : uint32_t {
     Framed = 64,
     Unseen = 128,
     Undressed = 65536,
+    InFreeTile = 131072,
     Moving = 4096,
     DemandsAttention = 8192,
     KeptAbove = 16384,
@@ -44,14 +46,20 @@ class Output;
 class VirtualDesktop;
 class Window;
 
-class Tile final : public QObject
+class Tile;
+
+class SideTile final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QRectF relativeGeometry READ relativeGeometry NOTIFY absoluteGeometryChanged)
     Q_PROPERTY(QRectF absoluteGeometry READ absoluteGeometry NOTIFY absoluteGeometryChanged)
+    Q_PROPERTY(QRectF absoluteGeometryInScreen READ absoluteGeometryInScreen NOTIFY absoluteGeometryChanged)
 
 public:
-    explicit Tile(Window *window);
+    explicit SideTile(Window *window);
+    QRectF relativeGeometry() const;
     QRectF absoluteGeometry() const;
+    QRectF absoluteGeometryInScreen() const;
 
 Q_SIGNALS:
     void absoluteGeometryChanged();
@@ -226,6 +234,8 @@ public:
     bool isMoving() const;
     QObject *tile() const;
     void setTile(QObject *tile);
+    void seat(KWin::Tile *tile);
+    KWin::Tile *seatedIn() const;
     uint32_t tileEdges() const;
     uint32_t states() const;
     bool seen() const;
@@ -298,7 +308,8 @@ private:
     QImage m_iconPicture;
     QString m_colours;
     QRectF m_place;
-    std::unique_ptr<Tile> m_tile;
+    std::unique_ptr<SideTile> m_side;
+    QPointer<Tile> m_tile;
     bool m_deleted = false;
     qreal m_opacity = 1;
 };

@@ -337,6 +337,13 @@ void Display::virtual_keyboard_visibility(uint32_t shown)
     }
 }
 
+void Display::monitor_code(uint32_t name, std::string_view code)
+{
+    if (connection_listener_) {
+        connection_listener_->monitor_code(name, code);
+    }
+}
+
 ShmBuffer::ShmBuffer(UniqueFd fd, std::span<std::byte> data) : fd_(std::move(fd)), data_(data) {}
 
 ShmBuffer::~ShmBuffer()

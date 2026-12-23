@@ -74,6 +74,7 @@ private:
 
     void welcome(uint32_t version, uint32_t roles, uint32_t capabilities) override;
     void virtual_keyboard_visibility(uint32_t shown) override;
+    void monitor_code(uint32_t, std::string_view) override {}
     void done(uint32_t serial) override;
     void error(uint32_t object, uint32_t code, std::string_view message) override;
     void deleted(uint32_t id) override;

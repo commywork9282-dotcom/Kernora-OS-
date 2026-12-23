@@ -98,6 +98,8 @@ private:
     void icon_picture(uint32_t window, kdp::UniqueFd memory, uint32_t width, uint32_t height) override;
     void colours(uint32_t, std::string_view) override {}
     void screen_edge(uint32_t, uint32_t) override {}
+    void tile(uint32_t, uint32_t) override {}
+    void tile_pulled(uint32_t, uint32_t, float, float) override {}
 
     kdp::Display &m_engine;
     Programs &m_programs;

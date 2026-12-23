@@ -203,8 +203,6 @@ void Drag::attach(WindowOwner &owner, uint32_t source, uint32_t window, Point of
     if (owns(owner, source)) {
         m_grab->attached = window;
         m_grab->attachedStart.reset();
-        m_grab->snap = 0;
-        m_desktop.showOutline(0, {});
         if (const auto start = m_desktop.place(window)) {
             m_grab->attachedStart = Point{start->x, start->y};
         }
@@ -391,7 +389,6 @@ void Drag::windowGone(uint32_t window)
     } else if (m_grab) {
         if (m_grab->attached == window) {
             m_grab->attached = 0;
-            m_desktop.showOutline(0, {});
         }
         if (m_grab->offer && m_grab->offer->window == window) {
             resetOffer();
@@ -413,24 +410,6 @@ void Drag::moveAttached()
     Grab &grab = *m_grab;
     const Point at = grab.at;
     m_desktop.moveDragWindow(grab.attached, {at.x - grab.attachedOffset.x, at.y - grab.attachedOffset.y});
-    const auto [state, delay] = m_desktop.snapFor(grab.attached, at);
-    const auto *screen = m_desktop.screenAt(at);
-    const uint32_t name = screen ? screen->name : 0;
-    const auto now = m_desktop.frameTime();
-    if (grab.snap != state || grab.snapScreen != name) {
-        grab.snap = state;
-        grab.snapScreen = name;
-        grab.snapsAt = now + delay;
-        m_desktop.showOutline(0, {});
-    }
-    if (screen && state) {
-        if (now >= grab.snapsAt) {
-            const auto place = state & Maximised ? m_desktop.room(name) : m_desktop.tilePlace(*screen, state >> tileShift);
-            m_desktop.showOutline(grab.attached, place);
-        } else {
-            m_desktop.changed();
-        }
-    }
 }
 
 void Drag::follow(uint32_t window)
@@ -610,13 +589,10 @@ void Drag::end(Nanoseconds time, bool drop)
         target->leave();
     }
     if (grab.attached) {
-        if (drop && grab.snap && m_desktop.frameTime() >= grab.snapsAt) {
-            m_desktop.finishDragWindow(grab.attached, grab.at, grab.snap);
-        } else if (!drop && grab.attachedStart) {
+        if (!drop && grab.attachedStart) {
             m_desktop.moveDragWindow(grab.attached, *grab.attachedStart);
         }
         m_desktop.touchWindow(grab.attached);
-        m_desktop.showOutline(0, {});
     }
     if (!grab.x11 || drop) {
         m_desktop.m_buttons.clear();

@@ -29,6 +29,7 @@ constexpr uint32_t upKey = 103;
 constexpr uint32_t leftKey = 105;
 constexpr uint32_t rightKey = 106;
 constexpr uint32_t downKey = 108;
+constexpr uint32_t shiftBit = 1;
 constexpr uint32_t controlKey = 1 << 2;
 constexpr uint32_t altKey = 1 << 3;
 constexpr Nanoseconds innerEdgeDelay = 250000000;
@@ -66,6 +67,11 @@ uint32_t facing(uint32_t side)
 uint32_t whole(uint32_t edges, uint32_t pair)
 {
     return (edges & pair) == pair ? pair : 0;
+}
+
+uint32_t sideTile(uint32_t states)
+{
+    return states & TiledFree ? 0 : (states & anySide) >> tileShift;
 }
 
 uint32_t sidesOf(uint32_t edges)
@@ -242,6 +248,7 @@ struct Desktop::Window {
     WindowId parent = 0;
     Point at;
     uint32_t states = 0;
+    uint32_t tile = 0;
     Rect normal;
     Size least{1, 1};
     Size most{unlimited, unlimited};
@@ -674,7 +681,17 @@ void Desktop::addScreen(const Screen &screen)
 void Desktop::removeScreen(uint32_t name)
 {
     stopSlide();
+    std::vector<Window *> tiled;
+    for (const auto &[id, window] : m_windows) {
+        if (const TileOnScreen at = freeTile(window->tile); at.tile && at.screen->name == name) {
+            tiled.push_back(window.get());
+        }
+    }
     m_screens.erase(name);
+    m_freeTiles.erase(name);
+    for (Window *window : tiled) {
+        change(*window, window->states & ~anyTile);
+    }
     arrangeScreenEdges();
     if (m_screens.empty()) {
         return;
@@ -2229,7 +2246,11 @@ void Desktop::pushTile(WindowId id, uint32_t sides)
     if (!screen) {
         return;
     }
-    const uint32_t held = sidesOf((window->states & anyTile) >> tileShift);
+    if (window->states & TiledFree && std::has_single_bit(sides)) {
+        setTile(id, 0);
+        return;
+    }
+    const uint32_t held = sidesOf(sideTile(window->states));
     uint32_t wanted = std::has_single_bit(sides) ? pushed(held, sides) : sides;
     if (wanted == held) {
         for (const uint32_t side : {LeftEdge, RightEdge, TopEdge, BottomEdge}) {
@@ -2295,15 +2316,18 @@ void Desktop::change(Window &window, uint32_t states, const Screen *screen)
     }
     m_theatre.reshaping(window.id, (window.states ^ states) & FullScreen);
     window.states = states;
+    if (!(states & TiledFree)) {
+        window.tile = 0;
+    }
     window.wanted.reset();
     window.anchor.reset();
     if (!screen) {
         screen = screenOf(window);
     }
-    if (states & anyTile && screen) {
+    if (sideTile(states) && screen) {
         const bool alone = std::ranges::none_of(m_windows, [&](const auto &entry) {
             const Window &other = *entry.second;
-            return other.id != window.id && other.shown && other.states & anyTile && screenOf(other) == screen;
+            return other.id != window.id && other.shown && sideTile(other.states) && screenOf(other) == screen;
         });
         if (alone) {
             m_splits.erase(screen->name);
@@ -2332,8 +2356,13 @@ std::optional<Rect> Desktop::largePlace(const Window &window, const Screen *scre
     if (window.states & Maximised) {
         return room(screen->name);
     }
+    if (window.states & TiledFree) {
+        const TileOnScreen at = freeTile(window.tile);
+        const Size size = sizeOf(window);
+        return at.tile ? tilePlace(at) : Rect{window.at.x, window.at.y, size.width, size.height};
+    }
     if (window.states & anyTile) {
-        return tilePlace(*screen, (window.states & anyTile) >> tileShift);
+        return tilePlace(*screen, sideTile(window.states));
     }
     return std::nullopt;
 }
@@ -2352,10 +2381,125 @@ Rect Desktop::tilePlace(const Screen &screen, uint32_t edges) const
     return Rect{x, y, width, height}.intersected(room(screen.name));
 }
 
+Rect Desktop::tilePlace(const TileOnScreen &at) const
+{
+    const Rect space = at.tile->area.intersected(room(at.screen->name));
+    const Borders &gaps = at.tile->gaps;
+    return {space.x + gaps.left, space.y + gaps.top, std::max(space.width - gaps.left - gaps.right, 0.0f), std::max(space.height - gaps.top - gaps.bottom, 0.0f)};
+}
+
+Desktop::TileOnScreen Desktop::freeTile(uint32_t id) const
+{
+    for (const auto &[name, tiles] : m_freeTiles) {
+        const auto screen = m_screens.find(name);
+        const auto at = std::ranges::find(tiles, id, &FreeTile::id);
+        if (id && at != tiles.end() && screen != m_screens.end()) {
+            return {&*at, &screen->second};
+        }
+    }
+    return {};
+}
+
+const FreeTile *Desktop::freeTileAt(const Screen &screen, Point point) const
+{
+    const auto tiles = m_freeTiles.find(screen.name);
+    if (tiles == m_freeTiles.end()) {
+        return nullptr;
+    }
+    const auto distance = [&](const FreeTile &tile) {
+        const Rect &area = tile.area;
+        const float away = std::abs(area.x + area.width / 2 - point.x) + std::abs(area.y + area.height / 2 - point.y);
+        return area.contains(point) ? away : away + screen.exact().width;
+    };
+    const auto best = std::ranges::min_element(tiles->second, {}, distance);
+    return best == tiles->second.end() ? nullptr : &*best;
+}
+
+void Desktop::enter(Window &window, const TileOnScreen &at)
+{
+    if (window.states & TiledFree && window.tile == at.tile->id) {
+        return;
+    }
+    const uint32_t states = (window.states & ~(anyTile | Maximised)) | TiledFree | at.tile->anchors << tileShift;
+    const uint32_t tile = at.tile->id;
+    window.tile = tile;
+    change(window, states, at.screen);
+}
+
+void Desktop::putInTile(WindowId id, uint32_t tile)
+{
+    Window *window = find(id);
+    if (!window || window->kind != WindowKind::Normal || window->states & FullScreen) {
+        return;
+    }
+    if (!tile && window->states & TiledFree) {
+        change(*window, window->states & ~anyTile);
+    } else if (const TileOnScreen at = freeTile(tile); at.tile) {
+        enter(*window, at);
+    }
+}
+
+void Desktop::setFreeTiles(DeskWatcher &tiler, uint32_t screen, std::vector<FreeTile> tiles)
+{
+    if (std::exchange(m_tiler, &tiler) != &tiler) {
+        m_freeTiles.clear();
+        for (const auto &[id, window] : m_windows) {
+            window->tile = 0;
+        }
+        m_homeless = true;
+        changed();
+    }
+    if (!m_screens.contains(screen)) {
+        return;
+    }
+    std::vector<FreeTile> &known = m_freeTiles[screen];
+    if (known == tiles) {
+        return;
+    }
+    known = std::move(tiles);
+    for (const auto &[id, window] : m_windows) {
+        if (!(window->states & TiledFree)) {
+            continue;
+        }
+        const TileOnScreen at = freeTile(window->tile);
+        if (!at.tile) {
+            m_homeless = true;
+        } else if (at.screen->name == screen) {
+            window->states = (window->states & ~anySide) | at.tile->anchors << tileShift;
+        }
+    }
+    arrangeTiles(screen);
+    changed();
+}
+
+void Desktop::houseWindows()
+{
+    if (!std::exchange(m_homeless, false)) {
+        return;
+    }
+    for (const auto &[id, window] : m_windows) {
+        if (!(window->states & TiledFree) || freeTile(window->tile).tile) {
+            continue;
+        }
+        const Size size = sizeOf(*window);
+        const Point middle{window->at.x + size.width / 2, window->at.y + size.height / 2};
+        const Screen *screen = screenNear(middle);
+        const FreeTile *tile = screen ? freeTileAt(*screen, middle) : nullptr;
+        if (tile) {
+            enter(*window, {tile, screen});
+        } else {
+            change(*window, window->states & ~anyTile);
+        }
+    }
+}
+
 void Desktop::arrangeTiles(uint32_t name)
 {
     for (const auto &[id, window] : m_windows) {
         const Screen *screen = window->shown && window->states & anyTile ? screenOf(*window) : nullptr;
+        if (screen && window->states & TiledFree) {
+            screen = freeTile(window->tile).screen;
+        }
         if (!screen || screen->name != name || window->states & (Maximised | FullScreen)) {
             continue;
         }
@@ -2744,10 +2888,19 @@ Point Desktop::reachable(const Window &window, Point corner) const
     return {kengine::within(corner.x, space.x - bar.width + needed, space.right() - needed), kengine::within(corner.y, space.y, space.bottom() - bar.height)};
 }
 
-std::pair<uint32_t, Nanoseconds> Desktop::snapFor(WindowId id, Point pointer) const
+bool Desktop::choosingTile() const
+{
+    return (m_modifiers.depressed | m_modifiers.latched) & shiftBit;
+}
+
+Desktop::Target Desktop::snapFor(WindowId id, Point pointer) const
 {
     const Window *window = find(id);
     const Screen *screen = screenAt(pointer);
+    if (screen && choosingTile()) {
+        const FreeTile *tile = freeTileAt(*screen, pointer);
+        return {TiledFree, tile ? tile->id : 0};
+    }
     uint32_t states = 0;
     bool within = false;
     if (screen && window && window->shown && infoOf(*window).states & Resizable) {
@@ -2774,21 +2927,21 @@ std::pair<uint32_t, Nanoseconds> Desktop::snapFor(WindowId id, Point pointer) co
             within = screenAt({pointer.x, space.y - 1});
         }
     }
-    return {states, within ? innerEdgeDelay : 0};
+    return {states, 0, within ? innerEdgeDelay : 0};
 }
 
 void Desktop::chooseSnap(Point pointer)
 {
-    const auto [states, delay] = snapFor(m_grab->window, pointer);
-    if (states == m_grab->snap) {
+    const Target snap = snapFor(m_grab->window, pointer);
+    if (snap.states == m_grab->snap.states && snap.tile == m_grab->snap.tile) {
         return;
     }
-    m_grab->snap = states;
+    m_grab->snap = snap;
     m_grab->snapping.reset();
-    if (!states) {
+    if (!snap.states) {
         showOutline(0, {});
     } else {
-        m_grab->snapping = frameTime() + delay;
+        m_grab->snapping = frameTime() + snap.delay;
         snapOverdue();
     }
 }
@@ -2806,7 +2959,18 @@ void Desktop::snapOverdue()
     if (!screen) {
         return;
     }
-    showOutline(m_grab->window, m_grab->snap & Maximised ? room(screen->name) : tilePlace(*screen, m_grab->snap >> tileShift));
+    showOutline(m_grab->window, snapPlace(*screen, m_grab->snap));
+}
+
+Rect Desktop::snapPlace(const Screen &screen, const Target &snap) const
+{
+    if (snap.states & TiledFree) {
+        const TileOnScreen at = freeTile(snap.tile);
+        const Rect place = at.tile ? tilePlace(at) : room(screen.name);
+        const Point corner{std::round(place.x), std::round(place.y)};
+        return {corner.x, corner.y, std::round(place.right()) - corner.x, std::round(place.bottom()) - corner.y};
+    }
+    return snap.states & Maximised ? room(screen.name) : tilePlace(screen, sideTile(snap.states));
 }
 
 void Desktop::showOutline(WindowId window, const Rect &place)
@@ -2823,6 +2987,8 @@ void Desktop::cancelGrab()
     showOutline(0, {});
     if (Window *window = find(grab.window); window && grab.before) {
         if ((window->states & (Maximised | anyTile)) != grab.before) {
+            window->tile = grab.tile;
+            m_homeless = true;
             change(*window, (window->states & ~(Maximised | anyTile)) | grab.before);
             window->normal = grab.start;
         }
@@ -3095,7 +3261,7 @@ WindowInfo Desktop::infoOf(const Window &window) const
             parent && parent->listed ? parent->id : 0,
             window.states | (m_grab && m_grab->window == window.id && !m_grab->edges ? uint32_t{Moving} : 0u) | (fixed || window.kind != WindowKind::Normal ? 0u : uint32_t{Resizable}) | (window.framed ? uint32_t{window.bare ? Undressed : Framed} : 0u)
                 | (window.listed ? 0u : uint32_t{Unseen}),
-            {window.at.x, window.at.y, size.width, size.height}, window.icon, window.picture, window.opacity, desktopsOf(window), window.colours};
+            {window.at.x, window.at.y, size.width, size.height}, window.icon, window.picture, window.opacity, desktopsOf(window), window.colours, window.tile};
 }
 
 const std::vector<std::string> &Desktop::desktopsOf(const Window &window) const
@@ -3457,6 +3623,9 @@ void Desktop::unwatch(DeskWatcher &watcher)
 {
     clearScreenEdges(watcher);
     std::erase(m_watchers, &watcher);
+    if (m_tiler == &watcher) {
+        m_tiler = nullptr;
+    }
 }
 
 void Desktop::showOverdue()
@@ -3480,6 +3649,7 @@ void Desktop::showOverdue()
 
 void Desktop::publish()
 {
+    houseWindows();
     showOverdue();
     snapOverdue();
     dress();
@@ -3662,7 +3832,7 @@ bool Desktop::grab(Window &window, uint32_t edges, Point from, std::optional<int
         return false;
     }
     if (edges && window.states & anyTile) {
-        edges &= ~((window.states & anyTile) >> tileShift);
+        edges &= ~sideTile(window.states);
         if (!edges) {
             return false;
         }
@@ -3692,6 +3862,7 @@ bool Desktop::grab(Window &window, uint32_t edges, Point from, std::optional<int
     grab.hold = {size.width > 0 ? (from.x - window.at.x) / size.width : 0, size.height > 0 ? (from.y - window.at.y) / size.height : 0};
     grab.finger = finger;
     grab.before = edges ? 0 : window.states & (Maximised | anyTile);
+    grab.tile = window.tile;
     grab.start = grab.before ? window.normal : Rect{window.at.x, window.at.y, size.width, size.height};
     m_grab = grab;
     window.anchor.reset();
@@ -3737,7 +3908,23 @@ void Desktop::drag(Point to)
         }
         return;
     }
-    if (window->states & anyTile) {
+    if (window->states & TiledFree) {
+        const FreeTile *tile = freeTile(window->tile).tile;
+        if (tile && !(m_grab->edges & ~tile->pulls)) {
+            if (m_tiler) {
+                m_tiler->tilePulled(tile->id, m_grab->edges, to);
+            }
+            return;
+        }
+        if (dx == 0 && dy == 0) {
+            return;
+        }
+        window->states &= ~anyTile;
+        window->tile = 0;
+        window->wanted.reset();
+        window->next.reset();
+        window->anchor = {m_grab->edges, start, 0};
+    } else if (window->states & anyTile) {
         moveSplit(*window, to);
         return;
     }
@@ -3769,10 +3956,17 @@ void Desktop::endGrab()
         if (window->anchor) {
             window->anchor->until = window->sent;
         }
-    } else if (window && grab.snapping && m_outline.first) {
+    } else if (window) {
         const Point pointer = grab.finger && m_fingerPlaces.contains(*grab.finger) ? m_fingerPlaces[*grab.finger] : m_pointer;
-        change(*window, window->states | grab.snap, screenAt(pointer));
-        window->normal = grab.start;
+        if (choosingTile()) {
+            const TileOnScreen at = freeTile(snapFor(window->id, pointer).tile);
+            if (at.tile && infoOf(*window).states & Resizable) {
+                enter(*window, at);
+            }
+        } else if (grab.snapping && m_outline.first) {
+            change(*window, window->states | grab.snap.states, screenAt(pointer));
+            window->normal = grab.start;
+        }
     }
     showOutline(0, {});
     refreshPointer(frameTime());
@@ -3793,13 +3987,6 @@ void Desktop::moveDragWindow(WindowId id, Point content)
             }
             setPlace(id, at);
         }
-    }
-}
-
-void Desktop::finishDragWindow(WindowId id, Point pointer, uint32_t state)
-{
-    if (Window *window = find(id); window && window->shown) {
-        change(*window, window->states | state, screenAt(pointer));
     }
 }
 
@@ -3881,7 +4068,7 @@ std::optional<Desktop::Grip> Desktop::gripAt(Point point, WindowId below, Window
         } else if (!beside) {
             edges |= sideways(point.x < frame.x + corner, point.x >= frame.right() - corner);
         }
-        edges &= ~((window.states & anyTile) >> tileShift);
+        edges &= ~sideTile(window.states);
         if (!edges) {
             return std::nullopt;
         }
@@ -4277,6 +4464,9 @@ void Desktop::setModifiers(const Modifiers &modifiers)
     }
     m_modifiers = modifiers;
     m_drag.modifiers();
+    if (m_grab && !m_grab->edges && find(m_grab->window) && !(find(m_grab->window)->states & (Maximised | FullScreen | anyTile))) {
+        chooseSnap(m_grab->to);
+    }
     if (WindowOwner *owner = keyOwner()) {
         owner->modifiers(serial(), modifiers);
     }

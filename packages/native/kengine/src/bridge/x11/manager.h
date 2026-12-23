@@ -102,6 +102,8 @@ private:
     void icon_picture(uint32_t, kdp::UniqueFd, uint32_t, uint32_t) override {}
     void colours(uint32_t, std::string_view) override {}
     void screen_edge(uint32_t, uint32_t) override {}
+    void tile(uint32_t, uint32_t) override {}
+    void tile_pulled(uint32_t, uint32_t, float, float) override {}
 
     Server &m_server;
     Client &m_client;

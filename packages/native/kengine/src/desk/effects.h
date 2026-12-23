@@ -22,6 +22,7 @@ class QQmlEngine;
 namespace KWin
 {
 class Window;
+class TilesEditor;
 class WindowView;
 }
 
@@ -52,6 +53,7 @@ public:
     void actualSize();
     void moveZoom(int x, int y);
     KWin::WindowView *windowView() const;
+    KWin::TilesEditor *tilesEditor() const;
 
     QStringList activeEffects() const;
     QStringList loadedEffects() const;
@@ -109,6 +111,7 @@ private:
     KSharedConfig::Ptr m_config;
     std::vector<Scene> m_scenes;
     std::unique_ptr<KWin::WindowView> m_windowView;
+    std::unique_ptr<KWin::TilesEditor> m_tilesEditor;
     bool m_showing = false;
     std::set<QString> m_loaded;
     std::map<QString, bool> m_wished;

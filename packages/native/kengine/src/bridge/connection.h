@@ -85,6 +85,7 @@ private:
     void output(uint32_t name, float x, float y, float width, float height, float scale, uint32_t refresh) override;
     void output_gone(uint32_t name) override;
     void virtual_keyboard_visibility(uint32_t) override {}
+    void monitor_code(uint32_t, std::string_view) override {}
     void dmabuf(uint64_t device, kdp::UniqueFd table, uint32_t count) override;
     void presented(uint32_t serial, uint64_t time, uint32_t refresh) override;
     void finished(uint32_t layer, uint32_t property, float value) override;

@@ -58,12 +58,14 @@ from the eye. The engine runs them.
 
 | What | Who asks | Here | Done |
 | --- | --- | --- | --- |
-| `org.kde.kglobalaccel` with all actions of `[kwin]` in `kglobalshortcutsrc` | every shortcut | desk (libKGlobalAccelD) + key grabs of the engine | works; missing: maximise in one direction, "Setup Window Shortcut", tiles editor (Meta+T) |
+| `org.kde.kglobalaccel` with all actions of `[kwin]` in `kglobalshortcutsrc` | every shortcut | desk (libKGlobalAccelD) + key grabs of the engine | works; missing: maximise in one direction, "Setup Window Shortcut" |
 | Actions of corners and edges, also by touch: `[ElectricBorders]`, `[TouchEdges]`, `[ScreenEdges]`, `[TabBox] BorderActivate` | Settings | engine tells the border, desk acts | works |
 | "Present Windows" (`windowview`): Ctrl+F9, Ctrl+F10, Ctrl+F7, a group of the task bar | the user | desk | works: KWin's own scene runs unchanged on our `ExpoLayout`/`ExpoCell`, the layout equals KWin's in 400,000 random sets; missing: a touch swipe from the edge does not drag the scene along with the finger, dragging a window to another screen |
 | Meta alone opens the launcher | the launcher | engine tells, desk asks plasmashell | works |
 | Alt+Tab `org.kernora.switcher` | the user | desk | compared |
 | Edges and quick tiles, outline, tiles with 4 px between them | the user | engine; desk draws the outline | compared |
+| Own tiles: `[Tiling]` in `kwinrc`, windows dropped with Shift, pulled inner edges, "Window Custom Quick Tile …" | the user, scripts (`tilingForScreen`, `window.tile`) | engine holds the windows, desk the tree | works: 260,000 random states of the tree, with what is stored of it, equal KWin's |
+| Tiles editor (`tileseditor`, Meta+T) | the user | desk | works: KWin's own scene runs unchanged |
 | Layouts, repeat, pointer and touchpad settings from `kxkbrc`, `kcminputrc` | Settings | engine | works |
 | `org.kde.KWin`: `/KWin`, `/Effects`, `/Scripting`, `/VirtualDesktopManager`, `/org/kde/KWin/InputDevice`, `ScreenShot2`, `NightLight` | Settings, screenshot, notifications | desk | works |
 | `kde_output_management_v2`, `kde_output_device_v2` | Settings, KScreen | engine; bridge | works |
@@ -121,6 +123,13 @@ needs.
 * **Tiles are shares of the screen**, not of the room beside the panels: place and size are
   rounded to whole units one by one and then cut to the room (`Desktop::tilePlace`). At 1.05
   the right half starts at 914, not at 914.2857.
+* **Shift during a move** shows the tile for the window at once, also for a window that cannot be
+  resized and does not go into it. A screen without tiles shows its whole room and the window stays
+  where it was dropped. Out of the tile the window has the place and size it had when it was dropped.
+  A window that goes away with its tile takes the best one for the middle of the old tile, on a
+  screen that is taken away none.
+* **A tab torn off a browser** only follows the pointer: no edges, tiles or outline
+  (`Drag`).
 * **A window under a resting pointer** gets it only when the order of the windows changes, one
   is minimised or closed, the desktop, a screen or the lock changes, a grab ends, or anything
   comes from the pointer, a wheel too. A window that moves or grows under it gets nothing;

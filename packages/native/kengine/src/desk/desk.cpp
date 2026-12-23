@@ -275,6 +275,11 @@ void Desk::monitor(uint32_t name, std::string_view connector, std::string_view, 
     m_connectors[name] = QString::fromUtf8(connector.data(), static_cast<qsizetype>(connector.size()));
 }
 
+void Desk::monitor_code(uint32_t name, std::string_view code)
+{
+    m_codes[name] = QString::fromUtf8(code.data(), static_cast<qsizetype>(code.size()));
+}
+
 void Desk::output(uint32_t name, float x, float y, float width, float height, float scale, uint32_t)
 {
     m_screens.insert_or_assign(name, Screen{QRectF(x, y, std::round(width), std::round(height)), std::round(double{scale} * 10000) / 10000, QRectF(x, y, width, height)});
@@ -512,6 +517,24 @@ void Desk::room(uint32_t output, float x, float y, float width, float height)
 void Desk::outline(uint32_t number, float x, float y, float width, float height)
 {
     Q_EMIT outlineChanged(window(number), QRectF(x, y, width, height));
+}
+
+QString Desk::screenCode(uint32_t output) const
+{
+    const auto at = m_codes.find(output);
+    return at == m_codes.end() ? QString() : at->second;
+}
+
+void Desk::tile(uint32_t number, uint32_t tile)
+{
+    if (KWin::Window *found = window(number)) {
+        Q_EMIT tileGiven(found, tile);
+    }
+}
+
+void Desk::tile_pulled(uint32_t tile, uint32_t edges, float x, float y)
+{
+    Q_EMIT tilePulled(tile, edges, {x, y});
 }
 
 QString Desk::screenName(uint32_t output) const

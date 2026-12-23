@@ -39,13 +39,8 @@ void WindowView::registerTypes(QQmlEngine &engine)
 }
 
 WindowView::WindowView(QQmlEngine &engine, const QString &file)
+    : FadingScene(engine, file)
 {
-    QQmlEngine::setObjectOwnership(this, QQmlEngine::CppOwnership);
-    setDelegate(new QQmlComponent(&engine, QUrl::fromLocalFile(file), this));
-    m_leaving.setSingleShot(true);
-    connect(&m_leaving, &QTimer::timeout, this, [this] {
-        setVisible(false);
-    });
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.registerObject(path, this, QDBusConnection::ExportScriptableSlots) || !bus.registerService(service)) {
         qWarning() << "kdp-desk: the name" << service << "is taken";
@@ -57,11 +52,6 @@ WindowView::~WindowView()
     QDBusConnection bus = QDBusConnection::sessionBus();
     bus.unregisterService(service);
     bus.unregisterObject(path);
-}
-
-int WindowView::animationDuration() const
-{
-    return m_duration;
 }
 
 bool WindowView::ignoreMinimized() const
@@ -91,9 +81,7 @@ QList<QUuid> WindowView::selectedIds() const
 
 void WindowView::reconfigure(const KConfigGroup &group, double pace)
 {
-    if (const int duration = static_cast<int>(usualDuration * pace); std::exchange(m_duration, duration) != duration) {
-        Q_EMIT animationDurationChanged();
-    }
+    setAnimationDuration(static_cast<int>(usualDuration * pace));
     if (const bool ignore = group.readEntry("IgnoreMinimized", false); std::exchange(m_ignoreMinimized, ignore) != ignore) {
         Q_EMIT ignoreMinimizedChanged();
     }
@@ -126,11 +114,11 @@ void WindowView::toggle(PresentWindowsMode mode)
     if (!isVisible()) {
         setMode(mode);
         select({});
-        begin();
+        open();
     } else if (m_mode != mode) {
         setMode(mode);
     } else {
-        deactivate(m_duration);
+        deactivate(animationDuration());
     }
 }
 
@@ -147,29 +135,14 @@ void WindowView::activate(const QStringList &handles)
     }
     if (!found.isEmpty()) {
         select(found);
-        begin();
+        open();
     }
 }
 
-void WindowView::begin()
+void WindowView::open()
 {
     m_searchText.clear();
-    setVisible(true);
-    if (!isRunning()) {
-        setVisible(false);
-    }
-}
-
-void WindowView::deactivate(int milliseconds)
-{
-    tellScenes("stop");
-    m_leaving.start(milliseconds);
-}
-
-void WindowView::keysLost()
-{
-    m_leaving.stop();
-    setVisible(false);
+    begin();
 }
 
 void WindowView::setMode(PresentWindowsMode mode)
