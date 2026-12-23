@@ -25,7 +25,7 @@ foreach(part wire client cursors engine bridge rescue demo info desk lock announ
   endif()
 endforeach()
 if(TARGET kdp-desk)
-  target_sources(kdp-desk PRIVATE src/desk/virtual_keyboard.cpp)
+  target_sources(kdp-desk PRIVATE src/desk/virtual_keyboard.cpp src/desk/desktops.cpp src/desk/desktop_scripting.cpp)
 endif()
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SHORTCUT_XKB REQUIRED IMPORTED_TARGET xkbcommon)

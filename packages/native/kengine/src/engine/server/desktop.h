@@ -192,6 +192,16 @@ public:
 
 using WindowId = uint32_t;
 
+struct VirtualDesktopInfo {
+    std::string id;
+    std::string name;
+    bool operator==(const VirtualDesktopInfo &) const = default;
+};
+
+inline constexpr uint32_t maxDesktops = 20;
+bool validDesktopId(std::string_view id);
+std::optional<std::vector<std::string>> parseDesktopIds(std::string_view ids);
+
 struct WindowInfo {
     uint32_t process = 0;
     uint32_t level = NormalLevel;
@@ -204,6 +214,7 @@ struct WindowInfo {
     std::string icon;
     std::shared_ptr<const WindowIcon> picture;
     float opacity = 1;
+    std::vector<std::string> desktops;
 };
 
 class DeskWatcher
@@ -225,6 +236,9 @@ public:
     virtual void virtualKeyboardState(uint32_t) {}
     virtual bool wantsWorkspaceSwipes() const { return false; }
     virtual void workspaceSwipe(GesturePhase, uint32_t, GestureDirection, float) {}
+    virtual void desktopsChanged(const std::vector<VirtualDesktopInfo> &, uint32_t, std::string_view) {}
+    virtual void currentDesktopChanged(std::string_view) {}
+    virtual void desktopAction(uint32_t, WindowId, std::string_view, uint32_t, std::string_view) {}
 };
 
 class ContentWatcher
@@ -334,6 +348,13 @@ public:
     void setProcess(WindowId window, uint32_t process);
     void setOpacity(WindowId window, float opacity, const DeskWatcher *setter = nullptr);
     void showDesktop(bool on);
+    bool configureDesktops(std::vector<VirtualDesktopInfo> desktops, uint32_t rows, std::string_view current);
+    void switchDesktop(std::string_view id);
+    void setDesktopSlide(uint32_t duration, uint32_t horizontalGap, uint32_t verticalGap, bool background);
+    void previewDesktop(std::string_view id, Point direction, float progress);
+    bool advanceSlide(Nanoseconds now);
+    void setWindowDesktops(WindowId window, std::vector<std::string> ids);
+    void desktopAction(uint32_t action, WindowId window, std::string_view id, uint32_t position, std::string_view name);
     Shortcuts &shortcuts();
     void inhibitShortcuts(LayerId layer, bool on);
     void shortcutWindowCommand(WindowId window, uint32_t command);
@@ -394,6 +415,18 @@ public:
 private:
     friend class Drag;
     struct Window;
+    const std::vector<std::string> &desktopsOf(const Window &window) const;
+    bool onCurrentDesktop(const Window &window) const;
+    bool hasDesktop(std::string_view id) const;
+    void refreshDesktopVisibility(bool restoreFocus = false);
+    void tellDesktops(DeskWatcher &watcher) const;
+    bool beginSlide(std::string_view id, Point direction);
+    void settleSlide(bool commit);
+    void stopSlide();
+    int slideSide(const Window &window) const;
+    void clearSlideLayers(Window &window);
+    LayerId slideLayer(Window &window, int side, std::vector<Change> &changes);
+    void placeSlide(Window &window, int side, std::vector<Change> &changes) const;
     struct Hit {
         LayerId layer = 0;
         WindowId window = 0;
@@ -586,6 +619,21 @@ private:
     WindowId m_focused = 0;
     std::optional<ActivationToken> m_activation;
     Drag m_drag;
+    std::string m_currentDesktop = "6b647000-0000-4000-8000-000000000001";
+    std::vector<VirtualDesktopInfo> m_desktops{{m_currentDesktop, "Desktop 1"}};
+    uint32_t m_desktopRows = 2;
+    Nanoseconds m_slideDuration = 0;
+    Size m_slideGaps{45, 20};
+    bool m_slideBackground = true;
+    struct Slide {
+        std::string from;
+        std::string to;
+        Point distance;
+        Motion motion;
+        float progress = 0;
+        bool preview = true;
+    };
+    std::optional<Slide> m_slide;
     LayerId m_windowSpace = 0;
     LayerId m_cursorSpace = 0;
     LayerId m_ownCursor = 0;

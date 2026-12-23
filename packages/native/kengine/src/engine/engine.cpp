@@ -685,6 +685,7 @@ void Engine::draw(uint32_t id)
     m_desktop.publish();
     const bool cursorMoving = m_desktop.advanceCursor(head.aimed);
     const bool zooming = m_desktop.advanceLens(head.aimed);
+    const bool sliding = m_desktop.advanceSlide(head.aimed);
     const bool acting = m_desktop.theatre().step(head.aimed);
     const auto epoch = m_desktop.lockEpoch();
     const View view{head.screen.area, head.screen.scale};
@@ -694,7 +695,7 @@ void Engine::draw(uint32_t id)
     });
     frame.wave = m_desktop.theatre().wave();
     m_desktop.lookThrough(frame, view, room, true);
-    head.dirty = frame.moving || cursorMoving || acting || zooming;
+    head.dirty = frame.moving || cursorMoving || acting || zooming || sliding;
     if (m_desktop.theatre().sweep()) {
         changed();
     }

@@ -354,6 +354,43 @@ void desktopClient(const char *result)
     Row &one = *list.named("First");
     CHECK(one.app == "org.kernora.test" && one.icon == "test-picture" && one.process == static_cast<uint32_t>(getpid()));
     CHECK(!one.space.empty());
+    struct Desktops {
+        std::vector<std::string> ids;
+        uint32_t rows = 0;
+        std::string name;
+        bool active = false;
+        bool ready = false;
+    } desktops;
+    auto *spaces = client.bind<org_kde_plasma_virtual_desktop_management>(org_kde_plasma_virtual_desktop_management_interface);
+    CHECK(spaces);
+    static const org_kde_plasma_virtual_desktop_management_listener spacesListener = {
+        .desktop_created = [](void *data, org_kde_plasma_virtual_desktop_management *, const char *id, uint32_t position) {
+            auto &ids = static_cast<Desktops *>(data)->ids;
+            CHECK(position == ids.size());
+            ids.emplace_back(id);
+        },
+        .desktop_removed = [](void *, org_kde_plasma_virtual_desktop_management *, const char *) { CHECK(false); },
+        .done = [](void *, org_kde_plasma_virtual_desktop_management *) {},
+        .rows = [](void *data, org_kde_plasma_virtual_desktop_management *, uint32_t rows) { static_cast<Desktops *>(data)->rows = rows; },
+    };
+    org_kde_plasma_virtual_desktop_management_add_listener(spaces, &spacesListener, &desktops);
+    client.sync();
+    CHECK(desktops.ids == std::vector{one.space});
+    CHECK(desktops.rows == 2);
+    auto *space = org_kde_plasma_virtual_desktop_management_get_virtual_desktop(spaces, one.space.c_str());
+    static const org_kde_plasma_virtual_desktop_listener spaceListener = {
+        .desktop_id = [](void *data, org_kde_plasma_virtual_desktop *, const char *id) { CHECK(static_cast<Desktops *>(data)->ids.front() == id); },
+        .name = [](void *data, org_kde_plasma_virtual_desktop *, const char *name) { static_cast<Desktops *>(data)->name = name; },
+        .activated = [](void *data, org_kde_plasma_virtual_desktop *) { static_cast<Desktops *>(data)->active = true; },
+        .deactivated = [](void *data, org_kde_plasma_virtual_desktop *) { static_cast<Desktops *>(data)->active = false; },
+        .done = [](void *data, org_kde_plasma_virtual_desktop *) { static_cast<Desktops *>(data)->ready = true; },
+        .removed = [](void *, org_kde_plasma_virtual_desktop *) { CHECK(false); },
+    };
+    org_kde_plasma_virtual_desktop_add_listener(space, &spaceListener, &desktops);
+    client.until([&] { return desktops.ready; });
+    CHECK(desktops.active && desktops.name == "Desktop 1");
+    org_kde_plasma_virtual_desktop_destroy(space);
+    org_kde_plasma_virtual_desktop_management_destroy(spaces);
     CHECK(one.x == 100 && one.y == 80 && one.width == 200 && one.height == 100);
     CHECK(one.state & ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_ACTIVE);
     CHECK(!(one.state & ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_SKIPTASKBAR));

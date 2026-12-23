@@ -40,6 +40,7 @@ struct Known {
     bool works = false;
 };
 
+const QString slideName = QStringLiteral("slide");
 const QString invertName = QStringLiteral("invert");
 const QString filterName = QStringLiteral("colorblindnesscorrection");
 const QString zoomName = QStringLiteral("zoom");
@@ -90,7 +91,7 @@ constexpr Known known[] = {
     {"showcompositing", false},
     {"showfps", false},
     {"showpaint", false},
-    {"slide", true},
+    {"slide", true, true},
     {"slideback", false},
     {"slidingpopups", true},
     {"snaphelper", false},
@@ -239,6 +240,9 @@ void Effects::unload(const QString &name)
         tellBlurring();
     } else if (name == shakeName) {
         tellShaking();
+    } else if (name == slideName) {
+        kdp::desk::set_desktop_slide(m_desk.channel(), m_desk.id(), 0, 45, 20, true);
+        m_desk.flushLater();
     }
     Q_EMIT loaded(name, false);
 }
@@ -246,7 +250,14 @@ void Effects::unload(const QString &name)
 void Effects::read(const QString &name)
 {
     const KConfigGroup group = m_config->group(QStringLiteral("Effect-") + name);
-    if (name == filterName) {
+    if (name == slideName) {
+        const double speed = pace();
+        const auto duration = static_cast<uint32_t>(300 * (std::isfinite(speed) ? speed : 1));
+        const uint horizontal = std::min(group.readEntry("HorizontalGap", 45u), 4096u);
+        const uint vertical = std::min(group.readEntry("VerticalGap", 20u), 4096u);
+        kdp::desk::set_desktop_slide(m_desk.channel(), m_desk.id(), duration, horizontal, vertical, group.readEntry("SlideBackground", true));
+        m_desk.flushLater();
+    } else if (name == filterName) {
         const int mode = group.readEntry("Mode", 0);
         const auto strength = static_cast<float>(std::clamp(group.readEntry("Intensity", 1.0), 0.0, 1.0));
         if (mode == greyscale) {

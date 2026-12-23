@@ -27,6 +27,15 @@ Workspace::Workspace(Stage &stage)
     : m_stage(stage)
 {
     desk::Desk &desk = stage.desk();
+    if (auto *desktops = desk.desktopManager()) {
+        m_currentDesktop = currentDesktop();
+        connect(desktops, &desk::Desktops::layoutChanged, this, &Workspace::desktopsChanged);
+        connect(desktops, &desk::Desktops::currentChanged, this, [this] {
+            auto *previous = m_currentDesktop.data();
+            m_currentDesktop = currentDesktop();
+            Q_EMIT currentDesktopChanged(previous, activeScreen());
+        });
+    }
     connect(&desk, &desk::Desk::stackChanged, this, &Workspace::stackingOrderChanged);
     connect(&desk, &desk::Desk::windowAdded, this, [this](Window *window) {
         Q_EMIT windowAdded(window);
@@ -79,22 +88,30 @@ Output *Workspace::activeScreen() const
     return m_stage.activeOutput();
 }
 
-QList<VirtualDesktop *> Workspace::desktops() const
+QList<desk::DesktopItem *> Workspace::desktops() const
 {
-    return {m_stage.desktop()};
+    const auto *manager = m_stage.desk().desktopManager();
+    return manager ? manager->desktopItems() : QList<desk::DesktopItem *>();
 }
 
-VirtualDesktop *Workspace::currentDesktop() const
+desk::DesktopItem *Workspace::currentDesktop() const
 {
-    return m_stage.desktop();
+    const auto *manager = m_stage.desk().desktopManager();
+    return manager ? manager->desktopItem(manager->current()) : nullptr;
 }
 
-void Workspace::setCurrentDesktop(VirtualDesktop *)
+void Workspace::setCurrentDesktop(desk::DesktopItem *desktop)
 {
+    if (auto *manager = m_stage.desk().desktopManager(); manager && desktop) {
+        manager->setCurrent(desktop->id());
+    }
 }
 
-void Workspace::createDesktop(int, const QString &)
+void Workspace::createDesktop(int position, const QString &name)
 {
+    if (auto *manager = m_stage.desk().desktopManager()) {
+        manager->createDesktop(static_cast<uint>(std::max(0, position)), name);
+    }
 }
 
 QStringList Workspace::activities() const
@@ -131,7 +148,7 @@ QRectF Workspace::clientArea(ClientAreaOption option, Window *window) const
     return area(option, window->output());
 }
 
-QRectF Workspace::clientArea(ClientAreaOption option, Output *output, VirtualDesktop *) const
+QRectF Workspace::clientArea(ClientAreaOption option, Output *output, desk::DesktopItem *) const
 {
     return area(option, output);
 }
@@ -143,7 +160,8 @@ Output *Workspace::screenAt(const QPointF &point) const
 
 QSize Workspace::desktopGridSize() const
 {
-    return {1, 1};
+    const auto *manager = m_stage.desk().desktopManager();
+    return manager ? manager->grid() : QSize(1, 1);
 }
 
 int Workspace::desktopGridWidth() const
@@ -180,8 +198,11 @@ int Workspace::workspaceHeight() const
     return workspaceSize().height();
 }
 
-void Workspace::removeDesktop(VirtualDesktop *)
+void Workspace::removeDesktop(desk::DesktopItem *desktop)
 {
+    if (auto *manager = m_stage.desk().desktopManager(); manager && desktop) {
+        manager->removeDesktop(desktop->id());
+    }
 }
 
 void Workspace::raiseWindow(Window *window)
@@ -264,7 +285,8 @@ void registerModule(Stage &stage)
     qmlRegisterType<Switcher>(module, 3, 0, "TabBoxSwitcher");
     qmlRegisterAnonymousType<Window>(module, 3);
     qmlRegisterAnonymousType<Output>(module, 3);
-    qmlRegisterAnonymousType<VirtualDesktop>(module, 3);
+    qmlRegisterAnonymousType<desk::DesktopItem>(module, 3);
+    qmlRegisterAnonymousType<desk::DesktopWindow>(module, 3);
     qmlRegisterAnonymousType<QAbstractItemModel>(module, 3);
 }
 }

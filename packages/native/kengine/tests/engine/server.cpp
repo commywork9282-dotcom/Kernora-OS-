@@ -320,6 +320,11 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "pointed", .x = x, .y = y});
     }
+    void desktop_info(std::string_view, std::string_view) override {}
+    void desktops_done(uint32_t, std::string_view) override {}
+    void current_desktop(std::string_view) override {}
+    void window_desktops(uint32_t, std::string_view) override {}
+    void desktop_action(uint32_t, uint32_t, std::string_view, uint32_t, std::string_view) override {}
     void opacity(uint32_t window_id, float value) override
     {
         note({.what = "opacity", .a = window_id, .x = value});

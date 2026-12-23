@@ -21,6 +21,7 @@
 
 namespace desk
 {
+class Desktops;
 class Actions final : public QObject, protected QDBusContext
 {
     Q_OBJECT
@@ -28,7 +29,7 @@ class Actions final : public QObject, protected QDBusContext
     Q_PROPERTY(bool showingDesktop READ showingDesktop NOTIFY showingDesktopChanged)
 
 public:
-    Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBox, Effects &effects, Accelerator &accelerator, Message &message);
+    Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBox, Effects &effects, Accelerator &accelerator, Message &message, Desktops &desktops);
 
     bool showingDesktop() const;
 
@@ -54,10 +55,12 @@ private:
     QAction *add(const QString &name, const QString &defaults, const QString &text, const std::function<void()> &run = {});
     void command(uint32_t command);
     void switchWindow(int x, int y);
+    void moveWindowToDesktop(KWin::Window &window, int desktop, bool follow);
     void attention();
     void pick(uint32_t cursor, const std::function<void(KWin::Window *)> &done);
 
     Desk &m_desk;
+    Desktops &m_desktops;
     Effects &m_effects;
     Accelerator &m_accelerator;
     Message &m_message;

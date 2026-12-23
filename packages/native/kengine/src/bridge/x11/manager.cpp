@@ -25,6 +25,7 @@ namespace
 {
 constexpr size_t mostWindows = 768;
 constexpr size_t mostReplies = 16384;
+constexpr uint32_t allDesktops = UINT32_MAX;
 
 template<typename T>
 const T &as(const xcb_generic_event_t &event)
@@ -118,6 +119,7 @@ bool Manager::start()
         atom(Atom::_NET_CLOSE_WINDOW), atom(Atom::_NET_WM_MOVERESIZE), atom(Atom::_NET_WM_WINDOW_TYPE), atom(Atom::_NET_WM_ICON),
         atom(Atom::_NET_WM_PID), atom(Atom::_NET_WM_WINDOW_OPACITY),
         atom(Atom::_NET_CLIENT_LIST), atom(Atom::_NET_CLIENT_LIST_STACKING), atom(Atom::_NET_WM_STATE_DEMANDS_ATTENTION),
+        atom(Atom::_NET_NUMBER_OF_DESKTOPS), atom(Atom::_NET_CURRENT_DESKTOP), atom(Atom::_NET_WM_DESKTOP), atom(Atom::_NET_DESKTOP_NAMES),
     };
     xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_SUPPORTED), XCB_ATOM_ATOM, 32, supported.size(), supported.data());
     xcb_client_message_event_t notice{};
@@ -433,11 +435,17 @@ void Manager::message(const xcb_client_message_event_t &request)
         serial(request.window, (uint64_t{data[1]} << 32) | data[0]);
         return;
     }
+    if (request.type == atom(Atom::_NET_CURRENT_DESKTOP) && request.window == m_root && data[0] < m_desktops.size()) {
+        kdp::desk::desktop_action(m_client.channel(), m_desk, static_cast<uint32_t>(kdp::DesktopAction::activate), 0, m_desktops[data[0]].id, 0, {});
+        return;
+    }
     auto *window = find(request.window);
     if (!window || window->unmanaged()) {
         return;
     }
-    if (request.type == atom(Atom::_NET_ACTIVE_WINDOW)) {
+    if (request.type == atom(Atom::_NET_WM_DESKTOP)) {
+        moveToDesktop(window->global(), data[0]);
+    } else if (request.type == atom(Atom::_NET_ACTIVE_WINDOW)) {
         window->activate(data[1]);
     } else if (request.type == atom(Atom::_NET_CLOSE_WINDOW)) {
         window->close();
@@ -558,6 +566,65 @@ void Manager::rescale()
         window->rescale();
     }
     m_client.commit({}, false);
+}
+
+std::optional<uint32_t> Manager::desktopNumber(std::string_view id) const
+{
+    if (id.empty()) {
+        return allDesktops;
+    }
+    const auto at = std::ranges::find(m_desktops, id, &Desktop::id);
+    if (at == m_desktops.end()) {
+        return std::nullopt;
+    }
+    return static_cast<uint32_t>(at - m_desktops.begin());
+}
+
+void Manager::moveToDesktop(uint32_t window, uint32_t number)
+{
+    if (window && (number == allDesktops || number < m_desktops.size())) {
+        const auto id = number == allDesktops ? std::string_view() : std::string_view(m_desktops[number].id);
+        kdp::desk::desktop_action(m_client.channel(), m_desk, static_cast<uint32_t>(kdp::DesktopAction::replace), window, id, 0, {});
+    }
+}
+
+void Manager::desktop_info(std::string_view id, std::string_view name)
+{
+    m_stagedDesktops.push_back({std::string(id), std::string(name)});
+}
+
+void Manager::desktops_done(uint32_t, std::string_view current)
+{
+    m_desktops = std::exchange(m_stagedDesktops, {});
+    const auto count = static_cast<uint32_t>(m_desktops.size());
+    std::string names;
+    for (const auto &desktop : m_desktops) {
+        names += desktop.name;
+        names += '\0';
+    }
+    xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_NUMBER_OF_DESKTOPS), XCB_ATOM_CARDINAL, 32, 1, &count);
+    xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_DESKTOP_NAMES), atom(Atom::UTF8_STRING), 8, names.size(), names.data());
+    for (const auto &[id, window] : m_windows) {
+        window->publishDesktop();
+    }
+    current_desktop(current);
+}
+
+void Manager::current_desktop(std::string_view id)
+{
+    if (const auto number = desktopNumber(id); number && *number != allDesktops) {
+        xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_CURRENT_DESKTOP), XCB_ATOM_CARDINAL, 32, 1, &*number);
+    }
+    xcb_flush(m_xcb);
+}
+
+void Manager::window_desktops(uint32_t window, std::string_view desktops)
+{
+    const auto at = std::ranges::find_if(m_windows, [&](const auto &entry) { return entry.second->global() == window; });
+    if (at != m_windows.end() && !at->second->unmanaged()) {
+        at->second->setDesktop(desktops.substr(0, desktops.find('\n')));
+        xcb_flush(m_xcb);
+    }
 }
 
 void Manager::stack(std::span<const std::byte> windows)

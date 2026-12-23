@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "desk.h"
+#include "desktop_scripting.h"
 
 #include <QDebug>
 #include <QTimer>
@@ -295,7 +296,7 @@ void Desk::opened(uint32_t number, uint32_t process, uint32_t level, uint32_t hi
     if (entry.window) {
         entry.window->update(level, hints);
     } else {
-        entry.window = std::make_unique<KWin::Window>(this, number, process, level, hints);
+        entry.window = std::make_unique<DesktopWindow>(*this, number, process, level, hints);
         connect(entry.window.get(), &KWin::Window::activeChanged, this, &Desk::activeChanged);
     }
 }
@@ -375,6 +376,7 @@ void Desk::check(Entry &entry)
 
 void Desk::closed(uint32_t number)
 {
+    m_windowDesktops.remove(number);
     const auto at = m_windows.find(number);
     if (at == m_windows.end()) {
         return;
@@ -399,6 +401,38 @@ void Desk::stack(std::span<const std::byte> windows)
         }
     }
     Q_EMIT stackChanged();
+}
+
+QStringList Desk::windowDesktops(uint32_t window) const
+{
+    return m_windowDesktops.value(window);
+}
+
+void Desk::setWindowDesktops(uint32_t window, const QStringList &ids)
+{
+    kdp::desk::set_window_desktops(channel(), m_desk, window, ids.join(QLatin1Char('\n')).toStdString());
+    flushLater();
+}
+
+void Desk::current_desktop(std::string_view id)
+{
+    Q_EMIT virtualDesktopChanged(QString::fromUtf8(id));
+}
+
+void Desk::window_desktops(uint32_t window, std::string_view ids)
+{
+    const auto next = QString::fromUtf8(ids).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    if (m_windowDesktops.value(window) != next) {
+        m_windowDesktops.insert(window, next);
+        if (auto *changed = this->window(window)) {
+            Q_EMIT changed->desktopsChanged();
+        }
+    }
+}
+
+void Desk::desktop_action(uint32_t action, uint32_t window, std::string_view id, uint32_t position, std::string_view name)
+{
+    Q_EMIT virtualDesktopAction(action, window, QString::fromUtf8(id), position, QString::fromUtf8(name));
 }
 
 bool Desk::desktopShown() const

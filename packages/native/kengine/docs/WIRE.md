@@ -155,7 +155,7 @@ Updates carry incremental translation in desktop units, the absolute pinch
 scale and incremental clockwise rotation in degrees. Hold has no updates.
 A focus change can cancel a sequence.
 
-The desk receives three-finger workspace swipe events with phase, finger count,
+The desk receives three- and four-finger workspace swipe events with phase, finger count,
 direction (1 left, 2 right, 3 up, 4 down), and progress between zero and one.
 The engine recognizes the direction before sending begin and cancels delivery
 to the pointer surface when it claims a swipe. Lock and shortcut inhibition
@@ -213,3 +213,26 @@ Bits 0–3 are availability, active context, panel visibility and text-input
 support of the active client. The desk receives the mask on its seat and
 may request a visibility change. The engine suppresses visibility changes
 while locked.
+
+## Virtual desktops
+
+The shell sends a desktop snapshot as up to 20 `stage_desktop` requests
+followed by `set_desktops`. The final request commits the ordered list, row
+count, and current ID together. IDs have at most 64 bytes and contain ASCII
+letters, digits, braces, hyphens or underscores. Names have at most 512 bytes.
+The engine sends snapshots to desk watchers in the same order, ending with
+`desktops_done`. A switch that keeps the list uses `current_desktop`.
+
+`window_desktops` carries newline-separated desktop IDs, with an empty
+string for all desktops. The shell can replace this list with
+`set_window_desktops`. The bridge sends `desktop_action` requests to the
+shell via the engine. Actions 1–3 activate, create and remove a desktop.
+Actions 4–7 enter, leave, enter a new desktop, or replace a window's desktop
+(including all desktops when the ID is empty). Creation can include a
+zero-based insertion position and name.
+
+The shell configures slide duration in milliseconds and gaps in desktop units.
+A zero duration disables the effect. `preview_desktop` previews an adjacent
+desktop in a cardinal direction at a progress between zero and one. An empty
+ID cancels the preview. A switch to the previewed desktop continues from the
+preview position.

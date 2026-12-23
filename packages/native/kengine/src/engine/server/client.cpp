@@ -1123,6 +1123,7 @@ struct Client::SeatObject final : Object, kdp::SeatRequests {
 
 struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     static constexpr Kind own = Kind::Desk;
+    std::vector<VirtualDesktopInfo> stagedDesktops;
 
     DeskObject(Client &made, uint32_t number)
         : Object(made, number, own)
@@ -1460,6 +1461,106 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         client.m_desktop.setOpacity(window, opacity, this);
     }
 
+    void stage_desktop(std::string_view desktop, std::string_view name) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (stagedDesktops.size() >= maxDesktops || !validDesktopId(desktop) || name.size() > 512) {
+            client.fail(id, BadValue, "bad desktop description");
+            return;
+        }
+        stagedDesktops.push_back({std::string(desktop), std::string(name)});
+    }
+
+    void set_desktops(uint32_t rows, std::string_view current) override
+    {
+        if (client.allowed(shellRole, id) &&
+            !client.m_desktop.configureDesktops(std::exchange(stagedDesktops, {}), rows, current)) {
+            client.fail(id, BadValue, "bad desktop layout");
+        }
+    }
+
+    void switch_desktop(std::string_view desktop) override
+    {
+        if (client.allowed(shellRole, id) && validDesktopId(desktop)) {
+            client.m_desktop.switchDesktop(desktop);
+        }
+    }
+
+    void set_window_desktops(uint32_t window, std::string_view desktops) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (auto ids = parseDesktopIds(desktops)) {
+            client.m_desktop.setWindowDesktops(window, std::move(*ids));
+        } else {
+            client.fail(id, BadValue, "bad window desktop list");
+        }
+    }
+
+    void set_desktop_slide(uint32_t duration, uint32_t horizontal_gap, uint32_t vertical_gap, uint32_t background) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (duration > 30000 || horizontal_gap > 4096 || vertical_gap > 4096 || background > 1) {
+            client.fail(id, BadValue, "bad desktop slide settings");
+            return;
+        }
+        client.m_desktop.setDesktopSlide(duration, horizontal_gap, vertical_gap, background);
+    }
+
+    void preview_desktop(std::string_view desktop, int32_t x, int32_t y, float progress) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        const bool direction = (x == 0 && (y == -1 || y == 1)) || (y == 0 && (x == -1 || x == 1));
+        if ((!desktop.empty() && (!validDesktopId(desktop) || !direction)) || !between(progress, 0, 1)) {
+            client.fail(id, BadValue, "bad desktop slide preview");
+            return;
+        }
+        client.m_desktop.previewDesktop(desktop, {static_cast<float>(x), static_cast<float>(y)}, progress);
+    }
+
+    void desktop_action(uint32_t action, uint32_t window, std::string_view desktop, uint32_t position, std::string_view name) override
+    {
+        if (!client.allowed(bridgeRole, id)) {
+            return;
+        }
+        if (action < 1 || action > 7 || (action >= 4) != (window != 0) || position > maxDesktops
+            || name.size() > 512 || (!desktop.empty() && !validDesktopId(desktop))) {
+            client.fail(id, BadValue, "bad desktop action");
+            return;
+        }
+        client.m_desktop.desktopAction(action, window, desktop, position, name);
+    }
+
+    void desktopsChanged(const std::vector<VirtualDesktopInfo> &desktops, uint32_t rows, std::string_view current) override
+    {
+        for (const auto &desktop : desktops) {
+            kdp::desk_event::desktop_info(client.m_channel, id, desktop.id, desktop.name);
+        }
+        kdp::desk_event::desktops_done(client.m_channel, id, rows, current);
+        client.send();
+    }
+
+    void currentDesktopChanged(std::string_view desktop) override
+    {
+        kdp::desk_event::current_desktop(client.m_channel, id, desktop);
+        client.send();
+    }
+
+    void desktopAction(uint32_t action, WindowId window, std::string_view desktop, uint32_t position, std::string_view name) override
+    {
+        if (client.m_roles & shellRole) {
+            kdp::desk_event::desktop_action(client.m_channel, id, action, window, desktop, position, name);
+            client.send();
+        }
+    }
+
     void set_shortcuts(std::span<const std::byte> table) override
     {
         if (!client.allowed(shellRole, id)) {
@@ -1525,6 +1626,16 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         }
         if (!before || before->parent != now.parent) {
             kdp::desk_event::parent(channel, id, window, now.parent);
+        }
+        if (!before || before->desktops != now.desktops) {
+            std::string desktops;
+            for (const auto &desktop : now.desktops) {
+                if (!desktops.empty()) {
+                    desktops += '\n';
+                }
+                desktops += desktop;
+            }
+            kdp::desk_event::window_desktops(channel, id, window, desktops);
         }
         if (!before || before->states != now.states) {
             kdp::desk_event::states(channel, id, window, now.states);

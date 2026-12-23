@@ -90,6 +90,9 @@ function watch(window) {
     const place = window.frameGeometry;
     const client = window.clientGeometry;
     note(["saw", window.caption, window.normalWindow, window.appletPopup, window.specialWindow, window.pid > 1].join(" "));
+    note(["desktops", workspace.desktops.map(d => d.name).join(","), workspace.currentDesktop.id,
+          window.desktops.map(d => d.id).join(","), window.onAllDesktops].join(" "));
+    window.desktopsChanged.connect(() => note(["membership", window.desktops.length, window.onAllDesktops].join(" ")));
     note(["edges", client.x - place.x, client.y - place.y, place.width - client.width, place.height - client.height].join(" "));
     const area = workspace.clientArea(KWin.MaximizeArea, window);
     note(["area", area.width, area.height, workspace.workspaceWidth, window.output.devicePixelRatio].join(" "));
@@ -130,6 +133,7 @@ int main(int argc, char **argv)
     const auto settings = [&](const QByteArray &switches) {
         folder.write(QStringLiteral("kwinrc"),
                      "[org.kde.kdecoration2]\nlibrary=test-bar\n[KDE]\nAnimationDurationFactor=0\n[Script-usual]\nWord=hello\nCount=7\n"
+                     "[Desktops]\nNumber=2\nRows=1\nId_1=work\nId_2=play\nName_1=Work\nName_2=Play\n"
                      "[Plugins]\nkwin4_effect_shapecornersEnabled=false\n"
                          + switches);
     };
@@ -170,7 +174,14 @@ int main(int argc, char **argv)
     };
 
     CHECK(noted(QStringLiteral("saw Test true false false true")));
+    CHECK(noted(QStringLiteral("desktops Work,Play work work false")));
     CHECK(noted(QStringLiteral("edges 0 40 0 40")));
+    const auto desktopWindow = watch.find("Test");
+    CHECK(desktopWindow);
+    session.engine.desktop().setWindowDesktops(desktopWindow, {});
+    CHECK(noted(QStringLiteral("membership 0 true")));
+    session.engine.desktop().setWindowDesktops(desktopWindow, {"work"});
+    CHECK(noted(QStringLiteral("membership 1 false")));
     CHECK(noted(QStringLiteral("area 400 300 400 1")));
     CHECK(noted(QStringLiteral("config hello 8 none ")));
     CHECK(noted(QStringLiteral("bag 0")) && noted(QStringLiteral("answer 42 2")) && noted(QStringLiteral("tick")));

@@ -39,6 +39,8 @@ public:
     XSurface *surface() const { return m_surface; }
     xcb_window_t parent() const;
     void setParent();
+    void setDesktop(std::string_view id);
+    void publishDesktop();
 
 private:
     void open();
@@ -109,5 +111,7 @@ private:
     uint32_t m_iconWidth = 0;
     uint32_t m_iconHeight = 0;
     std::optional<std::array<float, 2>> m_contentPlace;
+    std::optional<uint32_t> m_requestedDesktop;
+    std::optional<std::string> m_desktop;
 };
 }
