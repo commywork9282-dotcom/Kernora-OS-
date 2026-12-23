@@ -375,17 +375,6 @@ bool Feed::send(const Picture &picture, uint64_t time)
     ++m_sent;
     at->second.here = false;
     pw_stream_queue_buffer(m_stream, at->first);
-    if (m_drives) {
-        pw_stream_trigger_process(m_stream);
-    }
     return true;
-}
-
-void Feed::kick()
-{
-    if (!m_over) {
-        m_drives = true;
-        pw_stream_trigger_process(m_stream);
-    }
 }
 }

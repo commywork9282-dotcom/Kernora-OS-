@@ -104,7 +104,6 @@ public:
     void accept(const Picture &like, uint32_t count);
     bool send(const Picture &picture, uint64_t time);
     void collect();
-    void kick();
 
 private:
     friend class PipeWire;
@@ -127,7 +126,6 @@ private:
     std::map<pw_buffer *, Slot> m_slots;
     uint64_t m_sent = 0;
     bool m_ready = false;
-    bool m_drives = false;
     bool m_over = false;
 };
 }

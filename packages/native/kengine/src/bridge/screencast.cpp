@@ -33,8 +33,10 @@ constexpr uint32_t allPictures = 8;
 constexpr size_t mostCasts = 128;
 constexpr float farthest = 1e6f;
 constexpr float largestSide = 16384;
-constexpr int shortestKick = 16;
-constexpr int longestKick = 250;
+constexpr int shortestLook = 16;
+constexpr int longestLook = 250;
+constexpr int repeats = 3;
+constexpr int repeatAfter = 40;
 constexpr uint32_t usualRefresh = 60000;
 
 int64_t now()
@@ -361,6 +363,8 @@ private:
             return;
         }
         m_due = 0;
+        m_repeat = 0;
+        m_repeats = 0;
         if (m_next) {
             giveBack(m_held.at(m_next->index));
             m_next.reset();
@@ -385,7 +389,7 @@ private:
 
     void feedReturned(const Picture &picture) override
     {
-        m_kick = shortestKick;
+        m_look = shortestLook;
         if (Held *held = find(picture); held && held->where == Where::Reader) {
             giveBack(*held);
         }
@@ -439,8 +443,13 @@ private:
             rest(true);
             arm(interval);
         }
+        m_repeat = m_repeats > 0 ? time + repeatAfter : 0;
+        if (m_repeat) {
+            --m_repeats;
+            arm(repeatAfter);
+        }
         if (starving()) {
-            arm(m_kick);
+            arm(m_look);
         }
     }
 
@@ -449,7 +458,7 @@ private:
         const int64_t at = now() + std::max<int64_t>(milliseconds, 1);
         if (!m_armed || at < m_armed) {
             m_armed = at;
-            wl_event_source_timer_update(m_timer, static_cast<int>(at - now()));
+            wl_event_source_timer_update(m_timer, static_cast<int>(std::max<int64_t>(milliseconds, 1)));
         }
     }
 
@@ -465,13 +474,17 @@ private:
         } else if (cast.m_paused) {
             cast.arm(cast.m_due - now());
         }
-        if (cast.starving()) {
-            cast.m_feed->kick();
-        }
         cast.show();
+        if (cast.m_repeat && now() >= cast.m_repeat && !cast.m_next) {
+            cast.m_repeat = 0;
+            kdp::stream::refresh(cast.m_all.m_engine.channel(), cast.m_stream);
+        } else if (cast.m_repeat) {
+            cast.arm(cast.m_repeat - now());
+        }
         if (cast.starving()) {
-            cast.arm(cast.m_kick);
-            cast.m_kick = std::min(cast.m_kick * 2, longestKick);
+            cast.m_repeats = repeats;
+            cast.arm(cast.m_look);
+            cast.m_look = std::min(cast.m_look * 2, longestLook);
         }
         return 0;
     }
@@ -495,7 +508,9 @@ private:
     bool m_fresh = false;
     bool m_paused = false;
     bool m_running = false;
-    int m_kick = shortestKick;
+    int m_look = shortestLook;
+    int m_repeats = 0;
+    int64_t m_repeat = 0;
     int64_t m_due = 0;
     int64_t m_armed = 0;
     wl_event_source *m_timer = nullptr;

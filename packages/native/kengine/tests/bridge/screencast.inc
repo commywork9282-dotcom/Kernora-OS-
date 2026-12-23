@@ -292,13 +292,16 @@ void screencastWindow()
         studio.wait([&] { return viewer.shows(75, 50, Studio::redPixel); }, &viewer);
 
         viewer.holds = true;
-        for (int i = 0; i < 6; ++i) {
-            studio.paint(i % 2 ? Studio::red : Studio::green, 75, 50);
+        size_t painted = 0;
+        while (viewer.held.size() < 3) {
+            studio.paint(++painted % 2 ? Studio::green : Studio::red, 75, 50);
             viewer.turn();
+            CHECK(painted < 300);
         }
+        studio.paint(Studio::red, 75, 50);
+        studio.paint(Studio::green, 75, 50);
         const size_t held = viewer.frames;
         viewer.letGo();
-        studio.paint(Studio::green, 75, 50);
         studio.wait([&] { return viewer.frames > held && viewer.shows(75, 50, Studio::greenPixel); }, &viewer);
     }
     studio.paint(Studio::red, 75, 50);
