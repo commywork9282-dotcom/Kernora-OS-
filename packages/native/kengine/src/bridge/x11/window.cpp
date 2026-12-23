@@ -3,8 +3,9 @@
 #include "window.h"
 
 #include "../bridge.h"
-#include "../icon.h"
 #include "../kind.h"
+#include "../pictures.h"
+#include "../programs.h"
 #include "../text.h"
 #include "surface.h"
 
@@ -14,13 +15,16 @@
 #include <csignal>
 #include <cstring>
 #include <fcntl.h>
+#include <iterator>
 #include <limits>
+#include <set>
 #include <unistd.h>
 
 namespace bridge::x11
 {
 namespace
 {
+constexpr uint32_t longestIcon = 1 << 21;
 constexpr uint32_t focused = 1;
 constexpr uint32_t maximised = 2;
 constexpr uint32_t fullscreen = 4;
@@ -94,6 +98,15 @@ std::string latin1(std::string_view text)
         }
     }
     return cleaned(converted);
+}
+
+uint32_t premultiplied(uint32_t point)
+{
+    const uint32_t alpha = point >> 24;
+    const auto light = [&](unsigned shift) {
+        return ((point >> shift & 255) * alpha + 127) / 255 << shift;
+    };
+    return alpha << 24 | light(16) | light(8) | light(0);
 }
 
 int16_t coordinate(float dimension)
@@ -187,7 +200,7 @@ void Window::property(xcb_atom_t name)
         m_iconDirty = true;
         return;
     }
-    const auto query = xcb_get_property(m_manager.connection(), 0, m_xid, name, XCB_GET_PROPERTY_TYPE_ANY, 0, icon ? 1048576 : desktop ? 1 : 1024);
+    const auto query = xcb_get_property(m_manager.connection(), 0, m_xid, name, XCB_GET_PROPERTY_TYPE_ANY, 0, icon ? longestIcon : desktop ? 1 : 1024);
     m_iconPending |= icon;
     m_manager.await(query.sequence, [manager = &m_manager, xid = m_xid, generation = m_generation, name, icon](const void *data) {
         auto *window = manager->find(xid);
@@ -245,18 +258,17 @@ void Window::got(xcb_atom_t name, const xcb_get_property_reply_t *data)
         setProcess();
     } else if (name == XCB_ATOM_WM_CLASS) {
         m_class.clear();
+        m_instance.clear();
         if (reply.type == XCB_ATOM_STRING && reply.format == 8 && !reply.bytes_after) {
             auto text = bytes(reply);
-            if (const size_t split = text.find('\0'); split != text.npos) {
+            const size_t split = text.find('\0');
+            m_instance = latin1(text.substr(0, split));
+            if (split != text.npos) {
                 text.remove_prefix(split + 1);
                 m_class = latin1(text.substr(0, text.find('\0')));
-                for (char &ch : m_class) {
-                    if (ch >= 'A' && ch <= 'Z') {
-                        ch += 'a' - 'A';
-                    }
-                }
             }
         }
+        callOut();
         setApp();
     } else if (name == atom(Atom::_KDE_NET_WM_DESKTOP_FILE) || name == atom(Atom::_GTK_APPLICATION_ID)) {
         (name == atom(Atom::_KDE_NET_WM_DESKTOP_FILE) ? m_app : m_gtkApp) = string();
@@ -352,7 +364,9 @@ void Window::unpair()
         m_manager.client().display().destroy(m_window);
     }
     m_window = 0;
-    m_global = 0;
+    if (const uint32_t global = std::exchange(m_global, 0)) {
+        m_manager.client().bridge().callWindow(global, {});
+    }
     m_configured = false;
     m_contentPlace.reset();
     m_drawn = {};
@@ -523,7 +537,22 @@ void Window::setTitle()
 void Window::setApp()
 {
     if (m_window) {
-        kdp::window::set_app(m_manager.client().channel(), m_window, m_app.empty() ? (m_gtkApp.empty() ? m_class : m_gtkApp) : m_app);
+        std::string name = m_app.empty() ? m_gtkApp : m_app;
+        if (name.empty()) {
+            name = m_manager.client().bridge().applicationOfClass(m_instance);
+        }
+        const bool classed = name.empty();
+        if (std::exchange(m_classed, classed) != classed) {
+            setManner();
+        }
+        kdp::window::set_app(m_manager.client().channel(), m_window, m_classed ? m_class : name);
+    }
+}
+
+void Window::callOut()
+{
+    if (m_global) {
+        m_manager.client().bridge().callWindow(m_global, m_instance);
     }
 }
 
@@ -555,7 +584,7 @@ uint32_t Window::windowKind() const
 void Window::setManner()
 {
     if (m_window) {
-        kdp::window::set_manner(m_manager.client().channel(), m_window, windowKind(), exactTrait | (m_modal ? modalTrait : 0u) | (m_unmanaged ? unmanagedTrait : 0u));
+        kdp::window::set_manner(m_manager.client().channel(), m_window, windowKind(), exactTrait | (m_modal ? modalTrait : 0u) | (m_unmanaged ? unmanagedTrait : 0u) | (m_classed ? classedTrait : 0u));
     }
 }
 
@@ -625,37 +654,40 @@ void Window::setFraming()
 void Window::setIcon(const xcb_get_property_reply_t &reply)
 {
     auto data = words(reply, XCB_ATOM_CARDINAL);
-    std::span<const uint32_t> best;
-    const float target = std::clamp(48.f * m_manager.scale(), 1.f, 512.f);
-    float nearest = std::numeric_limits<float>::infinity();
+    std::vector<PictureSize> sizes;
+    std::vector<std::span<const uint32_t>> all;
     while (data.size() >= 2) {
-        const uint32_t width = data[0];
-        const uint32_t height = data[1];
-        const uint64_t pixels = uint64_t{width} * height;
-        if (!pixels || pixels > data.size() - 2) {
+        const PictureSize size{data[0], data[1]};
+        const uint64_t count = uint64_t{size.width} * size.height;
+        if (!count || count > data.size() - 2) {
             break;
         }
-        const float distance = std::abs(static_cast<float>(std::min(width, height)) - target);
-        if (width <= 512 && height <= 512 && (distance < nearest || (distance == nearest && pixels > best.size()))) {
-            nearest = distance;
-            best = data.subspan(2, pixels);
-            m_iconWidth = width;
-            m_iconHeight = height;
+        if (size.width <= largestPicture && size.height <= largestPicture) {
+            sizes.push_back(size);
+            all.push_back(data.subspan(2, static_cast<size_t>(count)));
         }
-        data = data.subspan(static_cast<size_t>(pixels) + 2);
+        data = data.subspan(static_cast<size_t>(count) + 2);
     }
-    if (best.empty()) {
-        m_icon = {};
-        sendIcon();
-        return;
+    m_icon.reset();
+    if (!sizes.empty()) {
+        std::set<size_t> chosen{largestOf(sizes)};
+        for (const int side : iconSides) {
+            const auto wanted = static_cast<uint32_t>(static_cast<float>(side) * m_manager.scale());
+            chosen.insert(nearestTo(sizes, wanted, wanted));
+        }
+        Pictures pictures;
+        std::vector<uint32_t> points;
+        for (const size_t at : chosen) {
+            if (points.size() + all[at].size() <= mostPicturePoints) {
+                pictures.sizes.push_back(sizes[at]);
+                std::ranges::transform(all[at], std::back_inserter(points), premultiplied);
+            }
+        }
+        pictures.memory = sealedMemory(std::as_bytes(std::span(points)));
+        if (pictures.memory) {
+            m_icon = std::make_shared<Pictures>(std::move(pictures));
+        }
     }
-    std::vector<uint32_t> pixels(best.begin(), best.end());
-    for (uint32_t &pixel : pixels) {
-        const uint32_t alpha = pixel >> 24;
-        const auto component = [&](unsigned shift) { return ((((pixel >> shift) & 255) * alpha + 127) / 255) << shift; };
-        pixel = (alpha << 24) | component(16) | component(8) | component(0);
-    }
-    m_icon = iconMemory(std::as_bytes(std::span(pixels)));
     sendIcon();
 }
 
@@ -674,8 +706,8 @@ void Window::sendIcon()
     auto &channel = m_manager.client().channel();
     if (!m_icon) {
         kdp::window::set_icon(channel, m_window, "");
-    } else if (auto memory = kdp::UniqueFd(fcntl(m_icon.get(), F_DUPFD_CLOEXEC, 3))) {
-        kdp::window::set_icon_picture(channel, m_window, std::move(memory), m_iconWidth, m_iconHeight);
+    } else if (kdp::UniqueFd memory = m_icon->copy()) {
+        kdp::window::set_icon_pictures(channel, m_window, std::move(memory), m_icon->shapes());
     }
 }
 
@@ -1053,6 +1085,7 @@ void Window::publishDesktop()
 void Window::number(uint32_t window)
 {
     m_global = window;
+    callOut();
     if (const auto wanted = std::exchange(m_requestedDesktop, std::nullopt)) {
         m_manager.moveToDesktop(window, *wanted);
     }

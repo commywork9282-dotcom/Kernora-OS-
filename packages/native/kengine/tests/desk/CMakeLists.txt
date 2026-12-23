@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_package(Qt6 REQUIRED COMPONENTS Core DBus Gui)
+find_package(KF6Config REQUIRED)
 find_package(KF6CoreAddons REQUIRED)
 find_package(KDecoration3 REQUIRED)
 
@@ -35,6 +36,11 @@ target_include_directories(test-desk-packing PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 target_link_libraries(test-desk-packing PRIVATE Qt6::Core Qt6::Gui)
 add_test(NAME desk-packing COMMAND $<TARGET_FILE:test-desk-packing>)
 set_tests_properties(desk-packing PROPERTIES TIMEOUT 10 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+add_executable(test-desk-icons icons.cpp ../../src/bridge/pictures.cpp ../../src/desk/window_icon.cpp)
+target_include_directories(test-desk-icons PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../src/bridge ${CMAKE_CURRENT_SOURCE_DIR}/../../src/desk ${CMAKE_CURRENT_SOURCE_DIR}/../support)
+target_link_libraries(test-desk-icons PRIVATE kdp_wire KF6::ConfigCore Qt6::Core Qt6::Gui)
+add_test(NAME desk-icons COMMAND $<TARGET_FILE:test-desk-icons>)
+set_tests_properties(desk-icons PROPERTIES TIMEOUT 10 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=halt_on_error=1")
 add_executable(test-desk-heap-layout heap_layout.cpp ../../src/desk/heap_layout.cpp)
 target_include_directories(test-desk-heap-layout PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../src/desk ${CMAKE_CURRENT_SOURCE_DIR}/../support)
 target_link_libraries(test-desk-heap-layout PRIVATE Qt6::Core)

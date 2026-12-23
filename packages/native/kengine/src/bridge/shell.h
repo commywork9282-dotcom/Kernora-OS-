@@ -44,11 +44,10 @@ struct Wish {
 class Toplevel;
 class Popup;
 
+struct Pictures;
 struct WindowIcon {
     std::string name;
-    kdp::UniqueFd picture;
-    uint32_t width = 0;
-    uint32_t height = 0;
+    std::shared_ptr<const Pictures> pictures;
 };
 
 class ShellSurface final : public Role, public Linked<ShellSurface>, private kdp::WindowEvents

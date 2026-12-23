@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <QIcon>
-#include <QImage>
+#include "window_icon.h"
+
 #include <QObject>
 #include <QPointer>
 #include <QRectF>
@@ -155,6 +155,7 @@ public:
     QString resourceClass() const;
     QString desktopFileName() const;
     QIcon icon() const;
+    const desk::WindowIcon &chosenIcon() const;
     bool isActive() const;
     bool isMinimized() const;
     void setMinimized(bool on);
@@ -247,7 +248,7 @@ public:
     void setCaption(const QString &caption);
     void setApp(const QString &app);
     void setIconName(const QString &name);
-    void setIconPicture(const QImage &picture);
+    void setIconPictures(const QList<QImage> &pictures);
     QString colours() const;
     void setColours(const QString &colours);
     void setParentNumber(uint32_t parent);
@@ -301,11 +302,12 @@ private:
     QString m_program;
     QString m_app;
     QString m_caption;
-    void chooseIcon();
+    desk::WindowIcon chooseIcon() const;
+    void refreshIcon();
 
-    QIcon m_icon;
+    desk::WindowIcon m_icon;
     QString m_iconName;
-    QImage m_iconPicture;
+    QList<QImage> m_pictures;
     QString m_colours;
     QRectF m_place;
     std::unique_ptr<SideTile> m_side;

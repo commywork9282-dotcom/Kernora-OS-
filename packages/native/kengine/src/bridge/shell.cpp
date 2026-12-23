@@ -975,10 +975,9 @@ void ShellSurface::sendIcon()
     }
     auto &channel = m_client.channel();
     kdp::window::set_icon(channel, m_window, m_icon ? std::string_view(m_icon->name) : std::string_view{});
-    if (m_icon && m_icon->picture) {
-        kdp::UniqueFd copy(fcntl(m_icon->picture.get(), F_DUPFD_CLOEXEC, 3));
-        if (copy) {
-            kdp::window::set_icon_picture(channel, m_window, std::move(copy), m_icon->width, m_icon->height);
+    if (m_icon && m_icon->pictures) {
+        if (kdp::UniqueFd copy = m_icon->pictures->copy()) {
+            kdp::window::set_icon_pictures(channel, m_window, std::move(copy), m_icon->pictures->shapes());
         }
     }
 }

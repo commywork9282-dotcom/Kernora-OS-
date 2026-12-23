@@ -192,6 +192,132 @@ struct Feedback {
     std::vector<org_kde_plasma_activation *> objects;
 };
 
+struct TaskRow {
+    explicit TaskRow(Client &listener)
+        : client(listener)
+    {
+        static const org_kde_plasma_window_management_listener list{
+            .show_desktop_changed = [](void *, org_kde_plasma_window_management *, uint32_t) {},
+            .window = [](void *, org_kde_plasma_window_management *, uint32_t) {},
+            .stacking_order_changed = [](void *, org_kde_plasma_window_management *, wl_array *) {},
+            .stacking_order_uuid_changed = [](void *, org_kde_plasma_window_management *, const char *) {},
+            .window_with_uuid = [](void *data, org_kde_plasma_window_management *, uint32_t, const char *uuid) { static_cast<TaskRow *>(data)->add(uuid); },
+            .stacking_order_changed_2 = [](void *, org_kde_plasma_window_management *) {},
+        };
+        manager = global<org_kde_plasma_window_management>(client, org_kde_plasma_window_management_interface);
+        org_kde_plasma_window_management_add_listener(manager, &list, this);
+        client.sync();
+    }
+    void add(const char *uuid)
+    {
+        static const org_kde_plasma_window_listener events{
+            .title_changed = [](void *, org_kde_plasma_window *, const char *) {},
+            .app_id_changed = [](void *, org_kde_plasma_window *, const char *) {},
+            .state_changed = [](void *, org_kde_plasma_window *, uint32_t) {},
+            .virtual_desktop_changed = [](void *, org_kde_plasma_window *, int32_t) {},
+            .themed_icon_name_changed = [](void *data, org_kde_plasma_window *, const char *name) { static_cast<TaskRow *>(data)->names.emplace_back(name); },
+            .unmapped = [](void *, org_kde_plasma_window *) {},
+            .initial_state = [](void *data, org_kde_plasma_window *) { static_cast<TaskRow *>(data)->ready = true; },
+            .parent_window = [](void *, org_kde_plasma_window *, org_kde_plasma_window *) {},
+            .geometry = [](void *, org_kde_plasma_window *, int32_t, int32_t, uint32_t, uint32_t) {},
+            .icon_changed = [](void *data, org_kde_plasma_window *) { ++static_cast<TaskRow *>(data)->pictures; },
+            .pid_changed = [](void *, org_kde_plasma_window *, uint32_t) {},
+            .virtual_desktop_entered = [](void *, org_kde_plasma_window *, const char *) {},
+            .virtual_desktop_left = [](void *, org_kde_plasma_window *, const char *) {},
+            .application_menu = [](void *, org_kde_plasma_window *, const char *, const char *) {},
+            .activity_entered = [](void *, org_kde_plasma_window *, const char *) {},
+            .activity_left = [](void *, org_kde_plasma_window *, const char *) {},
+            .resource_name_changed = [](void *, org_kde_plasma_window *, const char *) {},
+            .client_geometry = [](void *, org_kde_plasma_window *, int32_t, int32_t, uint32_t, uint32_t) {},
+        };
+        row = client.keep(org_kde_plasma_window_management_get_window_by_uuid(manager, uuid));
+        org_kde_plasma_window_add_listener(row, &events, this);
+    }
+    kdp::UniqueFd ask()
+    {
+        int ends[2];
+        CHECK(pipe2(ends, O_CLOEXEC | O_NONBLOCK) == 0);
+        const kdp::UniqueFd to(ends[1]);
+        org_kde_plasma_window_get_icon(row, to.get());
+        client.sync();
+        return kdp::UniqueFd(ends[0]);
+    }
+    std::vector<std::byte> read(const kdp::UniqueFd &from)
+    {
+        std::vector<std::byte> all;
+        ssize_t got = -1;
+        while (got) {
+            std::array<std::byte, 65536> part;
+            client.wait([&] {
+                got = ::read(from.get(), part.data(), part.size());
+                return got >= 0;
+            });
+            all.insert(all.end(), part.begin(), part.begin() + got);
+        }
+        return all;
+    }
+
+    Client &client;
+    org_kde_plasma_window_management *manager = nullptr;
+    org_kde_plasma_window *row = nullptr;
+    std::vector<std::string> names;
+    int pictures = 0;
+    bool ready = false;
+};
+
+void taskIconsTest()
+{
+    std::signal(SIGPIPE, SIG_IGN);
+    const Allowed allowed("org_kde_plasma_window_management");
+    allowed.write("org.kernora.IconTest", "Icon=guess\n");
+    World world(false, "default", {}, 1.0f, bridge::shellRole);
+    Client panel(&world);
+    TaskRow row(panel);
+    Client program(&world);
+    Window window(program);
+    xdg_toplevel_set_app_id(window.toplevel, "org.kernora.IconTest");
+    window.configure(program);
+    Buffer picture(program, 42, 34, blueWord);
+    picture.commit(window.surface);
+    program.sync();
+    panel.wait([&] { return row.ready; });
+    CHECK(row.names == std::vector<std::string>{"guess"} && row.pictures == 0);
+    CHECK(row.read(row.ask()) == bridge::packedIcon({}));
+
+    auto &desktop = world.engine.desktop();
+    const auto id = desktop.focused();
+    desktop.setIcon(id, {"chosen", nullptr}, kengine::IconUse::Task);
+    panel.wait([&] { return row.names.size() == 2; });
+    CHECK(row.names.back() == "chosen" && row.pictures == 0);
+
+    const std::vector<kengine::PictureSize> sizes{{256, 200, 1}, {3, 2, 1}};
+    std::vector<uint32_t> points(256 * 200 + 6);
+    for (uint32_t at = 0; at < points.size(); ++at) {
+        points[at] = 0xff000000 | at * 2654435761u >> 8;
+    }
+    const auto send = [&] {
+        desktop.setIcon(id, {}, kengine::IconUse::Task);
+        desktop.setPictures(id, kengine::picturesFrom(bridge::sealedMemory(std::as_bytes(std::span(points))), std::as_bytes(std::span(sizes))), kengine::IconUse::Task);
+    };
+    send();
+    panel.wait([&] { return row.pictures == 1; });
+    CHECK(row.names.back().empty());
+    const kdp::UniqueFd lazy = row.ask();
+    std::vector<kdp::UniqueFd> stuck;
+    for (int count = 0; count < 100; ++count) {
+        stuck.push_back(row.ask());
+    }
+    bridge::Pictures own{bridge::sealedMemory(std::as_bytes(std::span(points))), {{256, 200, 1}, {3, 2, 1}}};
+    const auto wanted = bridge::packedIcon(own);
+    CHECK(wanted.size() > points.size() * 4 && row.read(lazy) == wanted);
+    CHECK(row.read(stuck.back()).empty());
+    stuck.clear();
+    desktop.setIcon(id, {"again", nullptr}, kengine::IconUse::Task);
+    panel.wait([&] { return row.names.back() == "again"; });
+    CHECK(row.pictures == 1);
+    CHECK(row.read(row.ask()) == bridge::packedIcon({}));
+}
+
 void launchesTest()
 {
     {

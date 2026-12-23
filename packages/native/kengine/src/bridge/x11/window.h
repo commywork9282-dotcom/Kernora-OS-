@@ -4,6 +4,8 @@
 
 #include "manager.h"
 
+#include "../pictures.h"
+
 namespace bridge::x11
 {
 class Window final : private kdp::WindowEvents
@@ -54,6 +56,7 @@ private:
     void setOpacity();
     uint32_t process() const;
     void setApp();
+    void callOut();
     void setHints();
     void setLimits();
     void setFraming();
@@ -118,6 +121,7 @@ private:
     bool m_decorate = true;
     bool m_iconPending = false;
     bool m_iconDirty = false;
+    bool m_classed = false;
     std::array<uint32_t, 4> m_limits{};
     Margins m_margins;
     Margins m_drawn;
@@ -138,9 +142,8 @@ private:
     std::string m_app;
     std::string m_gtkApp;
     std::string m_class;
-    kdp::UniqueFd m_icon;
-    uint32_t m_iconWidth = 0;
-    uint32_t m_iconHeight = 0;
+    std::string m_instance;
+    std::shared_ptr<const Pictures> m_icon;
     std::optional<std::array<float, 2>> m_contentPlace;
     std::optional<uint32_t> m_requestedDesktop;
     std::optional<std::string> m_desktop;

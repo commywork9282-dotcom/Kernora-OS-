@@ -111,6 +111,8 @@ add_library(kdp_bridge STATIC
   palette.cpp
   panels.cpp
   pointer_extensions.cpp
+  parcels.cpp
+  pictures.cpp
   programs.cpp
   region.cpp
   retired.cpp

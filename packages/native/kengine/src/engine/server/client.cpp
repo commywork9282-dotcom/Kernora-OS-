@@ -762,16 +762,16 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
     void set_icon(std::string_view name) override
     {
         if (text(name)) {
-            client.m_desktop.setIcon(window, std::string(name));
+            client.m_desktop.setIcon(window, {std::string(name), nullptr});
         }
     }
-    void set_icon_picture(kdp::UniqueFd memory, uint32_t width, uint32_t height) override
+    void set_icon_pictures(kdp::UniqueFd memory, std::span<const std::byte> sizes) override
     {
-        if (!sealedPicture(memory.get(), width, height)) {
-            client.fail(id, BadValue, "bad icon picture");
-            return;
+        if (auto pictures = picturesFrom(std::move(memory), sizes)) {
+            client.m_desktop.setPictures(window, std::move(pictures));
+        } else {
+            client.fail(id, BadValue, "bad icon pictures");
         }
-        client.m_desktop.setIconPicture(window, std::make_shared<WindowIcon>(WindowIcon{std::move(memory), width, height}));
     }
     void set_colours(std::string_view scheme) override
     {
@@ -1694,6 +1694,41 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
             client.m_desktop.putInTile(window, tile);
         }
     }
+    void set_task_icon(uint32_t window, std::string_view name) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (name.size() > longestText) {
+            client.fail(id, BadValue, "too long a text");
+            return;
+        }
+        client.m_desktop.setIcon(window, {std::string(name), nullptr}, IconUse::Task);
+    }
+    void set_task_pictures(uint32_t window, kdp::UniqueFd memory, std::span<const std::byte> sizes) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (auto pictures = picturesFrom(std::move(memory), sizes)) {
+            client.m_desktop.setPictures(window, std::move(pictures), IconUse::Task);
+        } else {
+            client.fail(id, BadValue, "bad task pictures");
+        }
+    }
+    template<typename Name, typename Shapes>
+    void tellIcon(WindowId window, const WindowIcon &before, const WindowIcon &now, Name name, Shapes shapes)
+    {
+        const bool renamed = before.name != now.name || (before.pictures && !now.pictures);
+        if (renamed) {
+            name(client.m_channel, id, window, now.name);
+        }
+        if (now.pictures && (renamed || before.pictures != now.pictures)) {
+            if (kdp::UniqueFd copy{fcntl(now.pictures->memory.get(), F_DUPFD_CLOEXEC, 3)}) {
+                shapes(client.m_channel, id, window, std::move(copy), std::as_bytes(std::span(now.pictures->sizes)));
+            }
+        }
+    }
     void tilePulled(uint32_t tile, uint32_t edges, Point to) override
     {
         kdp::desk_event::tile_pulled(client.m_channel, id, tile, edges, to.x, to.y);
@@ -1814,15 +1849,9 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         if ((before ? before->opacity : 1) != now.opacity) {
             kdp::desk_event::opacity(channel, id, window, now.opacity);
         }
-        if ((!before && !now.icon.empty()) || (before && (before->icon != now.icon || (before->picture && !now.picture)))) {
-            kdp::desk_event::icon(channel, id, window, now.icon);
-        }
-        if (now.picture && (!before || before->picture != now.picture)) {
-            kdp::UniqueFd copy(fcntl(now.picture->memory.get(), F_DUPFD_CLOEXEC, 3));
-            if (copy) {
-                kdp::desk_event::icon_picture(channel, id, window, std::move(copy), now.picture->width, now.picture->height);
-            }
-        }
+        const WindowIcon none;
+        tellIcon(window, before ? before->icon : none, now.icon, kdp::desk_event::icon, kdp::desk_event::icon_pictures);
+        tellIcon(window, before ? before->taskIcon : none, now.taskIcon, kdp::desk_event::task_icon, kdp::desk_event::task_pictures);
         if ((!before && !now.colours.empty()) || (before && before->colours != now.colours)) {
             kdp::desk_event::colours(channel, id, window, now.colours);
         }

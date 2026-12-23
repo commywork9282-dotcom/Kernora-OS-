@@ -30,4 +30,5 @@ inline constexpr uint32_t modalTrait = 1;
 inline constexpr uint32_t unmanagedTrait = 2;
 inline constexpr uint32_t asideTrait = 4;
 inline constexpr uint32_t exactTrait = 8;
+inline constexpr uint32_t classedTrait = 16;
 }

@@ -9,11 +9,9 @@
 #include "virtualdesktop.h"
 
 #include <KConfigGroup>
-#include <KDesktopFile>
 
-#include <QCoreApplication>
 #include <QFileInfo>
-#include <QStandardPaths>
+#include <QGuiApplication>
 
 #include <algorithm>
 #include <array>
@@ -27,22 +25,14 @@ constexpr uint32_t normalLevel = 2;
 constexpr uint32_t typeShift = 16;
 constexpr uint32_t modalHint = 1u << 24;
 constexpr uint32_t unmanagedHint = 2u << 24;
+constexpr uint32_t exactHint = bridge::exactTrait << 24;
+constexpr uint32_t classedHint = bridge::classedTrait << 24;
 constexpr uint32_t resizing = 8;
 constexpr int aboveLayer = 3;
 constexpr int belowLayer = 1;
 constexpr int activeLayer = 5;
 constexpr int fullyMaximised = 3;
 constexpr std::array<int, 17> publicTypes{0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18};
-
-QString iconName(const QString &app)
-{
-    if (app.isEmpty()) {
-        return {};
-    }
-    const QString file = app.endsWith(QLatin1String(".desktop")) ? app : app + QLatin1String(".desktop");
-    const QString path = QFileInfo(file).isAbsolute() ? file : QStandardPaths::locate(QStandardPaths::ApplicationsLocation, file);
-    return path.isEmpty() ? QString() : KDesktopFile(path).readIcon();
-}
 }
 
 namespace KWin
@@ -99,8 +89,8 @@ Window::Window(desk::Desk *desk, uint32_t number, uint32_t process, uint32_t lev
     , m_process(process)
     , m_level(level)
     , m_hints(hints)
-    , m_icon(QIcon::fromTheme(QStringLiteral("wayland")))
 {
+    m_icon = chooseIcon();
     if (process) {
         m_program = QFileInfo(QFileInfo(QStringLiteral("/proc/%1/exe").arg(process)).symLinkTarget()).fileName();
     }
@@ -139,10 +129,15 @@ QString Window::resourceClass() const
 
 QString Window::desktopFileName() const
 {
-    return m_app;
+    return m_hints & classedHint ? QString() : m_app;
 }
 
 QIcon Window::icon() const
+{
+    return m_icon.icon;
+}
+
+const desk::WindowIcon &Window::chosenIcon() const
 {
     return m_icon;
 }
@@ -666,6 +661,9 @@ void Window::update(uint32_t level, uint32_t hints)
     if (m_level != level || m_hints != hints) {
         const uint32_t changed = std::exchange(m_hints, hints) ^ hints;
         m_level = level;
+        if (changed & (unmanagedHint | exactHint | classedHint)) {
+            refreshIcon();
+        }
         Q_EMIT hintsChanged();
         if (changed & desk::NotInTaskBar) {
             Q_EMIT skipTaskbarChanged();
@@ -692,21 +690,22 @@ void Window::setApp(const QString &app)
     m_app = app;
     Q_EMIT windowClassChanged();
     Q_EMIT desktopFileNameChanged();
-    chooseIcon();
+    refreshIcon();
 }
 
 void Window::setIconName(const QString &name)
 {
-    if (m_iconName != name) {
+    if (m_iconName != name || !m_pictures.isEmpty()) {
         m_iconName = name;
-        chooseIcon();
+        m_pictures.clear();
+        refreshIcon();
     }
 }
 
-void Window::setIconPicture(const QImage &picture)
+void Window::setIconPictures(const QList<QImage> &pictures)
 {
-    m_iconPicture = picture;
-    chooseIcon();
+    m_pictures = pictures;
+    refreshIcon();
 }
 
 QString Window::colours() const
@@ -722,16 +721,37 @@ void Window::setColours(const QString &colours)
     }
 }
 
-void Window::chooseIcon()
+desk::WindowIcon Window::chooseIcon() const
 {
-    const QString name = m_iconName.isEmpty() ? iconName(m_app) : m_iconName;
-    if (!name.isEmpty()) {
-        m_icon = QIcon::fromTheme(name);
-    } else if (!m_iconPicture.isNull()) {
-        m_icon = QIcon(QPixmap::fromImage(m_iconPicture));
-    } else {
-        m_icon = QIcon::fromTheme(QStringLiteral("wayland"));
+    using desk::WindowIcon;
+    const QString program = m_hints & classedHint ? QString() : desk::iconOfProgram(m_app);
+    if (!(m_hints & exactHint)) {
+        if (WindowIcon own = WindowIcon::named(m_iconName); !own.icon.isNull()) {
+            return own;
+        }
+        if (!m_pictures.isEmpty()) {
+            return WindowIcon::ofPictures(m_pictures);
+        }
+        return WindowIcon::named(program.isEmpty() ? QStringLiteral("kdp") : program);
     }
+    if (isUnmanaged()) {
+        return {};
+    }
+    if (!program.isEmpty()) {
+        return WindowIcon::named(program);
+    }
+    if (!m_pictures.isEmpty()) {
+        return WindowIcon::ofX11(m_pictures, qGuiApp->devicePixelRatio());
+    }
+    if (const Window *parent = transientFor(); parent && !parent->icon().isNull()) {
+        return parent->m_icon;
+    }
+    return WindowIcon::ofClass(m_app);
+}
+
+void Window::refreshIcon()
+{
+    m_icon = chooseIcon();
     Q_EMIT iconChanged();
 }
 
@@ -739,6 +759,9 @@ void Window::setParentNumber(uint32_t parent)
 {
     if (m_parent != parent) {
         m_parent = parent;
+        if (m_hints & exactHint && m_pictures.isEmpty()) {
+            refreshIcon();
+        }
         Q_EMIT transientChanged();
     }
 }

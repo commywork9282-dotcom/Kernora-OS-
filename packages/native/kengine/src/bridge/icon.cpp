@@ -3,44 +3,18 @@
 #include "icon.h"
 
 #include "image.h"
+#include "pictures.h"
 #include "shell.h"
 #include "text.h"
 
-#include <cerrno>
-#include <cmath>
+#include <algorithm>
 #include <drm_fourcc.h>
-#include <fcntl.h>
-#include <limits>
-#include <map>
-#include <sys/mman.h>
-#include <sys/stat.h>
 #include <unistd.h>
+#include <vector>
 #include <xdg-toplevel-icon-v1-server.h>
 
 namespace bridge
 {
-kdp::UniqueFd iconMemory(std::span<const std::byte> pixels)
-{
-    kdp::UniqueFd memory(memfd_create("kdp-icon", MFD_CLOEXEC | MFD_ALLOW_SEALING));
-    if (!memory || pixels.empty()) {
-        return {};
-    }
-    while (!pixels.empty()) {
-        const ssize_t written = write(memory.get(), pixels.data(), pixels.size());
-        if (written < 0 && errno == EINTR) {
-            continue;
-        }
-        if (written <= 0) {
-            return {};
-        }
-        pixels = pixels.subspan(static_cast<size_t>(written));
-    }
-    if (fcntl(memory.get(), F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE | F_SEAL_SEAL) < 0) {
-        return {};
-    }
-    return memory;
-}
-
 namespace
 {
 class Icon
@@ -61,12 +35,19 @@ public:
             return;
         }
         auto image = Image::of(buffer);
-        if (!image || !image->pool() || image->width() != image->height() || image->width() > 512
-            || scale < 1 || scale > 512 || (m_buffers.size() >= 32 && !m_buffers.contains({image->width(), scale}))) {
+        if (!image || !image->pool() || image->width() != image->height() || scale < 1) {
             wl_resource_post_error(m_resource, XDG_TOPLEVEL_ICON_V1_ERROR_INVALID_BUFFER, "bad icon buffer");
             return;
         }
-        m_buffers.insert_or_assign({image->width(), scale}, std::move(image));
+        const Sample sample{std::move(image), scale};
+        const auto same = std::ranges::find_if(m_samples, [&](const Sample &each) {
+            return each.scale == scale && each.image->width() == sample.image->width();
+        });
+        if (same != m_samples.end()) {
+            *same = sample;
+        } else if (m_samples.size() < mostPictures) {
+            m_samples.push_back(sample);
+        }
     }
 
     std::shared_ptr<WindowIcon> assign()
@@ -76,26 +57,37 @@ public:
         }
         m_assigned = std::make_shared<WindowIcon>();
         m_assigned->name = m_name;
-        std::shared_ptr<Image> best;
-        float score = std::numeric_limits<float>::infinity();
-        for (const auto &[dimensions, image] : m_buffers) {
-            if (!image->resource()) {
+        std::vector<uint32_t> points;
+        Pictures pictures;
+        for (const Sample &sample : m_samples) {
+            if (!sample.image->resource()) {
                 wl_resource_post_error(m_resource, XDG_TOPLEVEL_ICON_V1_ERROR_NO_BUFFER, "the icon buffer is gone");
                 return m_assigned;
             }
-            const float distance = std::abs(48.f - static_cast<float>(dimensions.first) / dimensions.second);
-            if (distance <= score) {
-                best = image;
-                score = distance;
+            const auto side = static_cast<uint32_t>(sample.image->width());
+            const auto scale = static_cast<uint32_t>(sample.scale);
+            if (side > largestPicture || scale > largestPicture || points.size() + uint64_t{side} * side > mostPicturePoints) {
+                continue;
             }
+            if (!read(*sample.image, points)) {
+                wl_resource_post_error(m_resource, XDG_TOPLEVEL_ICON_V1_ERROR_INVALID_BUFFER, "the icon buffer is truncated");
+                return m_assigned;
+            }
+            pictures.sizes.push_back({side, side, scale});
         }
-        if (best) {
-            picture(*best);
+        pictures.memory = sealedMemory(std::as_bytes(std::span(points)));
+        if (pictures.memory) {
+            m_assigned->pictures = std::make_shared<Pictures>(std::move(pictures));
         }
         return m_assigned;
     }
 
 private:
+    struct Sample {
+        std::shared_ptr<Image> image;
+        int32_t scale;
+    };
+
     bool mutableIcon()
     {
         if (m_assigned) {
@@ -104,32 +96,31 @@ private:
         return !m_assigned;
     }
 
-    void picture(const Image &best)
+    static bool read(const Image &image, std::vector<uint32_t> &points)
     {
-        const auto &shape = best.shape();
-        const size_t stride = shape.width * 4;
-        std::vector<uint32_t> pixels(static_cast<size_t>(shape.width) * shape.height);
-        char *dest = reinterpret_cast<char *>(pixels.data());
+        const Shape &shape = image.shape();
+        const auto width = static_cast<size_t>(shape.width);
+        const size_t start = points.size();
+        points.resize(start + width * static_cast<size_t>(shape.height));
+        const std::span<uint32_t> added = std::span(points).subspan(start);
         for (int32_t row = 0; row < shape.height; ++row) {
+            const std::span<std::byte> line = std::as_writable_bytes(added.subspan(width * static_cast<size_t>(row), width));
             const off_t offset = static_cast<off_t>(shape.offset) + static_cast<off_t>(row) * shape.stride;
-            if (pread(best.pool()->file.get(), dest + row * stride, stride, offset) != static_cast<ssize_t>(stride)) {
-                wl_resource_post_error(m_resource, XDG_TOPLEVEL_ICON_V1_ERROR_INVALID_BUFFER, "the icon buffer is truncated");
-                return;
+            if (pread(image.pool()->file.get(), line.data(), line.size(), offset) != static_cast<ssize_t>(line.size())) {
+                return false;
             }
         }
         if (shape.format == DRM_FORMAT_XRGB8888) {
-            for (auto &pixel : pixels) {
-                pixel |= 0xff000000;
+            for (uint32_t &point : added) {
+                point |= 0xff000000;
             }
         }
-        m_assigned->picture = iconMemory(std::as_bytes(std::span(pixels)));
-        m_assigned->width = shape.width;
-        m_assigned->height = shape.height;
+        return true;
     }
 
     wl_resource *m_resource;
     std::string m_name;
-    std::map<std::pair<int32_t, int32_t>, std::shared_ptr<Image>> m_buffers;
+    std::vector<Sample> m_samples;
     std::shared_ptr<WindowIcon> m_assigned;
 };
 
@@ -154,7 +145,7 @@ const struct xdg_toplevel_icon_manager_v1_interface managerCalls = {
 void bind(wl_client *client, void *, uint32_t, uint32_t id)
 {
     if (auto *resource = makePlain(client, xdg_toplevel_icon_manager_v1_interface, &managerCalls, 1, id)) {
-        xdg_toplevel_icon_manager_v1_send_icon_size(resource, 48);
+        xdg_toplevel_icon_manager_v1_send_icon_size(resource, 96);
         xdg_toplevel_icon_manager_v1_send_done(resource);
     }
 }

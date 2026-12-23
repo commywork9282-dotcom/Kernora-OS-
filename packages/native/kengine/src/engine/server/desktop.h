@@ -17,6 +17,7 @@
 #include "../scene.h"
 #include "../shot.h"
 #include "../stream.h"
+#include "art.h"
 #include "dock.h"
 #include "ornament.h"
 #include "popup.h"
@@ -198,10 +199,12 @@ struct Screen {
 };
 
 struct WindowIcon {
-    kdp::UniqueFd memory;
-    uint32_t width;
-    uint32_t height;
+    std::string name;
+    std::shared_ptr<const Pictures> pictures;
+    bool operator==(const WindowIcon &) const = default;
 };
+
+enum class IconUse { Window, Task };
 
 class WindowOwner
 {
@@ -263,12 +266,12 @@ struct WindowInfo {
     WindowId parent = 0;
     uint32_t states = 0;
     Rect place;
-    std::string icon;
-    std::shared_ptr<const WindowIcon> picture;
+    WindowIcon icon;
     float opacity = 1;
     std::vector<std::string> desktops;
     std::string colours;
     uint32_t tile = 0;
+    WindowIcon taskIcon;
 };
 
 class DeskWatcher
@@ -348,8 +351,8 @@ public:
     void layerGone(LayerId layer);
     void setTitle(WindowId window, std::string title);
     void setApp(WindowId window, std::string app);
-    void setIcon(WindowId window, std::string icon);
-    void setIconPicture(WindowId window, std::shared_ptr<const WindowIcon> picture);
+    void setIcon(WindowId window, WindowIcon icon, IconUse use = IconUse::Window);
+    void setPictures(WindowId window, std::shared_ptr<const Pictures> pictures, IconUse use = IconUse::Window);
     void setColours(WindowId window, std::string colours);
     void setParent(WindowId window, WindowId parent);
     void setLimits(WindowId window, Size least, Size most);

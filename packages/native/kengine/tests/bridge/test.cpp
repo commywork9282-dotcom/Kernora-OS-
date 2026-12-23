@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "bridge.h"
+#include "pictures.h"
 #include "session_lock.h"
 #include "engine.h"
 #include "headless.h"
@@ -895,6 +896,8 @@ int main(int argc, char **argv)
         paletteTest();
     } else if (mode == "menu") {
         menuTest();
+    } else if (mode == "task-icons") {
+        taskIconsTest();
     } else if (mode == "launches") {
         launchesTest();
     } else if (mode == "alpha") {

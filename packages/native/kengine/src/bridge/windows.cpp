@@ -118,6 +118,10 @@ public:
     {
         placeIcon(panel, static_cast<float>(static_cast<int32_t>(x)), static_cast<float>(static_cast<int32_t>(y)), static_cast<float>(width), static_cast<float>(height));
     }
+    void giveIcon(kdp::UniqueFd to)
+    {
+        m_windows.giveIcon(m_window, std::move(to));
+    }
     void unset_minimized_geometry(wl_resource *panel)
     {
         placeIcon(panel, 0, 0, 0, 0);
@@ -151,8 +155,11 @@ const struct org_kde_plasma_window_interface rowCalls = {
     .request_resize = ignore<>,
     .destroy = letGo,
     .get_icon =
-        [](wl_client *, wl_resource *, int32_t file) {
-            ::close(file);
+        [](wl_client *, wl_resource *resource, int32_t file) {
+            kdp::UniqueFd to(file);
+            if (auto *row = from<Windows::Row>(resource)) {
+                row->giveIcon(std::move(to));
+            }
         },
     .request_enter_virtual_desktop = on<&Windows::Row::enterDesktop>,
     .request_enter_new_virtual_desktop = on<&Windows::Row::enterNewDesktop>,
@@ -227,6 +234,7 @@ Windows::Windows(wl_display *display, kdp::Display &engine, Programs &programs, 
     , m_wayland(display)
     , m_blur(blur)
     , m_contrast(contrast)
+    , m_parcels(wl_display_get_event_loop(display))
     , m_desk(engine.allocate_id(kdp::ObjectType::desk))
 {
     kdp::connection::get_desk(engine.channel(), Client::home, m_desk);
@@ -323,6 +331,8 @@ void Windows::giveWindow(wl_resource *manager, uint32_t id, uint32_t window)
     org_kde_plasma_window_send_state_changed(resource, entry.flags());
     if (!entry.icon.empty()) {
         org_kde_plasma_window_send_themed_icon_name_changed(resource, entry.icon.c_str());
+    } else if (entry.pictures && since(resource) >= ORG_KDE_PLASMA_WINDOW_ICON_CHANGED_SINCE_VERSION) {
+        org_kde_plasma_window_send_icon_changed(resource);
     }
     if (since(resource) >= ORG_KDE_PLASMA_WINDOW_VIRTUAL_DESKTOP_ENTERED_SINCE_VERSION) {
         for (const auto &desktop : entry.desktops) {
@@ -415,7 +425,8 @@ void Windows::opened(uint32_t window, uint32_t process, uint32_t level, uint32_t
     Entry &entry = m_entries[window];
     if (entry.process != process || entry.program.empty()) {
         const std::optional<std::filesystem::path> program = Programs::running(static_cast<pid_t>(process));
-        entry.program = program ? cleaned(program->filename().string()) : std::string{};
+        const auto known = m_names.find(window);
+        entry.program = known != m_names.end() ? known->second : program ? cleaned(program->filename().string()) : std::string{};
     }
     entry.process = process;
     entry.level = level;
@@ -437,25 +448,76 @@ void Windows::app(uint32_t window, std::string_view app)
 {
     Entry &entry = m_entries[window];
     entry.app = app;
-    entry.icon = entry.explicitIcon.empty() ? m_programs.iconOf(entry.app) : entry.explicitIcon;
     each(window, [](wl_resource *row, const Entry &known) {
         org_kde_plasma_window_send_app_id_changed(row, known.app.c_str());
-        org_kde_plasma_window_send_themed_icon_name_changed(row, known.icon.c_str());
     });
+    if (!entry.iconKnown && !(entry.hints & classedTrait << traitShift)) {
+        nameIcon(window, entry, m_programs.iconOf(entry.app));
+    }
 }
 
-void Windows::icon(uint32_t window, std::string_view themeName)
+void Windows::nameIcon(uint32_t window, Entry &entry, std::string_view icon)
+{
+    if (entry.icon != icon) {
+        entry.icon = icon;
+        each(window, [](wl_resource *row, const Entry &known) {
+            org_kde_plasma_window_send_themed_icon_name_changed(row, known.icon.c_str());
+        });
+    }
+}
+
+void Windows::task_icon(uint32_t window, std::string_view icon)
 {
     Entry &entry = m_entries[window];
-    entry.explicitIcon = themeName;
-    entry.icon = themeName.empty() ? m_programs.iconOf(entry.app) : std::string(themeName);
-    each(window, [](wl_resource *row, const Entry &known) {
-        org_kde_plasma_window_send_themed_icon_name_changed(row, known.icon.c_str());
+    entry.iconKnown = true;
+    entry.pictures.reset();
+    entry.parcel.reset();
+    nameIcon(window, entry, icon);
+}
+
+void Windows::task_pictures(uint32_t window, kdp::UniqueFd memory, std::span<const std::byte> sizes)
+{
+    std::optional<std::vector<PictureSize>> known = pictureSizes(sizes);
+    if (!known) {
+        return;
+    }
+    Entry &entry = m_entries[window];
+    entry.pictures = std::make_shared<Pictures>(std::move(memory), std::move(*known));
+    entry.parcel.reset();
+    each(window, [](wl_resource *row, const Entry &) {
+        if (since(row) >= ORG_KDE_PLASMA_WINDOW_ICON_CHANGED_SINCE_VERSION) {
+            org_kde_plasma_window_send_icon_changed(row);
+        }
     });
 }
 
-void Windows::icon_picture(uint32_t, kdp::UniqueFd, uint32_t, uint32_t)
+void Windows::giveIcon(uint32_t window, kdp::UniqueFd to)
 {
+    const auto at = m_entries.find(window);
+    if (at == m_entries.end()) {
+        return;
+    }
+    Entry &entry = at->second;
+    if (!entry.parcel) {
+        entry.parcel = std::make_shared<const std::vector<std::byte>>(entry.pictures ? packedIcon(*entry.pictures) : packedIcon({}));
+    }
+    m_parcels.send(std::move(to), entry.parcel);
+}
+
+void Windows::call(uint32_t window, std::string_view instance)
+{
+    if (instance.empty()) {
+        m_names.erase(window);
+        return;
+    }
+    m_names.insert_or_assign(window, std::string(instance));
+    if (const auto at = m_entries.find(window); at != m_entries.end() && std::exchange(at->second.program, std::string(instance)) != instance) {
+        each(window, [](wl_resource *row, const Entry &known) {
+            if (since(row) >= ORG_KDE_PLASMA_WINDOW_RESOURCE_NAME_CHANGED_SINCE_VERSION) {
+                org_kde_plasma_window_send_resource_name_changed(row, known.program.c_str());
+            }
+        });
+    }
 }
 
 void Windows::parent(uint32_t window, uint32_t parent)

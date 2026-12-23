@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "desk.h"
+#include "pictures.h"
 #include "virtualdesktop.h"
 
 #include <QDebug>
@@ -18,7 +19,6 @@ namespace
 {
 constexpr std::chrono::seconds patience(5);
 constexpr uint32_t shellRole = 1;
-constexpr uint32_t largestIcon = 512;
 constexpr float turnsPerPixel = 8;
 constexpr double lostDigits = 0.001;
 
@@ -360,18 +360,28 @@ void Desk::icon(uint32_t number, std::string_view name)
     }
 }
 
-void Desk::icon_picture(uint32_t number, kdp::UniqueFd memory, uint32_t width, uint32_t height)
+void Desk::icon_pictures(uint32_t number, kdp::UniqueFd memory, std::span<const std::byte> sizes)
 {
     KWin::Window *found = window(number);
-    if (!found || !width || !height || width > largestIcon || height > largestIcon) {
+    auto known = bridge::pictureSizes(sizes);
+    if (!found || !known) {
         return;
     }
-    const size_t size = size_t{width} * height * 4;
-    void *pixels = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, memory.get(), 0);
-    if (pixels != MAP_FAILED) {
-        found->setIconPicture(QImage(static_cast<const uchar *>(pixels), static_cast<int>(width), static_cast<int>(height), static_cast<qsizetype>(width) * 4, QImage::Format_ARGB32_Premultiplied).copy());
-        munmap(pixels, size);
+    const bridge::Pictures given{std::move(memory), std::move(*known)};
+    const auto points = bridge::picturePoints(given);
+    if (!points) {
+        return;
     }
+    QList<QImage> pictures;
+    const uint32_t *next = points->data();
+    for (const bridge::PictureSize &size : given.sizes) {
+        QImage picture = QImage(reinterpret_cast<const uchar *>(next), static_cast<int>(size.width), static_cast<int>(size.height),
+                                static_cast<qsizetype>(size.width) * 4, QImage::Format_ARGB32_Premultiplied).copy();
+        picture.setDevicePixelRatio(size.scale);
+        pictures.append(picture);
+        next += size_t{size.width} * size.height;
+    }
+    found->setIconPictures(pictures);
 }
 
 void Desk::colours(uint32_t number, std::string_view scheme)

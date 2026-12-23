@@ -21,6 +21,7 @@
 #include "screenshot.h"
 #include "scripting.h"
 #include "switcher.h"
+#include "task_icons.h"
 #include "tilings.h"
 #include "window_menu.h"
 #include "workspace.h"
@@ -126,6 +127,7 @@ int main(int count, char **words)
     QObject::connect(&decorations, &desk::Decorations::menuWanted, &windowMenu, &desk::WindowMenu::show);
     QObject::connect(&desk, &desk::Desk::menuWanted, &windowMenu, [&windowMenu](KWin::Window *window, const QPointF &at) { windowMenu.show(window, at.toPoint()); });
     desk::Launch launch(desk);
+    desk::TaskIcons taskIcons(desk);
     desk::Outline outline(desk, engine);
     desk::Charging charging(desk);
     effects.showScenes();

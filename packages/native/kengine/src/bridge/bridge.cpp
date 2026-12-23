@@ -166,6 +166,18 @@ bool Bridge::showsOthers(uint32_t window) const
     return m_windows && m_windows->anyVisible(window);
 }
 
+std::string Bridge::applicationOfClass(std::string_view windowClass)
+{
+    return m_programs.ofClass(windowClass);
+}
+
+void Bridge::callWindow(uint32_t window, std::string_view name)
+{
+    if (m_windows) {
+        m_windows->call(window, name);
+    }
+}
+
 bool Bridge::framesWindows() const
 {
     return m_roles & shellRole;

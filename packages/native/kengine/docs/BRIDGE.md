@@ -182,13 +182,17 @@ for the engine's focus check. The Plasma window list reports and clears
 * X11 geometry and input use the largest output scale. A 96-pixel X11 buffer occupies
   64 dp at scale 1.5, preserving its pixel dimensions on that output. Outputs with a
   lower scale necessarily sample that buffer at their own pixel density.
-* `_NET_WM_ICON` supplies a premultiplied picture chosen for 48 dp at the X11 scale.
-  The Wayland icon protocol supplies a name and a shared-memory picture. Both reach
-  KDP desk clients. Plasma rows report `themed_icon_name_changed`. The
-  `org_kde_plasma_window.get_icon` wire request supplies an fd for a `QIcon` serialized
-  with `QDataStream`. The protocol defines neither the stream version nor a byte layout
-  that the Qt-free bridge can implement. The bridge leaves this picture export pending
-  until there is a compatible encoder.
+* `_NET_WM_ICON` supplies the pictures nearest to 16, 32, 48, 64 and 128 dp at the X11 scale, and the largest one.
+  The Wayland icon protocol supplies a name and all pictures with their scales; the preferred size is 96.
+  Both reach the desk, which chooses the icon in the order KWin does: a Wayland window has its own name, its own
+  pictures, the icon of its program or the logo of KDP (`kdp` in the icon theme); an X11 window has the icon of its
+  program, its own pictures, the icon of its parent, a theme icon called like its class or `xorg`.
+* The desk publishes its choice, and the rows of `org_kde_plasma_window` follow it: `themed_icon_name_changed` for a
+  name, `icon_changed` for pictures. Until then a row has the icon of the program. `get_icon` writes a `QIcon` in the
+  layout of `QDataStream`: the key `QPixmapIconEngine` and the pictures as PNG files, without compression. The pipe
+  never blocks the bridge; a reader that is silent for 10 s is dropped, and at most 64 wait at a time.
+* The program of an X11 window is its `_KDE_NET_WM_DESKTOP_FILE`, its `_GTK_APPLICATION_ID` or the program with a
+  `StartupWMClass` like the first word of `WM_CLASS`. Without one it is called by its class, and the trait 16 says so.
 * `_NET_WM_PID` is the process of an X11 window when `WM_CLIENT_MACHINE` is this computer, otherwise it is 0.
 * XFixes tracks CLIPBOARD and PRIMARY ownership. The bridge negotiates TARGETS and
   translates UTF8_STRING, STRING and TEXT that resolves to either format to KDP text MIME types. Both

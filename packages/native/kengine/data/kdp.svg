@@ -1,0 +1,9 @@
+<!-- SPDX-FileCopyrightText: 2026 Kernora Developers -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 16 16" shape-rendering="crispEdges">
+  <path fill="#140a03" d="M0 0h16v16H0z"/>
+  <path fill="#ef8108" d="M3 2h3v12h-3z"/>
+  <path fill="#ffc242" d="M10 2h3v1h-3zM9 3h3v1h-3zM8 4h3v1h-3zM7 5h3v1h-3zM6 6h3v1h-3z"/>
+  <path fill="#c1270a" d="M6 7h2v2h-2z"/>
+  <path fill="#d95d06" d="M6 9h3v1h-3zM7 10h3v1h-3zM8 11h3v1h-3zM9 12h3v1h-3zM10 13h3v1h-3z"/>
+</svg>

@@ -111,10 +111,11 @@ in nanoseconds of the monotonic clock.
   (error 6).
 * `set_opacity` makes a window with its frame and shadow see through, 0 to 1. Its menus stay as they are.
 * `set_icon` publishes a theme icon name. An empty name clears it. It also clears the previous
-  picture. `set_icon_picture` transfers an immutable memfd containing tightly packed premultiplied
-  ARGB8888, `width * 4` bytes per row, with each dimension from 1 through 512. The engine requires
-  `F_SEAL_SHRINK`, `F_SEAL_GROW` and `F_SEAL_WRITE` and checks the byte length. A picture may
-  accompany a theme name.
+  pictures. `set_icon_pictures` transfers an immutable memfd with 1 to 32 pictures one after another, each tightly
+  packed premultiplied ARGB8888, `width * 4` bytes per row. `sizes` has three u32 for each: width and height, 1 to
+  1024, and the scale it was drawn for. All together have at most 4194304 points. The engine requires `F_SEAL_SHRINK`,
+  `F_SEAL_GROW` and `F_SEAL_WRITE` and checks the byte length (error 5). Pictures may accompany a theme name.
+* The trait 16 of `set_manner` says that the name in `set_app` is only the class of an X11 window and not a program.
 
 ### For the shell
 
@@ -178,8 +179,10 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
 * `states` has more bits for the shell: 32 can be resized, 64 asks for a frame, 128 was not shown yet.
   A connection that offers frames hears of windows with bit 64 already before they are shown.
 * `stack` has the numbers of all shown windows, u32 each, the lowest first.
-* `icon` reports the chosen theme name and clears a previous picture. `icon_picture` transfers
-  the same file format as `set_icon_picture`. The events follow a new entry and subsequent changes.
+* `icon` reports what the window asked for: a theme name; it clears previous pictures. `icon_pictures` transfers
+  the same file format as `set_icon_pictures`. The events follow a new entry and subsequent changes.
+* `set_task_icon` and `set_task_pictures` publish the icon the shell has chosen for a window, in the same way, and
+  `task_icon` and `task_pictures` tell everybody about it. The role shell is needed (error 6).
 * `activate` shows a window, brings it to the front and gives it the focus. `set_state` and
   `close` do what the client itself or its title bar would do. Requests with a number of a
   window that is gone are ignored.
@@ -256,7 +259,7 @@ These need the role shell (error 6). A value out of range is error 5.
 
 * `set_icon_place` says where the task button of a window is, relative to the window `panel`; an empty
   place forgets it. `set_art` gives the picture of its app for the start and the end, `side` 1 to 512,
-  0 takes it back; the file is sealed like one for `set_icon_picture`.
+  0 takes it back; the file is sealed like one for `set_icon_pictures`.
 * `launch` announces an app that is being started from a place on the screen. It belongs to the next new
   window of that app within 10 s. Up to 16 are kept.
 * `ripple` plays the wave of the charger in a colour, 0 to 1 each. One at a time.

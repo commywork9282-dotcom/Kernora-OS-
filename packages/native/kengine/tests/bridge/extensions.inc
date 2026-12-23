@@ -19,29 +19,32 @@ void toplevelIcon(World &world)
     Window window(client);
     auto *manager = global<xdg_toplevel_icon_manager_v1>(client, xdg_toplevel_icon_manager_v1_interface);
     const xdg_toplevel_icon_manager_v1_listener events{
-        [](void *, xdg_toplevel_icon_manager_v1 *, int32_t) {},
+        [](void *data, xdg_toplevel_icon_manager_v1 *, int32_t size) { static_cast<std::vector<int32_t> *>(data)->push_back(size); },
         [](void *, xdg_toplevel_icon_manager_v1 *) {},
     };
-    xdg_toplevel_icon_manager_v1_add_listener(manager, &events, nullptr);
+    std::vector<int32_t> preferred;
+    xdg_toplevel_icon_manager_v1_add_listener(manager, &events, &preferred);
     auto *icon = client.keep(xdg_toplevel_icon_manager_v1_create_icon(manager));
     Buffer small(client, 16, 16, blueWord);
     Buffer large(client, 48, 48, redWord);
     xdg_toplevel_icon_v1_set_name(icon, "sample-icon");
     xdg_toplevel_icon_v1_add_buffer(icon, small.proxy, 1);
-    xdg_toplevel_icon_v1_add_buffer(icon, large.proxy, 1);
+    xdg_toplevel_icon_v1_add_buffer(icon, large.proxy, 2);
     xdg_toplevel_icon_manager_v1_set_icon(manager, window.toplevel, icon);
     window.configure(client);
     Buffer content(client, 64, 48, blueWord);
     content.commit(window.surface);
-    client.wait([&] { return bool(watch.info.picture); });
-    CHECK(watch.info.icon == "sample-icon");
-    CHECK(watch.info.picture->width == 48 && watch.info.picture->height == 48);
+    client.wait([&] { return bool(watch.info.icon.pictures); });
+    CHECK(watch.info.icon.name == "sample-icon");
+    const auto &pictures = *watch.info.icon.pictures;
+    CHECK(pictures.sizes.size() == 2 && pictures.sizes[0].width == 16 && pictures.sizes[0].scale == 1 && pictures.sizes[1].width == 48 && pictures.sizes[1].scale == 2);
+    CHECK(preferred == std::vector<int32_t>{96});
     uint32_t pixel = 0;
-    CHECK(pread(watch.info.picture->memory.get(), &pixel, sizeof(pixel), 0) == sizeof(pixel));
-    CHECK(pixel == (redWord | 0xff000000));
+    CHECK(pread(pictures.memory.get(), &pixel, sizeof(pixel), 0) == sizeof(pixel) && pixel == (blueWord | 0xff000000));
+    CHECK(pread(pictures.memory.get(), &pixel, sizeof(pixel), 16 * 16 * 4) == sizeof(pixel) && pixel == (redWord | 0xff000000));
     xdg_toplevel_icon_manager_v1_set_icon(manager, window.toplevel, nullptr);
     wl_surface_commit(window.surface);
-    client.wait([&] { return !watch.info.picture && watch.info.icon.empty(); });
+    client.wait([&] { return !watch.info.icon.pictures && watch.info.icon.name.empty(); });
     world.engine.desktop().unwatch(watch);
 }
 

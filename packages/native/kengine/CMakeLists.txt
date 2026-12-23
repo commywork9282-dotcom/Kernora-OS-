@@ -24,6 +24,7 @@ foreach(part wire client cursors engine bridge rescue demo info desk lock announ
     add_subdirectory(src/${part})
   endif()
 endforeach()
+install(FILES data/kdp.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SHORTCUT_XKB REQUIRED IMPORTED_TARGET xkbcommon)
 target_sources(kengine_server PRIVATE src/engine/server/idle.cpp src/engine/server/activation.cpp src/engine/server/drag.cpp src/engine/server/shortcuts.cpp src/engine/server/pointer_constraints.cpp src/engine/server/input_devices.cpp src/engine/server/gestures.cpp src/engine/server/tablets.cpp)

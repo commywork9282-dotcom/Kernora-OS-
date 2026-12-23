@@ -461,12 +461,21 @@ void windows(World &world, X &x)
     world.until([&] { return world.watch.title("Raw editor") != 0; });
     const auto id = world.watch.title("Raw editor");
     auto &desktop = world.engine.desktop();
-    CHECK(world.watch.windows.at(id).app == "exampleeditor");
+    CHECK(world.watch.windows.at(id).app == "ExampleEditor");
+    CHECK(world.watch.windows.at(id).hints >> 24 == (kengine::Exact | kengine::Classed));
     CHECK(!(world.watch.windows.at(id).states & 64));
-    CHECK(world.watch.windows.at(id).picture);
-    CHECK(world.watch.windows.at(id).picture->width == 72 && world.watch.windows.at(id).picture->height == 72);
+    const auto pictures = [&] {
+        std::vector<uint32_t> sides;
+        if (const auto &all = world.watch.windows.at(id).icon.pictures) {
+            for (const auto &size : all->sizes) {
+                sides.push_back(size.width);
+            }
+        }
+        return sides;
+    };
+    CHECK(pictures() == std::vector<uint32_t>{72});
     uint32_t pixel = 0;
-    CHECK(pread(world.watch.windows.at(id).picture->memory.get(), &pixel, sizeof(pixel), 0) == sizeof(pixel));
+    CHECK(pread(world.watch.windows.at(id).icon.pictures->memory.get(), &pixel, sizeof(pixel), 0) == sizeof(pixel));
     CHECK(pixel == 0x80802810);
     const auto place = desktop.place(id);
     CHECK(place && place->width == 64 && place->height == 48);
@@ -508,10 +517,18 @@ void windows(World &world, X &x)
     xcb_flush(x.connection);
     world.until([&] { return world.watch.stack.size() == 1; });
 
+    std::vector<uint32_t> icons;
+    for (const uint32_t side : {256u, 8u, 32u, 24u, 200u, 1200u, 80u, 100u, 48u}) {
+        icons.insert(icons.end(), {side, side});
+        icons.resize(icons.size() + size_t{side} * side, 0xff000000 | side);
+    }
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, main, x.atom("_NET_WM_ICON"), XCB_ATOM_CARDINAL, 32, icons.size(), icons.data());
+    xcb_flush(x.connection);
+    world.until([&] { return pictures() == std::vector<uint32_t>{256, 24, 200, 80, 100, 48}; });
     const uint32_t badIcon[] = {UINT32_MAX, UINT32_MAX, 0};
     xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, main, x.atom("_NET_WM_ICON"), XCB_ATOM_CARDINAL, 32, 3, badIcon);
     xcb_flush(x.connection);
-    world.until([&] { return !world.watch.windows.at(id).picture; });
+    world.until([&] { return !world.watch.windows.at(id).icon.pictures; });
 
     const auto menu = x.make(45, 30, 24, 24, true);
     const auto windowType = x.atom("_NET_WM_WINDOW_TYPE");

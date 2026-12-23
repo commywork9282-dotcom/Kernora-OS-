@@ -103,7 +103,9 @@ private:
     void room(uint32_t output, float x, float y, float width, float height) override;
     void outline(uint32_t, float, float, float, float) override {}
     void icon(uint32_t, std::string_view) override {}
-    void icon_picture(uint32_t, kdp::UniqueFd, uint32_t, uint32_t) override {}
+    void icon_pictures(uint32_t, kdp::UniqueFd, std::span<const std::byte>) override {}
+    void task_icon(uint32_t, std::string_view) override {}
+    void task_pictures(uint32_t, kdp::UniqueFd, std::span<const std::byte>) override {}
     void colours(uint32_t, std::string_view) override {}
     void screen_edge(uint32_t, uint32_t) override {}
     void tile(uint32_t, uint32_t) override {}

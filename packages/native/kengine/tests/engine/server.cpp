@@ -297,8 +297,22 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     void launching(std::string_view) override {}
     void room(uint32_t, float, float, float, float) override {}
     void outline(uint32_t, float, float, float, float) override {}
-    void icon(uint32_t, std::string_view) override {}
-    void icon_picture(uint32_t, kdp::UniqueFd, uint32_t, uint32_t) override {}
+    void icon(uint32_t window_id, std::string_view name) override
+    {
+        note({.what = "icon", .text = std::string(name), .a = window_id});
+    }
+    void icon_pictures(uint32_t window_id, kdp::UniqueFd, std::span<const std::byte> sizes) override
+    {
+        note({.what = "icon pictures", .a = window_id, .b = static_cast<uint32_t>(sizes.size())});
+    }
+    void task_icon(uint32_t window_id, std::string_view name) override
+    {
+        note({.what = "task icon", .text = std::string(name), .a = window_id});
+    }
+    void task_pictures(uint32_t window_id, kdp::UniqueFd, std::span<const std::byte> sizes) override
+    {
+        note({.what = "task pictures", .a = window_id, .b = static_cast<uint32_t>(sizes.size())});
+    }
     void shortcut(uint32_t token, uint32_t phase) override
     {
         note({.what = "shortcut", .a = token, .b = phase});
@@ -3223,6 +3237,61 @@ CASE("a launch grows under the dock, and a window set aside is nowhere")
     CHECK(is(world, 150, 120, {255, 255, 0}, 3) && is(world, 60, 40, {0, 0, 255}, 3) && is(world, 60, 290, {0, 0, 255}, 3));
 }
 
+std::vector<std::byte> shapes(std::initializer_list<uint32_t> values)
+{
+    const auto data = std::as_bytes(std::span(values.begin(), values.size()));
+    return {data.begin(), data.end()};
+}
+
+CASE("the icons of a window reach the shell, and only the shell chooses the ones of the task bar")
+{
+    World world;
+    Trusted trusted(world);
+    Peer &shell = trusted.peer;
+    const uint32_t desk = shell.desk();
+    Shown shown(world);
+    Peer &program = shown.peer;
+    const uint32_t window = shown.window;
+    shell.talk();
+    const uint32_t number = world.engine.desktop().focused();
+    constexpr int sealed = F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE;
+    kdp::window::set_icon(program.channel, window, "first");
+    kdp::window::set_icon_pictures(program.channel, window, Peer::memory(8, 10, 0, sealed), shapes({8, 8, 1, 4, 4, 2}));
+    program.talk();
+    world.step();
+    shell.talk();
+    CHECK(shell.last("icon").text == "first" && shell.last("icon").a == number);
+    CHECK(shell.last("icon pictures").a == number && shell.last("icon pictures").b == 24);
+    kdp::window::set_icon(program.channel, window, "first");
+    program.talk();
+    world.step();
+    shell.talk();
+    CHECK(shell.count("icon") == 2 && shell.count("icon pictures") == 1);
+    kdp::desk::set_task_icon(shell.channel, desk, number, "chosen");
+    shell.talk();
+    world.step();
+    shell.talk();
+    CHECK(shell.last("task icon").text == "chosen" && !shell.count("task pictures"));
+    kdp::desk::set_task_icon(shell.channel, desk, number, "");
+    kdp::desk::set_task_pictures(shell.channel, desk, number, Peer::memory(8, 8, 0, sealed), shapes({8, 8, 1}));
+    kdp::desk::set_task_icon(shell.channel, desk, 999, "nobody");
+    shell.talk();
+    world.step();
+    shell.talk();
+    CHECK(shell.last("task icon").text.empty() && shell.last("task pictures").b == 12 && shell.open);
+    for (const bool pictures : {false, true}) {
+        Peer plain(world);
+        const uint32_t own = plain.desk();
+        if (pictures) {
+            kdp::desk::set_task_pictures(plain.channel, own, number, Peer::memory(8, 8, 0, sealed), shapes({8, 8, 1}));
+        } else {
+            kdp::desk::set_task_icon(plain.channel, own, number, "mine");
+        }
+        plain.talk();
+        CHECK(plain.last("error").a == 6);
+    }
+}
+
 CASE("wrong requests about manners, icons and launches end the connection")
 {
     World world;
@@ -3235,8 +3304,17 @@ CASE("wrong requests about manners, icons and launches end the connection")
     };
     const std::vector<Mistake> mistakes = {
         {"an unknown kind of window", 5, [](Peer &p, uint32_t) { kdp::window::set_manner(p.channel, p.window(p.layer()), 18, 0); }},
-        {"an unknown trait", 5, [](Peer &p, uint32_t) { kdp::window::set_manner(p.channel, p.window(p.layer()), 0, 16); }},
+        {"an unknown trait", 5, [](Peer &p, uint32_t) { kdp::window::set_manner(p.channel, p.window(p.layer()), 0, 32); }},
         {"an icon nowhere", 5, [](Peer &p, uint32_t id) { kdp::desk::set_icon_place(p.channel, id, 1, 2, 1e30f, 0, 1, 1); }},
+        {"no pictures", 5, [](Peer &p, uint32_t) { kdp::window::set_icon_pictures(p.channel, p.window(p.layer()), Peer::memory(8, 8, 0, sealed), {}); }},
+        {"pictures longer than their file", 5, [](Peer &p, uint32_t) { kdp::window::set_icon_pictures(p.channel, p.window(p.layer()), Peer::memory(8, 8, 0, sealed), shapes({8, 8, 1, 1, 1, 1})); }},
+        {"pictures shorter than their file", 5, [](Peer &p, uint32_t) { kdp::window::set_icon_pictures(p.channel, p.window(p.layer()), Peer::memory(8, 8, 0, sealed), shapes({8, 7, 1})); }},
+        {"a picture without its scale", 5, [](Peer &p, uint32_t) { kdp::window::set_icon_pictures(p.channel, p.window(p.layer()), Peer::memory(8, 8, 0, sealed), shapes({8, 8})); }},
+        {"a picture at no scale", 5, [](Peer &p, uint32_t) { kdp::window::set_icon_pictures(p.channel, p.window(p.layer()), Peer::memory(8, 8, 0, sealed), shapes({8, 8, 0})); }},
+        {"an endless picture", 5, [](Peer &p, uint32_t) { kdp::window::set_icon_pictures(p.channel, p.window(p.layer()), Peer::memory(8, 8, 0, sealed), shapes({1u << 31, 1u << 31, 1})); }},
+        {"pictures that can change", 5, [](Peer &p, uint32_t) { kdp::window::set_icon_pictures(p.channel, p.window(p.layer()), Peer::memory(8, 8, 0, F_SEAL_SHRINK), shapes({8, 8, 1})); }},
+        {"wrong pictures for the task bar", 5, [](Peer &p, uint32_t id) { kdp::desk::set_task_pictures(p.channel, id, 1, Peer::memory(8, 8, 0, sealed), shapes({8, 9, 1})); }},
+        {"a long name for the task bar", 5, [](Peer &p, uint32_t id) { kdp::desk::set_task_icon(p.channel, id, 1, std::string(4097, 'a')); }},
         {"a picture that can change", 5, [](Peer &p, uint32_t id) { kdp::desk::set_art(p.channel, id, 1, Peer::memory(8, 8, 0, F_SEAL_SHRINK), 8); }},
         {"a picture of another size", 5, [](Peer &p, uint32_t id) { kdp::desk::set_art(p.channel, id, 1, Peer::memory(8, 8, 0, sealed), 9); }},
         {"a huge picture", 5, [](Peer &p, uint32_t id) { kdp::desk::set_art(p.channel, id, 1, Peer::memory(8, 8, 0, sealed), 513); }},

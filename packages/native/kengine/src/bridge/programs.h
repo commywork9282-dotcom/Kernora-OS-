@@ -23,16 +23,19 @@ public:
     bool mayUse(const std::filesystem::path &program, std::string_view interface);
     bool applicationMayUse(const std::string &application, std::string_view interface);
     std::string iconOf(const std::string &application);
+    std::string ofClass(std::string_view windowClass);
     bool announcesLaunch(const std::string &application) const;
 
 private:
     struct Entry {
         std::string icon;
         std::string program;
+        std::string windowClass;
         bool announces = true;
         std::set<std::string, std::less<>> interfaces;
     };
     void refresh();
+    static std::optional<std::filesystem::path> ownFolder();
     static std::optional<Entry> read(const std::filesystem::path &file);
     static std::string canonical(std::string_view program);
 

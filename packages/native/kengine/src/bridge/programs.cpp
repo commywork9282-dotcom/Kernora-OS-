@@ -112,16 +112,48 @@ std::string Programs::iconOf(const std::string &application)
     return {};
 }
 
+std::optional<fs::path> Programs::ownFolder()
+{
+    if (const std::string_view own = variable("XDG_DATA_HOME", {}); own.starts_with('/')) {
+        return fs::path(own) / "applications";
+    }
+    if (const std::string_view home = variable("HOME", {}); home.starts_with('/')) {
+        return fs::path(home) / ".local/share/applications";
+    }
+    return std::nullopt;
+}
+
+std::string Programs::ofClass(std::string_view windowClass)
+{
+    const std::string wanted = lower(windowClass);
+    if (wanted.empty()) {
+        return {};
+    }
+    std::error_code problem;
+    const std::optional<fs::path> own = ownFolder();
+    size_t count = 0;
+    for (fs::directory_iterator file(own.value_or(fs::path()), problem); !problem && file != fs::directory_iterator() && count < mostEntries; file.increment(problem), ++count) {
+        const std::string name = file->path().filename().string();
+        if (std::error_code odd; !name.ends_with(suffix) || !fs::is_regular_file(file->path(), odd)) {
+            continue;
+        }
+        if (const std::optional<Entry> entry = read(file->path()); entry && entry->windowClass == wanted) {
+            return name.substr(0, name.size() - suffix.size());
+        }
+    }
+    refresh();
+    const auto at = std::ranges::find_if(m_entries, [&](const auto &entry) { return entry.second.windowClass == wanted; });
+    return at == m_entries.end() ? std::string{} : at->first;
+}
+
 bool Programs::announcesLaunch(const std::string &application) const
 {
     if (application.empty() || application.find('/') != std::string::npos) {
         return false;
     }
     std::vector<fs::path> folders = m_folders;
-    if (const std::string_view own = variable("XDG_DATA_HOME", {}); own.starts_with('/')) {
-        folders.insert(folders.begin(), fs::path(own) / "applications");
-    } else if (const std::string_view home = variable("HOME", {}); home.starts_with('/')) {
-        folders.insert(folders.begin(), fs::path(home) / ".local/share/applications");
+    if (const std::optional<fs::path> own = ownFolder()) {
+        folders.insert(folders.begin(), *own);
     }
     for (const fs::path &folder : folders) {
         const fs::path file = folder / (application + std::string(suffix));
@@ -191,6 +223,8 @@ std::optional<Programs::Entry> Programs::read(const fs::path &file)
             entry.icon = value;
         } else if (key == "Exec") {
             entry.program = firstWord(value);
+        } else if (key == "StartupWMClass") {
+            entry.windowClass = lower(value);
         } else if (key == "X-KDE-StartupNotify" || (key == "StartupNotify" && !own)) {
             entry.announces = value != "false";
             own = own || key == "X-KDE-StartupNotify";

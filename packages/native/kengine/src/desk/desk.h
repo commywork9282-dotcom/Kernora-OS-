@@ -175,7 +175,9 @@ private:
     void room(uint32_t output, float x, float y, float width, float height) override;
     void outline(uint32_t window, float x, float y, float width, float height) override;
     void icon(uint32_t number, std::string_view name) override;
-    void icon_picture(uint32_t number, kdp::UniqueFd memory, uint32_t width, uint32_t height) override;
+    void icon_pictures(uint32_t number, kdp::UniqueFd memory, std::span<const std::byte> sizes) override;
+    void task_icon(uint32_t, std::string_view) override {}
+    void task_pictures(uint32_t, kdp::UniqueFd, std::span<const std::byte>) override {}
     void colours(uint32_t number, std::string_view scheme) override;
     void screen_edge(uint32_t border, uint32_t touch) override;
     void tile(uint32_t window, uint32_t tile) override;

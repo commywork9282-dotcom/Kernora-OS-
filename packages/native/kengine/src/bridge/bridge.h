@@ -41,6 +41,8 @@ public:
     const std::string &name() const;
     bool framesWindows() const;
     bool showsOthers(uint32_t window) const;
+    std::string applicationOfClass(std::string_view windowClass);
+    void callWindow(uint32_t window, std::string_view name);
     bool isXwayland(const wl_client *client) const;
     float xscale(const wl_client *client) const;
     x11::Manager *xwm(const wl_client *client) const;
