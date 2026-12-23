@@ -30,6 +30,16 @@ std::vector<std::optional<Pipeline>> assignScanout(std::span<const Route> routes
                                                   std::span<const uint32_t> planeMasks);
 std::vector<std::optional<unsigned>> assignCrtcs(std::span<const Route> routes, unsigned count);
 std::optional<std::vector<uint64_t>> parseModifiers(std::span<const std::byte> blob, uint32_t format);
+class Beat
+{
+public:
+    Nanoseconds shown(Nanoseconds flipped, uint32_t millihertz);
+
+private:
+    std::optional<Nanoseconds> m_last;
+    int m_early = 0;
+};
+
 int32_t wheelSteps(double v120, AxisSource source);
 unsigned consoleNumber(uint32_t key, bool ctrl, bool alt, bool shift);
 }

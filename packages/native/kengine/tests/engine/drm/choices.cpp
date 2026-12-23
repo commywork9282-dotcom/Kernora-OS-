@@ -141,6 +141,27 @@ CASE("IN_FORMATS rejects hostile ranges and unsupported headers")
     rejects({FORMAT_BLOB_CURRENT, 1, 1, 24, 1, 28});
 }
 
+CASE("a screen without a beat of its own is kept at its rate")
+{
+    constexpr kengine::Nanoseconds second = 1000000000, frame = 1000000000000 / 60000;
+    Beat real;
+    kengine::Nanoseconds time = second;
+    for (int turn = 0; turn < 10; ++turn) {
+        CHECK(real.shown(time, 60000) == time);
+        time += frame - 2000;
+    }
+    CHECK(real.shown(time + 7 * frame, 60000) == time + 7 * frame);
+
+    Beat loose;
+    CHECK(loose.shown(second, 60000) == second);
+    CHECK(loose.shown(second + 1000000, 60000) == second + 1000000);
+    CHECK(loose.shown(second + 2000000, 60000) == second + 2000000);
+    CHECK(loose.shown(second + 3000000, 60000) == second + 2000000 + frame);
+    CHECK(loose.shown(second + 4000000 + frame, 60000) == second + 2000000 + 2 * frame);
+    CHECK(loose.shown(second + 9 * frame, 60000) == second + 9 * frame);
+    CHECK(loose.shown(second + 9 * frame + 5, 60000) == second + 10 * frame);
+}
+
 CASE("wheel steps preserve signed high resolution and finger scroll has no steps")
 {
     CHECK(wheelSteps(15, AxisSource::Wheel) == 15);

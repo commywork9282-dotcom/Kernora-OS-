@@ -199,6 +199,23 @@ std::optional<std::vector<uint64_t>> parseModifiers(std::span<const std::byte> b
     return modifiers;
 }
 
+Nanoseconds Beat::shown(Nanoseconds flipped, uint32_t millihertz)
+{
+    constexpr int proof = 3;
+    const Nanoseconds interval = Nanoseconds{1000000000000} / std::max(millihertz, 1000u);
+    Nanoseconds time = flipped;
+    if (m_last) {
+        if (m_early < proof) {
+            m_early = flipped - *m_last < interval * 3 / 4 ? m_early + 1 : 0;
+        }
+        if (m_early == proof) {
+            time = std::max(flipped, *m_last + interval);
+        }
+    }
+    m_last = time;
+    return time;
+}
+
 int32_t wheelSteps(double v120, AxisSource source)
 {
     if (source != AxisSource::Wheel || !std::isfinite(v120)) {

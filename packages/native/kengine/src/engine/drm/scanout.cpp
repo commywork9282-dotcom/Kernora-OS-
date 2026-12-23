@@ -398,6 +398,7 @@ public:
         ~Screen() override
         {
             card.loop.cancel(failure);
+            card.loop.cancel(beating);
             if (modeBlob) {
                 drmModeDestroyPropertyBlob(card.fd, modeBlob);
             }
@@ -438,6 +439,8 @@ public:
         bool removed = false;
         bool powered = true;
         uint64_t failure = 0;
+        uint64_t beating = 0;
+        Beat beat;
     };
 
     bool start();
@@ -454,6 +457,7 @@ public:
     void answer(bool good);
     bool pending() const;
     void notifyPresented(Screen &screen);
+    void tellPresented(Screen &screen);
     void pause();
     bool resume();
     void dispatch(uint32_t flags);
@@ -1187,7 +1191,21 @@ void Scanout::Card::flip(Screen &screen, unsigned seconds, unsigned micros)
         clock_gettime(CLOCK_REALTIME, &real);
         time += monotonicNow() - (Nanoseconds{real.tv_sec} * 1000000000 + real.tv_nsec);
     }
-    screen.completed = time;
+    const Nanoseconds shown = screen.beat.shown(time, screen.refreshMillihertz());
+    screen.completed = shown;
+    if (shown == time) {
+        tellPresented(screen);
+        return;
+    }
+    loop.cancel(screen.beating);
+    screen.beating = loop.at(shown, [this, &screen] {
+        screen.beating = 0;
+        tellPresented(screen);
+    });
+}
+
+void Scanout::Card::tellPresented(Screen &screen)
+{
     if (!dirty || !active) {
         notifyPresented(screen);
     }
