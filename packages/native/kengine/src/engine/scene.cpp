@@ -28,14 +28,14 @@ struct Overloaded : Kinds... {
 
 float onGrid(float start, float distance)
 {
-    return std::round(start) + std::round(distance);
+    return nearest(start) + nearest(distance);
 }
 
 Rect snapped(const Rect &rect)
 {
-    const float left = std::round(rect.x);
-    const float top = std::round(rect.y);
-    return {left, top, std::round(rect.right()) - left, std::round(rect.bottom()) - top};
+    const float left = nearest(rect.x);
+    const float top = nearest(rect.y);
+    return {left, top, nearest(rect.right()) - left, nearest(rect.bottom()) - top};
 }
 
 bool paints(const Item &item)
@@ -568,7 +568,7 @@ void Scene::collectPosed(const Layer &layer, const Place &place, Nanoseconds now
     group.light = place.light * layer.light;
     group.alpha = place.alpha;
     group.clip = place.clip;
-    group.frame = {onGrid(place.x, place.scale * box.x), onGrid(place.y, place.scale * box.y), std::round(pose.frame.width * place.scale), std::round(pose.frame.height * place.scale)};
+    group.frame = {onGrid(place.x, place.scale * box.x), onGrid(place.y, place.scale * box.y), nearest(pose.frame.width * place.scale), nearest(pose.frame.height * place.scale)};
     group.origin = {group.frame.x + (pose.origin.x - box.x) * place.scale, group.frame.y + (pose.origin.y - box.y) * place.scale};
     Rect bounds = group.frame;
     for (const Item &item : std::span(frame.items).subspan(first)) {
@@ -619,7 +619,7 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
 
     Rect rect{inside.x, inside.y, box.width * inside.scale, box.height * inside.scale};
     if (inside.still) {
-        rect = {onGrid(place.x, place.scale * box.x), onGrid(place.y, place.scale * box.y), std::round(rect.width), std::round(rect.height)};
+        rect = {onGrid(place.x, place.scale * box.x), onGrid(place.y, place.scale * box.y), nearest(rect.width), nearest(rect.height)};
         if (layer.hold & RightEdge) {
             const float right = onGrid(place.right, -place.scale * (place.size.width - box.right()));
             (layer.hold & LeftEdge ? rect.width : rect.x) = right - (layer.hold & LeftEdge ? rect.x : rect.width);

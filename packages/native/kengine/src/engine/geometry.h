@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 
 namespace kengine
@@ -15,6 +16,11 @@ enum Edge : uint32_t {
     BottomEdge = 8,
 };
 inline constexpr uint32_t allEdges = 15;
+
+inline float nearest(float value)
+{
+    return std::round(value + std::copysign(1e-5f + std::abs(value) * 1e-6f, value));
+}
 
 struct Point {
     float x = 0;

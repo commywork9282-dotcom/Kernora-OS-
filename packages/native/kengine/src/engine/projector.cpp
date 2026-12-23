@@ -216,8 +216,8 @@ void Projector::draw(uint32_t name, Stream &stream, Reel &reel)
     if (!portrait) {
         return;
     }
-    const int width = std::clamp(static_cast<int>(std::lround(portrait->shown.width * portrait->scale)), 1, largestSide);
-    const int height = std::clamp(static_cast<int>(std::lround(portrait->shown.height * portrait->scale)), 1, largestSide);
+    const int width = std::clamp(static_cast<int>(nearest(portrait->shown.width * portrait->scale)), 1, largestSide);
+    const int height = std::clamp(static_cast<int>(nearest(portrait->shown.height * portrait->scale)), 1, largestSide);
     Print print = printOf(*portrait, width, height);
     if (stream.lastIndex && print.same(stream.last)) {
         return;
