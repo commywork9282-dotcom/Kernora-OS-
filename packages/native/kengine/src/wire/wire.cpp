@@ -3,6 +3,7 @@
 #include "wire.h"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cmath>
 #include <cstring>
@@ -19,6 +20,7 @@ constexpr size_t max_message_fds = 4;
 constexpr size_t max_queue_bytes = 4 * 1024 * 1024;
 constexpr size_t max_queue_fds = 256;
 constexpr size_t receive_batch = max_queue_bytes / max_message_size;
+constexpr size_t send_batch = 64;
 
 bool valid_size(size_t size)
 {
@@ -334,10 +336,17 @@ bool Channel::flush()
 {
     while (!outgoing_.empty()) {
         auto &frame = outgoing_.front();
-        iovec payload{frame.data_.data() + send_cursor_, frame.data_.size() - send_cursor_};
+        std::array<iovec, send_batch> parts;
+        size_t count = 0;
+        for (auto &each : outgoing_) {
+            if (count == parts.size() || (count > 0 && !each.fds_.empty()))
+                break;
+            const size_t start = count ? 0 : send_cursor_;
+            parts[count++] = {each.data_.data() + start, each.data_.size() - start};
+        }
         msghdr message{};
-        message.msg_iov = &payload;
-        message.msg_iovlen = 1;
+        message.msg_iov = parts.data();
+        message.msg_iovlen = count;
         alignas(cmsghdr) unsigned char control[CMSG_SPACE(max_message_fds * sizeof(int))]{};
         if (!frame.fds_.empty()) {
             const size_t length = frame.fds_.size() * sizeof(int);
@@ -367,9 +376,9 @@ bool Channel::flush()
         frame.fds_.clear();
         send_cursor_ += static_cast<size_t>(sent);
         send_bytes_ -= static_cast<size_t>(sent);
-        if (send_cursor_ == frame.data_.size()) {
+        while (!outgoing_.empty() && send_cursor_ >= outgoing_.front().data_.size()) {
+            send_cursor_ -= outgoing_.front().data_.size();
             outgoing_.pop_front();
-            send_cursor_ = 0;
         }
     }
     return bool(socket_);

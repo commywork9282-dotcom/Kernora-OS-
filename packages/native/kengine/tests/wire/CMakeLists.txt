@@ -7,7 +7,7 @@ target_link_libraries(kdp_wire_test PRIVATE kdp_client Threads::Threads)
 
 foreach(case types size_small size_large size_unaligned payload_short payload_extra
              string_length string_zero string_utf8 padding nan infinity fd_missing fd_extra
-             fd_framing fd_lifetime splits backpressure byte_limit fd_limit fuzz client)
+             fd_framing fd_lifetime splits together backpressure byte_limit fd_limit fuzz client)
   add_test(NAME wire_${case} COMMAND kdp_wire_test ${case})
 endforeach()
 set_tests_properties(wire_fuzz PROPERTIES TIMEOUT 20)

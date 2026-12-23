@@ -510,6 +510,38 @@ void splits()
     check(descriptor_count() == before);
 }
 
+void together()
+{
+    int sockets[2];
+    check(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sockets) == 0);
+    const UniqueFd receiver(sockets[1]);
+    Channel sender{UniqueFd(sockets[0])};
+    const auto packet = [&] {
+        Bytes bytes(4096);
+        const auto length = recv(receiver.get(), bytes.data(), bytes.size(), MSG_DONTWAIT);
+        bytes.resize(length > 0 ? static_cast<size_t>(length) : 0);
+        std::vector<uint32_t> kinds;
+        for (size_t at = 0; at + 12 <= bytes.size();) {
+            uint16_t opcode;
+            uint32_t size;
+            std::memcpy(&opcode, bytes.data() + at + 4, sizeof(opcode));
+            std::memcpy(&size, bytes.data() + at + 8, sizeof(size));
+            kinds.push_back(opcode);
+            check(size >= 12);
+            at += size;
+        }
+        return kinds;
+    };
+    seat_event::keyboard_leave(sender, 2, 1, 3);
+    seat_event::keyboard_enter(sender, 2, 2, 4, {});
+    seat_event::keymap(sender, 2, 1, dummy_fd(), 4);
+    seat_event::keyboard_leave(sender, 2, 3, 4);
+    check(sender.flush() && !sender.pending());
+    check(packet() == std::vector<uint32_t>{SeatEvent::keyboard_leave, SeatEvent::keyboard_enter});
+    check(packet() == std::vector<uint32_t>{SeatEvent::keymap, SeatEvent::keyboard_leave});
+    check(packet().empty());
+}
+
 void backpressure()
 {
     const auto before = descriptor_count();
@@ -803,6 +835,8 @@ int main(int argc, char **argv)
         fd_lifetime();
     else if (test == "splits")
         splits();
+    else if (test == "together")
+        together();
     else if (test == "backpressure")
         backpressure();
     else if (test == "byte_limit" || test == "fd_limit")
