@@ -174,16 +174,17 @@ struct Viewer {
             CHECK(header && header->pts > 0 && (frames == 0 || header->seq > sequence));
             sequence = header->seq;
             ++frames;
-            if (holds) {
-                held.push_back(buffer);
-            } else {
-                pw_stream_queue_buffer(stream, buffer);
+            held.push_back(buffer);
+            while (!holds && held.size() > keeps) {
+                pw_stream_queue_buffer(stream, held.front());
+                held.erase(held.begin());
             }
         }
     }
     void letGo()
     {
         holds = false;
+        keeps = 0;
         for (pw_buffer *buffer : std::exchange(held, {})) {
             pw_stream_queue_buffer(stream, buffer);
         }
@@ -217,6 +218,7 @@ struct Viewer {
     size_t frames = 0;
     uint64_t sequence = 0;
     bool holds = false;
+    size_t keeps = 0;
     bool failed = false;
 };
 
@@ -324,6 +326,21 @@ void screencastWindow()
         const size_t held = viewer.frames;
         viewer.letGo();
         studio.wait([&] { return viewer.frames > held && viewer.shows(75, 50, Studio::greenPixel); }, &viewer);
+
+        viewer.keeps = 2;
+        for (const uint32_t color : {Studio::red, Studio::green, Studio::red, Studio::green}) {
+            studio.paint(color, 75, 50);
+            studio.wait([&] { return viewer.shows(75, 50, color == Studio::red ? Studio::redPixel : Studio::greenPixel); }, &viewer);
+        }
+        const auto still = [&](std::chrono::milliseconds time) {
+            const size_t before = viewer.frames;
+            const auto end = std::chrono::steady_clock::now() + time;
+            studio.wait([&] { return std::chrono::steady_clock::now() > end; }, &viewer);
+            return viewer.frames - before;
+        };
+        still(300ms);
+        CHECK(still(300ms) == 0);
+        viewer.letGo();
     }
     studio.paint(Studio::red, 75, 50);
     Viewer second(cast->node);

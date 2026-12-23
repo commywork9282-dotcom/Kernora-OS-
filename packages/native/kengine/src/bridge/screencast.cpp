@@ -361,6 +361,7 @@ private:
         m_due = 0;
         m_repeat = 0;
         m_repeats = 0;
+        m_again = false;
         if (m_next) {
             giveBack(m_held.at(m_next->index));
             m_next.reset();
@@ -433,6 +434,7 @@ private:
         }
         held.where = Where::Reader;
         m_next.reset();
+        const bool again = std::exchange(m_again, false);
         const int64_t interval = m_agreement && m_agreement->rate > 0 ? static_cast<int64_t>(1000 / m_agreement->rate) : 0;
         m_due = time + interval;
         if (interval > 1000000 / refresh()) {
@@ -445,6 +447,7 @@ private:
             arm(repeatAfter);
         }
         if (starving()) {
+            m_repeats = again ? m_repeats : repeats;
             arm(m_look);
         }
     }
@@ -473,12 +476,12 @@ private:
         cast.show();
         if (cast.m_repeat && now() >= cast.m_repeat && !cast.m_next) {
             cast.m_repeat = 0;
+            cast.m_again = true;
             kdp::stream::refresh(cast.m_all.m_engine.channel(), cast.m_stream);
         } else if (cast.m_repeat) {
             cast.arm(cast.m_repeat - now());
         }
         if (cast.starving()) {
-            cast.m_repeats = repeats;
             cast.arm(cast.m_look);
             cast.m_look = std::min(cast.m_look * 2, longestLook);
         }
@@ -504,6 +507,7 @@ private:
     bool m_fresh = false;
     bool m_paused = false;
     bool m_running = false;
+    bool m_again = false;
     int m_look = shortestLook;
     int m_repeats = 0;
     int64_t m_repeat = 0;
