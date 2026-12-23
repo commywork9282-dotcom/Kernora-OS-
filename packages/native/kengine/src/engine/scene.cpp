@@ -31,13 +31,14 @@ float onGrid(float start, float distance)
     return std::round(start) + std::round(distance);
 }
 
-float bodyLength(float start, float length, float whole, float drawn)
+float pixels(float start, float length, float whole)
 {
-    if (whole <= 0) {
-        return drawn;
-    }
-    const float counted = std::max(whole, length);
-    return length * (nearest(start + counted) - nearest(start)) / counted;
+    return nearest(start + std::max(whole, length)) - nearest(start);
+}
+
+float bodyLength(float length, float whole, float drawn, float counted)
+{
+    return whole > 0 ? length * counted / std::max(whole, length) : drawn;
 }
 
 Rect snapped(const Rect &rect)
@@ -236,6 +237,7 @@ struct Scene::Layer {
     uint64_t drawn = 0;
     mutable uint64_t settledAt = 0;
     mutable float settledFor = 0;
+    mutable Size settledSize;
     mutable Point settled;
     std::array<Motion, propertyCount> properties;
 };
@@ -651,12 +653,15 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
         }
         body = {rect.width, rect.height};
         if (dressed) {
-            body.width = bodyLength(place.x + place.scale * box.x, box.width * inside.scale, layer.whole.width * inside.scale, rect.width);
-            body.height = bodyLength(place.y + place.scale * box.y, box.height * inside.scale, layer.whole.height * inside.scale, rect.height);
+            const Size length{box.width * inside.scale, box.height * inside.scale};
+            const Size whole{layer.whole.width * inside.scale, layer.whole.height * inside.scale};
+            const Size taken{pixels(place.x + place.scale * box.x, length.width, whole.width), pixels(place.y + place.scale * box.y, length.height, whole.height)};
+            body = {bodyLength(length.width, whole.width, rect.width, taken.width), bodyLength(length.height, whole.height, rect.height, taken.height)};
             const Point up{nearest(place.scale * box.x) - std::round(place.scale * box.x), nearest(place.scale * box.y) - std::round(place.scale * box.y)};
-            if (layer.settledAt != layer.drawn || layer.settledFor != inside.scale) {
+            if (layer.settledAt != layer.drawn || layer.settledFor != inside.scale || layer.settledSize != taken) {
                 layer.settledAt = layer.drawn;
                 layer.settledFor = inside.scale;
+                layer.settledSize = taken;
                 layer.settled = up;
             }
             ahead = layer.settled;

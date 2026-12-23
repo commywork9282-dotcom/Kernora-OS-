@@ -414,6 +414,25 @@ CASE("a moved window keeps its picture in step with its frame until it is drawn 
     CHECK(apart(1.25f) == together);
 }
 
+CASE("a moved window is drawn again when it takes another number of pixels")
+{
+    Scene scene;
+    box(scene, 1, 20, 110, 200, 93);
+    box(scene, 2, 0, 0, 200, 93);
+    scene.apply({SetParent{2, 1}, SetLooks{1, Looks{}}, SetBuffer{2, std::make_shared<Picture>(), 1}}, 0);
+    scene.showAtTop(1);
+    const auto apart = [&scene](float y) {
+        scene.apply({SetProperty{1, Property::Y, y}}, 0);
+        const Frame frame = scene.frame({{0, 0, 2000, 800}, 1.05f}, 0);
+        return frame.bodies.at(0).rect.y - frame.items.at(1).rect.y;
+    };
+    CHECK(apart(110) == 1);
+    CHECK(apart(110.2f) == 1);
+    CHECK(apart(110.4f) == 0);
+    CHECK(apart(110.2f) == 0);
+    CHECK(apart(110) == 0);
+}
+
 CASE("programs cannot touch the light of a window")
 {
     CHECK(propertyFrom(clientPropertyCount) == Property::Zoom);
