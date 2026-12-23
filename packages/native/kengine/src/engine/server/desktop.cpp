@@ -212,6 +212,7 @@ struct Desktop::Window {
     uint32_t traits = 0;
     std::optional<std::string> program;
     std::optional<uint32_t> named;
+    float opacity = 1;
     std::optional<std::pair<LayerId, Rect>> kept;
 
     uint32_t process() const
@@ -1722,7 +1723,7 @@ void Desktop::pickWindow(DeskWatcher &asker, uint32_t cursor)
         asker.windowPicked(0, m_pointer);
         return;
     }
-    m_picking = Picking{&asker, cursor, {}, std::nullopt};
+    m_picking = Picking{&asker, cursor, {}, std::nullopt, false};
     refreshPointer(frameTime());
     placeCursor();
     changed();
@@ -2593,6 +2594,26 @@ void Desktop::setProcess(WindowId id, uint32_t process)
     }
 }
 
+void Desktop::setOpacity(WindowId id, float opacity, const DeskWatcher *setter)
+{
+    Window *window = find(id);
+    if (!window || window->opacity == opacity) {
+        return;
+    }
+    window->opacity = opacity;
+    if (const auto known = m_published.find(id); setter && known != m_published.end()) {
+        const WindowInfo before = known->second;
+        known->second.opacity = opacity;
+        for (DeskWatcher *watcher : m_watchers) {
+            if (watcher != setter) {
+                watcher->windowChanged(id, &before, known->second);
+            }
+        }
+    }
+    m_scene.apply({SetProperty{window->frame, Property::Alpha, opacity}}, frameTime());
+    changed();
+}
+
 void Desktop::shortcutWindowCommand(WindowId id, uint32_t command)
 {
     if (command == 8) {
@@ -2708,7 +2729,7 @@ WindowInfo Desktop::infoOf(const Window &window) const
             parent && parent->listed ? parent->id : 0,
             window.states | (m_grab && m_grab->window == window.id && !m_grab->edges ? uint32_t{Moving} : 0u) | (fixed || window.kind != WindowKind::Normal ? 0u : uint32_t{Resizable}) | (window.framed ? uint32_t{Framed} : 0u)
                 | (window.listed ? 0u : uint32_t{Unseen}),
-            {window.at.x, window.at.y, size.width, size.height}, window.icon, window.picture};
+            {window.at.x, window.at.y, size.width, size.height}, window.icon, window.picture, window.opacity};
 }
 
 void Desktop::watch(DeskWatcher &watcher)
@@ -2768,6 +2789,9 @@ void Desktop::publish()
     snapOverdue();
     dress();
     m_drag.refresh(frameTime());
+    if (m_picking && std::exchange(m_picking->moved, false)) {
+        m_picking->asker->pointed(m_pointer);
+    }
     for (const auto &[id, window] : m_windows) {
         if (window->owner && window->shown) {
             const Point at{window->at.x + window->borders.left, window->at.y + window->borders.top};
@@ -3168,6 +3192,9 @@ void Desktop::movePointer(Nanoseconds time, Point to)
     }
     m_pointer = best;
     placeCursor();
+    if (m_picking) {
+        m_picking->moved = true;
+    }
     if (m_drag.active()) {
         m_drag.pointer(time, m_pointer);
     } else if (m_grab && !m_grab->finger) {
@@ -3537,7 +3564,7 @@ void Desktop::touchCancelled()
 
 void Desktop::setCursorShape(const WindowOwner &owner, uint32_t number, uint32_t shape)
 {
-    if (number != m_enterSerial || (!m_drag.ownsCursor(owner) && (!m_under || ownerOf(*m_under) != &owner))) {
+    if (number != m_enterSerial || !m_under || ownerOf(*m_under) != &owner) {
         return;
     }
     if (m_clientCursor) {
@@ -3550,7 +3577,7 @@ void Desktop::setCursorShape(const WindowOwner &owner, uint32_t number, uint32_t
 
 bool Desktop::setCursor(const WindowOwner &owner, uint32_t number, std::optional<LayerId> layer, Point hot)
 {
-    if (number != m_enterSerial || (!m_drag.ownsCursor(owner) && (!m_under || ownerOf(*m_under) != &owner))) {
+    if (number != m_enterSerial || !m_under || ownerOf(*m_under) != &owner) {
         return false;
     }
     if (m_clientCursor != layer) {
@@ -3670,12 +3697,13 @@ bool Desktop::advanceCursor(Nanoseconds time)
     const uint32_t edges = m_grab ? m_grab->edges : m_grip ? m_grip->edges : 0;
     const bool growing = m_shaker.step(time);
     const float growth = m_shaker.size();
-    const bool clientImage = m_clientCursor && !m_grab && !m_grip && !m_picking && growth == 1;
+    const std::optional<uint32_t> dragged = m_drag.cursor();
+    const bool clientImage = m_clientCursor && !dragged && !m_grab && !m_grip && !m_picking && growth == 1;
     Point hot = m_hot;
     if (!clientImage) {
         const auto *screen = screenAt(m_pointer);
         const float scale = screen ? screen->scale : 1;
-        const uint32_t shape = growth != 1 ? 1 : m_picking ? m_picking->cursor : m_grab || edges ? resizeCursorShape(edges) : m_grip ? 1 : m_cursorShape;
+        const uint32_t shape = growth != 1 ? 1 : dragged ? *dragged : m_picking ? m_picking->cursor : m_grab || edges ? resizeCursorShape(edges) : m_grip ? 1 : m_cursorShape;
         const CursorFrame *frame = m_cursorTheme.at(shape, growth != 1 ? m_shaker.largest() : scale, time);
         const auto &image = frame ? frame->buffer : m_arrow;
         const float bufferScale = (frame ? frame->density : arrowPictureScale) / growth;

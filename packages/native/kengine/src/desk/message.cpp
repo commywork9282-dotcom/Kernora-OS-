@@ -15,6 +15,7 @@
 #include <QUrl>
 #include <QWindow>
 
+#include <unistd.h>
 #include <utility>
 
 namespace desk
@@ -23,6 +24,21 @@ Message::Message(KWin::Stage &stage, QQmlEngine &engine)
     : m_stage(stage)
     , m_engine(engine)
 {
+    m_fade.setStartValue(1.0);
+    m_fade.setEndValue(0.0);
+    m_fade.setDuration(250);
+    m_fade.setEasingCurve(QEasingCurve::InOutCubic);
+    connect(&m_fade, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+        for (KWin::Window *window : m_stage.windows()) {
+            if (window->isOnScreenDisplay() && window->pid() == getpid()) {
+                window->setOpacity(value.toDouble());
+            }
+        }
+    });
+    connect(&stage.desk(), &Desk::pointerMoved, this, [this](const QPointF &at) {
+        const auto *window = qobject_cast<QWindow *>(m_picture.get());
+        cover(m_visible && window && window->geometry().contains(at.toPoint()));
+    });
 }
 
 Message::~Message() = default;
@@ -64,8 +80,18 @@ void Message::show(const QString &message, const QString &iconName)
 
 void Message::hide()
 {
+    m_fade.stop();
+    m_covered = false;
     if (std::exchange(m_visible, false)) {
         Q_EMIT visibleChanged();
+    }
+}
+
+void Message::cover(bool on)
+{
+    if (std::exchange(m_covered, on) != on) {
+        m_fade.setDirection(on ? QAbstractAnimation::Forward : QAbstractAnimation::Backward);
+        m_fade.start();
     }
 }
 
@@ -101,7 +127,7 @@ void Message::place()
     const auto *output = m_stage.activeOutput();
     if (auto *window = qobject_cast<QWindow *>(m_picture.get()); window && output) {
         const QRect room = m_stage.desk().roomOf(output->number()).toRect();
-        window->setPosition(room.left() + (room.width() - window->width()) / 2, room.top() + 2 * room.height() / 3 - window->height() / 2);
+        window->setPosition(room.left() + (room.width() - window->width()) / 2, room.top() + (room.height() - window->height()) / 2);
     }
 }
 }

@@ -67,6 +67,7 @@ public:
     void setSkipping(const KWin::Window &window, bool bar, bool switcher);
     void pickWindow(uint32_t cursor);
     void kill(const KWin::Window &window);
+    void setOpacity(const KWin::Window &window, qreal opacity);
     QMarginsF frame() const;
     void setFrame(const QMarginsF &frame);
     bool desktopShown() const;
@@ -90,6 +91,7 @@ Q_SIGNALS:
     void pointerPressed(uint32_t button);
     void pointerTurned(int distance);
     void windowPicked(KWin::Window *window, const QPointF &at);
+    void pointerMoved(const QPointF &at);
     void desktopShownChanged(bool on);
     void keymapGiven(int memory, uint32_t size);
     void repeatGiven(uint32_t delay, uint32_t interval);
@@ -124,6 +126,8 @@ private:
     void pressed(uint32_t button) override;
     void turned(float value, int32_t steps) override;
     void picked(uint32_t number, float x, float y) override;
+    void pointed(float x, float y) override;
+    void opacity(uint32_t number, float opacity) override;
     void blurring(uint32_t) override {}
     void room(uint32_t output, float x, float y, float width, float height) override;
     void outline(uint32_t window, float x, float y, float width, float height) override;

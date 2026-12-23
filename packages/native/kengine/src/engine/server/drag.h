@@ -37,7 +37,7 @@ class Drag
 public:
     explicit Drag(Desktop &desktop);
     bool active() const;
-    bool ownsCursor(const WindowOwner &owner) const;
+    std::optional<uint32_t> cursor() const;
     bool x11() const;
     bool isIcon(LayerId layer) const;
     void connect(WindowOwner &owner, DragEndpoint &endpoint);
@@ -103,6 +103,8 @@ private:
         std::optional<Offer> offer;
         LayerId rejected = 0;
         bool x11 = false;
+        bool accepted = false;
+        uint32_t action = 0;
     };
     struct Dropped {
         Source source;
@@ -123,6 +125,7 @@ private:
     void end(Nanoseconds time, bool drop);
     void cancelDropped(const auto &matches);
     void placeIcon();
+    void showFate(bool accepted, uint32_t action);
     void moveAttached();
     uint32_t nextOffer();
 

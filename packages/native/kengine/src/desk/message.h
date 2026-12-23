@@ -4,6 +4,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QVariantAnimation>
 
 #include <memory>
 
@@ -44,13 +45,16 @@ Q_SIGNALS:
 private:
     void load();
     void place();
+    void cover(bool on);
 
     KWin::Stage &m_stage;
     QQmlEngine &m_engine;
     std::unique_ptr<QObject> m_picture;
     QString m_message;
     QString m_iconName;
+    QVariantAnimation m_fade;
     bool m_visible = false;
+    bool m_covered = false;
     bool m_loaded = false;
 };
 }

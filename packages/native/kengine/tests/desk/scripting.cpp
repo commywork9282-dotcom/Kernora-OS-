@@ -102,6 +102,9 @@ function watch(window) {
     window.skipTaskbar = true;
     window.skipSwitcher = true;
     window.keepAbove = true;
+    window.opacityChanged.connect((changed, old) => note(["opacity", changed === window, old, window.opacity].join(" ")));
+    window.opacity = 7;
+    window.opacity = 0.5;
 }
 workspace.windowList().forEach(watch);
 workspace.windowAdded.connect(watch);
@@ -179,6 +182,7 @@ int main(int argc, char **argv)
     CHECK(session.until([&] { return info().place.x == 10 && info().place.y == 70; }));
     CHECK(session.until([&] { return (info().hints & 3) == 3 && info().states & kengine::KeptAbove; }));
     CHECK(info().place.width == 200 && info().place.height == 140);
+    CHECK(session.until([&] { return info().opacity == 0.5f; }) && noted(QStringLiteral("opacity true 1 0.5")));
 
     CHECK(script(QStringLiteral("isScriptLoaded"), {QStringLiteral("usual")}).toBool());
     CHECK(!script(QStringLiteral("isScriptLoaded"), {QStringLiteral("spare")}).toBool());
@@ -216,7 +220,7 @@ int main(int argc, char **argv)
     const auto told = [&] {
         return std::ranges::any_of(watch.windows, [](const auto &each) {
             const kengine::WindowInfo &one = each.second;
-            return one.place.width == 87 && one.place.height == 20 && one.place.x == 156 && one.place.y == 190 && (one.hints >> 16 & 0xff) == 14 && one.level == kengine::OnScreenLevel;
+            return one.place.width == 87 && one.place.height == 20 && one.place.x == 156 && one.place.y == 140 && (one.hints >> 16 & 0xff) == 14 && one.level == kengine::OnScreenLevel;
         });
     };
     const auto query = [&](uint32_t button) {
@@ -246,6 +250,15 @@ int main(int argc, char **argv)
     CHECK(watch.find("Test") == window);
     call(QStringLiteral("/KWin"), kwin, QStringLiteral("killWindow"));
     CHECK(session.until(told));
+    const auto seen = [&] {
+        return std::ranges::find_if(watch.windows, [](const auto &each) { return each.second.level == kengine::OnScreenLevel; })->second.opacity;
+    };
+    CHECK(seen() == 1);
+    aim(200, 150);
+    CHECK(session.until([&] { return seen() > 0 && seen() < 1; }));
+    CHECK(session.until([&] { return seen() == 0; }));
+    aim(100, 200);
+    CHECK(session.until([&] { return seen() == 1; }));
     click(BTN_LEFT);
     CHECK(session.until([&] { return !told() && !watch.windows.contains(window); }));
     CHECK(noted(QStringLiteral("gone Test")));

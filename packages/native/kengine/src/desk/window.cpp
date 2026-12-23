@@ -13,7 +13,10 @@
 #include <QFileInfo>
 #include <QStandardPaths>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <utility>
 
 namespace
 {
@@ -306,7 +309,24 @@ bool Window::isResizing() const
 
 qreal Window::opacity() const
 {
-    return 1;
+    return m_opacity;
+}
+
+void Window::setOpacity(qreal opacity)
+{
+    const qreal wanted = std::isnan(opacity) ? m_opacity : std::clamp(opacity, 0.0, 1.0);
+    if (m_desk && !m_deleted && m_opacity != wanted) {
+        m_desk->setOpacity(*this, wanted);
+        updateOpacity(wanted);
+    }
+}
+
+void Window::updateOpacity(qreal opacity)
+{
+    const qreal old = std::exchange(m_opacity, opacity);
+    if (old != opacity) {
+        Q_EMIT opacityChanged(this, old);
+    }
 }
 
 bool Window::isModal() const

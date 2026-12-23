@@ -242,6 +242,8 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
         {"Window Close", active([this](KWin::Window &window) { m_desk.close(window); })},
         {"Window Maximize", state(maximised)},
         {"Window Minimize", state(minimised)},
+        {"Increase Opacity", active([](KWin::Window &window) { window.setOpacity(std::min(window.opacity() + 0.05, 1.0)); })},
+        {"Decrease Opacity", active([](KWin::Window &window) { window.setOpacity(std::max(window.opacity() - 0.05, 0.05)); })},
         {"Window Raise", [this] { command(raise); }},
         {"Window Lower", [this] { command(lower); }},
         {"Window Fullscreen", state(fullscreen)},

@@ -191,6 +191,7 @@ struct WindowInfo {
     Rect place;
     std::string icon;
     std::shared_ptr<const WindowIcon> picture;
+    float opacity = 1;
 };
 
 class DeskWatcher
@@ -208,6 +209,7 @@ public:
     virtual void pointerTurned(float, int32_t) {}
     virtual void blursChanged(bool) {}
     virtual void windowPicked(WindowId, Point) {}
+    virtual void pointed(Point) {}
 };
 
 class ContentWatcher
@@ -315,6 +317,7 @@ public:
     void askToClose(WindowId window);
     void kill(WindowId window);
     void setProcess(WindowId window, uint32_t process);
+    void setOpacity(WindowId window, float opacity, const DeskWatcher *setter = nullptr);
     void showDesktop(bool on);
     Shortcuts &shortcuts();
     void inhibitShortcuts(LayerId layer, bool on);
@@ -524,6 +527,7 @@ private:
         uint32_t cursor = 0;
         std::set<uint32_t> buttons;
         std::optional<int32_t> finger;
+        bool moved = false;
     };
     std::optional<Picking> m_picking;
     std::set<uint32_t> m_pickingKeys;

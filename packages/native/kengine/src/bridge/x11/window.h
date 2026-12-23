@@ -46,6 +46,7 @@ private:
     void got(xcb_atom_t name, const xcb_get_property_reply_t *reply);
     void setTitle();
     void setProcess();
+    void setOpacity();
     uint32_t process() const;
     void setApp();
     void setHints();
@@ -97,6 +98,7 @@ private:
     bool m_iconDirty = false;
     std::array<uint32_t, 4> m_limits{};
     uint32_t m_process = 0;
+    float m_opacity = 1;
     std::string m_machine;
     std::string m_title;
     std::string m_legacyTitle;

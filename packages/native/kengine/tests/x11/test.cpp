@@ -323,6 +323,18 @@ void processes(World &world, X &x)
     name(other, near, here.data());
     world.until([&] { return processOf("Close by") == number; });
     CHECK(processOf("Far away") == 0);
+    const auto opacityOf = [&](std::string_view title) {
+        const auto at = world.watch.windows.find(world.watch.title(title));
+        return at == world.watch.windows.end() ? -1 : at->second.opacity;
+    };
+    CHECK(opacityOf("Far away") == 1);
+    const uint32_t half = 0x80000000;
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, far, x.atom("_NET_WM_WINDOW_OPACITY"), XCB_ATOM_CARDINAL, 32, 1, &half);
+    xcb_flush(x.connection);
+    world.until([&] { return std::abs(opacityOf("Far away") - 0.5f) < 0.001f; });
+    xcb_delete_property(x.connection, far, x.atom("_NET_WM_WINDOW_OPACITY"));
+    xcb_flush(x.connection);
+    world.until([&] { return opacityOf("Far away") == 1; });
     xcb_destroy_window(x.connection, far);
     xcb_flush(x.connection);
     world.until([&] { return world.watch.title("Far away") == 0; });

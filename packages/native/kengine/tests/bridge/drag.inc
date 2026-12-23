@@ -116,7 +116,19 @@ void expectProtocolError(Client &client, const wl_interface &expected, uint32_t 
 
 void dragTest(std::string_view mode)
 {
-    World world;
+    Directory themeDir;
+    const auto images = std::filesystem::path(themeDir.path) / "hands/cursors";
+    std::filesystem::create_directories(images);
+    constexpr uint32_t arrow = 9;
+    constexpr uint32_t forbidden = 5;
+    constexpr uint32_t copying = 6;
+    constexpr uint32_t moving = 7;
+    constexpr uint32_t holding = 8;
+    for (const auto &[name, side] : {std::pair{"left_ptr", arrow}, {"forbidden", forbidden}, {"dnd-copy", copying}, {"dnd-move", moving}, {"closedhand", holding}}) {
+        cursorFile(images / name, {{24, side, 100, greenWord}});
+    }
+    CHECK(setenv("XCURSOR_PATH", themeDir.path.c_str(), 1) == 0);
+    World world(false, "hands");
     auto first = std::make_unique<Client>(&world);
     Window origin(*first);
     Input input(*first);
@@ -234,6 +246,15 @@ void dragTest(std::string_view mode)
     wl_data_device_start_drag(from.device, source, origin.surface, icon, touch ? input.touchSerial : input.buttonSerial);
     first->wait([&] { return from.under == origin.surface; });
     CHECK(!input.under);
+    const auto shows = [&](uint32_t side, const std::source_location &location = std::source_location::current()) {
+        first->wait([&] { return cursorWidth(world) == (touch ? arrow : side); }, true, location);
+    };
+    shows(forbidden);
+    if (!touch) {
+        wl_pointer_set_cursor(input.pointer, input.enterSerial, nullptr, 0, 0);
+        first->sync();
+        CHECK(cursorWidth(world) == forbidden);
+    }
     const int normalMotions = input.motions;
     const size_t normalButtons = touch ? 0 : 1;
     if (touch) {
@@ -279,6 +300,7 @@ void dragTest(std::string_view mode)
         CHECK(to.under == origin.surface);
     }
     CHECK(to.actions == 7 && to.mime == textType);
+    shows(forbidden);
     if (mode == "finish" || mode == "actions" || mode == "preferred") {
         if (mode == "finish") {
             to.choose(1);
@@ -297,6 +319,7 @@ void dragTest(std::string_view mode)
         wl_data_offer_set_actions(to.offer, 0, 0);
         receiver.wait([&] { return to.actionEvents == 1; });
         CHECK(!to.action);
+        shows(holding);
         release();
         first->wait([&] { return from.cancelled == 1; });
         receiver.wait([&] { return to.leaves == 1; });
@@ -307,9 +330,11 @@ void dragTest(std::string_view mode)
     to.choose(action);
     receiver.wait([&] { return to.action == action; });
     first->wait([&] { return from.chosen == action; });
+    shows(action == 4 ? holding : action == 2 ? moving : copying);
     if (mode == "modifiers") {
         world.screen.input().keyChanged(world.now, KEY_LEFTCTRL, true);
         receiver.wait([&] { return to.action == 1; });
+        shows(copying);
         world.screen.input().keyChanged(world.now, KEY_LEFTCTRL, false);
         receiver.wait([&] { return to.action == 2; });
         to.choose(1);
@@ -318,6 +343,23 @@ void dragTest(std::string_view mode)
         receiver.wait([&] { return to.action == 2; });
         world.screen.input().keyChanged(world.now, KEY_LEFTSHIFT, false);
         receiver.wait([&] { return to.action == 1; });
+        const int before = to.enters;
+        moveGrab(84, 5);
+        receiver.wait([&] { return !to.under; });
+        shows(holding);
+        moveGrab(target.x + 10, target.y + 10);
+        receiver.wait([&] { return to.enters == before + 1; });
+        shows(forbidden);
+        to.choose(1);
+        receiver.wait([&] { return to.action == 1; });
+        shows(copying);
+        wl_data_offer_accept(to.offer, to.serial, nullptr);
+        receiver.sync();
+        shows(forbidden);
+        to.choose(1);
+        receiver.sync();
+        shows(copying);
+        moveGrab(target.x + 11, target.y + 11);
     }
     moveGrab(target.x + 13, target.y + 13);
     receiver.wait([&] { return to.motions > 0; });

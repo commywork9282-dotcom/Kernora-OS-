@@ -91,6 +91,7 @@ in nanoseconds of the monotonic clock.
   The desk's `place` gives the outer frame rectangle instead.
 * `set_process` names the process a window belongs to, if it is not the one of the connection. Only for the role bridge
   (error 6).
+* `set_opacity` makes a window with its frame and shadow see through, 0 to 1. Its menus stay as they are.
 * `set_icon` publishes a theme icon name. An empty name clears it. It also clears the previous
   picture. `set_icon_picture` transfers an immutable memfd containing tightly packed premultiplied
   ARGB8888, `width * 4` bytes per row, with each dimension from 1 through 512. The engine requires
@@ -204,8 +205,11 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
   neither buttons nor keys nor touches. The left button, Enter and Space choose, the right button and Escape do not,
   arrows move the pointer by 10, with Ctrl by 1. `picked` gives the window and the point; window 0 if there is none, if
   the user or the lock screen has ended it, or if someone else is choosing already. Shape 35 is `pirate`.
+  `pointed` says once a frame where the pointer has moved to meanwhile.
 * `kill` asks the owner of a window to end its program at once: it gets `window.kill`. The bridge sends SIGTERM and cuts
   the connection after 5 s, for X11 windows at once.
+* `set_opacity` does the same as `window.set_opacity`; the last one counts. `opacity` says that it has changed; the
+  desk that has changed it hears nothing.
 * `set_tile` takes the edges a window is tiled to, 0 frees it. Both of two opposite edges or an
   unknown bit are error 5. Windows in full screen and windows that cannot be resized ignore it.
 
@@ -289,7 +293,9 @@ Pictures of the screen show tone and lens like the screen, pictures of a window 
   requires a drop, accepted type and final copy or move action. Dropped
   offers survive leave until finished, destroyed or a participant is gone.
 * A standalone icon layer is drawn at the grab position plus its offset,
-  under the cursor. `offset` changes that offset. `attach` moves an optional
+  under the cursor. While a pointer drags, the cursor is `not-allowed` until the target accepts a type, then
+  `copy`, `move`, or `grabbing` for ask and for no action; the shapes the clients ask for do not count. Only an X11 drag
+  over X11 windows keeps the cursor of its program. `offset` changes that offset. `attach` moves an optional
   source toplevel by its content offset and excludes it from targeting.
   Escape cancels. Losing the source or origin also ends the grab.
 * Only the bridge role can start a drag with the X11 flag. Its Xwayland

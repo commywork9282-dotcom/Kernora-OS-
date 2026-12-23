@@ -17,6 +17,10 @@ constexpr uint32_t ask = 4;
 constexpr uint32_t shift = 1;
 constexpr uint32_t control = 4;
 constexpr size_t mostDropped = 128;
+constexpr uint32_t copyCursor = 12;
+constexpr uint32_t moveCursor = 13;
+constexpr uint32_t forbiddenCursor = 15;
+constexpr uint32_t closedHandCursor = 17;
 
 bool offers(std::string_view types, std::string_view type)
 {
@@ -44,9 +48,23 @@ bool Drag::active() const
     return m_grab.has_value();
 }
 
-bool Drag::ownsCursor(const WindowOwner &owner) const
+std::optional<uint32_t> Drag::cursor() const
 {
-    return m_grab && m_grab->source.owner == &owner && !m_grab->finger;
+    if (!m_grab || m_grab->finger || (m_grab->x11 && !m_grab->offer)) {
+        return std::nullopt;
+    }
+    if (!m_grab->accepted) {
+        return forbiddenCursor;
+    }
+    return m_grab->action == copy ? copyCursor : m_grab->action == move ? moveCursor : closedHandCursor;
+}
+
+void Drag::showFate(bool accepted, uint32_t action)
+{
+    m_grab->accepted = accepted;
+    m_grab->action = action;
+    m_desktop.placeCursor();
+    m_desktop.changed();
 }
 
 bool Drag::x11() const
@@ -142,6 +160,7 @@ bool Drag::start(WindowOwner &owner, uint32_t source, uint32_t serial, LayerId o
         placeIcon();
     }
     refresh(m_desktop.frameTime());
+    m_desktop.placeCursor();
     return true;
 }
 
@@ -221,6 +240,9 @@ void Drag::accept(WindowOwner &owner, uint32_t offer, std::string_view type)
         return;
     }
     found.offer->accepted = offers(found.source->types, type) ? type : std::string_view{};
+    if (!found.dropped) {
+        showFate(!found.offer->accepted.empty(), m_grab->action);
+    }
     if (auto *peer = endpoint(found.source->owner); peer && found.source->number) {
         peer->target(found.source->number, found.offer->accepted);
     }
@@ -258,6 +280,7 @@ void Drag::choose(const Source &source, Offer &offer, bool dropped)
     }
     offer.negotiated = true;
     offer.action = selected;
+    showFate(m_grab->accepted, selected);
     if (auto *peer = endpoint(offer.owner)) {
         peer->offerAction(offer.number, selected);
     }
@@ -340,6 +363,7 @@ void Drag::resetOffer()
             peer->sourceAction(source.number, 0);
         }
     }
+    showFate(m_grab->accepted, 0);
 }
 
 void Drag::layerGone(LayerId layer)
@@ -444,6 +468,7 @@ void Drag::update(Nanoseconds time, Point at, bool moved)
         offer.window = hit->window;
         offer.at = hit->at;
         grab.offer = offer;
+        showFate(false, 0);
         peer->enter(offer.number, m_desktop.serial(), hit->layer, hit->at, grab.source.number != 0, grab.source.actions, grab.source.types);
     } else if (moved || grab.offer->at.x != hit->at.x || grab.offer->at.y != hit->at.y) {
         grab.offer->at = hit->at;

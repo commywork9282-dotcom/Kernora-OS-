@@ -23,7 +23,8 @@ Window action handlers and the `kwin` action catalog live in
 `src/desk/actions.cpp`. The `/KWin` object offers show desktop with its property
 and signal, the current desktop, reconfigure, killing a window, and the two
 questions about a window. While a window is chosen for killing, the message of
-KWin's own `kwin/onscreennotification` stands at two thirds of the free height.
+KWin's own `kwin/onscreennotification` stands in the middle of the free place and
+fades while the pointer is over it.
 
 `src/desk/scripting.cpp` is KWin's `/Scripting`: `start` reads the packages in
 `kwin/scripts`, loads those that `kwinrc` or their metadata turn on, unloads the

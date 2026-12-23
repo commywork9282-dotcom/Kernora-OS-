@@ -37,6 +37,17 @@ void cursorFile(const std::filesystem::path &path, std::initializer_list<CursorF
     CHECK(output.good());
 }
 
+uint32_t cursorWidth(World &world)
+{
+    const auto frame = world.engine.desktop().scene().frame({{0, 0, width, height}, 1}, world.now);
+    for (const auto &item : frame.items) {
+        if (item.layer >> 32 == 0 && item.buffer) {
+            return item.buffer->width();
+        }
+    }
+    return 0;
+}
+
 void themedCursor()
 {
     Directory themeDir;
@@ -73,44 +84,35 @@ void themedCursor()
     client.wait([&] { return input.under == window.surface; });
     auto *manager = global<wp_cursor_shape_manager_v1>(client, wp_cursor_shape_manager_v1_interface);
     auto *device = client.keep(wp_cursor_shape_manager_v1_get_pointer(manager, input.pointer));
-    auto cursorWidth = [&] {
-        const auto frame = world.engine.desktop().scene().frame({{0, 0, width, height}, 1}, world.now);
-        for (const auto &item : frame.items) {
-            if (item.layer >> 32 == 0 && item.buffer) {
-                return item.buffer->width();
-            }
-        }
-        return 0u;
-    };
-    CHECK(cursorWidth() == 9);
+    CHECK(cursorWidth(world) == 9);
     wp_cursor_shape_device_v1_set_shape(device, input.enterSerial + 1, WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_WAIT);
     client.sync();
-    CHECK(cursorWidth() == 9);
+    CHECK(cursorWidth(world) == 9);
     wp_cursor_shape_device_v1_set_shape(device, input.enterSerial, WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_WAIT);
-    world.until([&] { CHECK(client.dispatch() >= 0); return cursorWidth() == 6; });
-    world.until([&] { return cursorWidth() == 7; });
+    world.until([&] { CHECK(client.dispatch() >= 0); return cursorWidth(world) == 6; });
+    world.until([&] { return cursorWidth(world) == 7; });
 
     world.screen.input().pointerButton(world.now, BTN_LEFT, true);
     client.wait([&] { return input.buttonSerial != 0; });
     xdg_toplevel_move(window.toplevel, client.seat, input.buttonSerial);
-    world.until([&] { CHECK(client.dispatch() >= 0); return cursorWidth() == 11; });
+    world.until([&] { CHECK(client.dispatch() >= 0); return cursorWidth(world) == 11; });
     world.screen.input().pointerButton(world.now, BTN_LEFT, false);
     const auto beforeMove = input.enterSerial;
-    client.wait([&] { return input.under == window.surface && input.enterSerial != beforeMove && cursorWidth() == 9; });
+    client.wait([&] { return input.under == window.surface && input.enterSerial != beforeMove && cursorWidth(world) == 9; });
     const auto beforeResize = input.buttonSerial;
     world.screen.input().pointerButton(world.now, BTN_LEFT, true);
     client.wait([&] { return input.buttonSerial != beforeResize; });
     xdg_toplevel_resize(window.toplevel, client.seat, input.buttonSerial, XDG_TOPLEVEL_RESIZE_EDGE_TOP_LEFT);
-    world.until([&] { CHECK(client.dispatch() >= 0); return cursorWidth() == 12; });
+    world.until([&] { CHECK(client.dispatch() >= 0); return cursorWidth(world) == 12; });
     const auto beforeEnter = input.enterSerial;
     world.screen.input().pointerButton(world.now, BTN_LEFT, false);
     client.wait([&] { return input.under == window.surface && input.enterSerial != beforeEnter; });
     wp_cursor_shape_device_v1_set_shape(device, input.enterSerial, WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_WAIT);
-    world.until([&] { CHECK(client.dispatch() >= 0); return cursorWidth() == 6; });
+    world.until([&] { CHECK(client.dispatch() >= 0); return cursorWidth(world) == 6; });
 
     auto &desktop = world.engine.desktop();
     auto output = desktop.screens().begin()->second;
     output.scale = 2;
     desktop.addScreen(output);
-    world.until([&] { return cursorWidth() == 14; });
+    world.until([&] { return cursorWidth(world) == 14; });
 }

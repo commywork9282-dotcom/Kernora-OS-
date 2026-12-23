@@ -427,6 +427,18 @@ void Desk::picked(uint32_t number, float x, float y)
     Q_EMIT windowPicked(window(number), QPointF(x, y));
 }
 
+void Desk::pointed(float x, float y)
+{
+    Q_EMIT pointerMoved(QPointF(x, y));
+}
+
+void Desk::opacity(uint32_t number, float opacity)
+{
+    if (const auto at = m_windows.find(number); at != m_windows.end()) {
+        at->second.window->updateOpacity(opacity);
+    }
+}
+
 void Desk::room(uint32_t output, float x, float y, float width, float height)
 {
     m_rooms[output] = QRectF(x, y, width, height);
@@ -476,6 +488,12 @@ void Desk::setSkipping(const KWin::Window &window, bool bar, bool switcher)
 void Desk::kill(const KWin::Window &window)
 {
     kdp::desk::kill(channel(), m_desk, window.number());
+    flushLater();
+}
+
+void Desk::setOpacity(const KWin::Window &window, qreal opacity)
+{
+    kdp::desk::set_opacity(channel(), m_desk, window.number(), static_cast<float>(opacity));
     flushLater();
 }
 

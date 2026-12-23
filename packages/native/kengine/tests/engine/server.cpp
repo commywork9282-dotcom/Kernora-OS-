@@ -312,6 +312,14 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "picked", .a = window_id, .x = x, .y = y});
     }
+    void pointed(float x, float y) override
+    {
+        note({.what = "pointed", .x = x, .y = y});
+    }
+    void opacity(uint32_t window_id, float value) override
+    {
+        note({.what = "opacity", .a = window_id, .x = value});
+    }
 
     uint32_t source(const std::vector<std::string> &types)
     {
@@ -2093,8 +2101,14 @@ CASE("the desk can have a window picked, and nothing else hears of it")
     const size_t moves = shown.peer.count("motion");
 
     ask();
-    CHECK(shown.peer.count("leave") == 1 && peer.count("picked") == 0);
-    at(place.x + 20, place.y + 20);
+    CHECK(shown.peer.count("leave") == 1 && peer.count("picked") == 0 && peer.count("pointed") == 0);
+    input.pointerPlaced(world.now, (place.x + 15) / 400, (place.y + 15) / 300);
+    input.pointerPlaced(world.now, (place.x + 20) / 400, (place.y + 20) / 300);
+    world.step();
+    hear();
+    CHECK(peer.count("pointed") == 1);
+    NEAR(peer.last("pointed").x, place.x + 20, 0.01);
+    NEAR(peer.last("pointed").y, place.y + 20, 0.01);
     button(BTN_LEFT, true);
     button(BTN_RIGHT, true);
     button(BTN_LEFT, false);
@@ -2272,6 +2286,55 @@ CASE("the desk hides a window from the task bar and the switcher")
     CHECK(peer.hints.at(window) == usual);
 }
 
+CASE("a program and a desk make a window see through, and the other desks hear of it")
+{
+    World world;
+    Shown shown(world, 100, 60, {1, 1, 1, 1});
+    const uint32_t window = newest(world);
+    const auto place = *world.engine.desktop().place(window);
+    const int x = static_cast<int>(place.x) + 20;
+    const int y = static_cast<int>(place.y) + 20;
+    Trusted first(world, 1);
+    Trusted second(world, 1);
+    const uint32_t desk = first.peer.desk();
+    second.peer.desk();
+    const auto settled = [&] {
+        for (Peer *peer : {&shown.peer, &first.peer, &second.peer}) {
+            peer->talk();
+        }
+        world.rest();
+        for (Peer *peer : {&shown.peer, &first.peer, &second.peer}) {
+            peer->talk();
+        }
+    };
+    settled();
+    CHECK(is(world, x, y, {255, 255, 255}) && first.peer.count("opacity") == 0);
+
+    kdp::desk::set_opacity(first.peer.channel, desk, window, 0.2f);
+    settled();
+    CHECK(is(world, x, y, {51, 51, 51}));
+    CHECK(first.peer.count("opacity") == 0 && second.peer.count("opacity") == 1 && second.peer.last("opacity").a == window);
+    NEAR(second.peer.last("opacity").x, 0.2, 0.001);
+
+    kdp::window::set_opacity(shown.peer.channel, shown.window, 0.6f);
+    settled();
+    CHECK(is(world, x, y, {153, 153, 153}));
+    CHECK(first.peer.count("opacity") == 1 && second.peer.count("opacity") == 2);
+    Trusted late(world, 1);
+    late.peer.desk();
+    late.peer.talk();
+    world.step();
+    late.peer.talk();
+    CHECK(late.peer.count("opacity") == 1);
+    kdp::window::set_opacity(shown.peer.channel, shown.window, 1);
+    settled();
+    CHECK(is(world, x, y, {255, 255, 255}));
+    CHECK(shown.peer.count("error") == 0 && first.peer.count("error") == 0);
+    kdp::window::set_opacity(shown.peer.channel, shown.window, 1.5f);
+    settled();
+    CHECK(shown.peer.count("error") == 1);
+}
+
 CASE("the desk can filter, turn and magnify the picture, and pictures of the screen show it")
 {
     World world;
@@ -2416,6 +2479,8 @@ CASE("bad filters and magnifications are refused")
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::set_rect(channel, desk, 1, 0, 0, 0, 10); }));
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::set_rect(channel, desk, 1, 2e6f, 0, 10, 10); }));
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::set_skipping(channel, desk, 1, 2, 0); }));
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::set_opacity(channel, desk, 1, -0.1f); }));
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::set_opacity(channel, desk, 1, 1.1f); }));
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::pick_window(channel, desk, 0); }));
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::pick_window(channel, desk, 36); }));
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::magnify(channel, desk, 1e9f, 0, 0, 0, 15); }));

@@ -116,7 +116,7 @@ class Window : public QObject
     Q_PROPERTY(bool moveableAcrossScreens READ isMovable NOTIFY fullScreenChanged)
     Q_PROPERTY(bool resize READ isResizing NOTIFY moveResizedChanged)
     Q_PROPERTY(QString captionNormal READ caption NOTIFY captionChanged)
-    Q_PROPERTY(qreal opacity READ opacity CONSTANT)
+    Q_PROPERTY(qreal opacity READ opacity WRITE setOpacity NOTIFY opacityChanged)
     Q_PROPERTY(bool skipTaskbar READ skipTaskbar WRITE setSkipTaskbar NOTIFY skipTaskbarChanged)
     Q_PROPERTY(bool skipPager READ skipTaskbar NOTIFY skipTaskbarChanged)
     Q_PROPERTY(bool skipSwitcher READ skipSwitcher WRITE setSkipSwitcher NOTIFY skipSwitcherChanged)
@@ -199,6 +199,8 @@ public:
     bool isFullScreenable() const;
     bool isResizing() const;
     qreal opacity() const;
+    void setOpacity(qreal opacity);
+    void updateOpacity(qreal opacity);
     bool skipTaskbar() const;
     void setSkipTaskbar(bool on);
     bool skipSwitcher() const;
@@ -251,6 +253,7 @@ Q_SIGNALS:
     void deletedChanged();
     void hintsChanged();
     void skipTaskbarChanged();
+    void opacityChanged(KWin::Window *window, qreal oldOpacity);
     void skipSwitcherChanged();
     void demandsAttentionChanged();
     void desktopsChanged();
@@ -287,5 +290,6 @@ private:
     QRectF m_place;
     std::unique_ptr<Tile> m_tile;
     bool m_deleted = false;
+    qreal m_opacity = 1;
 };
 }

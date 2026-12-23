@@ -121,6 +121,7 @@ void Window::read()
         }
     });
     property(m_manager.atom(Atom::_NET_WM_WINDOW_TYPE));
+    property(m_manager.atom(Atom::_NET_WM_WINDOW_OPACITY));
     if (!m_unmanaged) {
         for (const auto atom : {XCB_ATOM_WM_NAME, XCB_ATOM_WM_CLASS, XCB_ATOM_WM_CLIENT_MACHINE, XCB_ATOM_WM_TRANSIENT_FOR, XCB_ATOM_WM_NORMAL_HINTS, XCB_ATOM_WM_HINTS}) {
             property(atom);
@@ -143,11 +144,12 @@ void Window::read()
 void Window::property(xcb_atom_t name)
 {
     const auto atom = [&](Atom key) { return m_manager.atom(key); };
-    if ((m_unmanaged && name != atom(Atom::_NET_WM_WINDOW_TYPE)) || (m_loaded && name == atom(Atom::_NET_WM_STATE))) {
+    const bool opacity = name == atom(Atom::_NET_WM_WINDOW_OPACITY);
+    if ((m_unmanaged && !opacity && name != atom(Atom::_NET_WM_WINDOW_TYPE)) || (m_loaded && name == atom(Atom::_NET_WM_STATE))) {
         return;
     }
     const bool icon = name == atom(Atom::_NET_WM_ICON);
-    if (!icon && name != XCB_ATOM_WM_NAME && name != XCB_ATOM_WM_CLASS && name != XCB_ATOM_WM_TRANSIENT_FOR
+    if (!icon && !opacity && name != XCB_ATOM_WM_NAME && name != XCB_ATOM_WM_CLASS && name != XCB_ATOM_WM_TRANSIENT_FOR
         && name != XCB_ATOM_WM_NORMAL_HINTS && name != XCB_ATOM_WM_HINTS && name != XCB_ATOM_WM_CLIENT_MACHINE && name != atom(Atom::_NET_WM_NAME) && name != atom(Atom::_NET_WM_PID)
         && name != atom(Atom::_KDE_NET_WM_DESKTOP_FILE) && name != atom(Atom::_GTK_APPLICATION_ID) && name != atom(Atom::WM_PROTOCOLS)
         && name != atom(Atom::_NET_STARTUP_ID) && name != atom(Atom::_MOTIF_WM_HINTS) && name != atom(Atom::_NET_WM_WINDOW_TYPE) && name != atom(Atom::_NET_WM_STATE)) {
@@ -199,6 +201,12 @@ void Window::got(xcb_atom_t name, const xcb_get_property_reply_t *data)
         const auto value = words(reply, XCB_ATOM_CARDINAL);
         m_process = value.empty() ? 0 : value.front();
         setProcess();
+    } else if (name == atom(Atom::_NET_WM_WINDOW_OPACITY)) {
+        const auto value = words(reply, XCB_ATOM_CARDINAL);
+        const float now = value.empty() ? 1 : static_cast<float>(value.front() / static_cast<double>(std::numeric_limits<uint32_t>::max()));
+        if (std::exchange(m_opacity, now) != now) {
+            setOpacity();
+        }
     } else if (name == XCB_ATOM_WM_CLIENT_MACHINE) {
         m_machine = string();
         setProcess();
@@ -316,6 +324,9 @@ void Window::open()
     setTitle();
     setApp();
     setProcess();
+    if (m_opacity != 1) {
+        setOpacity();
+    }
     m_manager.refreshParents();
     setLimits();
     setHints();
@@ -624,6 +635,13 @@ void Window::setProcess()
 {
     if (m_window) {
         kdp::window::set_process(m_manager.client().channel(), m_window, process());
+    }
+}
+
+void Window::setOpacity()
+{
+    if (m_window) {
+        kdp::window::set_opacity(m_manager.client().channel(), m_window, m_opacity);
     }
 }
 

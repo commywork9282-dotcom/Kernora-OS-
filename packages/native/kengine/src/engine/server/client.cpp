@@ -746,6 +746,14 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
             client.m_desktop.setProcess(window, process);
         }
     }
+    void set_opacity(float opacity) override
+    {
+        if (!between(opacity, 0, 1)) {
+            client.fail(id, BadValue, "bad opacity");
+            return;
+        }
+        client.m_desktop.setOpacity(window, opacity);
+    }
     void set_manner(uint32_t type, uint32_t traits) override
     {
         if (type >= windowTypes || traits & ~allTraits) {
@@ -1410,6 +1418,22 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         kdp::desk_event::picked(client.m_channel, id, static_cast<uint32_t>(window), at.x, at.y);
         client.send();
     }
+    void pointed(Point at) override
+    {
+        kdp::desk_event::pointed(client.m_channel, id, at.x, at.y);
+        client.send();
+    }
+    void set_opacity(uint32_t window, float opacity) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (!between(opacity, 0, 1)) {
+            client.fail(id, BadValue, "bad opacity");
+            return;
+        }
+        client.m_desktop.setOpacity(window, opacity, this);
+    }
 
     void set_shortcuts(std::span<const std::byte> table) override
     {
@@ -1463,6 +1487,9 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         }
         if (!before || before->place != now.place) {
             kdp::desk_event::place(channel, id, window, now.place.x, now.place.y, now.place.width, now.place.height);
+        }
+        if ((before ? before->opacity : 1) != now.opacity) {
+            kdp::desk_event::opacity(channel, id, window, now.opacity);
         }
         if ((!before && !now.icon.empty()) || (before && (before->icon != now.icon || (before->picture && !now.picture)))) {
             kdp::desk_event::icon(channel, id, window, now.icon);

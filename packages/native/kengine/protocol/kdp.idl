@@ -97,6 +97,7 @@ interface window {
   request request_x11_activation(timestamp: u32);
   request set_manner(type: u32, traits: u32);
   request set_process(process: u32);
+  request set_opacity(opacity: f32);
 
   event configure(serial: u32, width: f32, height: f32, states: u32, scale: f32);
   event close();
@@ -206,6 +207,7 @@ interface desk {
   request set_skipping(window: u32, bar: u32, switcher: u32);
   request pick_window(cursor: u32);
   request kill(window: u32);
+  request set_opacity(window: u32, opacity: f32);
 
   event opened(window: u32, process: u32, level: u32, hints: u32);
   event title(window: u32, title: string);
@@ -225,6 +227,8 @@ interface desk {
   event pressed(button: u32);
   event turned(value: f32, steps: i32);
   event picked(window: u32, x: f32, y: f32);
+  event pointed(x: f32, y: f32);
+  event opacity(window: u32, opacity: f32);
 }
 
 interface capture {
