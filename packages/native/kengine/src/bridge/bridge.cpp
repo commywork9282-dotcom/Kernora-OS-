@@ -77,7 +77,7 @@ Bridge::~Bridge()
     wl_display_destroy(m_wayland);
 }
 
-bool Bridge::start(const std::string &display)
+bool Bridge::start(const std::string &display, kdp::UniqueFd door)
 {
     m_engine->listen(Client::home, static_cast<kdp::ConnectionEvents *>(this));
     if (!m_engine->roundtrip(patience)) {
@@ -142,7 +142,12 @@ bool Bridge::start(const std::string &display)
         return false;
     }
 
-    if (display.empty()) {
+    if (door) {
+        if (wl_display_add_socket_fd(m_wayland, door.get()) == 0) {
+            door.release();
+            m_name = display;
+        }
+    } else if (display.empty()) {
         const char *made = wl_display_add_socket_auto(m_wayland);
         m_name = made ? made : "";
     } else if (wl_display_add_socket(m_wayland, display.c_str()) == 0) {

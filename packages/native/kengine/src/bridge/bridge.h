@@ -36,7 +36,7 @@ public:
     explicit Bridge(std::unique_ptr<kdp::Display> engine);
     ~Bridge() override;
 
-    bool start(const std::string &display);
+    bool start(const std::string &display, kdp::UniqueFd door = {});
     const std::string &name() const;
     bool framesWindows() const;
     bool showsOthers(uint32_t window) const;

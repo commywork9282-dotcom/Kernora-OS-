@@ -129,6 +129,8 @@ add_test(NAME bridge-screen-saver COMMAND ${BRIDGE_TEST_DBUS} -- $<TARGET_FILE:t
 add_test(NAME bridge-locked-before-greeter COMMAND ${BRIDGE_TEST_DBUS} -- $<TARGET_FILE:test-bridge> locked-before-greeter $<TARGET_FILE:kdp-lock>)
 set_tests_properties(bridge-screen-saver bridge-locked-before-greeter PROPERTIES TIMEOUT 15 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_dependencies(test-bridge kdp-supervise)
+add_test(NAME bridge-door COMMAND test-bridge door $<TARGET_FILE:kdp-supervise> $<TARGET_FILE:kdp-bridge>)
+set_tests_properties(bridge-door PROPERTIES TIMEOUT 20 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_test(NAME bridge-lock-supervision COMMAND test-bridge lock-supervision $<TARGET_FILE:kdp-supervise>)
 set_tests_properties(bridge-lock-supervision PROPERTIES TIMEOUT 15 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 

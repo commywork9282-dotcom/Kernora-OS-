@@ -75,6 +75,20 @@ refuses to turn the mode on if the service is not running; it also sets `attempt
 to 0, and the login screen starts the experimental session next. `off` disables the service for the next start of the computer and lets it run
 until then.
 
+## When the bridge ends
+
+`kdp-supervise` holds the Wayland socket and gives it to every bridge it starts
+(`KDP_WAYLAND_SOCKET`, `KDP_WAYLAND_NAME`), as the wrapper of KWin does. When a
+bridge crashes, the socket stays open: programs that can connect again wait for the
+next bridge and keep their windows. When the session ends, the socket is closed
+before the programs lose their connection. Otherwise Qt programs connect to a
+bridge that is about to go and crash.
+
+`kdp-announce` belongs to the supervisor too. It holds the name
+`org.kde.KWinWrapper` on the message bus, and Plasma ends the session as soon as
+nobody has this name. The bridge writes its displays to it (`KDP_ANNOUNCE`: lines
+`NAME=value`, an empty line at the end), a new bridge writes them again.
+
 ## Recovery when locked
 
 `kdp-start` runs the bridge under `kdp-supervise`. The supervisor keeps its

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "door.h"
 #include "helper.h"
 #include "x11/server.h"
 
@@ -8,20 +9,34 @@
 #include <string>
 #include <string_view>
 #include <sys/wait.h>
+#include <unistd.h>
 
 namespace
 {
 constexpr int badUse = 64;
 constexpr int cannotStart = 69;
+constexpr std::chrono::milliseconds farewell{300};
 
 struct Running {
     bridge::Bridge &bridge;
     std::unique_ptr<bridge::Helper> desk;
     char **program = nullptr;
+    kdp::UniqueFd announcer;
     pid_t child = -1;
 
+    void announce()
+    {
+        const auto &screen = bridge.xwayland().display();
+        const std::string words = "WAYLAND_DISPLAY=" + bridge.name() + "\nDISPLAY=" + screen.name() + "\nXAUTHORITY=" + screen.authority() + "\n\n";
+        if (write(announcer.get(), words.data(), words.size()) != static_cast<ssize_t>(words.size())) {
+            bridge.stop(cannotStart);
+        }
+    }
     void begin()
     {
+        if (announcer) {
+            announce();
+        }
         if (program) {
             const auto &screen = bridge.xwayland().display();
             child = bridge::launch(program, {{"WAYLAND_DISPLAY", bridge.name()}, {"DISPLAY", screen.name()}, {"XAUTHORITY", screen.authority()}});
@@ -83,14 +98,15 @@ int main(int count, char **words)
         return cannotStart;
     }
     bridge::Bridge bridge(std::move(engine));
-    Running running{bridge, nullptr, program};
+    Running running{bridge, nullptr, program, bridge::inherited("KDP_ANNOUNCE")};
     wl_event_source *signals[] = {
         wl_event_loop_add_signal(bridge.loop(), SIGTERM, stopped, &running),
         wl_event_loop_add_signal(bridge.loop(), SIGINT, stopped, &running),
         wl_event_loop_add_signal(bridge.loop(), SIGCHLD, childChanged, &running),
     };
     int code = cannotStart;
-    if (bridge.start(display)) {
+    bridge::Door door;
+    if (door.take() ? bridge.start(door.name(), door.socket()) : bridge.start(display)) {
         std::printf("%s\n", bridge.name().c_str());
         std::fflush(stdout);
         if (desk.empty()) {
@@ -102,6 +118,9 @@ int main(int count, char **words)
             running.desk->start();
         }
         code = bridge.run();
+        if (door) {
+            code == 0 ? door.shut() : door.awaitShut(farewell);
+        }
     }
     running.desk.reset();
     for (wl_event_source *signal : signals) {

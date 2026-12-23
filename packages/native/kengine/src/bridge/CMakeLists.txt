@@ -144,10 +144,10 @@ target_compile_definitions(kdp_bridge PRIVATE KDP_LOCK_PATH="${CMAKE_INSTALL_FUL
 target_include_directories(kdp_bridge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(kdp_bridge PUBLIC kdp_client PkgConfig::WAYLAND_SERVER PRIVATE kengine_core PkgConfig::DRM PkgConfig::XCB PkgConfig::PIPEWIRE)
 
-add_executable(kdp-bridge main.cpp helper.cpp)
+add_executable(kdp-bridge main.cpp door.cpp helper.cpp)
 target_link_libraries(kdp-bridge PRIVATE kdp_bridge)
 install(TARGETS kdp-bridge DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/kernora)
 
-add_executable(kdp-supervise supervisor.cpp)
+add_executable(kdp-supervise supervisor.cpp door.cpp)
 target_link_libraries(kdp-supervise PRIVATE kdp_client)
 install(TARGETS kdp-supervise DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/kernora)

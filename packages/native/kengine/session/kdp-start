@@ -16,4 +16,4 @@ if [ ! -f "$mark" ] || [ "$(cat "$mark")" != "${XDG_SESSION_ID:-}" ]; then
   exec "$kwin" --xwayland
 fi
 export KDP_RECORD_LOCK=1
-exec "${programs}kengine" -- "${programs}kdp-supervise" "${programs}kdp-bridge" --desk "${programs}kdp-desk" -- "${programs}kdp-announce"
+exec "${programs}kengine" -- "${programs}kdp-supervise" --announce "${programs}kdp-announce" "${programs}kdp-bridge" --desk "${programs}kdp-desk"

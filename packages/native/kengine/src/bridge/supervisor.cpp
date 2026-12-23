@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <client.h>
+#include "door.h"
 
 #include <algorithm>
 #include <chrono>
@@ -9,6 +9,8 @@
 #include <cstdlib>
 #include <fcntl.h>
 #include <poll.h>
+#include <string>
+#include <string_view>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -25,7 +27,46 @@ void stop(int)
     stopping = 1;
 }
 
-pid_t start(kdp::Display &engine, char **program)
+struct Announcer {
+    ~Announcer()
+    {
+        if (process > 0) {
+            kill(process, SIGTERM);
+        }
+    }
+    bool start(char *program)
+    {
+        int ends[2];
+        if (pipe2(ends, O_CLOEXEC) != 0) {
+            return false;
+        }
+        const kdp::UniqueFd reading(ends[0]);
+        words = kdp::UniqueFd(ends[1]);
+        const pid_t parent = getpid();
+        process = fork();
+        if (!process) {
+            prctl(PR_SET_PDEATHSIG, SIGTERM);
+            if (getppid() == parent && dup2(reading.get(), STDIN_FILENO) == STDIN_FILENO) {
+                execlp(program, program, static_cast<char *>(nullptr));
+            }
+            _exit(unavailable);
+        }
+        return process > 0;
+    }
+    bool ended()
+    {
+        if (process > 0 && waitpid(process, nullptr, WNOHANG) == process) {
+            process = -1;
+            return true;
+        }
+        return false;
+    }
+
+    kdp::UniqueFd words;
+    pid_t process = -1;
+};
+
+pid_t start(kdp::Display &engine, const bridge::Door &door, const kdp::UniqueFd &words, char **program)
 {
     int pair[2];
     if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, pair) != 0) {
@@ -38,10 +79,14 @@ pid_t start(kdp::Display &engine, char **program)
     const pid_t child = fork();
     if (!child) {
         prctl(PR_SET_PDEATHSIG, SIGTERM);
-        if (getppid() != parent || fcntl(theirs.get(), F_SETFD, 0) < 0) {
+        if (getppid() != parent || fcntl(theirs.get(), F_SETFD, 0) < 0 || !door.offer()) {
             _exit(unavailable);
         }
         setenv("KDP_SOCKET", inherited.c_str(), 1);
+        if (words) {
+            fcntl(words.get(), F_SETFD, 0);
+            setenv("KDP_ANNOUNCE", std::to_string(words.get()).c_str(), 1);
+        }
         execv(program[0], program);
         _exit(unavailable);
     }
@@ -71,6 +116,12 @@ bool engineAlive(kdp::Display &engine, int milliseconds)
 
 int main(int argc, char **argv)
 {
+    char *program = nullptr;
+    if (argc > 2 && std::string_view(argv[1]) == "--announce") {
+        program = argv[2];
+        argc -= 2;
+        argv += 2;
+    }
     if (argc < 2) {
         return unavailable;
     }
@@ -80,9 +131,18 @@ int main(int argc, char **argv)
     if (!engine || !engine->roundtrip(5s)) {
         return unavailable;
     }
+    bridge::Door door;
+    if (!door.open()) {
+        std::fputs("kdp-supervise: no place for the Wayland socket\n", stderr);
+        return unavailable;
+    }
+    Announcer announcer;
+    if (program && !announcer.start(program)) {
+        return unavailable;
+    }
     int failures = 0;
     while (!stopping) {
-        const pid_t child = start(*engine, argv + 1);
+        const pid_t child = start(*engine, door, announcer.words, argv + 1);
         if (child < 0) {
             return unavailable;
         }
@@ -90,7 +150,8 @@ int main(int argc, char **argv)
         int status = 0;
         pid_t ended = 0;
         while ((ended = waitpid(child, &status, WNOHANG)) == 0 || (ended < 0 && errno == EINTR)) {
-            if (!engineAlive(*engine, 100) || stopping) {
+            if (!engineAlive(*engine, 100) || stopping || announcer.ended()) {
+                door.shut();
                 kill(child, SIGTERM);
                 return stopping ? 0 : unavailable;
             }

@@ -768,6 +768,7 @@ void lockSupervision(const char *supervisor, const char *self)
     CHECK(world.engine.desktop().locked());
 }
 
+#include "door.inc"
 #include "surfaces.inc"
 #include "input.inc"
 #include "game_input.inc"
@@ -800,6 +801,12 @@ int main(int argc, char **argv)
     if (mode == "lock-supervision") {
         CHECK(argc == 3);
         lockSupervision(argv[2], argv[0]);
+    } else if (mode == "door") {
+        CHECK(argc == 4);
+        supervisedDoor(argv[2], argv[3], argv[0]);
+    } else if (mode == "door-server") {
+        CHECK(argc == 3);
+        doorServer(argv[2]);
     } else if (mode == "supervised-locker") {
         CHECK(argc == 3);
         supervisedLocker(argv[2]);
