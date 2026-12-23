@@ -20,6 +20,7 @@ class Desktops;
 struct Screen {
     QRectF area;
     qreal scale = 1;
+    QRectF exact;
 };
 
 class PointerTarget

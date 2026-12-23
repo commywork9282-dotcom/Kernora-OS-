@@ -264,7 +264,8 @@ void Engine::arrange()
         const Monitor &monitor = head.output->monitor();
         const float scale = scaleFor(*head.output);
         uint32_t place = rank++;
-        Rect area{right, 0, std::round(static_cast<float>(head.output->width()) / scale), std::round(static_cast<float>(head.output->height()) / scale)};
+        const Size whole{static_cast<float>(head.output->width()) / scale, static_cast<float>(head.output->height()) / scale};
+        Rect area{right, 0, std::round(whole.width), std::round(whole.height)};
         for (size_t i = 0; spots && i < m_offers.size(); ++i) {
             if (m_offers[i].monitor.connector == monitor.connector) {
                 area.x = static_cast<float>((*spots)[i].x);
@@ -273,7 +274,7 @@ void Engine::arrange()
             }
         }
         right = area.right();
-        const Screen screen{id, area, scale, head.output->refreshMillihertz(), monitor.connector, monitor.maker, monitor.model, monitor.millimetresWide, monitor.millimetresHigh, place};
+        const Screen screen{id, area, scale, head.output->refreshMillihertz(), monitor.connector, monitor.maker, monitor.model, monitor.millimetresWide, monitor.millimetresHigh, place, whole};
         if (head.screen == screen) {
             continue;
         }

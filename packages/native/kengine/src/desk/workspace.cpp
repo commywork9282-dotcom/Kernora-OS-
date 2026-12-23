@@ -131,12 +131,19 @@ QRectF Workspace::area(ClientAreaOption option, const Output *output) const
     }
     switch (option) {
     case PlacementArea:
-    case MovementArea:
     case MaximizeArea:
-    case WorkArea:
         return m_stage.desk().roomOf(output->number());
+    case WorkArea: {
+        QRectF whole;
+        for (const Output *each : m_stage.outputs()) {
+            whole |= m_stage.desk().roomOf(each->number());
+        }
+        return whole.toAlignedRect();
+    }
+    case FullArea:
+        return virtualScreenGeometry();
     default:
-        return output->geometry();
+        return output->exact();
     }
 }
 

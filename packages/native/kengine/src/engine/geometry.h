@@ -30,6 +30,8 @@ struct Point {
 struct Size {
     float width = 0;
     float height = 0;
+
+    bool operator==(const Size &) const = default;
 };
 
 struct Rect {

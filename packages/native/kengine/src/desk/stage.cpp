@@ -35,6 +35,11 @@ QString Output::connector() const
     return m_connector;
 }
 
+QRectF Output::exact() const
+{
+    return m_screen.exact;
+}
+
 QRectF Output::geometry() const
 {
     return m_screen.area;

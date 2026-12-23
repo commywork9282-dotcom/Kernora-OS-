@@ -708,7 +708,8 @@ CASE("a monitor is called by its connector, and its scale follows its size and t
     for (const bool known : {false, true}) {
         World world({3000, 1700, 60000, monitor}, std::nullopt, known ? displays : std::string{});
         Peer peer(world);
-        CHECK(peer.last("output").x == (known ? 2400 : 2308));
+        CHECK(std::abs(peer.last("output").x - 3000 / (known ? 1.25f : 1.3f)) < 0.01f);
+        CHECK(world.engine.desktop().screens().at(peer.last("output").a).area.width == (known ? 2400 : 2308));
         const uint32_t name = peer.last("output").a;
         CHECK(peer.monitors[name] == "DP-3|Red Hat, Inc.|Panel 7|600x340");
         CHECK(world.engine.desktop().screens().at(name).area.x == (known ? 50 : 0));

@@ -3017,8 +3017,8 @@ void Client::showOutput(const Screen &screen)
     if (m_greeted) {
         kdp::connection_event::monitor(m_channel, connectionId, screen.name, screen.connector, screen.maker, screen.model, static_cast<uint32_t>(screen.millimetresWide),
                                        static_cast<uint32_t>(screen.millimetresHigh), screen.rank);
-        kdp::connection_event::output(m_channel, connectionId, screen.name, screen.area.x, screen.area.y, screen.area.width, screen.area.height, screen.scale,
-                                      screen.refresh);
+        const Rect area = screen.exact();
+        kdp::connection_event::output(m_channel, connectionId, screen.name, area.x, area.y, area.width, area.height, screen.scale, screen.refresh);
         send();
     }
 }

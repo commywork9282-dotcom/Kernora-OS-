@@ -142,8 +142,13 @@ struct Screen {
     int millimetresWide = 0;
     int millimetresHigh = 0;
     uint32_t rank = 0;
+    Size whole;
 
     bool operator==(const Screen &) const = default;
+    Rect exact() const
+    {
+        return whole.width > 0 && whole.height > 0 ? Rect{area.x, area.y, whole.width, whole.height} : area;
+    }
 };
 
 struct WindowIcon {
@@ -443,7 +448,10 @@ private:
         WindowId window = 0;
         uint32_t edges = 0;
         Point from;
+        Point to;
+        Point hold;
         Rect start;
+        uint32_t before = 0;
         std::optional<int32_t> finger;
         uint32_t snap = 0;
         std::optional<Nanoseconds> snapping;
@@ -551,6 +559,7 @@ private:
     bool inPointerRegion(const PointerArea &area, Point point) const;
     Point constrainedDestination(Point to) const;
     void movePointer(Nanoseconds time, Point to);
+    Point pulledTo(Size size) const;
     void drag(Point to);
     void endGrab();
     void makeCursor();

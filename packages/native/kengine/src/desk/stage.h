@@ -29,6 +29,7 @@ public:
     uint32_t number() const;
     QString connector() const;
     QRectF geometry() const;
+    QRectF exact() const;
     qreal devicePixelRatio() const;
     void change(const desk::Screen &screen);
 

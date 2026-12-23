@@ -280,6 +280,22 @@ int main(int argc, char **argv)
     click(BTN_LEFT);
     CHECK(session.until([&] { return !told() && !watch.windows.contains(window); }));
     CHECK(noted(QStringLiteral("gone Test")));
+    kengine::Screen screen = session.engine.desktop().screens().begin()->second;
+    screen.whole = {399.5F, 299.75F};
+    session.engine.desktop().addScreen(screen);
+    session.engine.server().showOutput(screen);
+    const QString areas = folder.path() + QStringLiteral("/areas.js");
+    put(areas, "const note = text => callDBus('org.kernora.Test', '/notes', 'org.kernora.Test', 'note', text);\n"
+               "const sizes = [0, 1, 2, 3, 4, 5, 6, 7].map(kind => workspace.clientArea(kind, workspace.screens[0], workspace.currentDesktop));\n"
+               "const text = 'areas ' + sizes.map(area => area.width + 'x' + area.height).concat(workspace.screens[0].geometry.width).join(' ');\n"
+               "note(text);");
+    const QString exact = QStringLiteral("399.5x299.75");
+    const QString whole = QStringLiteral("400x300");
+    const QString expected = QStringList{QStringLiteral("areas"), exact, exact, exact, exact, exact, whole, whole, exact, QStringLiteral("400")}.join(QLatin1Char(' '));
+    session.until([] { return false; }, 200);
+    script(QStringLiteral("loadScript"), {areas});
+    script(QStringLiteral("start"));
+    CHECK(noted(expected));
     session.engine.desktop().unwatch(watch);
     return check::failures != 0;
 }

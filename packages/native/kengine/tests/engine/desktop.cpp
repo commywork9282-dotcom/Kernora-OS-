@@ -1133,16 +1133,50 @@ CASE("a maximised window comes off under the pointer when its title bar is pulle
     room.desktop.setState(window, Maximised, true);
     room.size(root, 1000, 752);
     room.obey(owner, window);
-    room.point(750, 20);
-    room.press();
-    CHECK(room.desktop.beginMove(room.framer, window, room.framer.last("press").serial));
+    const auto pull = [&](float x, float y) {
+        room.point(x, y);
+        room.press();
+        CHECK(room.desktop.beginMove(room.framer, window, room.framer.last("press").serial));
+        CHECK(owner.last("configure").size.width == 1000);
+    };
+    pull(750, 25);
+    room.point(750 - 62, 25 + 49);
+    room.point(750 + 62, 25);
+    CHECK(owner.last("configure").size.width == 1000);
+    CHECK(room.at(window, 0, 48, 1000, 752));
+    room.point(760, 25 + 50);
     CHECK(owner.last("configure").size.width == 400 && owner.last("configure").size.height == 300);
-    room.point(760, 40);
+    CHECK(!(owner.last("configure").states & Maximised));
+    room.point(760.5f, 85);
     CHECK(room.at(window, 0, 48, 1000, 752));
     room.size(root, 400, 300);
     room.obey(owner, window);
-    CHECK(room.at(window, 460, 68, 400, 300));
+    CHECK(room.at(window, 460.5f, 85 - 348 / 32.0f + 48, 400, 300));
+    room.point(770.25f, 95.5f);
+    CHECK(room.at(window, 470.25f, 95.5f - 348 / 32.0f + 48, 400, 300));
     room.release();
+
+    room.desktop.setPlace(window, {300, 200});
+    room.desktop.setState(window, Maximised, true);
+    room.size(root, 1000, 752);
+    room.obey(owner, window);
+    pull(500, 25);
+    room.point(500 - 63, 25);
+    CHECK(owner.last("configure").size.width == 400);
+    room.size(root, 400, 300);
+    room.obey(owner, window);
+    CHECK(room.at(window, 237, 25 - 348 / 32.0f + 48, 400, 300));
+    room.desktop.key(room.now, 1, true);
+    room.desktop.key(room.now, 1, false);
+    CHECK(owner.last("configure").states & Maximised);
+    room.size(root, 1000, 752);
+    room.obey(owner, window);
+    CHECK(room.at(window, 0, 48, 1000, 752));
+    room.release();
+    room.desktop.setState(window, Maximised, false);
+    room.size(root, 400, 300);
+    room.obey(owner, window);
+    CHECK(room.at(window, 300, 248, 400, 300));
 }
 
 CASE("the strip around a framed window pulls its edges")
@@ -1385,6 +1419,25 @@ CASE("a window pulled to an edge shows an outline and takes that place")
     CHECK(room.at(room.window, 300, 274, 400, 300));
     CHECK((watcher.rooms[1] == Rect{0, 0, 1000, 800}));
     room.desktop.unwatch(watcher);
+}
+
+CASE("half a screen lets its window go after a few points, and the window follows the pointer exactly")
+{
+    Tiles room;
+    room.desktop.setTile(room.window, LeftEdge | TopEdge | BottomEdge);
+    room.follow();
+    room.point(250, 25);
+    room.press();
+    CHECK(room.desktop.beginMove(room.framer, room.window, room.framer.last("press").serial));
+    room.point(259, 34);
+    CHECK(room.owner.last("configure").size.width == 500);
+    room.point(261, 25);
+    CHECK(room.owner.last("configure").size.width == 400 && !(room.owner.last("configure").states & anyTile));
+    room.follow();
+    CHECK(room.at(room.window, 61, 25 - 348 / 32.0f + 48, 400, 300));
+    room.point(400.25f, 300.5f);
+    CHECK(room.at(room.window, 200.25f, 300.5f - 348 / 32.0f + 48, 400, 300));
+    room.release();
 }
 
 CASE("escape ends a move where it began")
@@ -1783,4 +1836,47 @@ CASE("a click on a window with a modal dialog goes to the dialog")
     room.desktop.closeWindow(dialog);
     room.desktop.activate(main);
     CHECK(room.desktop.focused() == main);
+}
+
+CASE("at a scale with a remainder a large window ends where the last pixel ends")
+{
+    constexpr float scale = 1.05f;
+    constexpr float wide = 1920 / scale;
+    constexpr float high = 1080 / scale;
+    Room room;
+    const Screen screen{.name = 1, .area = {0, 0, 1829, 1029}, .scale = scale, .whole = {wide, high}};
+    room.desktop.addScreen(screen);
+    CHECK((screen.exact() == Rect{0, 0, wide, high}));
+    CHECK((Screen{.name = 2, .area = {5, 0, 100, 100}}.exact() == Rect{5, 0, 100, 100}));
+    Owner shell;
+    const WindowId panel = room.desktop.open(shell, 1, room.layer(0, 0, 1829, 56), WindowKind::Docked);
+    room.desktop.setDock(panel, {.edges = LeftEdge | RightEdge | BottomEdge, .size = {0, 56}, .reserve = 56});
+    CHECK(shell.last("configure").size.width == 1829);
+    room.obey(shell, panel);
+    CHECK(room.at(panel, 0, 973, 1829, 56));
+    const Rect space = room.desktop.room(1);
+    CHECK(space.x == 0 && space.y == 0 && std::abs(space.right() - wide) < 0.001f && space.height == 973);
+
+    Owner owner;
+    const LayerId root = room.layer(0, 0, 401, 300);
+    const WindowId window = room.window(owner, root);
+    CHECK(std::abs(room.desktop.place(window)->width - 421 / scale) < 0.001f);
+    CHECK(room.desktop.place(window)->height * scale == 315);
+    room.desktop.setState(window, Maximised, true);
+    CHECK(std::lround(owner.last("configure").size.width) == 1829 && owner.last("configure").size.height == 973);
+    room.size(root, 1829, 973);
+    room.obey(owner, window);
+    CHECK(room.at(window, 0, 0, wide, 1022 / scale));
+    room.desktop.setState(window, FullScreen, true);
+    CHECK(std::abs(owner.last("configure").size.height - high) < 0.001f);
+    room.size(root, 1829, 1029);
+    room.obey(owner, window);
+    CHECK(room.at(window, 0, 0, wide, high));
+
+    Owner popup;
+    const WindowId menu = room.desktop.open(popup, 9, room.layer(0, 0, 200, 100), WindowKind::Popup);
+    CHECK(room.desktop.setPopup(menu, window, {{1800, 10, 0, 0}, 0, RightEdge | BottomEdge, {}, SlideX, {200, 100}}, true));
+    CHECK(popup.last("placed").at.x == std::round(wide - 200) && popup.last("placed").at.y == 10);
+    room.obey(popup, menu);
+    CHECK(room.at(menu, wide - 200, 10, 200, 100));
 }
