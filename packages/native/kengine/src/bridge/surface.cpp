@@ -10,6 +10,7 @@
 #include "pointer_extensions.h"
 
 #include <algorithm>
+#include <alpha-modifier-v1-server.h>
 #include <cmath>
 #include <fractional-scale-v1-server.h>
 #include <presentation-time-server.h>
@@ -76,6 +77,42 @@ private:
     Link<Surface> m_surface;
 };
 
+class Transparency final : public Linked<Transparency>
+{
+public:
+    Transparency(wl_resource *resource, Surface &surface)
+        : Linked(this)
+        , m_resource(resource)
+        , m_surface(surface.link())
+    {
+    }
+    ~Transparency()
+    {
+        if (m_surface) {
+            m_surface->pending().alpha = 1.0;
+        }
+    }
+    void set_multiplier(uint32_t factor)
+    {
+        if (!alive()) {
+            return;
+        }
+        m_surface->pending().alpha = factor / 4294967295.0;
+    }
+
+private:
+    bool alive()
+    {
+        if (!m_surface) {
+            wl_resource_post_error(m_resource, WP_ALPHA_MODIFIER_SURFACE_V1_ERROR_NO_SURFACE, "the surface is gone");
+        }
+        return bool(m_surface);
+    }
+
+    wl_resource *m_resource;
+    Link<Surface> m_surface;
+};
+
 class Fraction final : public Linked<Fraction>
 {
 public:
@@ -98,6 +135,7 @@ namespace
 {
 constexpr uint32_t placeX = 1;
 constexpr uint32_t placeY = 2;
+constexpr uint32_t alphaProperty = 4;
 
 const struct wl_surface_interface surfaceCalls = {
     .destroy = letGo,
@@ -182,6 +220,27 @@ const struct wp_viewporter_interface viewporterCalls = {
         },
 };
 
+const struct wp_alpha_modifier_surface_v1_interface transparencyCalls = {
+    .destroy = letGo,
+    .set_multiplier = on<&Transparency::set_multiplier>,
+};
+
+const struct wp_alpha_modifier_v1_interface alphaModifierCalls = {
+    .destroy = letGo,
+    .get_surface =
+        [](wl_client *client, wl_resource *manager, uint32_t id, wl_resource *target) {
+            Surface *surface = from<Surface>(target);
+            if (surface->transparency) {
+                wl_resource_post_error(manager, WP_ALPHA_MODIFIER_V1_ERROR_ALREADY_CONSTRUCTED, "the surface has an alpha modifier");
+                return;
+            }
+            if (Transparency *made = make<Transparency>(client, wp_alpha_modifier_surface_v1_interface, &transparencyCalls,
+                                                        wl_resource_get_version(manager), id, *surface)) {
+                surface->transparency = made->link();
+            }
+        },
+};
+
 const struct wp_fractional_scale_v1_interface fractionCalls = {
     .destroy = letGo,
 };
@@ -244,6 +303,9 @@ void State::take(State newer)
     }
     if (newer.destination) {
         destination = newer.destination;
+    }
+    if (newer.alpha) {
+        alpha = newer.alpha;
     }
     std::ranges::move(newer.answers, std::back_inserter(answers));
 }
@@ -404,6 +466,7 @@ void Surface::announce(wl_display *display)
     wl_global_create(display, &wl_compositor_interface, 6, nullptr, bindPlain<wl_compositor_interface, compositorCalls>);
     wl_global_create(display, &wl_subcompositor_interface, 1, nullptr, bindPlain<wl_subcompositor_interface, subcompositorCalls>);
     wl_global_create(display, &wp_viewporter_interface, 1, nullptr, bindPlain<wp_viewporter_interface, viewporterCalls>);
+    wl_global_create(display, &wp_alpha_modifier_v1_interface, 1, nullptr, bindPlain<wp_alpha_modifier_v1_interface, alphaModifierCalls>);
     wl_global_create(display, &wp_fractional_scale_manager_v1_interface, 1, nullptr,
                      bindPlain<wp_fractional_scale_manager_v1_interface, fractionManagerCalls>);
     wl_global_create(display, &wp_presentation_interface, 1, nullptr, [](wl_client *client, void *, uint32_t version, uint32_t id) {
@@ -567,6 +630,10 @@ bool Surface::applyState(std::vector<Link<FrameAnswer>> &answers)
     m_destination = now.destination.value_or(m_destination);
     if (now.input) {
         m_input = std::move(*now.input);
+    }
+    if (now.alpha && *now.alpha != m_alpha) {
+        m_alpha = *now.alpha;
+        kdp::transaction::set_property(m_client.change(), m_client.transaction(), m_picture, alphaProperty, static_cast<float>(m_alpha));
     }
 
     if (now.image) {

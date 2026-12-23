@@ -87,6 +87,7 @@ struct State {
     std::optional<int32_t> transform;
     std::optional<std::optional<Part>> source;
     std::optional<std::optional<Extent>> destination;
+    std::optional<double> alpha;
     std::vector<Link<FrameAnswer>> answers;
 
     void take(State newer);
@@ -193,6 +194,7 @@ public:
     void dropChild(Surface &child);
 
     Link<class Viewport> viewport;
+    Link<class Transparency> transparency;
     Link<class Fraction> fraction;
     Link<class Manner> manner;
 
@@ -230,6 +232,7 @@ private:
     std::optional<std::vector<Box>> m_input;
     Extent m_size;
     Part m_crop;
+    double m_alpha = 1;
     int64_t m_originX = 0;
     int64_t m_originY = 0;
     float m_preferred;
