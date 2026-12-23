@@ -5,6 +5,9 @@
 #include <KGlobalAccel>
 
 #include <QAction>
+#include <QCoreApplication>
+#include <QMouseEvent>
+#include <QPointingDevice>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlIncubator>
@@ -67,6 +70,7 @@ SceneView::SceneView(SceneEffect &effect, Output &screen)
             m_window->setGeometry(m_screen->geometry().toRect());
         }
     });
+    m_window->installEventFilter(this);
     m_patience.setSingleShot(true);
     connect(&m_patience, &QTimer::timeout, this, &SceneView::filled);
     connect(m_window.get(), &QQuickWindow::frameSwapped, this, &SceneView::open, Qt::QueuedConnection);
@@ -81,6 +85,28 @@ SceneView::~SceneView()
     m_context.reset();
     m_films.clear();
     theViews.remove(m_window.get());
+}
+
+bool SceneView::eventFilter(QObject *watched, QEvent *event)
+{
+    static const QPointingDevice mouse(QStringLiteral("scene mouse"), 1, QInputDevice::DeviceType::Mouse, QPointingDevice::PointerType::Generic,
+                                       QInputDevice::Capability::Position | QInputDevice::Capability::Hover, 1, 16);
+    const auto type = event->type();
+    if (type != QEvent::MouseMove && type != QEvent::MouseButtonPress && type != QEvent::MouseButtonRelease && type != QEvent::MouseButtonDblClick) {
+        return QObject::eventFilter(watched, event);
+    }
+    const auto &told = static_cast<QMouseEvent &>(*event);
+    if (told.device() == &mouse) {
+        return false;
+    }
+    const auto whole = [type](const QPointF &at) {
+        return type == QEvent::MouseButtonDblClick ? at : QPointF(at.toPoint());
+    };
+    QMouseEvent again(type, whole(told.position()), whole(told.globalPosition()), told.button(), told.buttons(), told.modifiers(), &mouse);
+    again.setAccepted(false);
+    QCoreApplication::sendEvent(watched, &again);
+    event->setAccepted(again.isAccepted());
+    return true;
 }
 
 SceneView *SceneView::qmlAttachedProperties(QObject *object)

@@ -31,6 +31,31 @@ Rectangle {
         }
     }
 
+    Rectangle {
+        x: 350
+        y: 250
+        z: 1
+        width: 40
+        height: 40
+        color: drag.active ? "#ff00ff" : "#00ff00"
+
+        DragHandler {
+            id: drag
+
+            property point from
+            property int gone: 0
+
+            target: null
+            onActiveChanged: from = centroid.scenePosition
+            onCentroidChanged: gone = active ? centroid.scenePosition.x - from.x : gone
+        }
+        Rectangle {
+            width: 10
+            height: 10
+            color: drag.gone === -30 ? "#ffffff" : "#000000"
+        }
+    }
+
     Repeater {
         model: page.manager.model
         delegate: Rectangle {

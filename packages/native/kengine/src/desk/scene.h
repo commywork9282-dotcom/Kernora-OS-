@@ -50,6 +50,7 @@ Q_SIGNALS:
 private:
     class Maker;
 
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void open();
     void take(QQuickItem *item);
     void fit();

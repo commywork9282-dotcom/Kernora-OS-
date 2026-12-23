@@ -281,6 +281,15 @@ void checkTiles(DeskSession &session, const DeskFolder &folder, Fingers &fingers
     place(200, 295);
     toggle();
     CHECK(columns({0, 100, 300, 400}));
+    place(380, 280);
+    CHECK(becomes(365, 265, green) && becomes(355, 255, black));
+    session.backend.input().pointerButton(kengine::monotonicNow(), BTN_LEFT, true);
+    CHECK(becomes(365, 265, purple));
+    place(350, 280);
+    CHECK(becomes(355, 255, white));
+    session.backend.input().pointerButton(kengine::monotonicNow(), BTN_LEFT, false);
+    CHECK(becomes(365, 265, green));
+    place(200, 295);
     fingers.tap(KEY_S);
     CHECK(columns({0, 100, 200, 300, 400}));
     fingers.tap(KEY_G);
