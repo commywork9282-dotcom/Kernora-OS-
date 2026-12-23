@@ -813,6 +813,7 @@ void ShellSurface::open()
         m_toplevel->opened();
         m_client.seat().drag().windowChanged(*m_surface.get());
         sendIcon();
+        sendColours();
     } else {
         m_popup->place();
     }
@@ -947,6 +948,18 @@ ShellSurface *ShellSurface::fromToplevel(wl_resource *resource)
 void ShellSurface::stageIcon(std::shared_ptr<WindowIcon> icon)
 {
     m_pendingIcon = std::move(icon);
+}
+
+void ShellSurface::coloursChanged()
+{
+    sendColours();
+}
+
+void ShellSurface::sendColours()
+{
+    if (m_window && m_toplevel && m_surface) {
+        kdp::window::set_colours(m_client.channel(), m_window, m_surface->colours());
+    }
 }
 
 void ShellSurface::sendIcon()

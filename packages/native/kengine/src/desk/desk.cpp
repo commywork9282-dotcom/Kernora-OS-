@@ -364,6 +364,13 @@ void Desk::icon_picture(uint32_t number, kdp::UniqueFd memory, uint32_t width, u
     }
 }
 
+void Desk::colours(uint32_t number, std::string_view scheme)
+{
+    if (KWin::Window *found = window(number)) {
+        found->setColours(QString::fromUtf8(scheme.data(), static_cast<qsizetype>(scheme.size())));
+    }
+}
+
 void Desk::check(Entry &entry)
 {
     KWin::Window *found = entry.window.get();

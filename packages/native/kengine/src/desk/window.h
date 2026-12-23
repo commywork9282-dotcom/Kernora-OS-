@@ -233,6 +233,8 @@ public:
     void setApp(const QString &app);
     void setIconName(const QString &name);
     void setIconPicture(const QImage &picture);
+    QString colours() const;
+    void setColours(const QString &colours);
     void setParentNumber(uint32_t parent);
     void setStates(uint32_t states);
     void setPlace(const QRectF &place);
@@ -243,6 +245,7 @@ Q_SIGNALS:
     void windowClassChanged();
     void desktopFileNameChanged();
     void iconChanged();
+    void coloursChanged();
     void activeChanged();
     void minimizedChanged();
     void keepAboveChanged();
@@ -288,6 +291,7 @@ private:
     QIcon m_icon;
     QString m_iconName;
     QImage m_iconPicture;
+    QString m_colours;
     QRectF m_place;
     std::unique_ptr<Tile> m_tile;
     bool m_deleted = false;

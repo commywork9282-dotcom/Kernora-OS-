@@ -729,6 +729,12 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
         }
         client.m_desktop.setIconPicture(window, std::make_shared<WindowIcon>(WindowIcon{std::move(memory), width, height}));
     }
+    void set_colours(std::string_view scheme) override
+    {
+        if (text(scheme)) {
+            client.m_desktop.setColours(window, std::string(scheme));
+        }
+    }
     void activate() override
     {
         if (client.allowed(bridgeRole, id)) {
@@ -1656,6 +1662,9 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
             if (copy) {
                 kdp::desk_event::icon_picture(channel, id, window, std::move(copy), now.picture->width, now.picture->height);
             }
+        }
+        if ((!before && !now.colours.empty()) || (before && before->colours != now.colours)) {
+            kdp::desk_event::colours(channel, id, window, now.colours);
         }
         client.send();
     }

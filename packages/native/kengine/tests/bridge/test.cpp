@@ -28,6 +28,7 @@
 #include <pointer-gestures-unstable-v1-client.h>
 #include <relative-pointer-unstable-v1-client.h>
 #include <security-context-v1-client.h>
+#include <server-decoration-palette-client.h>
 #include <shadow-client.h>
 #include <tablet-v2-client.h>
 #include <tearing-control-v1-client.h>
@@ -786,6 +787,7 @@ void lockSupervision(const char *supervisor, const char *self)
 #include "screens.inc"
 #include "screencast.inc"
 #include "small.inc"
+#include "palette.inc"
 #include "sandbox.inc"
 #include "errors.inc"
 #include "lifecycle.inc"
@@ -870,6 +872,8 @@ int main(int argc, char **argv)
         contentTypeTest();
     } else if (mode == "tearing") {
         tearingTest();
+    } else if (mode == "palette") {
+        paletteTest();
     } else if (mode == "launches") {
         launchesTest();
     } else if (mode == "alpha") {

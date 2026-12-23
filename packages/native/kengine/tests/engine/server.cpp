@@ -93,6 +93,7 @@ struct World {
 
 struct Heard {
     std::string what;
+    std::string text;
     uint32_t object = 0;
     uint32_t a = 0;
     uint32_t b = 0;
@@ -329,6 +330,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     void opacity(uint32_t window_id, float value) override
     {
         note({.what = "opacity", .a = window_id, .x = value});
+    }
+    void colours(uint32_t window_id, std::string_view scheme) override
+    {
+        note({.what = "colours", .text = std::string(scheme), .a = window_id});
     }
 
     uint32_t source(const std::vector<std::string> &types)
@@ -2440,6 +2445,47 @@ CASE("a program and a desk make a window see through, and the other desks hear o
     kdp::window::set_opacity(shown.peer.channel, shown.window, 1.5f);
     settled();
     CHECK(shown.peer.count("error") == 1);
+}
+
+CASE("a program's colours reach the desk when a window opens and whenever they change")
+{
+    World world;
+    Peer owner(world);
+    Trusted shell(world, 1);
+    const uint32_t desk = shell.peer.desk();
+    shell.peer.talk();
+    const uint32_t root = owner.layer();
+    const uint32_t window = owner.window(root);
+    const uint32_t change = owner.transaction();
+    kdp::window::set_colours(owner.channel, window, "BreezeDark");
+    owner.talk();
+    owner.answer(window);
+    owner.colored(change, root, 100, 60, {1, 0, 0, 1});
+    kdp::transaction::commit(owner.channel, change, 1);
+    owner.talk();
+    world.step();
+    shell.peer.talk();
+    kdp::desk::set_blurring(shell.peer.channel, desk, 0);
+    shell.peer.talk();
+    world.step();
+    shell.peer.talk();
+    CHECK(shell.peer.count("colours") == 1 && shell.peer.last("colours").a == newest(world) && shell.peer.last("colours").text == "BreezeDark");
+    kdp::window::set_colours(owner.channel, window, "BreezeLight");
+    owner.talk();
+    world.step();
+    shell.peer.talk();
+    CHECK(shell.peer.count("colours") == 2 && shell.peer.last("colours").text == "BreezeLight");
+    kdp::window::set_colours(owner.channel, window, "BreezeLight");
+    owner.talk();
+    world.step();
+    shell.peer.talk();
+    CHECK(shell.peer.count("colours") == 2);
+    kdp::window::set_colours(owner.channel, window, "");
+    owner.talk();
+    world.step();
+    shell.peer.talk();
+    CHECK(shell.peer.count("colours") == 3 && shell.peer.last("colours").text.empty());
+    CHECK(owner.count("error") == 0);
 }
 
 CASE("workspace swipes report direction and progress")

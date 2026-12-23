@@ -847,6 +847,21 @@ bool Surface::framed() const
     return m_framing.modern.value_or(m_framing.classic.value_or(false));
 }
 
+void Surface::setColours(std::string colours)
+{
+    if (m_colours != colours) {
+        m_colours = std::move(colours);
+        if (m_role) {
+            m_role->coloursChanged();
+        }
+    }
+}
+
+const std::string &Surface::colours() const
+{
+    return m_colours;
+}
+
 State &Surface::pending()
 {
     return m_pending;

@@ -60,6 +60,7 @@ list(APPEND protocols
   ${PLASMA_PROTOCOLS}/plasma-window-management
   ${PLASMA_PROTOCOLS}/server-decoration
   ${PLASMA_PROTOCOLS}/shadow
+  ${PLASMA_PROTOCOLS}/server-decoration-palette
   ${PLASMA_PROTOCOLS}/text-input-unstable-v2
   ${PLASMA_PROTOCOLS}/zkde-screencast-unstable-v1
 )
@@ -104,6 +105,7 @@ add_library(kdp_bridge STATIC
   output_device.cpp
   output_management.cpp
   output_order.cpp
+  palette.cpp
   panels.cpp
   pointer_extensions.cpp
   programs.cpp

@@ -333,6 +333,23 @@ void processes(World &world, X &x)
     name(other, near, here.data());
     world.until([&] { return processOf("Close by") == number; });
     CHECK(processOf("Far away") == 0);
+    const auto coloursOf = [&](std::string_view title) {
+        const auto at = world.watch.windows.find(world.watch.title(title));
+        return at == world.watch.windows.end() ? std::string("-") : at->second.colours;
+    };
+    const auto scheme = x.atom("_KDE_NET_WM_COLOR_SCHEME");
+    CHECK(coloursOf("Far away").empty());
+    constexpr std::string_view dark = "BreezeDark";
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, far, scheme, x.atom("UTF8_STRING"), 8, dark.size(), dark.data());
+    xcb_flush(x.connection);
+    world.until([&] { return coloursOf("Far away") == dark; });
+    constexpr std::string_view light = "BreezeLight";
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, far, scheme, x.atom("UTF8_STRING"), 8, light.size(), light.data());
+    xcb_flush(x.connection);
+    world.until([&] { return coloursOf("Far away") == light; });
+    xcb_delete_property(x.connection, far, scheme);
+    xcb_flush(x.connection);
+    world.until([&] { return coloursOf("Far away").empty(); });
     const auto opacityOf = [&](std::string_view title) {
         const auto at = world.watch.windows.find(world.watch.title(title));
         return at == world.watch.windows.end() ? -1 : at->second.opacity;

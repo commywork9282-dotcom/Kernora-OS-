@@ -98,6 +98,7 @@ private:
     void outline(uint32_t, float, float, float, float) override {}
     void icon(uint32_t, std::string_view) override {}
     void icon_picture(uint32_t, kdp::UniqueFd, uint32_t, uint32_t) override {}
+    void colours(uint32_t, std::string_view) override {}
 
     Server &m_server;
     Client &m_client;

@@ -22,7 +22,7 @@ namespace bridge::x11
     A(TEXT) A(TIMESTAMP) A(KDP_CLIPBOARD) A(KDP_PRIMARY) \
     A(XdndSelection) A(XdndAware) A(XdndProxy) A(XdndTypeList) A(XdndActionList) A(XdndEnter) A(XdndPosition) A(XdndStatus) \
     A(XdndLeave) A(XdndDrop) A(XdndFinished) A(XdndActionCopy) A(XdndActionMove) A(XdndActionAsk) \
-    A(_NET_NUMBER_OF_DESKTOPS) A(_NET_CURRENT_DESKTOP) A(_NET_WM_DESKTOP) A(_NET_DESKTOP_NAMES)
+    A(_NET_NUMBER_OF_DESKTOPS) A(_NET_CURRENT_DESKTOP) A(_NET_WM_DESKTOP) A(_NET_DESKTOP_NAMES) A(_KDE_NET_WM_COLOR_SCHEME)
 
 #define KDP_ENUM(atom) atom,
 enum class Atom { KDP_X11_ATOMS(KDP_ENUM) Count };
