@@ -125,6 +125,7 @@ interface seat {
   request set_layout(group: u32);
   request watch_tablets();
   request show_virtual_keyboard(shown: u32);
+  request set_tablet_cursor(tool: u32, serial: u32, layer: object? layer, hot_x: f32, hot_y: f32);
 
   event capabilities(mask: u32);
   event keymap(format: u32, memory: fd, size: u32);
@@ -221,6 +222,13 @@ interface desk {
   request pick_window(cursor: u32);
   request kill(window: u32);
   request set_opacity(window: u32, opacity: f32);
+  request stage_desktop(desktop: string, name: string);
+  request set_desktops(rows: u32, current: string);
+  request switch_desktop(desktop: string);
+  request set_window_desktops(window: u32, desktops: string);
+  request desktop_action(action: u32, window: u32, desktop: string, position: u32, name: string);
+  request set_desktop_slide(duration: u32, horizontal_gap: u32, vertical_gap: u32, background: u32);
+  request preview_desktop(desktop: string, x: i32, y: i32, progress: f32);
 
   event opened(window: u32, process: u32, level: u32, hints: u32);
   event title(window: u32, title: string);
@@ -243,6 +251,11 @@ interface desk {
   event picked(window: u32, x: f32, y: f32);
   event pointed(x: f32, y: f32);
   event opacity(window: u32, opacity: f32);
+  event desktop_info(desktop: string, name: string);
+  event desktops_done(rows: u32, current: string);
+  event current_desktop(desktop: string);
+  event window_desktops(window: u32, desktops: string);
+  event desktop_action(action: u32, window: u32, desktop: string, position: u32, name: string);
 }
 
 interface capture {

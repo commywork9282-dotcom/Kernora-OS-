@@ -11,8 +11,6 @@
 #include <text-input-unstable-v3-server.h>
 
 #include <linux/input-event-codes.h>
-#include <signal.h>
-#include <sys/wait.h>
 
 #include <algorithm>
 #include <array>
@@ -306,18 +304,6 @@ InputMethod::InputMethod(Bridge &bridge)
     m_watcher.owner = this;
 }
 
-InputMethod::~InputMethod()
-{
-    if (m_timer) {
-        wl_event_source_remove(m_timer);
-    }
-    if (m_child > 0) {
-        kill(m_child, SIGKILL);
-        while (waitpid(m_child, nullptr, 0) < 0 && errno == EINTR) {
-        }
-    }
-}
-
 void InputMethod::announce(bool launch)
 {
     static const struct zwp_text_input_manager_v1_interface one{
@@ -345,17 +331,8 @@ void InputMethod::announce(bool launch)
         static_cast<InputMethod *>(data)->bind(client, id);
     });
     announceInputPanel(m_bridge);
-    if (!launch) {
-        return;
-    }
-    m_timer = wl_event_loop_add_timer(m_bridge.loop(), [](void *data) {
-        auto &method = *static_cast<InputMethod *>(data);
-        method.programTick();
-        wl_event_source_timer_update(method.m_timer, 250);
-        return 0;
-    }, this);
-    if (m_timer) {
-        wl_event_source_timer_update(m_timer, 1);
+    if (launch) {
+        watchProgramConfiguration();
     }
 }
 

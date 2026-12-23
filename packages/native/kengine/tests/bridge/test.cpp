@@ -173,6 +173,7 @@ struct World {
                     return 0;
                 }, &bridge);
             CHECK(stop);
+            workerTid = gettid();
             ready = true;
             CHECK(bridge.run() == 0);
             wl_event_source_remove(stop);
@@ -246,6 +247,7 @@ struct World {
     std::atomic<bool> ready{false};
     std::string xDisplay;
     std::string xAuthority;
+    pid_t workerTid = -1;
     std::optional<GpuPretender> pretender;
     std::thread worker;
     size_t connections = 1;

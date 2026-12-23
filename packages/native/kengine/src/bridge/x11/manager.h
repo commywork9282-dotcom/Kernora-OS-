@@ -55,6 +55,8 @@ public:
     xcb_timestamp_t timestamp() const;
     void restack(bool force = false);
     void refreshParents();
+    void moveToDesktop(uint32_t window, uint32_t number);
+    std::optional<uint32_t> desktopNumber(std::string_view id) const;
 
 private:
     Manager(Server &server, Client &client, xcb_connection_t *xcb, xcb_window_t root);
@@ -83,6 +85,11 @@ private:
     void turned(float, int32_t) override {}
     void picked(uint32_t, float, float) override {}
     void pointed(float, float) override {}
+    void desktop_info(std::string_view id, std::string_view name) override;
+    void desktops_done(uint32_t rows, std::string_view current) override;
+    void current_desktop(std::string_view id) override;
+    void window_desktops(uint32_t window, std::string_view desktops) override;
+    void desktop_action(uint32_t, uint32_t, std::string_view, uint32_t, std::string_view) override {}
     void opacity(uint32_t, float) override {}
     void blurring(uint32_t) override {}
     void desktop_shown(uint32_t) override {}
@@ -114,5 +121,11 @@ private:
     std::map<unsigned, Reply> m_replies;
     std::unique_ptr<Selections> m_selections;
     std::unique_ptr<Xdnd> m_drag;
+    struct Desktop {
+        std::string id;
+        std::string name;
+    };
+    std::vector<Desktop> m_desktops;
+    std::vector<Desktop> m_stagedDesktops;
 };
 }

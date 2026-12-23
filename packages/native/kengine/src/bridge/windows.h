@@ -54,6 +54,8 @@ private:
         int32_t y = 0;
         uint32_t width = 0;
         uint32_t height = 0;
+        std::vector<std::string> desktops;
+        bool desktopsKnown = false;
         bool placed = false;
         bool told = false;
         std::vector<wl_resource *> rows;
@@ -79,6 +81,11 @@ private:
     void turned(float, int32_t) override {}
     void picked(uint32_t, float, float) override {}
     void pointed(float, float) override {}
+    void desktop_info(std::string_view id, std::string_view name) override;
+    void desktops_done(uint32_t rows, std::string_view current) override;
+    void current_desktop(std::string_view current) override;
+    void window_desktops(uint32_t window, std::string_view desktops) override;
+    void desktop_action(uint32_t, uint32_t, std::string_view, uint32_t, std::string_view) override {}
     void opacity(uint32_t, float) override {}
     void blurring(uint32_t on) override;
     void desktop_shown(uint32_t on) override;

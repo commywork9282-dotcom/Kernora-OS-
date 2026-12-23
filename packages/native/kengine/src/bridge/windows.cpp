@@ -80,9 +80,32 @@ public:
                 kdp::desk::set_state(engine, m_windows.m_desk, m_window, own, state & flag ? 1 : 0);
             }
         }
+        if (flags & ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_ON_ALL_DESKTOPS) {
+            const bool all = state & ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_ON_ALL_DESKTOPS;
+            m_windows.m_spaces.request(kdp::DesktopAction::replace, m_window, all ? std::string_view() : m_windows.m_spaces.current());
+        }
         if (flags & state & ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_ACTIVE) {
             kdp::desk::activate(engine, m_windows.m_desk, m_window);
         }
+    }
+    void set_virtual_desktop(uint32_t position)
+    {
+        const auto id = m_windows.m_spaces.idAt(position);
+        if (!id.empty()) {
+            m_windows.m_spaces.request(kdp::DesktopAction::replace, m_window, id);
+        }
+    }
+    void enterDesktop(const char *id)
+    {
+        m_windows.m_spaces.request(kdp::DesktopAction::enter, m_window, id);
+    }
+    void leaveDesktop(const char *id)
+    {
+        m_windows.m_spaces.request(kdp::DesktopAction::leave, m_window, id);
+    }
+    void enterNewDesktop()
+    {
+        m_windows.m_spaces.request(kdp::DesktopAction::enterNew, m_window);
     }
     void close()
     {
@@ -117,7 +140,7 @@ namespace
 {
 const struct org_kde_plasma_window_interface rowCalls = {
     .set_state = on<&Windows::Row::set_state>,
-    .set_virtual_desktop = ignore<uint32_t>,
+    .set_virtual_desktop = on<&Windows::Row::set_virtual_desktop>,
     .set_minimized_geometry = on<&Windows::Row::set_minimized_geometry>,
     .unset_minimized_geometry = on<&Windows::Row::unset_minimized_geometry>,
     .close = on<&Windows::Row::close>,
@@ -128,9 +151,9 @@ const struct org_kde_plasma_window_interface rowCalls = {
         [](wl_client *, wl_resource *, int32_t file) {
             ::close(file);
         },
-    .request_enter_virtual_desktop = ignore<const char *>,
-    .request_enter_new_virtual_desktop = ignore<>,
-    .request_leave_virtual_desktop = ignore<const char *>,
+    .request_enter_virtual_desktop = on<&Windows::Row::enterDesktop>,
+    .request_enter_new_virtual_desktop = on<&Windows::Row::enterNewDesktop>,
+    .request_leave_virtual_desktop = on<&Windows::Row::leaveDesktop>,
     .request_enter_activity = ignore<const char *>,
     .request_leave_activity = ignore<const char *>,
     .send_to_output = ignore<wl_resource *>,
@@ -164,6 +187,7 @@ uint32_t Windows::Entry::flags() const
     const auto add = [&](bool set, uint32_t flag) {
         all |= set ? flag : 0;
     };
+    add(desktops.empty(), ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_ON_ALL_DESKTOPS);
     add(states & Focused, ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_ACTIVE);
     add(states & DemandsAttention, ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_DEMANDS_ATTENTION);
     add(states & Minimised, ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_MINIMIZED);
@@ -181,9 +205,10 @@ uint32_t Windows::Entry::flags() const
 
 bool Windows::anyVisible(uint32_t except) const
 {
-    return !m_desktop && std::ranges::any_of(m_entries, [except](const auto &at) {
+    return !m_desktop && std::ranges::any_of(m_entries, [this, except](const auto &at) {
         const Entry &entry = at.second;
-        return at.first != except && entry.told && !(entry.hints & special) && !(entry.states & (Minimised | Unseen));
+        return (entry.desktops.empty() || std::ranges::find(entry.desktops, m_spaces.current()) != entry.desktops.end())
+            && at.first != except && entry.told && !(entry.hints & special) && !(entry.states & (Minimised | Unseen));
     });
 }
 
@@ -202,6 +227,7 @@ Windows::Windows(wl_display *display, kdp::Display &engine, Programs &programs, 
 {
     kdp::connection::get_desk(engine.channel(), Client::home, m_desk);
     engine.listen(m_desk, static_cast<kdp::DeskEvents *>(this));
+    spaces.attach(engine, m_desk);
     wl_global_create(display, &org_kde_plasma_window_management_interface, 18, this, [](wl_client *client, void *data, uint32_t version, uint32_t id) {
         wl_resource *manager = makePlain(client, org_kde_plasma_window_management_interface, &managerCalls, static_cast<int>(version), id, data, [](wl_resource *gone) {
             from<Windows>(gone)->leave(gone);
@@ -295,7 +321,11 @@ void Windows::giveWindow(wl_resource *manager, uint32_t id, uint32_t window)
         org_kde_plasma_window_send_themed_icon_name_changed(resource, entry.icon.c_str());
     }
     if (since(resource) >= ORG_KDE_PLASMA_WINDOW_VIRTUAL_DESKTOP_ENTERED_SINCE_VERSION) {
-        org_kde_plasma_window_send_virtual_desktop_entered(resource, m_spaces.current().c_str());
+        for (const auto &desktop : entry.desktops) {
+            org_kde_plasma_window_send_virtual_desktop_entered(resource, desktop.c_str());
+        }
+    } else if (!entry.desktops.empty()) {
+        org_kde_plasma_window_send_virtual_desktop_changed(resource, m_spaces.positionOf(entry.desktops.front()));
     }
     if (entry.width && since(resource) >= ORG_KDE_PLASMA_WINDOW_GEOMETRY_SINCE_VERSION) {
         org_kde_plasma_window_send_geometry(resource, entry.x, entry.y, entry.width, entry.height);
@@ -349,7 +379,7 @@ void Windows::sendStack(wl_resource *manager) const
 
 void Windows::tell(uint32_t window, Entry &entry)
 {
-    if (entry.told || !entry.placed) {
+    if (entry.told || !entry.placed || !entry.desktopsKnown) {
         return;
     }
     entry.told = true;
@@ -515,6 +545,57 @@ void Windows::blurring(uint32_t on)
     } else {
         m_blur.retire();
     }
+}
+
+void Windows::desktop_info(std::string_view id, std::string_view label)
+{
+    m_spaces.stage(id, label);
+}
+
+void Windows::desktops_done(uint32_t rows, std::string_view current)
+{
+    m_spaces.commit(rows, current);
+}
+
+void Windows::current_desktop(std::string_view current)
+{
+    m_spaces.activate(current);
+}
+
+void Windows::window_desktops(uint32_t window, std::string_view desktops)
+{
+    auto &entry = m_entries[window];
+    std::vector<std::string> next;
+    while (!desktops.empty()) {
+        const auto separator = desktops.find('\n');
+        next.emplace_back(desktops.substr(0, separator));
+        if (separator == std::string_view::npos) {
+            break;
+        }
+        desktops.remove_prefix(separator + 1);
+    }
+    auto previous = std::exchange(entry.desktops, std::move(next));
+    entry.desktopsKnown = true;
+    each(window, [&](wl_resource *row, const Entry &known) {
+        if (since(row) >= ORG_KDE_PLASMA_WINDOW_VIRTUAL_DESKTOP_ENTERED_SINCE_VERSION) {
+            for (const auto &id : known.desktops) {
+                if (std::ranges::find(previous, id) == previous.end()) {
+                    org_kde_plasma_window_send_virtual_desktop_entered(row, id.c_str());
+                }
+            }
+            for (const auto &id : previous) {
+                if (std::ranges::find(known.desktops, id) == known.desktops.end()) {
+                    org_kde_plasma_window_send_virtual_desktop_left(row, id.c_str());
+                }
+            }
+        } else if (!known.desktops.empty()) {
+            org_kde_plasma_window_send_virtual_desktop_changed(row, m_spaces.positionOf(known.desktops.front()));
+        }
+        if (previous.empty() != known.desktops.empty()) {
+            org_kde_plasma_window_send_state_changed(row, known.flags());
+        }
+    });
+    tell(window, entry);
 }
 
 void Windows::launching(std::string_view app)

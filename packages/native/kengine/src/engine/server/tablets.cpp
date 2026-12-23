@@ -23,6 +23,11 @@ void Desktop::forgetTabletClient(WindowOwner &owner)
     m_tabletClients.erase(&owner);
     std::erase_if(m_tabletFocus, [&](const auto &entry) { return !entry.second.mouse && ownerOf(entry.second.hit) == &owner; });
     std::erase_if(m_padFocus, [&](const auto &entry) { return ownerOf(entry.second) == &owner; });
+    if (m_cursorTool && !m_tabletFocus.contains(*m_cursorTool)) {
+        m_cursorTool.reset();
+        placeCursor();
+        changed();
+    }
 }
 
 void Desktop::tabletDevice(const TabletDevice &device)
@@ -49,6 +54,7 @@ void Desktop::tabletRemoved(uint32_t device)
     for (auto it = m_tabletTools.begin(); it != m_tabletTools.end();) {
         if (it->second.device == device) {
             endTabletTool(it->first, frameTime());
+            m_pickingTips.erase(it->first);
             it = m_tabletTools.erase(it);
         } else {
             ++it;
@@ -75,6 +81,11 @@ void Desktop::endTabletTool(uint32_t tool, Nanoseconds time)
         return;
     }
     const TabletFocus &focus = entry.mapped();
+    if (m_cursorTool == tool) {
+        m_cursorTool.reset();
+        placeCursor();
+        changed();
+    }
     if (focus.mouse) {
         m_tabletMouse.reset();
         if (focus.down) {
@@ -85,6 +96,20 @@ void Desktop::endTabletTool(uint32_t tool, Nanoseconds time)
     if (WindowOwner *owner = ownerOf(focus.hit); owner && m_tabletClients.contains(owner)) {
         const uint32_t device = m_tabletTools.at(tool).device;
         owner->tabletInput(serial(), focus.hit.layer, {time, device, tool, TabletPhase::ProximityOut});
+    }
+}
+
+void Desktop::setTabletCursor(const WindowOwner &owner, uint32_t tool, uint32_t number, std::optional<LayerId> layer, Point hot)
+{
+    const auto at = m_tabletFocus.find(tool);
+    if (at == m_tabletFocus.end() || at->second.mouse || at->second.proximity != number || ownerOf(at->second.hit) != &owner) {
+        return;
+    }
+    at->second.cursor = layer.value_or(0);
+    at->second.hot = hot;
+    if (m_cursorTool == tool) {
+        placeCursor();
+        changed();
     }
 }
 
@@ -140,7 +165,7 @@ void Desktop::tabletInput(const TabletEvent &event)
         return;
     }
     if (event.phase == TabletPhase::PadButton || event.phase == TabletPhase::PadRing || event.phase == TabletPhase::PadStrip) {
-        if (device->second.kind & TabletPadDevice) {
+        if (!m_picking && (device->second.kind & TabletPadDevice)) {
             tabletPadInput(event, device->second);
         }
         return;
@@ -151,7 +176,14 @@ void Desktop::tabletInput(const TabletEvent &event)
         return;
     }
     if (event.phase == TabletPhase::ProximityOut) {
+        m_pickingTips.erase(event.tool);
         endTabletTool(event.tool, event.time);
+        if (m_picking && m_picking->pen) {
+            m_picking->pen.reset();
+            m_picking->moved = true;
+            placeCursor();
+            changed();
+        }
         return;
     }
     if (m_screens.empty() || !std::isfinite(event.point.x) || !std::isfinite(event.point.y)) {
@@ -160,6 +192,26 @@ void Desktop::tabletInput(const TabletEvent &event)
     const Screen &screen = m_screens.begin()->second;
     const Point point{screen.area.x + std::clamp(event.point.x, 0.0f, 1.0f) * screen.area.width,
                       screen.area.y + std::clamp(event.point.y, 0.0f, 1.0f) * screen.area.height};
+    if (m_picking) {
+        m_picking->pen = point;
+        m_picking->moved = true;
+        m_tabletCursorMode = true;
+        if (event.phase == TabletPhase::Down) {
+            m_pickingTips.insert(event.tool);
+        } else if (event.phase == TabletPhase::Up && m_pickingTips.erase(event.tool)) {
+            picked(point);
+            return;
+        }
+        placeCursor();
+        changed();
+        return;
+    }
+    if (m_pickingTips.contains(event.tool)) {
+        if (event.phase == TabletPhase::Up) {
+            m_pickingTips.erase(event.tool);
+        }
+        return;
+    }
     const auto target = hit(point);
     auto at = m_tabletFocus.find(event.tool);
     if (at != m_tabletFocus.end() && !at->second.down
@@ -175,10 +227,8 @@ void Desktop::tabletInput(const TabletEvent &event)
             auto enter = event;
             enter.phase = TabletPhase::ProximityIn;
             enter.point = target->at;
-            owner->tabletInput(serial(), target->layer, enter);
-            if (event.phase == TabletPhase::ProximityIn) {
-                return;
-            }
+            at->second.proximity = serial();
+            owner->tabletInput(at->second.proximity, target->layer, enter);
         } else if (!m_tabletMouse && !pointerHeld() && m_buttons.empty()) {
             at = m_tabletFocus.emplace(event.tool, TabletFocus{{}, false, true}).first;
             m_tabletMouse = event.tool;
@@ -187,6 +237,16 @@ void Desktop::tabletInput(const TabletEvent &event)
         }
     }
     auto &focus = at->second;
+    focus.point = point;
+    m_cursorTool = event.tool;
+    m_tabletCursorMode = true;
+    if (!focus.mouse) {
+        placeCursor();
+        changed();
+        if (event.phase == TabletPhase::ProximityIn) {
+            return;
+        }
+    }
     if (event.phase == TabletPhase::Down) {
         if (focus.down) {
             return;

@@ -21,7 +21,8 @@ namespace bridge::x11
     A(_NET_STARTUP_ID) A(_NET_WM_STATE_DEMANDS_ATTENTION) A(_NET_WM_ICON) A(_NET_WM_PID) A(_NET_WM_WINDOW_OPACITY) A(_NET_CLIENT_LIST) A(_NET_CLIENT_LIST_STACKING) A(CLIPBOARD) A(TARGETS) A(INCR) \
     A(TEXT) A(TIMESTAMP) A(KDP_CLIPBOARD) A(KDP_PRIMARY) \
     A(XdndSelection) A(XdndAware) A(XdndProxy) A(XdndTypeList) A(XdndActionList) A(XdndEnter) A(XdndPosition) A(XdndStatus) \
-    A(XdndLeave) A(XdndDrop) A(XdndFinished) A(XdndActionCopy) A(XdndActionMove) A(XdndActionAsk)
+    A(XdndLeave) A(XdndDrop) A(XdndFinished) A(XdndActionCopy) A(XdndActionMove) A(XdndActionAsk) \
+    A(_NET_NUMBER_OF_DESKTOPS) A(_NET_CURRENT_DESKTOP) A(_NET_WM_DESKTOP) A(_NET_DESKTOP_NAMES)
 
 #define KDP_ENUM(atom) atom,
 enum class Atom { KDP_X11_ATOMS(KDP_ENUM) Count };

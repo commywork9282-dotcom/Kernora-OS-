@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "actions.h"
+#include "desktops.h"
 
 #include <KConfigGroup>
 #include <KGlobalAccel>
@@ -163,12 +164,8 @@ bool enabled(const char *effect)
     return KConfigGroup(KSharedConfig::openConfig(QStringLiteral("kwinrc")), QStringLiteral("Plugins")).readEntry(QString::fromLatin1(effect) + QStringLiteral("Enabled"), true);
 }
 
-QVariantMap about(const KWin::Window &window)
+QVariantMap about(const KWin::Window &window, const QStringList &desktops)
 {
-    QStringList desktops;
-    for (const auto *desktop : window.desktops()) {
-        desktops.append(desktop->id());
-    }
     const QRectF place = window.frameGeometry();
     return {
         {QStringLiteral("resourceClass"), window.resourceClass()},
@@ -207,8 +204,9 @@ QString textOf(const Action &action)
 }
 }
 
-Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBox, Effects &effects, Accelerator &accelerator, Message &message)
+Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBox, Effects &effects, Accelerator &accelerator, Message &message, Desktops &desktops)
     : m_desk(stage.desk())
+    , m_desktops(desktops)
     , m_effects(effects)
     , m_accelerator(accelerator)
     , m_message(message)
@@ -258,6 +256,18 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
         {"Window Quick Tile Bottom Left", active([this](KWin::Window &window) { m_desk.setTile(window, 9); })},
         {"Window Quick Tile Bottom Right", active([this](KWin::Window &window) { m_desk.setTile(window, 12); })},
         {"Show Desktop", [this] { showDesktop(!m_desk.desktopShown()); }},
+        {"Switch to Next Desktop", [this] { nextDesktop(); }},
+        {"Switch to Previous Desktop", [this] { previousDesktop(); }},
+        {"Window to Next Desktop", active([this](KWin::Window &window) {
+            moveWindowToDesktop(window, m_desktops.neighbor(currentDesktop() - 1, 1), true);
+        })},
+        {"Window to Previous Desktop", active([this](KWin::Window &window) {
+            moveWindowToDesktop(window, m_desktops.neighbor(currentDesktop() - 1, -1), true);
+        })},
+        {"Window On All Desktops", active([this](KWin::Window &window) {
+            const bool onAll = m_desk.windowDesktops(window.number()).isEmpty();
+            m_desk.setWindowDesktops(window.number(), onAll ? QStringList{m_desktops.current()} : QStringList{});
+        })},
         {"Switch Window Up", [this] { switchWindow(0, -1); }},
         {"Switch Window Down", [this] { switchWindow(0, 1); }},
         {"Switch Window Left", [this] { switchWindow(-1, 0); }},
@@ -284,6 +294,20 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
         {"MoveZoomUp", [&effects] { effects.moveZoom(0, -1); }},
         {"MoveZoomDown", [&effects] { effects.moveZoom(0, 1); }},
     };
+    struct Direction {
+        int x;
+        int y;
+        const char *name;
+    };
+    constexpr Direction directions[] = {{-1, 0, "to the Left"}, {1, 0, "to the Right"}, {0, -1, "Up"}, {0, 1, "Down"}};
+    for (const auto &[x, y, name] : directions) {
+        m_runs.emplace(QByteArray("Switch One Desktop ") + name, [this, x, y] {
+            m_desktops.setCurrent(m_desktops.idAt(m_desktops.adjacent(x, y)));
+        });
+        m_runs.emplace(QByteArray("Window One Desktop ") + name, active([this, x, y](KWin::Window &window) {
+            moveWindowToDesktop(window, m_desktops.adjacent(x, y), true);
+        }));
+    }
     const std::map<QByteArray, KWin::TabBox::Mode> walks{
         {"Walk Through Windows", KWin::TabBox::Windows},
         {"Walk Through Windows Alternative", KWin::TabBox::WindowsAlternative},
@@ -305,9 +329,9 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
     }
     for (int number = 1; number <= 20; ++number) {
         const QString to = QStringLiteral("Switch to Desktop %1").arg(number);
-        add(to, number <= 4 ? QStringLiteral("Ctrl+F%1").arg(number) : QString(), to);
+        add(to, number <= 4 ? QStringLiteral("Ctrl+F%1").arg(number) : QString(), to, [this, number] { setCurrentDesktop(number); });
         const QString with = QStringLiteral("Window to Desktop %1").arg(number);
-        add(with, {}, with);
+        add(with, {}, with, active([this, number](KWin::Window &window) { moveWindowToDesktop(window, number - 1, false); }));
     }
     for (int number = 0; number < 8; ++number) {
         const QString to = QStringLiteral("Switch to Screen %1").arg(number);
@@ -405,13 +429,13 @@ QVariantMap Actions::queryWindowInfo()
         return {};
     }
     setDelayedReply(true);
-    pick(crosshairCursor, [request = message(), bus = connection()](KWin::Window *window) {
+    pick(crosshairCursor, [this, request = message(), bus = connection()](KWin::Window *window) {
         if (!window) {
             bus.send(request.createErrorReply(QStringLiteral("org.kde.KWin.Error.UserCancel"), QStringLiteral("User cancelled the query")));
         } else if (window->isUnmanaged()) {
             bus.send(request.createErrorReply(QStringLiteral("org.kde.KWin.Error.InvalidWindow"), QStringLiteral("Tried to query information about an unmanaged window")));
         } else {
-            bus.send(request.createReply(about(*window)));
+            bus.send(request.createReply(about(*window, m_desk.windowDesktops(window->number()))));
         }
     });
     return {};
@@ -420,7 +444,7 @@ QVariantMap Actions::queryWindowInfo()
 QVariantMap Actions::getWindowInfo(const QString &uuid) const
 {
     const auto *window = KWin::findWindow(QUuid::fromString(uuid));
-    return window ? about(*window) : QVariantMap();
+    return window ? about(*window, m_desk.windowDesktops(window->number())) : QVariantMap();
 }
 
 QString Actions::activeOutputName() const
@@ -441,20 +465,39 @@ QString Actions::supportInformation() const
 
 int Actions::currentDesktop() const
 {
-    return 1;
+    return m_desktops.indexOf(m_desktops.current()) + 1;
 }
 
-bool Actions::setCurrentDesktop(int)
+bool Actions::setCurrentDesktop(int desktop)
 {
-    return false;
+    if (desktop < 1 || desktop > static_cast<int>(m_desktops.count())) {
+        return false;
+    }
+    m_desktops.setCurrent(m_desktops.idAt(desktop - 1));
+    return true;
 }
 
 void Actions::nextDesktop()
 {
+    setCurrentDesktop(m_desktops.neighbor(currentDesktop() - 1, 1) + 1);
 }
 
 void Actions::previousDesktop()
 {
+    setCurrentDesktop(m_desktops.neighbor(currentDesktop() - 1, -1) + 1);
+}
+
+void Actions::moveWindowToDesktop(KWin::Window &window, int desktop, bool follow)
+{
+    const QString id = m_desktops.idAt(desktop);
+    if (id.isEmpty() || (follow && id == m_desktops.current())) {
+        return;
+    }
+    m_desk.setWindowDesktops(window.number(), {id});
+    if (follow) {
+        m_desktops.setCurrent(id);
+        m_desk.activate(window);
+    }
 }
 
 void Actions::command(uint32_t command)
@@ -479,6 +522,10 @@ void Actions::switchWindow(int x, int y)
     for (auto it = windows.crbegin(); it != windows.crend(); ++it) {
         auto *window = *it;
         if (window == active || !window->seen() || window->isSpecialWindow() || window->isMinimized()) {
+            continue;
+        }
+        const auto ids = m_desk.windowDesktops(window->number());
+        if (!ids.isEmpty() && !ids.contains(m_desktops.current())) {
             continue;
         }
         const auto offset = window->frameGeometry().center() - center;

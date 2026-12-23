@@ -1525,6 +1525,105 @@ CASE("a window without frame around it has no look when it is large, in a row or
     CHECK(!room.body(third));
 }
 
+CASE("virtual desktops route frame content and input while retaining window capture")
+{
+    Room room;
+    Owner firstOwner;
+    Owner secondOwner;
+    Owner childOwner;
+    Owner panelOwner;
+    Watched watcher;
+    CHECK(room.desktop.configureDesktops({{"one", "One"}, {"two", "Two"}, {"three", "Three"}}, 2, "one"));
+    const auto firstRoot = room.layer(0, 0, 300, 200);
+    const auto first = room.window(firstOwner, firstRoot);
+    room.desktop.setPlace(first, {100, 100});
+    const auto panel = room.window(panelOwner, room.layer(0, 0, 50, 100));
+    room.desktop.setManner(panel, WindowType::Dock, 0);
+    room.desktop.setKeys(panel, Keys::Never);
+    room.desktop.switchDesktop("two");
+    const auto secondRoot = room.layer(0, 0, 300, 200);
+    const auto second = room.window(secondOwner, secondRoot);
+    room.desktop.setPlace(second, {100, 100});
+    const auto child = room.window(childOwner, room.layer(0, 0, 40, 40));
+    room.desktop.setParent(child, first);
+    room.desktop.watch(watcher);
+    CHECK(watcher.known.at(first).desktops == std::vector<std::string>{"one"});
+    CHECK(watcher.known.at(second).desktops == std::vector<std::string>{"two"});
+    CHECK(watcher.known.at(child).desktops == std::vector<std::string>{"one"});
+    CHECK(watcher.known.at(panel).desktops.empty());
+    CHECK(room.desktop.focused() == second);
+    room.point(150, 150);
+    room.press();
+    room.release();
+    CHECK(firstOwner.count("press") == 0);
+    CHECK(secondOwner.count("press") == 1);
+    const auto frame = room.desktop.scene().frame({{0, 0, 1000, 800}, 1}, room.now);
+    CHECK(std::ranges::none_of(frame.items, [&](const Item &item) { return item.layer == firstRoot; }));
+    CHECK(std::ranges::any_of(frame.items, [&](const Item &item) { return item.layer == secondRoot; }));
+    CHECK(room.desktop.portrait({.kind = StreamWish::Kind::Window, .window = first, .scale = 1}, room.now).has_value());
+    room.desktop.activate(first);
+    CHECK(room.desktop.focused() == first);
+    room.press();
+    room.release();
+    CHECK(firstOwner.count("press") == 1);
+    CHECK(secondOwner.count("press") == 1);
+    room.desktop.setWindowDesktops(first, {"one", "three"});
+    room.desktop.switchDesktop("three");
+    CHECK(room.desktop.focused() == first);
+    room.desktop.setWindowDesktops(first, {});
+    room.desktop.switchDesktop("two");
+    room.desktop.publish();
+    CHECK(watcher.known.at(child).desktops.empty());
+    CHECK(!room.desktop.configureDesktops({{"one", "One"}, {"one", "Duplicate"}}, 1, "one"));
+    CHECK(room.desktop.configureDesktops({{"one", "One"}}, 1, "one"));
+    room.desktop.publish();
+    CHECK(watcher.known.at(second).desktops == std::vector<std::string>{"one"});
+    room.desktop.unwatch(watcher);
+}
+
+CASE("desktop slide follows preview and settles without translating docks or window capture")
+{
+    Room room;
+    Owner owner;
+    Owner dockOwner;
+    CHECK(room.desktop.configureDesktops({{"one", "One"}, {"two", "Two"}}, 1, "one"));
+    const auto left = room.layer(0, 0, 300, 200);
+    const auto one = room.window(owner, left, 1);
+    room.desktop.setPlace(one, {300, 100});
+    const auto dock = room.layer(0, 0, 300, 40);
+    const auto panel = room.window(dockOwner, dock);
+    room.desktop.setManner(panel, WindowType::Dock, 0);
+    room.desktop.setPlace(panel, {20, 20});
+    room.desktop.switchDesktop("two");
+    const auto right = room.layer(0, 0, 300, 200);
+    const auto two = room.window(owner, right, 2);
+    room.desktop.setPlace(two, {100, 100});
+    room.desktop.switchDesktop("one");
+    room.desktop.setDesktopSlide(300, 45, 20, false);
+    const View view{{0, 0, 1000, 800}, 1};
+    const auto position = [](const Frame &frame, LayerId layer) {
+        const auto item = std::ranges::find(frame.items, layer, &Item::layer);
+        return item != frame.items.end() ? item->rect.x : -10000;
+    };
+    const auto frame = [&] { return room.desktop.scene().frame(view, room.now); };
+    room.desktop.previewDesktop("two", {1, 0}, 0.25f);
+    CHECK(std::abs(position(frame(), left) - 39) <= 1);
+    CHECK(position(frame(), dock) == 20);
+    const auto portrait = room.desktop.portrait({.kind = StreamWish::Kind::Window, .window = two, .scale = 1}, room.now);
+    CHECK(portrait && position(portrait->frame, right) == 0);
+    room.desktop.previewDesktop("two", {1, 0}, 0.5f);
+    CHECK(std::abs(position(frame(), right) - 623) <= 1);
+    room.desktop.switchDesktop("two");
+    CHECK(std::abs(position(frame(), right) - 623) <= 1);
+    room.now += 150000000;
+    CHECK(room.desktop.advanceSlide(room.now));
+    CHECK(position(frame(), right) > 100 && position(frame(), right) < 623);
+    CHECK(position(frame(), dock) == 20);
+    room.now += 150000000;
+    CHECK(!room.desktop.advanceSlide(room.now));
+    CHECK(position(frame(), right) == 100 && position(frame(), left) == -10000);
+}
+
 namespace
 {
 struct Landing final : DragEndpoint {

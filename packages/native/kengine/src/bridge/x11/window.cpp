@@ -127,7 +127,7 @@ void Window::read()
             property(atom);
         }
         for (const auto atom : {Atom::_NET_WM_NAME, Atom::_KDE_NET_WM_DESKTOP_FILE, Atom::_GTK_APPLICATION_ID, Atom::WM_PROTOCOLS, Atom::_MOTIF_WM_HINTS,
-                                Atom::_NET_WM_STATE, Atom::_NET_WM_ICON, Atom::_NET_WM_PID, Atom::_NET_STARTUP_ID}) {
+                                Atom::_NET_WM_STATE, Atom::_NET_WM_ICON, Atom::_NET_WM_PID, Atom::_NET_STARTUP_ID, Atom::_NET_WM_DESKTOP}) {
             property(m_manager.atom(atom));
         }
     }
@@ -145,11 +145,12 @@ void Window::property(xcb_atom_t name)
 {
     const auto atom = [&](Atom key) { return m_manager.atom(key); };
     const bool opacity = name == atom(Atom::_NET_WM_WINDOW_OPACITY);
+    const bool desktop = !m_loaded && name == atom(Atom::_NET_WM_DESKTOP);
     if ((m_unmanaged && !opacity && name != atom(Atom::_NET_WM_WINDOW_TYPE)) || (m_loaded && name == atom(Atom::_NET_WM_STATE))) {
         return;
     }
     const bool icon = name == atom(Atom::_NET_WM_ICON);
-    if (!icon && !opacity && name != XCB_ATOM_WM_NAME && name != XCB_ATOM_WM_CLASS && name != XCB_ATOM_WM_TRANSIENT_FOR
+    if (!icon && !opacity && !desktop && name != XCB_ATOM_WM_NAME && name != XCB_ATOM_WM_CLASS && name != XCB_ATOM_WM_TRANSIENT_FOR
         && name != XCB_ATOM_WM_NORMAL_HINTS && name != XCB_ATOM_WM_HINTS && name != XCB_ATOM_WM_CLIENT_MACHINE && name != atom(Atom::_NET_WM_NAME) && name != atom(Atom::_NET_WM_PID)
         && name != atom(Atom::_KDE_NET_WM_DESKTOP_FILE) && name != atom(Atom::_GTK_APPLICATION_ID) && name != atom(Atom::WM_PROTOCOLS)
         && name != atom(Atom::_NET_STARTUP_ID) && name != atom(Atom::_MOTIF_WM_HINTS) && name != atom(Atom::_NET_WM_WINDOW_TYPE) && name != atom(Atom::_NET_WM_STATE)) {
@@ -159,7 +160,7 @@ void Window::property(xcb_atom_t name)
         m_iconDirty = true;
         return;
     }
-    const auto query = xcb_get_property(m_manager.connection(), 0, m_xid, name, XCB_GET_PROPERTY_TYPE_ANY, 0, icon ? 1048576 : 1024);
+    const auto query = xcb_get_property(m_manager.connection(), 0, m_xid, name, XCB_GET_PROPERTY_TYPE_ANY, 0, icon ? 1048576 : desktop ? 1 : 1024);
     m_iconPending |= icon;
     m_manager.await(query.sequence, [manager = &m_manager, xid = m_xid, generation = m_generation, name, icon](const void *data) {
         auto *window = manager->find(xid);
@@ -197,6 +198,11 @@ void Window::got(xcb_atom_t name, const xcb_get_property_reply_t *data)
     } else if (name == XCB_ATOM_WM_NAME || name == atom(Atom::_NET_WM_NAME)) {
         (name == XCB_ATOM_WM_NAME ? m_legacyTitle : m_title) = string();
         setTitle();
+    } else if (name == atom(Atom::_NET_WM_DESKTOP) && !m_loaded) {
+        const auto value = words(reply, XCB_ATOM_CARDINAL);
+        if (value.size() == 1) {
+            m_requestedDesktop = value.front();
+        }
     } else if (name == atom(Atom::_NET_WM_PID)) {
         const auto value = words(reply, XCB_ATOM_CARDINAL);
         m_process = value.empty() ? 0 : value.front();
@@ -789,9 +795,28 @@ void Window::place(float x, float y)
     notifyGeometry();
 }
 
+void Window::setDesktop(std::string_view id)
+{
+    m_desktop = id;
+    publishDesktop();
+}
+
+void Window::publishDesktop()
+{
+    if (m_desktop && !m_unmanaged) {
+        if (const auto number = m_manager.desktopNumber(*m_desktop)) {
+            xcb_change_property(m_manager.connection(), XCB_PROP_MODE_REPLACE, m_xid, m_manager.atom(Atom::_NET_WM_DESKTOP),
+                                XCB_ATOM_CARDINAL, 32, 1, &*number);
+        }
+    }
+}
+
 void Window::number(uint32_t window)
 {
     m_global = window;
+    if (const auto wanted = std::exchange(m_requestedDesktop, std::nullopt)) {
+        m_manager.moveToDesktop(window, *wanted);
+    }
     m_manager.restack();
 }
 }

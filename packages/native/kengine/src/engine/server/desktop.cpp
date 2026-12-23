@@ -159,6 +159,33 @@ struct Anchor {
 };
 }
 
+bool validDesktopId(std::string_view id)
+{
+    return !id.empty() && id.size() <= 64 &&
+        id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-{}_") == std::string_view::npos;
+}
+
+std::optional<std::vector<std::string>> parseDesktopIds(std::string_view ids)
+{
+    std::vector<std::string> result;
+    while (!ids.empty()) {
+        const auto separator = ids.find('\n');
+        const auto id = ids.substr(0, separator);
+        if (result.size() == maxDesktops || !validDesktopId(id) || std::ranges::find(result, id) != result.end()) {
+            return std::nullopt;
+        }
+        result.emplace_back(id);
+        if (separator == std::string_view::npos) {
+            return result;
+        }
+        ids.remove_prefix(separator + 1);
+        if (ids.empty()) {
+            return std::nullopt;
+        }
+    }
+    return result;
+}
+
 struct Desktop::Window {
     WindowId id = 0;
     WindowOwner *owner = nullptr;
@@ -214,6 +241,11 @@ struct Desktop::Window {
     std::optional<uint32_t> named;
     float opacity = 1;
     std::optional<std::pair<LayerId, Rect>> kept;
+    std::vector<std::string> desktops;
+    LayerId attachment = 0;
+    LayerId slideLayer = 0;
+    LayerId slideCopyLayer = 0;
+    LayerId slideCopy = 0;
 
     uint32_t process() const
     {
@@ -289,7 +321,7 @@ size_t Desktop::cursorStart(const Frame &frame) const
 
 bool Desktop::acceptsInput(const Window &window) const
 {
-    return drawableLayer(window.root);
+    return drawableLayer(window.root) && (locked() || onCurrentDesktop(window));
 }
 
 bool Desktop::watchLock(std::function<void(uint32_t)> state)
@@ -339,6 +371,7 @@ void Desktop::resetLockInput()
 
 void Desktop::beginLock()
 {
+    stopSlide();
     m_unlockedFocus = m_focused;
     m_lockState = 1;
     ++m_lockEpoch;
@@ -525,6 +558,7 @@ Rect Desktop::room(uint32_t screen) const
 
 void Desktop::addScreen(const Screen &screen)
 {
+    stopSlide();
     const bool first = m_screens.empty();
     const auto old = m_screens.find(screen.name);
     const std::optional<Rect> before = old == m_screens.end() ? std::nullopt : std::optional(old->second.area);
@@ -544,6 +578,7 @@ void Desktop::addScreen(const Screen &screen)
 
 void Desktop::removeScreen(uint32_t name)
 {
+    stopSlide();
     m_screens.erase(name);
     if (m_screens.empty()) {
         return;
@@ -784,6 +819,7 @@ WindowId Desktop::open(WindowOwner &owner, uint32_t object, LayerId root, Window
     window.object = object;
     window.root = root;
     window.kind = kind;
+    window.desktops.push_back(m_currentDesktop);
     window.frame = engineLayer();
     if (kind == WindowKind::Docked) {
         window.level = AboveLevel;
@@ -816,6 +852,7 @@ void Desktop::closeWindow(WindowId id)
     const bool docked = window->dock.has_value();
     dropKept(*window);
     m_theatre.forget(id);
+    const auto desktops = desktopsOf(*window);
     m_windows.erase(id);
     if (m_turned.erase(id)) {
         m_scene.setNegative(m_cursorSpace, turnsEach());
@@ -829,6 +866,7 @@ void Desktop::closeWindow(WindowId id)
     }
     for (const auto &[other, left] : m_windows) {
         if (left->parent == id) {
+            left->desktops = desktops;
             left->parent = 0;
         }
     }
@@ -894,9 +932,11 @@ void Desktop::greet(WindowOwner &owner)
 void Desktop::layerGone(LayerId layer)
 {
     for (auto it = m_tabletFocus.begin(); it != m_tabletFocus.end();) {
-        const auto &[tool, focus] = *it++;
+        auto &[tool, focus] = *it++;
         if (focus.hit.layer == layer) {
             endTabletTool(tool, frameTime());
+        } else if (focus.cursor == layer) {
+            focus.cursor.reset();
         }
     }
     for (auto it = m_padFocus.begin(); it != m_padFocus.end();) {
@@ -921,6 +961,8 @@ void Desktop::layerGone(LayerId layer)
     });
     if (m_clientCursor == layer) {
         m_clientCursor.reset();
+    }
+    if (m_cursorPicture == layer) {
         placeCursor();
     }
     if (const auto bar = m_bars.find(layer); bar != m_bars.end()) {
@@ -965,8 +1007,9 @@ void Desktop::setParent(WindowId id, WindowId parent)
 {
     Window *window = find(id);
     if (window && window->parent != parent && !window->popup() && !(parent && belongs(parent, id))) {
+        window->desktops = desktopsOf(*window);
         window->parent = parent;
-        arrangeStack();
+        refreshDesktopVisibility();
         m_theatre.traitsChanged();
     }
 }
@@ -1001,7 +1044,7 @@ void Desktop::setLevel(WindowId id, uint32_t level)
     if (Window *window = find(id); window && window->level != level) {
         window->level = level;
         arrangeDocks();
-        arrangeStack();
+        refreshDesktopVisibility();
     }
 }
 
@@ -1066,8 +1109,8 @@ void Desktop::setManner(WindowId id, WindowType type, uint32_t traits)
     }
     window->type = type;
     window->traits = traits;
+    refreshDesktopVisibility();
     m_theatre.traitsChanged();
-    changed();
 }
 
 void Desktop::setIconPlace(WindowId id, WindowId panel, std::optional<Rect> place)
@@ -1225,7 +1268,24 @@ void Desktop::arrangeStack()
         const auto place = 2 * static_cast<int32_t>(m_order.size()) + 1;
         const int32_t order = place + (m_theatre.elevated(id) ? aboveAll : 0);
         m_order.push_back(id);
-        above.emplace(id, place + 1);
+        const bool visible = locked() || onCurrentDesktop(*window);
+        const int side = slideSide(*window);
+        const LayerId holder = side >= 0 ? slideLayer(*window, side, changes) : visible ? m_windowSpace : 0;
+        if (side < 0 && window->slideLayer) {
+            clearSlideLayers(*window);
+        }
+        if (visible) {
+            above.emplace(id, place + 1);
+        }
+        if (std::exchange(window->attachment, holder) != holder) {
+            changes.emplace_back(SetParent{window->frame, holder ? std::optional(holder) : std::nullopt});
+        }
+        if (side >= 0) {
+            changes.emplace_back(SetOrder{holder, order});
+            if (window->slideCopyLayer) {
+                changes.emplace_back(SetOrder{window->slideCopyLayer, order});
+            }
+        }
         if (window->order != order) {
             window->order = order;
             changes.emplace_back(SetOrder{window->frame, order});
@@ -1233,7 +1293,8 @@ void Desktop::arrangeStack()
     }
     for (const auto &[layer, below] : m_theatre.extras()) {
         const auto at = above.find(below);
-        changes.emplace_back(SetParent{layer, m_windowSpace});
+        changes.emplace_back(SetParent{layer, at == above.end() && below && find(below)
+            ? std::nullopt : std::optional(m_windowSpace)});
         changes.emplace_back(SetOrder{layer, at == above.end() ? 0 : at->second});
     }
     if (!changes.empty()) {
@@ -1470,7 +1531,7 @@ Point Desktop::cascaded(const Rect &wanted, const Rect &space) const
             const Window &other = *find(*id);
             const Size size = sizeOf(other);
             const Rect taken{other.at.x, other.at.y, size.width, size.height};
-            if (!other.shown || other.level == DesktopLevel || taken.intersected(place).empty()) {
+            if (!other.shown || !onCurrentDesktop(other) || other.level == DesktopLevel || taken.intersected(place).empty()) {
                 continue;
             }
             if (holds(place, taken) && !holds(covered, taken)) {
@@ -1511,7 +1572,7 @@ void Desktop::dropKept(Window &window)
 
 void Desktop::leave(Window &window)
 {
-    if (window.shown || window.states & Minimised) {
+    if ((window.shown || window.states & Minimised) && onCurrentDesktop(window)) {
         m_theatre.leaving(window.id);
     }
 }
@@ -1533,7 +1594,6 @@ void Desktop::show(Window &window)
     window.awaited.reset();
     window.listed = window.listed || !window.popup();
     m_stack.push_back(window.id);
-    m_scene.apply({SetParent{window.frame, m_windowSpace}}, frameTime());
     if (window.popup()) {
         if (!(window.placement->size.width > 0 && window.placement->size.height > 0)) {
             put(window, sizeOf(window));
@@ -1575,6 +1635,8 @@ void Desktop::hide(Window &window)
     closePopups(window.id);
     window.shown = false;
     window.order = -1;
+    window.attachment = 0;
+    clearSlideLayers(window);
     m_scene.apply({SetParent{window.frame, std::nullopt}}, frameTime());
     std::erase(m_stack, window.id);
     m_drag.windowGone(window.id);
@@ -1774,7 +1836,13 @@ void Desktop::pickWindow(DeskWatcher &asker, uint32_t cursor)
         asker.windowPicked(0, m_pointer);
         return;
     }
-    m_picking = Picking{&asker, cursor, {}, std::nullopt, false};
+    for (const auto &[tool, focus] : m_tabletFocus) {
+        if (focus.down) {
+            m_pickingTips.insert(tool);
+        }
+    }
+    resetTablets(frameTime());
+    m_picking = Picking{&asker, cursor, {}, std::nullopt, false, std::nullopt};
     refreshPointer(frameTime());
     placeCursor();
     changed();
@@ -1814,7 +1882,7 @@ void Desktop::pickingKey(uint32_t code)
     case enterKey:
     case keypadEnterKey:
     case spaceKey:
-        picked(m_pointer);
+        picked(m_picking->pen.value_or(m_pointer));
         break;
     case leftKey:
     case rightKey:
@@ -1964,7 +2032,6 @@ void Desktop::unhide(Window &window)
 {
     window.shown = true;
     setDesktopShown(false);
-    m_scene.apply({SetParent{window.frame, m_windowSpace}}, frameTime());
     m_stack.push_back(window.id);
     arrangeStack();
     m_theatre.restored(window.id);
@@ -2550,6 +2617,9 @@ void Desktop::activate(WindowId id)
     if (!window || window->popup() || !window->listed) {
         return;
     }
+    if (!locked() && !onCurrentDesktop(*window)) {
+        switchDesktop(desktopsOf(*window).front());
+    }
     if (window->states & Minimised) {
         setState(id, Minimised, false);
         return;
@@ -2799,11 +2869,323 @@ WindowInfo Desktop::infoOf(const Window &window) const
             parent && parent->listed ? parent->id : 0,
             window.states | (m_grab && m_grab->window == window.id && !m_grab->edges ? uint32_t{Moving} : 0u) | (fixed || window.kind != WindowKind::Normal ? 0u : uint32_t{Resizable}) | (window.framed ? uint32_t{Framed} : 0u)
                 | (window.listed ? 0u : uint32_t{Unseen}),
-            {window.at.x, window.at.y, size.width, size.height}, window.icon, window.picture, window.opacity};
+            {window.at.x, window.at.y, size.width, size.height}, window.icon, window.picture, window.opacity, desktopsOf(window)};
+}
+
+const std::vector<std::string> &Desktop::desktopsOf(const Window &window) const
+{
+    static const std::vector<std::string> all;
+    for (const Window *member = &window; member; member = find(member->parent)) {
+        if (member->kind == WindowKind::Docked || member->level == DesktopLevel || member->level == NotificationLevel
+            || member->type == WindowType::Dock || member->type == WindowType::Desktop
+            || member->type == WindowType::Notification || member->type == WindowType::CriticalNotification) {
+            return all;
+        }
+        if (!find(member->parent)) {
+            return member->desktops;
+        }
+    }
+    return all;
+}
+
+bool Desktop::onCurrentDesktop(const Window &window) const
+{
+    const auto &ids = desktopsOf(window);
+    return ids.empty() || std::ranges::find(ids, m_currentDesktop) != ids.end();
+}
+
+bool Desktop::hasDesktop(std::string_view id) const
+{
+    return std::ranges::find(m_desktops, id, &VirtualDesktopInfo::id) != m_desktops.end();
+}
+
+void Desktop::tellDesktops(DeskWatcher &watcher) const
+{
+    watcher.desktopsChanged(m_desktops, m_desktopRows, m_currentDesktop);
+}
+
+bool Desktop::configureDesktops(std::vector<VirtualDesktopInfo> desktops, uint32_t rows, std::string_view current)
+{
+    if (desktops.empty() || desktops.size() > maxDesktops || rows < 1 || rows > maxDesktops ||
+        std::ranges::find(desktops, current, &VirtualDesktopInfo::id) == desktops.end()) {
+        return false;
+    }
+    std::set<std::string_view> unique;
+    for (const auto &desktop : desktops) {
+        if (!validDesktopId(desktop.id) || desktop.name.size() > 512 || !unique.insert(desktop.id).second) {
+            return false;
+        }
+    }
+    const bool switching = m_currentDesktop != current;
+    const bool layoutChanged = m_desktops != desktops || m_desktopRows != rows || switching;
+    if (layoutChanged) {
+        stopSlide();
+    }
+    m_currentDesktop = current;
+    m_desktopRows = rows;
+    m_desktops = std::move(desktops);
+    for (const auto &[id, window] : m_windows) {
+        if (!window->desktops.empty()) {
+            std::erase_if(window->desktops, [this](const auto &desktop) { return !hasDesktop(desktop); });
+            if (window->desktops.empty()) {
+                window->desktops.push_back(m_currentDesktop);
+            }
+        }
+    }
+    if (layoutChanged) {
+        for (auto *watcher : m_watchers) {
+            tellDesktops(*watcher);
+        }
+        refreshDesktopVisibility(switching);
+    }
+    return true;
+}
+
+void Desktop::switchDesktop(std::string_view id)
+{
+    if (locked() || m_currentDesktop == id || !hasDesktop(id)) {
+        return;
+    }
+    if (m_slideDuration && (!m_slide || !m_slide->preview || m_slide->to != id)) {
+        const auto origin = std::ranges::find(m_desktops, m_currentDesktop, &VirtualDesktopInfo::id) - m_desktops.begin();
+        const auto destination = std::ranges::find(m_desktops, id, &VirtualDesktopInfo::id) - m_desktops.begin();
+        const auto columns = (m_desktops.size() + m_desktopRows - 1) / m_desktopRows;
+        const auto width = static_cast<std::ptrdiff_t>(columns);
+        const Point direction{static_cast<float>(destination % width - origin % width), static_cast<float>(destination / width - origin / width)};
+        beginSlide(id, direction);
+    }
+    settleSlide(true);
+    m_currentDesktop = id;
+    setDesktopShown(false);
+    for (auto *watcher : m_watchers) {
+        watcher->currentDesktopChanged(m_currentDesktop);
+    }
+    refreshDesktopVisibility(true);
+}
+
+void Desktop::setDesktopSlide(uint32_t duration, uint32_t horizontalGap, uint32_t verticalGap, bool background)
+{
+    stopSlide();
+    m_slideDuration = Nanoseconds{duration} * 1000000;
+    m_slideGaps = {static_cast<float>(horizontalGap), static_cast<float>(verticalGap)};
+    m_slideBackground = background;
+}
+
+bool Desktop::beginSlide(std::string_view id, Point direction)
+{
+    stopSlide();
+    Rect layout;
+    for (const auto &[name, screen] : m_screens) {
+        layout = layout.united(screen.area);
+    }
+    if (!m_slideDuration || layout.empty()) {
+        return false;
+    }
+    const Point distance{direction.x * (layout.width + m_slideGaps.width), direction.y * (layout.height + m_slideGaps.height)};
+    m_slide = Slide{m_currentDesktop, std::string(id), distance, Motion{}};
+    return true;
+}
+
+void Desktop::previewDesktop(std::string_view id, Point direction, float progress)
+{
+    if (id.empty()) {
+        if (m_slide && m_slide->preview) {
+            settleSlide(false);
+            changed();
+        }
+        return;
+    }
+    if (shortcutsBlocked() || !m_slideDuration || id == m_currentDesktop || !hasDesktop(id)) {
+        return;
+    }
+    const bool newTarget = !m_slide || !m_slide->preview || m_slide->to != id;
+    if (newTarget && !beginSlide(id, direction)) {
+        return;
+    }
+    m_slide->motion.jump(progress);
+    m_slide->progress = progress;
+    if (newTarget) {
+        arrangeStack();
+    } else {
+        advanceSlide(frameTime());
+        changed();
+    }
+}
+
+void Desktop::settleSlide(bool commit)
+{
+    if (m_slide) {
+        const Curve curve{m_slideDuration, 0.215, 0.61, 0.355, 1};
+        m_slide->motion.curve(curve, commit ? 1 : 0, frameTime(), 0);
+        m_slide->preview = false;
+    }
+}
+
+void Desktop::stopSlide()
+{
+    if (m_slide) {
+        m_slide.reset();
+        arrangeStack();
+    }
+}
+
+int Desktop::slideSide(const Window &window) const
+{
+    if (!m_slide || locked() || window.popup() || window.hints & (x11Hints | Outline)) {
+        return -1;
+    }
+    if (window.level == DesktopLevel || window.type == WindowType::Desktop) {
+        return m_slideBackground ? 2 : -1;
+    }
+    const auto &ids = desktopsOf(window);
+    if (ids.empty()) {
+        return -1;
+    }
+    const bool from = std::ranges::find(ids, m_slide->from) != ids.end();
+    const bool to = std::ranges::find(ids, m_slide->to) != ids.end();
+    return from == to ? -1 : to ? 1 : 0;
+}
+
+void Desktop::clearSlideLayers(Window &window)
+{
+    if (window.slideCopy) {
+        m_scene.destroyCopy(std::exchange(window.slideCopy, 0));
+        m_scene.destroy(std::exchange(window.slideCopyLayer, 0));
+    }
+    if (window.slideLayer) {
+        m_scene.destroy(std::exchange(window.slideLayer, 0));
+    }
+}
+
+LayerId Desktop::slideLayer(Window &window, int side, std::vector<Change> &changes)
+{
+    if (!window.slideLayer) {
+        window.slideLayer = engineLayer();
+        changes.emplace_back(SetParent{window.slideLayer, m_windowSpace});
+    }
+    if (side == 2 && !window.slideCopy) {
+        window.slideCopy = m_scene.copy(window.frame);
+        window.slideCopyLayer = engineLayer();
+        changes.emplace_back(SetParent{window.slideCopyLayer, m_windowSpace});
+        changes.emplace_back(SetParent{window.slideCopy, window.slideCopyLayer});
+    } else if (side != 2 && window.slideCopy) {
+        m_scene.destroyCopy(std::exchange(window.slideCopy, 0));
+        m_scene.destroy(std::exchange(window.slideCopyLayer, 0));
+    }
+    placeSlide(window, side, changes);
+    return window.slideLayer;
+}
+
+void Desktop::placeSlide(Window &window, int side, std::vector<Change> &changes) const
+{
+    const auto place = [&](LayerId layer, float relative) {
+        changes.emplace_back(SetProperty{layer, Property::X, relative * m_slide->distance.x});
+        changes.emplace_back(SetProperty{layer, Property::Y, relative * m_slide->distance.y});
+    };
+    if (window.slideCopyLayer) {
+        place(window.slideCopyLayer, 1 - m_slide->progress);
+    }
+    place(window.slideLayer, (side == 1 ? 1.0f : 0.0f) - m_slide->progress);
+}
+
+bool Desktop::advanceSlide(Nanoseconds now)
+{
+    if (!m_slide) {
+        return false;
+    }
+    if (!m_slide->preview && m_slide->motion.settled(now, 0.001)) {
+        stopSlide();
+        return false;
+    }
+    m_slide->progress = static_cast<float>(m_slide->motion.at(now).value);
+    std::vector<Change> changes;
+    for (const auto id : m_order) {
+        Window &window = *find(id);
+        if (window.slideLayer) {
+            placeSlide(window, slideSide(window), changes);
+        }
+    }
+    m_scene.apply(changes, now);
+    return !m_slide->preview;
+}
+
+void Desktop::setWindowDesktops(WindowId id, std::vector<std::string> ids)
+{
+    Window *window = find(id);
+    if (!window || locked() || std::ranges::any_of(ids, [this](const auto &desktop) { return !hasDesktop(desktop); })) {
+        return;
+    }
+    while (Window *parent = find(window->parent)) {
+        window = parent;
+    }
+    if (window->desktops != ids) {
+        window->desktops = std::move(ids);
+        refreshDesktopVisibility();
+    }
+}
+
+void Desktop::desktopAction(uint32_t action, WindowId window, std::string_view id, uint32_t position, std::string_view name)
+{
+    if (!locked() && (!window || find(window))) {
+        for (auto *watcher : m_watchers) {
+            watcher->desktopAction(action, window, id, position, name);
+        }
+    }
+}
+
+void Desktop::refreshDesktopVisibility(bool restoreFocus)
+{
+    if (!locked()) {
+        const auto hidden = [this](WindowId id) {
+            const Window *window = find(id);
+            return window && !onCurrentDesktop(*window);
+        };
+        if (restoreFocus && m_drag.active()) {
+            m_drag.cancel();
+        }
+        if (m_grab && hidden(m_grab->window)) {
+            cancelGrab();
+        }
+        if (m_under && hidden(m_under->window)) {
+            for (const auto &[button, number] : m_buttons) {
+                if (WindowOwner *owner = ownerOf(*m_under)) {
+                    owner->pointerButton(serial(), frameTime(), button, false);
+                }
+            }
+            m_buttons.clear();
+        }
+        if (restoreFocus || std::ranges::any_of(m_fingers, [&](const auto &finger) { return hidden(finger.second.first.window); })) {
+            touchCancelled();
+        }
+        if (restoreFocus) {
+            resetTablets(frameTime());
+        }
+        std::vector<WindowId> parents;
+        for (const auto &[id, window] : m_windows) {
+            if (window->popup() && window->shown && hidden(id)) {
+                parents.push_back(window->parent);
+            }
+        }
+        for (WindowId parent : parents) {
+            closePopups(parent);
+        }
+        if (restoreFocus || hidden(m_focused)) {
+            if (!m_focused || hidden(m_focused) || std::ranges::any_of(m_used, [&](WindowId id) {
+                    const Window *window = find(id);
+                    return window && window->shown && !hidden(id) && !desktopsOf(*window).empty();
+                })) {
+                focus(0);
+                focusNext();
+            }
+        }
+    }
+    arrangeStack();
+    refreshPointer(frameTime());
 }
 
 void Desktop::watch(DeskWatcher &watcher)
 {
+    tellDesktops(watcher);
     if (!m_blurs) {
         watcher.blursChanged(false);
     }
@@ -2864,7 +3246,7 @@ void Desktop::publish()
     dress();
     m_drag.refresh(frameTime());
     if (m_picking && std::exchange(m_picking->moved, false)) {
-        m_picking->asker->pointed(m_pointer);
+        m_picking->asker->pointed(m_picking->pen.value_or(m_pointer));
     }
     for (const auto &[id, window] : m_windows) {
         if (window->owner && window->shown) {
@@ -3187,7 +3569,7 @@ std::optional<Desktop::Grip> Desktop::gripAt(Point point, WindowId below, Window
     }
     for (auto id = m_order.rbegin(); id != m_order.rend() && *id != below; ++id) {
         const Window &window = *find(*id);
-        if (bordersOf(window) == Borders{} || window.states & Maximised || belongs(window.id, ignored)) {
+        if (!acceptsInput(window) || bordersOf(window) == Borders{} || window.states & Maximised || belongs(window.id, ignored)) {
             continue;
         }
         const Size size = sizeOf(window);
@@ -3288,10 +3670,11 @@ void Desktop::movePointer(Nanoseconds time, Point to)
         return;
     }
     m_pointer = best;
-    placeCursor();
     if (m_picking) {
+        m_picking->pen.reset();
         m_picking->moved = true;
     }
+    placeCursor();
     if (m_drag.active()) {
         m_drag.pointer(time, m_pointer);
     } else if (m_grab && !m_grab->finger) {
@@ -3311,6 +3694,7 @@ void Desktop::movePointer(Nanoseconds time, Point to)
 
 void Desktop::pointerMoved(Nanoseconds time, float dx, float dy, std::optional<Point> raw)
 {
+    m_tabletCursorMode = false;
     movePointer(time, {m_pointer.x + dx, m_pointer.y + dy});
     noticeShake(time);
     if (m_pointerSessionActive && !m_grab && !m_drag.active() && m_under && !pointerHeld()) {
@@ -3324,6 +3708,7 @@ void Desktop::pointerMoved(Nanoseconds time, float dx, float dy, std::optional<P
 void Desktop::pointerPlaced(Nanoseconds time, float across, float along)
 {
     if (!m_screens.empty()) {
+        m_tabletCursorMode = false;
         const Rect area = m_screens.begin()->second.area;
         movePointer(time, {area.x + across * area.width, area.y + along * area.height});
         noticeShake(time);
@@ -3709,13 +4094,10 @@ bool Desktop::setCursor(const WindowOwner &owner, uint32_t number, std::optional
         return false;
     }
     if (m_clientCursor != layer) {
-        dropCursor();
+        m_cursorShape = 1;
     }
     m_clientCursor = layer.value_or(LayerId{0});
     m_hot = hot;
-    if (layer) {
-        m_scene.apply({SetParent{*layer, m_clientCursorSpace}}, frameTime());
-    }
     placeCursor();
     changed();
     return true;
@@ -3724,9 +4106,6 @@ bool Desktop::setCursor(const WindowOwner &owner, uint32_t number, std::optional
 void Desktop::dropCursor()
 {
     m_cursorShape = 1;
-    if (m_clientCursor && m_scene.exists(*m_clientCursor)) {
-        m_scene.apply({SetParent{*m_clientCursor, std::nullopt}}, frameTime());
-    }
     m_clientCursor.reset();
     placeCursor();
 }
@@ -3822,16 +4201,32 @@ void Desktop::placeCursor()
 
 bool Desktop::advanceCursor(Nanoseconds time)
 {
-    const uint32_t edges = m_grab ? m_grab->edges : m_grip ? m_grip->edges : 0;
     const bool growing = m_shaker.step(time);
-    const float growth = m_shaker.size();
     const std::optional<uint32_t> dragged = m_drag.cursor();
-    const bool clientImage = m_clientCursor && !dragged && !m_grab && !m_grip && !m_picking && growth == 1;
-    Point hot = m_hot;
-    if (!clientImage) {
-        const auto *screen = screenAt(m_pointer);
+    const bool tablet = m_tabletCursorMode && !m_picking && !m_grab && !m_drag.active();
+    const auto tool = tablet && m_cursorTool ? m_tabletFocus.find(*m_cursorTool) : m_tabletFocus.end();
+    const TabletFocus *pen = tool != m_tabletFocus.end() && !tool->second.mouse ? &tool->second : nullptr;
+    const bool visible = !tablet || tool != m_tabletFocus.end();
+    const float growth = pen || m_picking ? 1 : m_shaker.size();
+    const uint32_t edges = m_grab ? m_grab->edges : m_grip && !pen ? m_grip->edges : 0;
+    const Point at = pen ? pen->point : m_picking ? m_picking->pen.value_or(m_pointer) : m_pointer;
+    const auto picture = pen ? pen->cursor : m_clientCursor;
+    const bool custom = picture && visible && !dragged && !m_grab && (!m_grip || pen) && !m_picking && growth == 1;
+    const LayerId imageLayer = custom ? *picture : 0;
+    if (imageLayer != m_cursorPicture) {
+        if (m_scene.exists(m_cursorPicture)) {
+            m_scene.apply({SetParent{m_cursorPicture, std::nullopt}}, time);
+        }
+        m_cursorPicture = imageLayer;
+        if (m_cursorPicture) {
+            m_scene.apply({SetParent{m_cursorPicture, m_clientCursorSpace}}, time);
+        }
+    }
+    Point hot = pen ? pen->hot : m_hot;
+    if (visible && !custom) {
+        const auto *screen = screenAt(at);
         const float scale = screen ? screen->scale : 1;
-        const uint32_t shape = growth != 1 ? 1 : dragged ? *dragged : m_picking ? m_picking->cursor : m_grab || edges ? resizeCursorShape(edges) : m_grip ? 1 : m_cursorShape;
+        const uint32_t shape = growth != 1 ? 1 : dragged ? *dragged : m_picking ? m_picking->cursor : m_grab || edges ? resizeCursorShape(edges) : m_grip || pen ? 1 : m_cursorShape;
         const CursorFrame *frame = m_cursorTheme.at(shape, growth != 1 ? m_shaker.largest() : scale, time);
         const auto &image = frame ? frame->buffer : m_arrow;
         const float bufferScale = (frame ? frame->density : arrowPictureScale) / growth;
@@ -3843,12 +4238,12 @@ bool Desktop::advanceCursor(Nanoseconds time)
             m_cursorScale = bufferScale;
         }
     }
-    m_scene.apply({SetProperty{m_ownCursor, Property::Alpha, clientImage ? 0.0f : 1.0f},
-                   SetProperty{m_clientCursorSpace, Property::Alpha, clientImage ? 1.0f : 0.0f},
-                   SetProperty{m_cursorSpace, Property::X, m_pointer.x - hot.x},
-                   SetProperty{m_cursorSpace, Property::Y, m_pointer.y - hot.y}}, time);
+    m_scene.apply({SetProperty{m_ownCursor, Property::Alpha, visible && !custom ? 1.0f : 0.0f},
+                   SetProperty{m_clientCursorSpace, Property::Alpha, custom ? 1.0f : 0.0f},
+                   SetProperty{m_cursorSpace, Property::X, at.x - hot.x},
+                   SetProperty{m_cursorSpace, Property::Y, at.y - hot.y}}, time);
     m_scene.setLoose(m_cursorSpace, growth != 1 || m_magnifier.zoom() != 1);
-    return growing || (!clientImage && m_cursorTheme.animated());
+    return growing || (visible && !custom && m_cursorTheme.animated());
 }
 
 Point Desktop::pointer() const
@@ -3904,7 +4299,7 @@ std::optional<effects::Player> Desktop::player(WindowId id) const
     player.tiled = window->states & anyTile;
     player.fullScreen = window->states & FullScreen;
     player.held = m_grab && m_grab->window == id;
-    player.visible = window->shown;
+    player.visible = window->shown && (locked() || onCurrentDesktop(*window));
     player.parent = window->parent;
     player.program = window->program.value_or("");
     player.app = window->app;

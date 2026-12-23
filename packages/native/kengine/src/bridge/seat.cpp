@@ -162,6 +162,9 @@ void Seat::shiftCursor(Surface &surface, int32_t x, int32_t y)
         m_hotY = std::clamp(m_hotY - std::clamp(y, -farthestHot, farthestHot), -farthestHot, farthestHot);
         kdp::seat::set_cursor(m_client.channel(), m_id, m_cursorSerial, surface.node(), static_cast<float>(m_hotX), static_cast<float>(m_hotY));
     }
+    if (m_tablets) {
+        m_tablets->shiftCursor(surface, x, y);
+    }
 }
 
 uint32_t Seat::id() const

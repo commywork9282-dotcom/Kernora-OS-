@@ -7,6 +7,7 @@
 #include "charging.h"
 #include "decorations.h"
 #include "desk.h"
+#include "desktops.h"
 #include "effects.h"
 #include "input_settings.h"
 #include "keyboard_layouts.h"
@@ -86,6 +87,7 @@ int main(int count, char **words)
     if (!accelerator.init()) {
         return cannotStart;
     }
+    desk::Desktops desktops(desk);
     desk::NightLight nightLight(desk);
     desk::Camera camera(desk);
     desk::Keys keys(desk);
@@ -96,7 +98,8 @@ int main(int count, char **words)
     KWin::TabBox tabBox(stage, engine);
     desk::Effects effects(desk, engine);
     desk::Message message(stage, engine);
-    desk::Actions actions(stage, nightLight, tabBox, effects, *platform, message);
+    desk::Actions actions(stage, nightLight, tabBox, effects, *platform, message, desktops);
+    QObject::connect(&actions, &desk::Actions::reloadConfig, &desktops, &desk::Desktops::reload);
     desk::Scripting scripting(stage, engine);
     QObject::connect(&actions, &desk::Actions::reloadConfig, &scripting, &desk::Scripting::start);
     platform->publish();
@@ -118,6 +121,8 @@ int main(int count, char **words)
     if (!inputSettings.publish()) {
         qWarning("kdp-desk: could not publish input settings");
     }
+    bus.registerObject(QStringLiteral("/VirtualDesktopManager"), &desktops, QDBusConnection::ExportAllSlots |
+                       QDBusConnection::ExportAllSignals | QDBusConnection::ExportAllProperties);
     bus.registerObject(QStringLiteral("/KWin"), &actions, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals | QDBusConnection::ExportAllProperties);
     bus.registerObject(desk::Scripting::path(), &scripting, QDBusConnection::ExportScriptableSlots);
     desk::VirtualKeyboard virtualKeyboard(desk);

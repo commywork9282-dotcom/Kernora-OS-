@@ -16,6 +16,7 @@
 
 namespace desk
 {
+class Desktops;
 struct Screen {
     QRectF area;
     qreal scale = 1;
@@ -57,6 +58,10 @@ public:
     void showVirtualKeyboard(bool shown);
     uint32_t virtualKeyboardMask() const { return m_virtualKeyboardMask; }
     void catchUp();
+    QStringList windowDesktops(uint32_t window) const;
+    void useDesktops(Desktops *desktops) { m_desktops = desktops; }
+    Desktops *desktopManager() const { return m_desktops; }
+    void setWindowDesktops(uint32_t window, const QStringList &ids);
     const std::map<uint32_t, Screen> &screens() const;
     const Screen &screenOf(const QRectF &place) const;
     QString screenName(uint32_t output) const;
@@ -87,6 +92,8 @@ Q_SIGNALS:
     void activeChanged();
     void keyboardLayoutsChanged(uint32_t group, const QStringList &names);
     void workspaceSwipe(uint32_t phase, uint32_t fingers, uint32_t direction, float progress);
+    void virtualDesktopChanged(const QString &id);
+    void virtualDesktopAction(uint32_t action, uint32_t window, const QString &id, uint32_t position, const QString &name);
     void virtualKeyboardState(uint32_t mask);
     void screensChanged();
     void outlineChanged(KWin::Window *window, const QRectF &place);
@@ -104,6 +111,9 @@ Q_SIGNALS:
     void keysHeld(bool on, const QList<uint32_t> &pressed);
 
 private:
+    QHash<uint32_t, QStringList> m_windowDesktops;
+    Desktops *m_desktops = nullptr;
+
     void read();
     void flush();
     void lose();
@@ -133,6 +143,11 @@ private:
     void turned(float value, int32_t steps) override;
     void picked(uint32_t number, float x, float y) override;
     void pointed(float x, float y) override;
+    void desktop_info(std::string_view, std::string_view) override {}
+    void desktops_done(uint32_t, std::string_view) override {}
+    void current_desktop(std::string_view id) override;
+    void window_desktops(uint32_t window, std::string_view ids) override;
+    void desktop_action(uint32_t action, uint32_t window, std::string_view id, uint32_t position, std::string_view name) override;
     void opacity(uint32_t number, float opacity) override;
     void blurring(uint32_t) override {}
     void workspace_swipe(uint32_t phase, uint32_t fingers, uint32_t direction, float progress) override;

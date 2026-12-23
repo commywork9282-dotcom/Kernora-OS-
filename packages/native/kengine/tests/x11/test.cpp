@@ -57,6 +57,16 @@ struct Watch : kengine::DeskWatcher {
     void windowClosed(kengine::WindowId id) override { windows.erase(id); }
     void stackChanged(const std::vector<kengine::WindowId> &now) override { stack = now; }
     void desktopShown(bool) override {}
+    void desktopAction(uint32_t action, kengine::WindowId window, std::string_view id, uint32_t, std::string_view) override
+    {
+        desktopRequest = {action, window, std::string(id)};
+    }
+
+    struct Request {
+        uint32_t action = 0;
+        kengine::WindowId window = 0;
+        std::string id;
+    } desktopRequest;
     void roomChanged(uint32_t, const kengine::Rect &) override {}
     void outlineChanged(kengine::WindowId, const kengine::Rect &) override {}
 
@@ -349,6 +359,43 @@ void processes(World &world, X &x)
         return xcb_connection_has_error(other.connection) && world.watch.title("Close by") == 0;
     });
     CHECK(!xcb_connection_has_error(x.connection));
+}
+
+void desktops(World &world, X &x)
+{
+    auto &desktop = world.engine.desktop();
+    CHECK(desktop.configureDesktops({{"first", "Work"}, {"second", "Play"}}, 1, "first"));
+    const auto count = x.atom("_NET_NUMBER_OF_DESKTOPS");
+    const auto current = x.atom("_NET_CURRENT_DESKTOP");
+    const auto membership = x.atom("_NET_WM_DESKTOP");
+    const auto cardinal = [&](xcb_window_t xid, xcb_atom_t field) {
+        const auto reply = x.property(xid, field);
+        uint32_t value = UINT32_MAX - 1;
+        if (reply && reply->type == XCB_ATOM_CARDINAL && reply->format == 32 && xcb_get_property_value_length(reply.get()) == static_cast<int>(sizeof(value))) {
+            std::memcpy(&value, xcb_get_property_value(reply.get()), sizeof(value));
+        }
+        return value;
+    };
+    world.until([&] { return cardinal(x.root, count) == 2 && cardinal(x.root, current) == 0; });
+    const auto names = x.property(x.root, x.atom("_NET_DESKTOP_NAMES"));
+    CHECK(names && names->type == x.atom("UTF8_STRING") && names->format == 8);
+    CHECK(xcb_get_property_value_length(names.get()) == 10);
+    CHECK(std::memcmp(xcb_get_property_value(names.get()), "Work\0Play\0", 10) == 0);
+    const auto xid = window(x, "Desktop member");
+    world.until([&] { return world.watch.title("Desktop member") && cardinal(xid, membership) == 0; });
+    const auto id = world.watch.title("Desktop member");
+    x.message(x.root, current, 1);
+    world.until([&] { return world.watch.desktopRequest.action == 1 && world.watch.desktopRequest.id == "second"; });
+    desktop.switchDesktop("second");
+    world.until([&] { return cardinal(x.root, current) == 1; });
+
+    x.message(xid, membership, 1);
+    world.until([&] { return world.watch.desktopRequest.action == 7 && world.watch.desktopRequest.window == id; });
+    CHECK(world.watch.desktopRequest.id == "second");
+    desktop.setWindowDesktops(id, {"second"});
+    world.until([&] { return cardinal(xid, membership) == 1; });
+    desktop.setWindowDesktops(id, {});
+    world.until([&] { return cardinal(xid, membership) == UINT32_MAX; });
 }
 
 void windows(World &world, X &x)
@@ -756,5 +803,7 @@ int main()
     processes(world, x);
     selections(world, x);
     restart(world, x);
+    X desktopClient(world);
+    desktops(world, desktopClient);
     return check::failures ? 1 : 0;
 }

@@ -30,7 +30,7 @@ struct TabletLog {
     void add(zwp_tablet_tool_v2 *object)
     {
         ++tools;
-        client.keep(object);
+        lastTool = client.keep(object);
         static const zwp_tablet_tool_v2_listener listener{
             .type = [](void *d, zwp_tablet_tool_v2 *, uint32_t type) { static_cast<TabletLog *>(d)->types.push_back(type); },
             .hardware_serial = [](void *, zwp_tablet_tool_v2 *, uint32_t hi, uint32_t lo) { CHECK(hi == 2 && lo == 17); },
@@ -41,6 +41,7 @@ struct TabletLog {
             .proximity_in = [](void *d, zwp_tablet_tool_v2 *, uint32_t serial, zwp_tablet_v2 *device, wl_surface *surface) {
                 auto &log = *static_cast<TabletLog *>(d);
                 CHECK(serial && device == log.tablet && surface == log.target);
+                log.proximity = serial;
                 ++log.entries;
             },
             .proximity_out = [](void *d, zwp_tablet_tool_v2 *) { ++static_cast<TabletLog *>(d)->exits; },
@@ -114,6 +115,8 @@ struct TabletLog {
     Client &client;
     wl_surface *target = nullptr;
     zwp_tablet_v2 *tablet = nullptr;
+    zwp_tablet_tool_v2 *lastTool = nullptr;
+    uint32_t proximity = 0;
     int devices = 0, devicesReady = 0, devicesRemoved = 0;
     int tools = 0, toolsReady = 0, toolsRemoved = 0;
     int pads = 0, padsReady = 0, padsRemoved = 0;
@@ -130,6 +133,7 @@ void tablets()
     using kengine::TabletPhase;
     World world;
     Client client(&world);
+    Input pointer(client);
     CHECK(client.tabletManager);
     TabletLog log(client);
     client.answered();
@@ -161,13 +165,68 @@ void tablets()
     CHECK(log.pressure == 32768 && log.tilt == std::array<wl_fixed_t, 2>{wl_fixed_from_int(-20), wl_fixed_from_int(16)});
     CHECK(log.motion == std::array<wl_fixed_t, 2>{wl_fixed_from_int(8), wl_fixed_from_int(16)});
 
-    input.tabletInput({world.now, 1, 1, TabletPhase::Button, position, 0, 0, 0, BTN_STYLUS, true});
-    input.tabletInput({world.now, 1, 1, TabletPhase::Button, position, 0, 0, 0, BTN_STYLUS, false});
-    input.tabletInput({world.now, 1, 1, TabletPhase::Up, position});
+    auto *cursor = client.surface();
+    Buffer picture(client, 6, 6, blueWord);
+    const int x = area.x + 8;
+    const int y = area.y + 16;
+    const auto cursorHidden = [&] {
+        auto &desktop = world.engine.desktop();
+        const auto frame = desktop.scene().frame({{0, 0, width, height}, 1}, world.now);
+        return desktop.cursorStart(frame) == frame.items.size();
+    };
+    const uint32_t originalProximity = log.proximity;
+    zwp_tablet_tool_v2_set_cursor(log.lastTool, originalProximity, cursor, 2, 3);
+    painted(client, cursor, picture);
+    world.until([&] { return world.screen.pixel(x - 2, y - 3) == blue; });
+    CHECK(world.screen.pixel(x - 3, y - 3) == red);
+    zwp_tablet_tool_v2_set_cursor(log.lastTool, originalProximity, nullptr, 0, 0);
+    client.answered();
+    world.until([&] { return cursorHidden() && world.screen.pixel(x - 2, y - 3) == red; });
+    zwp_tablet_tool_v2_set_cursor(log.lastTool, originalProximity, cursor, 2, 3);
+
+    const kengine::Point moved{(x + 20.0f) / width, (y + 12.0f) / height};
+    input.tabletInput({world.now, 1, 1, TabletPhase::Motion, moved});
+    client.wait([&] { return log.frames == 3; });
+    world.until([&] { return world.screen.pixel(x + 19, y + 10) == blue; });
+    CHECK(world.screen.pixel(x - 2, y - 3) == red);
+
+    input.tabletInput({world.now, 1, 1, TabletPhase::Button, moved, 0, 0, 0, BTN_STYLUS, true});
+    input.tabletInput({world.now, 1, 1, TabletPhase::Button, moved, 0, 0, 0, BTN_STYLUS, false});
+    input.tabletInput({world.now, 1, 1, TabletPhase::Up, moved});
     input.tabletInput({world.now, 1, 1, TabletPhase::ProximityOut});
-    client.wait([&] { return log.frames == 6; });
+    client.wait([&] { return log.frames == 7; });
+    world.until([&] { return cursorHidden() && world.screen.pixel(x + 19, y + 10) == red; });
     CHECK(log.buttons == std::vector<std::pair<uint32_t, uint32_t>>{{BTN_STYLUS, 1}, {BTN_STYLUS, 0}});
     CHECK(log.ups == 1 && log.exits == 1);
+
+    struct Picker : kengine::DeskWatcher {
+        void windowChanged(kengine::WindowId, const kengine::WindowInfo *, const kengine::WindowInfo &) override {}
+        void windowClosed(kengine::WindowId) override {}
+        void stackChanged(const std::vector<kengine::WindowId> &) override {}
+        void desktopShown(bool) override {}
+        void roomChanged(uint32_t, const kengine::Rect &) override {}
+        void outlineChanged(kengine::WindowId, const kengine::Rect &) override {}
+        void windowPicked(kengine::WindowId window, kengine::Point at) override
+        {
+            ++calls;
+            chosen = window;
+            point = at;
+        }
+        int calls = 0;
+        kengine::WindowId chosen = 0;
+        kengine::Point point{};
+    } picker;
+    const auto expected = world.engine.desktop().focused();
+    world.engine.desktop().pickWindow(picker, 8);
+    input.tabletInput({world.now, 1, 1, TabletPhase::ProximityIn, position});
+    input.tabletInput({world.now, 1, 1, TabletPhase::Down, position});
+    CHECK(picker.calls == 0);
+    input.tabletInput({world.now, 1, 1, TabletPhase::Up, moved});
+    input.tabletInput({world.now, 1, 1, TabletPhase::ProximityOut});
+    client.answered();
+    CHECK(picker.calls == 1 && picker.chosen == expected);
+    CHECK(std::abs(picker.point.x - (x + 20)) < 0.01f && std::abs(picker.point.y - (y + 12)) < 0.01f);
+    CHECK(log.frames == 7 && pointer.buttons.empty());
 
     input.tabletTool({2, 1, ZWP_TABLET_TOOL_V2_TYPE_ERASER, 0, 0, kengine::TabletPressure});
     input.tabletInput({world.now, 1, 2, TabletPhase::ProximityIn, position});
@@ -175,6 +234,9 @@ void tablets()
     input.tabletInput({world.now, 2, 0, TabletPhase::PadButton, {}, 0, 0, 0, 1, false, 0, 1});
     client.wait([&] { return log.entries == 2 && log.padButtons.size() == 2; });
     CHECK(log.toolsReady == 2 && log.types.back() == ZWP_TABLET_TOOL_V2_TYPE_ERASER);
+    zwp_tablet_tool_v2_set_cursor(log.lastTool, originalProximity, cursor, 2, 3);
+    client.answered();
+    CHECK(world.screen.pixel(x - 2, y - 3) != blue);
     CHECK(log.padEntries == 1 && log.modeSwitches == 1);
     CHECK(log.padButtons == std::vector<std::pair<uint32_t, uint32_t>>{{1, 1}, {1, 0}});
 
