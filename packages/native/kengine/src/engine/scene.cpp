@@ -800,6 +800,32 @@ std::optional<Rect> Scene::bounds(LayerId id, Nanoseconds now) const
     return rect;
 }
 
+Rect Scene::reach(LayerId id, Nanoseconds now) const
+{
+    const Layer *layer = find(id);
+    return layer ? reach(*layer, {}, now) : Rect{};
+}
+
+Rect Scene::reach(const Layer &layer, const Place &place, Nanoseconds now)
+{
+    const float own = layer.value(Property::Scale, now);
+    if (own <= 0 || layer.value(Property::Alpha, now) <= 0) {
+        return {};
+    }
+    const Rect box = layer.box(now, place.size);
+    Place inside;
+    inside.size = {box.width, box.height};
+    inside.scale = place.scale * own;
+    inside.x = place.x + place.scale * (box.x + box.width * (1 - own) / 2);
+    inside.y = place.y + place.scale * (box.y + box.height * (1 - own) / 2);
+    const Rect rect{inside.x, inside.y, box.width * inside.scale, box.height * inside.scale};
+    Rect whole = layer.buffer || layer.color.alpha > 0 ? rect : Rect{};
+    for (const Layer *child : layer.children) {
+        whole = whole.united(reach(*child, inside, now));
+    }
+    return layer.clip ? whole.intersected(rect) : whole;
+}
+
 std::optional<Size> Scene::size(LayerId id, Nanoseconds now) const
 {
     if (!find(id)) {

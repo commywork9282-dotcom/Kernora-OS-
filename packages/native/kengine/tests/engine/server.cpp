@@ -1974,6 +1974,33 @@ CASE("a stream of a window has no outline, shadow or rounding of the engine, but
     CHECK((peer.seen(index, 5, 75) == std::array{0, 0, 255, 255}));
 }
 
+CASE("a window that ends between two pixels fills the whole picture of its stream")
+{
+    World world;
+    Shown shown(world, 100, 56, {1, 0, 0, 1});
+    const uint32_t lower = shown.peer.layer();
+    kdp::transaction::set_parent(shown.peer.channel, shown.change, lower, shown.root);
+    kdp::transaction::set_property(shown.peer.channel, shown.change, lower, 2, 28);
+    shown.peer.colored(shown.change, lower, 100, 28, {0, 1, 0, 1});
+    kdp::transaction::commit(shown.peer.channel, shown.change, 2);
+    shown.peer.talk();
+    Trusted trusted(world);
+    Peer &peer = trusted.peer;
+    Watching watching{world, peer};
+    world.engine.desktop().setPlace(newest(world), {0, 13});
+    peer.stream(peer.capture(), 1, newest(world), {}, 1.05f);
+    CHECK(watching.until("frame", 1));
+    const uint32_t index = peer.last("frame").a;
+    CHECK(peer.last("picture").x == 105 && peer.last("picture").y == 59);
+    CHECK((peer.around == Rect{0, 0, 100, 56}));
+    CHECK((peer.seen(index, 50, 0) == std::array{255, 0, 0, 255}));
+    CHECK((peer.seen(index, 50, 28) == std::array{255, 0, 0, 255}));
+    const auto middle = peer.seen(index, 50, 29);
+    CHECK(std::abs(middle[0] - 128) < 8 && std::abs(middle[1] - 128) < 8 && middle[3] == 255);
+    CHECK((peer.seen(index, 50, 30) == std::array{0, 255, 0, 255}));
+    CHECK((peer.seen(index, 104, 58) == std::array{0, 255, 0, 255}));
+}
+
 CASE("a stream of a part of the desktop follows the windows and stops while the screen is locked")
 {
     World world;

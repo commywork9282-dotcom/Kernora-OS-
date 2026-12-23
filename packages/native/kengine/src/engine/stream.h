@@ -32,6 +32,7 @@ struct Portrait {
     Rect shown;
     Size size;
     float scale = 1;
+    Size sheet;
 };
 
 class StreamSink

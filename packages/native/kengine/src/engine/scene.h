@@ -241,6 +241,7 @@ public:
     Frame frame(const View &view, Nanoseconds now, const Guard &guard = {});
     Frame picture(const std::vector<LayerId> &layers, const View &view, Nanoseconds now, bool bare = false) const;
     std::optional<Rect> bounds(LayerId id, Nanoseconds now) const;
+    Rect reach(LayerId id, Nanoseconds now) const;
     std::optional<Point> inside(LayerId id, Point point, Nanoseconds now) const;
     std::optional<Size> size(LayerId id, Nanoseconds now) const;
     LayerId hit(LayerId below, Point point, Nanoseconds now) const;
@@ -254,6 +255,7 @@ private:
     void attach(Layer &layer, Layer *parent);
     void detach(Layer &layer);
     static void sort(Layer &parent);
+    static Rect reach(const Layer &layer, const Place &place, Nanoseconds now);
     static void collect(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
     static void collectPosed(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
     static void collectPlain(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);

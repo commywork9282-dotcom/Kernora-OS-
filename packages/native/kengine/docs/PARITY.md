@@ -147,6 +147,17 @@ needs.
 * **The desk calls its platform `wayland-org.kde.kwin.qpa`**, as KWin does for itself, because the
   style draws menus with square dark corners and without a shadow there. It is renamed after the
   start: with that name Qt would look for a plugin that is not there.
+* **The picture of a window** in Recents, Present Windows and the previews of scripts is made
+  the way KWin makes it. What is seen of the window (frame, shadow, parts outside) is drawn on
+  the pixels it would take at its place on the screen. That drawing is stretched over a picture
+  whose size comes from the whole units around it, so the dock at a scale of 1.05 has 58 rows
+  drawn and 59 in the picture. The picture is then put where the unrounded rectangle belongs.
+* **Scenes hear the mouse in whole units**, but the press keeps the exact place. A drag that needs
+  no distance begins with the press because of that, a normal one after the usual distance.
+* **A window keeps the side opposite of the one it was last pulled by.** When it later takes
+  another size than it was given, it grows or shrinks at the pulled side (`Window::gravity`).
+* **Windows with the same centre** stand in Present Windows in the order of their random ids,
+  so two runs of KWin differ there as well.
 * **Windows of the desk itself** (switcher, outline, messages) get no corners and no line,
   because the corners effect leaves out the windows of KWin.
 

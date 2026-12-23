@@ -2578,22 +2578,17 @@ std::optional<Portrait> Desktop::portrait(const StreamWish &wish, Nanoseconds no
         }
         return Portrait{m_scene.picture(layers, {{window->at.x + shown.x, window->at.y + shown.y, shown.width, shown.height}, scale}, now, true), shown, size, scale};
     }
-    const Rect frame{0, 0, std::ceil(size.width * scale), std::ceil(size.height * scale)};
-    Rect reach = frame;
-    const Frame whole = m_scene.picture({window->frame}, {{window->at.x, window->at.y, size.width, size.height}, scale}, now, true);
-    for (const Item &item : whole.items) {
-        Rect part = item.rect;
-        for (int clip = item.clip; clip >= 0; clip = whole.clips[static_cast<size_t>(clip)].outer) {
-            part = part.intersected(whole.clips[static_cast<size_t>(clip)].rect);
-        }
-        reach = reach.united(part);
-    }
-    const float most = std::ceil(farthestPart * scale);
-    reach = reach.intersected({-most, -most, frame.width + 2 * most, frame.height + 2 * most});
-    const float left = std::ceil(-reach.x - 0.01f);
-    const float top = std::ceil(-reach.y - 0.01f);
-    const Rect shown{-left / scale, -top / scale, (left + std::ceil(reach.right() - 0.01f)) / scale, (top + std::ceil(reach.bottom() - 0.01f)) / scale};
-    return Portrait{m_scene.picture({window->frame}, {{window->at.x + shown.x, window->at.y + shown.y, shown.width, shown.height}, scale}, now, true), shown, size, scale};
+    const Rect frame{window->at.x, window->at.y, size.width, size.height};
+    const Rect most{frame.x - farthestPart, frame.y - farthestPart, frame.width + 2 * farthestPart, frame.height + 2 * farthestPart};
+    const Rect seen = frame.united(m_scene.reach(window->frame, now)).intersected(most);
+    const float left = nearest(seen.x * scale);
+    const float top = nearest(seen.y * scale);
+    const Rect room{left / scale, top / scale, (nearest(seen.right() * scale) - left) / scale, (nearest(seen.bottom() * scale) - top) / scale};
+    const auto aligned = [scale](float start, float end) {
+        return std::max(1.0f, nearest((std::ceil(end - 0.01f) - std::floor(start + 0.01f)) * scale));
+    };
+    const Rect shown{seen.x - frame.x, seen.y - frame.y, seen.width, seen.height};
+    return Portrait{m_scene.picture({window->frame}, {room, scale}, now, true), shown, size, scale, {aligned(seen.x, seen.right()), aligned(seen.y, seen.bottom())}};
 }
 
 bool Desktop::takeArea(std::shared_ptr<SharedCanvas> canvas, const View &view, bool cursor, std::function<void(bool, Nanoseconds)> done)

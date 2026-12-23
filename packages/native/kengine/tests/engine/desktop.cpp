@@ -2393,6 +2393,36 @@ CASE("electric borders rest under a full screen window and count every side on i
     room.desktop.unwatch(watcher);
 }
 
+CASE("the picture of a window counts the place and the size of everything seen of it to the last digit")
+{
+    Room room;
+    Owner owner;
+    const auto root = room.layer(0, 0, 1829, 56);
+    const auto window = room.window(owner, root);
+    room.desktop.setPlace(window, {0, 973});
+    const auto portrait = [&](float scale) {
+        return room.desktop.portrait({.kind = StreamWish::Kind::Window, .window = window, .scale = scale}, room.now);
+    };
+    auto now = portrait(1.05f);
+    CHECK(now && (now->shown == Rect{0, 0, 1829, 56}) && (now->size == Size{1829, 56}));
+    CHECK(nearest(now->frame.room.width) == 1920 && nearest(now->frame.room.height) == 58);
+    CHECK((now->sheet == Size{1920, 59}));
+    CHECK(now->frame.items.size() == 1 && (now->frame.items.front().rect == Rect{0, 0, 1920, 59}));
+
+    const auto shade = room.layer(-20.25f, -8, 1869.5f, 80.5f, root);
+    now = portrait(1.05f);
+    CHECK(now && (now->shown == Rect{-20.25f, -8, 1869.5f, 80.5f}) && (now->size == Size{1829, 56}));
+    CHECK(nearest(now->frame.room.width) == 1963 && nearest(now->frame.room.height) == 85);
+    CHECK((now->sheet == Size{1965, 85}));
+    const auto of = [&](LayerId layer) {
+        return std::ranges::find(now->frame.items, layer, &Item::layer)->rect;
+    };
+    CHECK(of(shade).x == 0 && of(shade).y == 0 && of(root).x == 21 && of(root).y == 9);
+
+    now = portrait(1);
+    CHECK((now->sheet == Size{1871, 81}) && nearest(now->frame.room.width) == 1869);
+}
+
 CASE("desktop slide follows preview and settles without translating docks or window capture")
 {
     Room room;

@@ -45,7 +45,7 @@ Projector::Canvas::~Canvas()
 
 bool Projector::Print::same(const Print &other) const
 {
-    if (posed || other.posed || width != other.width || height != other.height || shown != other.shown || items != other.items || clips != other.clips
+    if (posed || other.posed || width != other.width || height != other.height || shown != other.shown || room != other.room || items != other.items || clips != other.clips
         || bodies != other.bodies || buffers.size() != other.buffers.size()) {
         return false;
     }
@@ -166,6 +166,7 @@ Projector::Print Projector::printOf(const Portrait &portrait, int width, int hei
     print.width = width;
     print.height = height;
     print.shown = portrait.shown;
+    print.room = portrait.frame.room;
     print.items = portrait.frame.items;
     for (Item &item : print.items) {
         if (item.buffer) {
@@ -216,8 +217,13 @@ void Projector::draw(uint32_t name, Stream &stream, Reel &reel)
     if (!portrait) {
         return;
     }
-    const int width = std::clamp(static_cast<int>(nearest(portrait->shown.width * portrait->scale)), 1, largestSide);
-    const int height = std::clamp(static_cast<int>(nearest(portrait->shown.height * portrait->scale)), 1, largestSide);
+    const auto side = [](float length) {
+        return std::clamp(static_cast<int>(nearest(length)), 1, largestSide);
+    };
+    const int across = side(portrait->frame.room.width);
+    const int along = side(portrait->frame.room.height);
+    const int width = portrait->sheet.width > 0 ? side(portrait->sheet.width) : across;
+    const int height = portrait->sheet.height > 0 ? side(portrait->sheet.height) : along;
     Print print = printOf(*portrait, width, height);
     if (stream.lastIndex && print.same(stream.last)) {
         return;
@@ -228,7 +234,19 @@ void Projector::draw(uint32_t name, Stream &stream, Reel &reel)
     }
     stream.last = std::move(print);
     canvas->state = Canvas::State::Drawn;
-    auto sampled = m_renderer->draw(portrait->frame, canvas->surface(), width, height, {});
+    const bool stretched = width != across || height != along;
+    if (!stretched) {
+        stream.draft = {};
+    } else if (stream.draft.width() != across || stream.draft.height() != along) {
+        stream.draft = Texture(across, along, GL_RGBA8);
+    }
+    const bool drafted = stretched && stream.draft.valid();
+    auto sampled = m_renderer->draw(portrait->frame, drafted ? stream.draft.framebuffer() : canvas->surface(), drafted ? across : width, drafted ? along : height, {});
+    if (drafted) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, stream.draft.framebuffer());
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, canvas->surface());
+        glBlitFramebuffer(0, 0, across, along, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    }
     reel.held.insert(reel.held.end(), std::make_move_iterator(sampled.begin()), std::make_move_iterator(sampled.end()));
     Take take{name, index, canvas, portrait->shown, portrait->size};
     if (!canvas->dma) {

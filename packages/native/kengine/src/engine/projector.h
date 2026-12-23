@@ -75,6 +75,7 @@ private:
         int width = 0;
         int height = 0;
         Rect shown;
+        Size room;
         std::vector<Item> items;
         std::vector<std::pair<std::weak_ptr<Buffer>, uint64_t>> buffers;
         std::vector<Clip> clips;
@@ -88,6 +89,7 @@ private:
         StreamSink *sink;
         std::map<uint32_t, std::shared_ptr<Canvas>> canvases;
         Print last;
+        Texture draft;
         uint32_t lastIndex = 0;
         bool paused = false;
         bool ended = false;
