@@ -32,6 +32,6 @@ others and runs what does not run yet. It is called at the start and on every
 reconfigure. A JavaScript script sees `workspace`, `KWin`, `QTimer`,
 `readConfig`, `callDBus`, `registerShortcut` and the assertions. `options` is an
 empty object, screen edges are refused, entries for the window menu are ignored.
-Windows and the workspace have KWin's properties, with one virtual desktop.
+Windows and the workspace have KWin's properties and the real virtual desktops.
 Setting `frameGeometry` without a new size counts at once, a new size when the
 window has it, as with KWin.

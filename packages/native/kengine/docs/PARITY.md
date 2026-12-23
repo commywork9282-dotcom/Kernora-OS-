@@ -3,7 +3,8 @@
 The owner's rule of 2026-12-21: with the experimental mode on, the interface must not
 differ in anything from Kernora on KWin. This is the list of everything the desktop
 takes from KWin today, and who does it here. A row is done when pictures (or numbers,
-for motion) of both sessions in the VM were compared and are equal.
+for motion) of both sessions in the VM were compared and are equal. "Works" means that
+it is built and tested, but the comparison is still to come.
 
 ## Who does what
 
@@ -24,28 +25,28 @@ or a second switcher; we give the existing ones what they ask for.
 
 | What | Who asks | Here | Done |
 | --- | --- | --- | --- |
-| `zwlr_layer_shell_v1` 5 | panel, desktop, shade, launcher, heads-up, screenshot, welcome | engine: docked windows; bridge | |
-| `org_kde_plasma_shell` 8 | tooltips, applet popups, OSD, notifications | engine: levels, places; bridge | |
-| `kde_output_order_v1` 1 | which screen is the main one | bridge | |
-| `org_kde_plasma_window_management` 18 | task bar, previews, "show desktop" | engine: window list; bridge | |
-| `org_kde_plasma_virtual_desktop_management` 2 | task bar, pager | engine; bridge | |
-| `kde_screen_edge_manager_v1` | hidden panel comes back | engine; bridge | |
-| `zkde_screencast_unstable_v1` 5 | previews of the task bar, recents, screen recording | engine: capture; PipeWire | |
-| work area, maximised windows leave the panel free | everybody | engine | |
-| order of levels: desktop, below, normal, above, notification, active full screen, popup, critical, OSD, overlay | everybody | engine | |
-| focus goes back to the window used before | everybody | engine | |
+| `zwlr_layer_shell_v1` 5 | panel, desktop, shade, launcher, heads-up, screenshot, welcome | engine: docked windows; bridge | compared |
+| `org_kde_plasma_shell` 8 | tooltips, applet popups, OSD, notifications | engine: levels, places; bridge | compared |
+| `kde_output_order_v1` 1 | which screen is the main one | bridge | works |
+| `org_kde_plasma_window_management` 18 | task bar, previews, "show desktop" | engine: window list; bridge | compared; `client_geometry` still counts the title bar |
+| `org_kde_plasma_virtual_desktop_management` 2 | task bar, pager | engine; bridge | works |
+| `kde_screen_edge_manager_v1` | hidden panel comes back | engine; bridge | missing |
+| `zkde_screencast_unstable_v1` 5 | previews of the task bar, recents, screen recording | engine: capture; PipeWire | works |
+| work area, maximised windows leave the panel free | everybody | engine | compared |
+| order of levels: desktop, below, normal, above, notification, active full screen, popup, critical, OSD, overlay | everybody | engine | works |
+| focus goes back to the window used before | everybody | engine | works |
 
 ## Look of windows
 
 | What | Who asks | Here | Done |
 | --- | --- | --- | --- |
-| Title bar: `org.kernora.decoration`, buttons `M` and `IAX`, no border | normal windows | desk draws, engine places it in the frame of the window | |
-| `zxdg_decoration_manager_v1`, `org_kde_kwin_server_decoration` answer "server" | Qt, GTK | bridge | |
-| Corners 12, outline 1 px (active white 40, inactive 28), the exceptions in `xdg-kwinrc` | normal windows | engine | |
-| Shadow of the title bar and `org_kde_kwin_shadow` | menus, tooltips, panels | desk; bridge | |
-| `org_kde_kwin_blur`, `org_kde_kwin_contrast` with a region; the Android filter of `kernoralaunch` | shade, panel, terminal, menus | engine; bridge | |
-| `org_kde_kwin_slide` | panel popups | engine; bridge | |
-| Pointer of the theme and `wp_cursor_shape_v1`, 24 px, moving pointers | everybody | engine; bridge | |
+| Title bar: `org.kernora.decoration`, buttons `M` and `IAX`, no border | normal windows | desk draws, engine places it in the frame of the window | compared |
+| `zxdg_decoration_manager_v1`, `org_kde_kwin_server_decoration` answer "server" | Qt, GTK | bridge | compared |
+| Corners 12, outline 1 px (active white 40, inactive 28), the exceptions in `xdg-kwinrc` | normal windows | engine | compared, also at half pixels |
+| Shadow of the title bar and `org_kde_kwin_shadow` | menus, tooltips, panels | desk; bridge | compared |
+| `org_kde_kwin_blur`, `org_kde_kwin_contrast` with a region; the Android filter of `kernoralaunch` | shade, panel, terminal, menus | engine; bridge | blur compared, contrast missing |
+| `org_kde_kwin_slide` | panel popups | engine; bridge | missing |
+| Pointer of the theme and `wp_cursor_shape_v1`, 24 px, moving pointers | everybody | engine; bridge | compared |
 
 ## Motion
 
@@ -57,14 +58,14 @@ from the eye. The engine runs them.
 
 | What | Who asks | Here | Done |
 | --- | --- | --- | --- |
-| `org.kde.kglobalaccel` with all actions of `[kwin]` in `kglobalshortcutsrc` | every shortcut | desk (libKGlobalAccelD) + key grabs of the engine | |
-| Meta alone opens the launcher | the launcher | engine tells, desk asks plasmashell | |
-| Alt+Tab `org.kernora.switcher` | the user | desk | |
-| Edges and quick tiles, outline, tiles with 4 px between them | the user | engine; desk draws the outline | |
-| Layouts, repeat, pointer and touchpad settings from `kxkbrc`, `kcminputrc` | Settings | engine | |
-| `org.kde.KWin`: `/KWin`, `/Effects`, `/Scripting`, `/VirtualDesktopManager`, `/org/kde/KWin/InputDevice`, `ScreenShot2`, `NightLight` | Settings, screenshot, notifications | desk | |
-| `kde_output_management_v2`, `kde_output_device_v2` | Settings, KScreen | engine; bridge | |
-| `kernora-android-place` | Android apps | engine rule for new windows | |
+| `org.kde.kglobalaccel` with all actions of `[kwin]` in `kglobalshortcutsrc` | every shortcut | desk (libKGlobalAccelD) + key grabs of the engine | works, some window actions missing |
+| Meta alone opens the launcher | the launcher | engine tells, desk asks plasmashell | works |
+| Alt+Tab `org.kernora.switcher` | the user | desk | compared |
+| Edges and quick tiles, outline, tiles with 4 px between them | the user | engine; desk draws the outline | compared |
+| Layouts, repeat, pointer and touchpad settings from `kxkbrc`, `kcminputrc` | Settings | engine | works |
+| `org.kde.KWin`: `/KWin`, `/Effects`, `/Scripting`, `/VirtualDesktopManager`, `/org/kde/KWin/InputDevice`, `ScreenShot2`, `NightLight` | Settings, screenshot, notifications | desk | works |
+| `kde_output_management_v2`, `kde_output_device_v2` | Settings, KScreen | engine; bridge | works |
+| `kernora-android-place` | Android apps | engine rule for new windows | works |
 
 ## Everything else
 
@@ -80,3 +81,23 @@ several screens, screen brightness.
 are drawn. Without layer shell the panel stands in the middle of the screen. Klipper
 sets the clipboard in a loop, because without data control it never gets the focus it
 needs.
+
+## Rules found while comparing
+
+* **The picture of a window and its frame.** KWin draws a window with round corners into
+  a picture of its own, and again only when something in it changed. The picture stands 0
+  or 1 px beside the frame, decided at that moment, and keeps this distance while the
+  window moves. `Scene::settled` does the same.
+* **A window is announced early.** The panel hears of a window at its first commit, before
+  it has a picture, not active and without a place. The start of its program ends later,
+  when the window becomes active. With another order the button in the panel loses the
+  pointer (`Desktop::publish`, `Windows::tell`).
+* **A start in the panel.** Every activation token for a program with a desktop file is
+  told as `org_kde_plasma_activation`, unless the program is the active one or says
+  `StartupNotify=false`.
+* **The splash of a start stands above the highest normal window, below the panel.** The
+  desk's 1x1 helper window has the trait `Aside`: it is in no list and no animation.
+* **A window that moves under a resting pointer** gets no motion event; its title bar does.
+* **Privileged protocols** (window list, key states, fake input, start feedback, screen
+  cast) are seen only by programs whose desktop file lists them in
+  `X-KDE-Wayland-Interfaces`.
