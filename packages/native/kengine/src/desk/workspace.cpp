@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "workspace.h"
+#include "screen_edges.h"
 
 #include "scene.h"
 #include "switcher.h"
@@ -312,5 +313,6 @@ void registerModule(Stage &stage)
     qmlRegisterAnonymousType<Output>(module, 3);
     qmlRegisterAnonymousType<VirtualDesktop>(module, 3);
     qmlRegisterAnonymousType<QAbstractItemModel>(module, 3);
+    qmlRegisterType<ScreenEdgeHandler>(module, 3, 0, "ScreenEdgeHandler");
 }
 }

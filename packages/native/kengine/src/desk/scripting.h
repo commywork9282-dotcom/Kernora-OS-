@@ -71,6 +71,8 @@ public:
 
     Q_INVOKABLE void callDBus(const QString &service, const QString &path, const QString &interface, const QString &method, const QJSValue &arguments);
     Q_INVOKABLE bool registerShortcut(const QString &name, const QString &text, const QString &keys, const QJSValue &run);
+    Q_INVOKABLE bool registerEdge(const QJSValue &border, bool touch, const QJSValue &run);
+    Q_INVOKABLE bool unregisterEdge(const QJSValue &border, bool touch);
 
 protected:
     bool start(const QString &file) override;

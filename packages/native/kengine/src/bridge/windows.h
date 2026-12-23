@@ -96,6 +96,7 @@ private:
     void icon(uint32_t window, std::string_view name) override;
     void icon_picture(uint32_t window, kdp::UniqueFd memory, uint32_t width, uint32_t height) override;
     void colours(uint32_t, std::string_view) override {}
+    void screen_edge(uint32_t, uint32_t) override {}
 
     kdp::Display &m_engine;
     Programs &m_programs;

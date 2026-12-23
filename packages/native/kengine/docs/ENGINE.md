@@ -150,3 +150,10 @@ panel's current geometry on its output. Pointer pressure observes the
 configured electric border delay, cooldown and pushback. A single inward
 touch swipe can also reveal the panel on release. The screen lock and an
 active full-screen window covering the edge suppress activation.
+
+Shell screen edges use the outer sides of the output layout. Pointer corners
+occupy one physical pixel in both dimensions. Straight borders leave the corner
+offset clear. A cardinal touch border begins in an eight-unit strip and activates
+on release after an inward swipe of at least 44 physical pixels. Each border has
+its own pointer pressure and cooldown. Interactive window moves can switch
+desktops at a border. The desk dispatches configured actions and callbacks.

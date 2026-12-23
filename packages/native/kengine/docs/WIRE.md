@@ -242,6 +242,15 @@ A shell-role connection can set a docked window's auto-hide border with
 arm the left, top, right and bottom edges, respectively. Hiding keeps the
 window mapped. The engine disarms and shows it when input triggers the segment.
 
+`desk.set_screen_edges` replaces the shell's pointer and touch reservations.
+The low eight mask bits identify Top, TopRight, Right, BottomRight, Bottom,
+BottomLeft, Left and TopLeft, in that order. Touch uses the four cardinal
+bits. The drag mask is a subset of the pointer mask for actions that can run
+during data drag. The fullscreen flag applies to the shell and desktop-switching
+edges. The corner offset is in desktop units. Only the reserving shell desk
+receives `screen_edge`, with the zero-based border number and a touch flag.
+The reservation ends when the desk object is destroyed.
+
 The shell configures slide duration in milliseconds and gaps in desktop units.
 A zero duration disables the effect. `preview_desktop` previews an adjacent
 desktop in a cardinal direction at a progress between zero and one. An empty

@@ -235,6 +235,7 @@ interface desk {
   request take(window: u32, resize: u32);
   request set_bare(window: u32, bare: u32);
   request set_desktop_edges(mode: u32, wrap: u32, delay: u32, cooldown: u32, pushback: u32);
+  request set_screen_edges(pointer: u32, touch: u32, drag: u32, fullscreen: u32, corner_offset: u32);
 
   event opened(window: u32, process: u32, level: u32, hints: u32);
   event title(window: u32, title: string);
@@ -263,6 +264,7 @@ interface desk {
   event window_desktops(window: u32, desktops: string);
   event desktop_action(action: u32, window: u32, desktop: string, position: u32, name: string);
   event colours(window: u32, scheme: string);
+  event screen_edge(border: u32, touch: u32);
 }
 
 interface capture {

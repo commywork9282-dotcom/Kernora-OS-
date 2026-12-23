@@ -827,7 +827,12 @@ public:
     {
         current = now;
     }
+    void screenEdge(uint32_t border, bool touch) override
+    {
+        edges.emplace_back(border, touch);
+    }
     std::string current;
+    std::vector<std::pair<uint32_t, bool>> edges;
     std::vector<std::pair<std::string, size_t>> launches;
     std::map<uint32_t, Rect> rooms;
     std::pair<WindowId, Rect> outline;
@@ -1913,6 +1918,114 @@ CASE("dragging through an electric border moves the window and keeps the grab")
     room.release();
     room.point(1000, 400);
     CHECK(room.desktop.pointer().x == 999);
+    room.desktop.unwatch(watcher);
+}
+
+CASE("screen edge reservations leave a corner offset and exclude shared sides")
+{
+    Room room;
+    Watched watcher, other;
+    room.desktop.watch(watcher);
+    room.desktop.watch(other);
+    room.desktop.addScreen({2, {1000, 0, 600, 800}, 2, 60000});
+    room.desktop.setDesktopEdges(0, false, 75000000, 350000000, 0);
+    CHECK(room.desktop.setScreenEdges(watcher, 255, 0, 0, false, 40));
+    CHECK(!room.desktop.setScreenEdges(other, 255, 0, 0, false, 40));
+    room.point(1, 0);
+    room.point(39, 0);
+    room.point(999, 400);
+    room.point(1000, 400);
+    CHECK(watcher.edges.empty());
+    room.point(0, 0);
+    room.point(40, 0);
+    room.desktop.pointerMoved(room.now, 1460, 0);
+    CHECK(watcher.edges.size() == 3);
+    CHECK(watcher.edges.at(0) == std::pair(7u, false));
+    CHECK(watcher.edges.at(1) == std::pair(0u, false));
+    CHECK(watcher.edges.at(2) == std::pair(0u, false));
+    room.desktop.pointerMoved(room.now, 99, 0);
+    CHECK(watcher.edges.size() == 3);
+    room.desktop.pointerMoved(room.now, 1, 0);
+    CHECK(watcher.edges.back() == std::pair(1u, false));
+    CHECK(other.edges.empty());
+    room.desktop.unwatch(watcher);
+    room.point(0, 500);
+    CHECK(watcher.edges.size() == 4);
+    room.desktop.unwatch(other);
+}
+
+CASE("touch screen edges require an inward swipe and cancel when reservations change")
+{
+    Room room;
+    Watched watcher;
+    CHECK(room.desktop.setScreenEdges(watcher, 0, 1, 0, false, 40));
+    const auto touch = [&](float x, float y) {
+        room.desktop.touchDown(room.now, 1, x / 1000, y / 800);
+    };
+    const auto move = [&](float x, float y) {
+        room.desktop.touchMoved(room.now, 1, x / 1000, y / 800);
+    };
+    const auto lift = [&] { room.desktop.touchUp(room.now, 1); };
+    touch(30, 0);
+    move(30, 80);
+    lift();
+    touch(300, 7);
+    move(300, 50);
+    lift();
+    touch(300, 0);
+    move(380, 60);
+    lift();
+    touch(300, 0);
+    room.desktop.touchDown(room.now, 2, 0.5f, 0.5f);
+    room.desktop.touchUp(room.now, 2);
+    move(300, 100);
+    lift();
+    CHECK(watcher.edges.empty());
+    touch(300, 7);
+    move(300, 51);
+    CHECK(watcher.edges.empty());
+    lift();
+    CHECK(watcher.edges.size() == 1);
+    CHECK(watcher.edges.back() == std::pair(0u, true));
+    touch(300, 0);
+    CHECK(room.desktop.setScreenEdges(watcher, 0, 4, 0, false, 40));
+    move(300, 100);
+    lift();
+    CHECK(watcher.edges.size() == 1);
+    room.desktop.clearScreenEdges(watcher);
+}
+
+CASE("fullscreen edge settings allow shell actions and desktop switching while the panel stays hidden")
+{
+    Room room;
+    Owner owner, panelOwner;
+    Watched watcher;
+    room.desktop.watch(watcher);
+    const auto root = room.layer(0, 0, 200, 100);
+    const auto window = room.window(owner, root);
+    const auto panel = room.desktop.open(panelOwner, 1, room.layer(0, 0, 200, 15), WindowKind::Docked);
+    room.desktop.setDock(panel, {.output = 1, .edges = TopEdge, .size = {200, 15}});
+    room.obey(panelOwner, panel);
+    room.desktop.setScreenEdge(panel, TopEdge);
+    room.desktop.setState(window, FullScreen, true);
+    room.size(root, 1000, 800);
+    room.obey(owner, window);
+    CHECK(room.desktop.configureDesktops({{"one", "One"}, {"two", "Two"}}, 1, "one"));
+    room.desktop.setDesktopEdges(2, false, 75000000, 350000000, 0);
+    CHECK(room.desktop.setScreenEdges(watcher, 1, 0, 0, false, 40));
+    room.point(450, 0);
+    room.point(1000, 400);
+    CHECK(watcher.edges.empty());
+    CHECK(watcher.current == "one");
+    CHECK(room.desktop.setScreenEdges(watcher, 1, 0, 0, true, 40));
+    room.point(450, 0);
+    CHECK(watcher.edges.size() == 1);
+    CHECK(room.desktop.setScreenEdges(watcher, 0, 0, 0, true, 40));
+    room.point(450, 0);
+    room.desktop.publish();
+    CHECK(watcher.known.at(panel).states & Unseen);
+    room.point(1000, 400);
+    CHECK(watcher.current == "two");
     room.desktop.unwatch(watcher);
 }
 

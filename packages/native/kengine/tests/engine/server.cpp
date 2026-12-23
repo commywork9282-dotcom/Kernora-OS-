@@ -332,6 +332,7 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "opacity", .a = window_id, .x = value});
     }
+    void screen_edge(uint32_t, uint32_t) override {}
     void colours(uint32_t window_id, std::string_view scheme) override
     {
         note({.what = "colours", .text = std::string(scheme), .a = window_id});

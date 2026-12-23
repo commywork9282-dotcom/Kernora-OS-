@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "switcher.h"
+#include "screen_edges.h"
 
 #include "desk.h"
 #include "virtualdesktop.h"
@@ -350,6 +351,47 @@ void TabBox::reconfigure()
     m_main = read(all->group(QStringLiteral("TabBox")));
     m_other = read(all->group(QStringLiteral("TabBoxAlternative")));
     m_delayTime = std::max(0, all->group(QStringLiteral("TabBox")).readEntry("DelayTime", 90));
+    const auto main = all->group(QStringLiteral("TabBox"));
+    const auto alternative = all->group(QStringLiteral("TabBoxAlternative"));
+    QList<desk::ScreenEdgeCallback> callbacks;
+    for (bool touch : {false, true}) {
+        const char *key = touch ? "TouchBorderActivate" : "BorderActivate";
+        const char *alternateKey = touch ? "TouchBorderAlternativeActivate" : "BorderAlternativeActivate";
+        auto other = desk::screenEdgeNumbers(main, alternateKey, touch);
+        for (uint32_t border : desk::screenEdgeNumbers(alternative, key, touch)) {
+            if (!other.contains(border)) {
+                other.append(border);
+            }
+        }
+        for (uint32_t border : other) {
+            callbacks.append({border, touch, [this] { return toggleEdge(WindowsAlternative); }});
+        }
+        for (uint32_t border : desk::screenEdgeNumbers(main, key, touch)) {
+            if (!other.contains(border)) {
+                callbacks.append({border, touch, [this] { return toggleEdge(Windows); }});
+            }
+        }
+    }
+    m_stage.desk().setScreenEdgeCallbacks(*this, std::move(callbacks));
+}
+
+bool TabBox::toggleEdge(Mode mode)
+{
+    if (m_held) {
+        accept(true);
+        return true;
+    }
+    desk::Keys *keys = desk::Keys::get();
+    if (!keys || !keys->hold(*this, desk::Keys::Hold::Everything)) {
+        return false;
+    }
+    m_mode = mode;
+    m_held = m_edgeGrab = true;
+    m_wheel = 0;
+    m_stage.desk().holdPointer(true);
+    reset(false);
+    show();
+    return true;
 }
 
 TabBox::Config TabBox::config() const
@@ -610,7 +652,7 @@ void TabBox::show()
         }
         item->setAllDesktops(how.desktops == AnyDesktop);
         item->setCurrentIndex(row);
-        item->setNoModifierGrab(false);
+        item->setNoModifierGrab(m_edgeGrab);
         Q_EMIT item->aboutToShow();
         disconnect(item, &Switcher::visibleChanged, this, nullptr);
         connect(item, &Switcher::visibleChanged, this, [this, item] {
@@ -644,6 +686,7 @@ void TabBox::hide()
 
 void TabBox::close()
 {
+    m_edgeGrab = false;
     if (std::exchange(m_held, false)) {
         m_waiting = false;
         m_stage.desk().holdPointer(false);
@@ -734,6 +777,8 @@ void TabBox::key(QKeyEvent &event)
     if (direction == Direction::Steady) {
         if (event.key() == Qt::Key_Escape) {
             close();
+        } else if (m_edgeGrab && (event.key() == Qt::Key_Return || event.key() == Qt::Key_Enter)) {
+            accept(true);
         } else if (QQuickWindow *view = m_shown ? window() : nullptr) {
             QKeyEvent plain(QEvent::KeyPress, event.key(), Qt::NoModifier);
             QCoreApplication::sendEvent(view, &plain);
@@ -749,6 +794,9 @@ void TabBox::key(QKeyEvent &event)
 
 void TabBox::modifiers(Qt::KeyboardModifiers now)
 {
+    if (m_edgeGrab) {
+        return;
+    }
     if (std::exchange(m_waiting, false)) {
         if (now & m_needed) {
             showSoon();
@@ -762,6 +810,7 @@ void TabBox::modifiers(Qt::KeyboardModifiers now)
 
 void TabBox::keysLost()
 {
+    m_edgeGrab = false;
     m_held = false;
     m_waiting = false;
     hide();

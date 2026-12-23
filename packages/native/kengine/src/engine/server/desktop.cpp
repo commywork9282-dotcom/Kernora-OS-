@@ -657,6 +657,7 @@ void Desktop::addScreen(const Screen &screen)
     const auto old = m_screens.find(screen.name);
     const std::optional<Rect> before = old == m_screens.end() ? std::nullopt : std::optional(old->second.area);
     m_screens.insert_or_assign(screen.name, screen);
+    arrangeScreenEdges();
     askForCursors();
     arrangeDocks();
     if (before && before->contains(m_pointer) && *before != screen.area) {
@@ -674,6 +675,7 @@ void Desktop::removeScreen(uint32_t name)
 {
     stopSlide();
     m_screens.erase(name);
+    arrangeScreenEdges();
     if (m_screens.empty()) {
         return;
     }
@@ -3450,6 +3452,7 @@ void Desktop::watch(DeskWatcher &watcher)
 
 void Desktop::unwatch(DeskWatcher &watcher)
 {
+    clearScreenEdges(watcher);
     std::erase(m_watchers, &watcher);
 }
 
@@ -3952,7 +3955,7 @@ void Desktop::movePointer(Nanoseconds time, Point to, bool hardware)
     updatePointerConstraint();
     best = constrainedDestination(best);
     if (hardware) {
-        best = panelEdge(time, desktopEdge(time, best));
+        best = screenEdge(time, best);
     }
     const bool moved = best.x != m_pointer.x || best.y != m_pointer.y;
     if (m_constrainedPointer && !moved) {

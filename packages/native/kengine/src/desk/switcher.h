@@ -199,6 +199,7 @@ private:
     QQuickWindow *window() const;
     Switcher *switcher() const;
     void turnWheel(int delta);
+    bool toggleEdge(Mode mode);
 
     void key(QKeyEvent &event) override;
     void modifiers(Qt::KeyboardModifiers now) override;
@@ -221,6 +222,7 @@ private:
     bool m_held = false;
     bool m_waiting = false;
     bool m_shown = false;
+    bool m_edgeGrab = false;
     Qt::KeyboardModifiers m_needed;
     QMap<QString, QObject *> m_loaded;
     QPointer<QObject> m_item;

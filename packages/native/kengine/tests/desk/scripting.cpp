@@ -49,9 +49,10 @@ struct Watch : kengine::DeskWatcher {
         windows.erase(id);
     }
     void stackChanged(const std::vector<kengine::WindowId> &) override {}
-    void desktopShown(bool) override {}
+    void desktopShown(bool shown) override { desktop = shown; }
     void roomChanged(uint32_t, const kengine::Rect &) override {}
     void outlineChanged(kengine::WindowId, const kengine::Rect &) override {}
+    bool desktop = false;
 
     kengine::WindowId find(std::string_view title) const
     {
@@ -112,6 +113,13 @@ function watch(window) {
 workspace.windowList().forEach(watch);
 workspace.windowAdded.connect(watch);
 workspace.windowRemoved.connect(window => note("gone " + window.caption));
+const pointerEdge = registerScreenEdge(KWin.ElectricLeft, () => {
+    note("pointer edge " + unregisterScreenEdge(KWin.ElectricLeft));
+});
+const touchEdge = registerTouchScreenEdge(KWin.ElectricRight, () => {
+    note("touch edge " + unregisterTouchScreenEdge(KWin.ElectricRight));
+});
+note(["registered", pointerEdge, touchEdge, registerScreenEdge(1.5, () => {}), registerTouchScreenEdge(KWin.ElectricTopLeft, () => {})].join(" "));
 note(["config", readConfig("Word", "none"), readConfig("Count", 3) + 1, readConfig("Nothing", "none"), readConfig("Nothing")].join(" "));
 callDBus("org.kernora.Test", "/notes", "org.kernora.Test", "bag", {});
 callDBus("org.kernora.Test", "/notes", "org.kernora.Test", "answer", 21, map => note("answer " + map.twice + " " + map.list.length));
@@ -134,6 +142,7 @@ int main(int argc, char **argv)
         folder.write(QStringLiteral("kwinrc"),
                      "[org.kde.kdecoration2]\nlibrary=test-bar\n[KDE]\nAnimationDurationFactor=0\n[Script-usual]\nWord=hello\nCount=7\n"
                      "[Desktops]\nNumber=2\nRows=1\nId_1=work\nId_2=play\nName_1=Work\nName_2=Play\n"
+                     "[Windows]\nElectricBorderPushbackPixels=0\n[ElectricBorders]\nBottom=ShowDesktop\n"
                      "[Plugins]\nkwin4_effect_shapecornersEnabled=false\n"
                          + switches);
     };
@@ -172,6 +181,19 @@ int main(int argc, char **argv)
     const auto script = [&](const QString &method, const QVariantList &arguments = {}) {
         return call(QStringLiteral("/Scripting"), scripting, method, arguments).arguments().value(0);
     };
+    CHECK(noted(QStringLiteral("registered true true false false")));
+    auto &edgeInput = session.backend.input();
+    auto edgeTime = kengine::monotonicNow();
+    edgeInput.pointerPlaced(edgeTime, 0, 0.5f);
+    CHECK(noted(QStringLiteral("pointer edge true")));
+    edgeInput.touchDown(edgeTime, 1, 1, 0.5f);
+    edgeInput.touchMoved(edgeTime, 1, 0.8f, 0.5f);
+    edgeInput.touchUp(edgeTime, 1);
+    CHECK(noted(QStringLiteral("touch edge true")));
+    edgeInput.pointerPlaced(edgeTime, 0.5f, 1);
+    CHECK(session.until([&] { return watch.desktop; }));
+    edgeInput.pointerPlaced(edgeTime + 1000000000, 0.5f, 1);
+    CHECK(session.until([&] { return !watch.desktop; }));
 
     CHECK(noted(QStringLiteral("saw Test true false false true")));
     CHECK(noted(QStringLiteral("desktops Work,Play work work false")));

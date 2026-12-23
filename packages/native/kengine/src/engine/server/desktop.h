@@ -250,6 +250,7 @@ public:
     virtual void desktopsChanged(const std::vector<VirtualDesktopInfo> &, uint32_t, std::string_view) {}
     virtual void currentDesktopChanged(std::string_view) {}
     virtual void desktopAction(uint32_t, WindowId, std::string_view, uint32_t, std::string_view) {}
+    virtual void screenEdge(uint32_t, bool) {}
 };
 
 class ContentWatcher
@@ -370,6 +371,8 @@ public:
     bool advanceSlide(Nanoseconds now);
     void setWindowDesktops(WindowId window, std::vector<std::string> ids);
     void setDesktopEdges(uint32_t mode, bool wrap, Nanoseconds delay, Nanoseconds cooldown, uint32_t pushback);
+    bool setScreenEdges(DeskWatcher &watcher, uint32_t pointer, uint32_t touch, uint32_t drag, bool fullscreen, uint32_t offset);
+    void clearScreenEdges(const DeskWatcher &watcher);
     void setScreenEdge(WindowId window, uint32_t edge);
     void desktopAction(uint32_t action, WindowId window, std::string_view id, uint32_t position, std::string_view name);
     Shortcuts &shortcuts();
@@ -579,7 +582,10 @@ private:
     bool inPointerRegion(const PointerArea &area, Point point) const;
     Point constrainedDestination(Point to) const;
     void movePointer(Nanoseconds time, Point to, bool hardware = false);
-    Point desktopEdge(Nanoseconds time, Point at);
+    void arrangeScreenEdges();
+    Point screenEdge(Nanoseconds time, Point at);
+    std::optional<size_t> desktopAcross(uint32_t sides) const;
+    Point crossDesktop(Point at, uint32_t sides, size_t target, bool moving);
     void moveGrabToDesktop(const std::string &desktop);
     Point panelEdge(Nanoseconds time, Point at);
     bool panelTouchDown(int32_t finger, Point point);
@@ -719,7 +725,20 @@ private:
     Nanoseconds m_edgeDelay = 75000000;
     Nanoseconds m_edgeCooldown = 350000000;
     float m_edgePushback = 1;
-    std::array<EdgePressure, 16> m_desktopEdges;
+    struct ScreenEdge {
+        uint32_t output;
+        uint32_t border;
+        Rect pointer;
+        Rect touch;
+        EdgePressure pressure;
+    };
+    std::vector<ScreenEdge> m_screenEdges;
+    DeskWatcher *m_edgeWatcher = nullptr;
+    uint32_t m_pointerEdges = 0;
+    uint32_t m_touchEdges = 0;
+    uint32_t m_dragEdges = 0;
+    uint32_t m_cornerOffset = 40;
+    bool m_edgesOnFullscreen = false;
     struct PanelEdge {
         uint32_t edge;
         EdgePressure pressure;
@@ -732,6 +751,7 @@ private:
         int32_t finger;
         Point origin;
         float distance;
+        std::optional<size_t> segment;
     };
     std::optional<PanelSwipe> m_panelSwipe;
     std::pair<WindowId, Rect> m_outline;

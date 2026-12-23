@@ -1593,6 +1593,23 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         client.m_desktop.setDesktopEdges(mode, wrap, Nanoseconds{delay} * 1000000, Nanoseconds{cooldown} * 1000000, pushback);
     }
 
+    void set_screen_edges(uint32_t pointer, uint32_t touch, uint32_t drag, uint32_t fullscreen, uint32_t corner_offset) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (pointer > 255 || (touch & ~0x55u) || (drag & ~pointer) || fullscreen > 1 || corner_offset > 256
+            || !client.m_desktop.setScreenEdges(*this, pointer, touch, drag, fullscreen, corner_offset)) {
+            client.fail(id, BadValue, "bad screen edge settings or screen edge desk already exists");
+        }
+    }
+
+    void screenEdge(uint32_t border, bool touch) override
+    {
+        kdp::desk_event::screen_edge(client.m_channel, id, border, touch);
+        client.send();
+    }
+
     void desktopsChanged(const std::vector<VirtualDesktopInfo> &desktops, uint32_t rows, std::string_view current) override
     {
         for (const auto &desktop : desktops) {

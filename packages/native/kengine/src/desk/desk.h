@@ -11,12 +11,19 @@
 #include <QSocketNotifier>
 #include <QStringList>
 
+#include <array>
+#include <functional>
 #include <map>
 #include <memory>
 
 namespace desk
 {
 class Desktops;
+struct ScreenEdgeCallback {
+    uint32_t border;
+    bool touch;
+    std::function<bool()> run;
+};
 struct Screen {
     QRectF area;
     qreal scale = 1;
@@ -87,6 +94,10 @@ public:
 
     void addTarget(uint32_t layer, PointerTarget &target);
     void dropTarget(uint32_t layer);
+    void reloadScreenEdges();
+    bool addScreenEdgeCallback(QObject &owner, ScreenEdgeCallback callback);
+    bool removeScreenEdgeCallback(QObject &owner, uint32_t border, bool touch);
+    void setScreenEdgeCallbacks(QObject &owner, QList<ScreenEdgeCallback> callbacks);
 
 Q_SIGNALS:
     void windowKnown(KWin::Window *window);
@@ -160,6 +171,9 @@ private:
     void icon(uint32_t number, std::string_view name) override;
     void icon_picture(uint32_t number, kdp::UniqueFd memory, uint32_t width, uint32_t height) override;
     void colours(uint32_t number, std::string_view scheme) override;
+    void screen_edge(uint32_t border, uint32_t touch) override;
+    void removeScreenEdgeCallbacks(QObject *owner);
+    void publishScreenEdges();
 
     void capabilities(uint32_t mask) override;
     void keymap(uint32_t format, kdp::UniqueFd memory, uint32_t size) override;
@@ -196,6 +210,15 @@ private:
         bool known = false;
         bool added = false;
     };
+    struct ReservedEdge {
+        QObject *owner;
+        ScreenEdgeCallback callback;
+    };
+    QList<ReservedEdge> m_edgeCallbacks;
+    std::array<std::array<unsigned, 8>, 2> m_edgeActions{};
+    std::array<uint32_t, 5> m_edgeSettings{};
+    bool m_edgesOnFullscreen = false;
+    uint32_t m_cornerOffset = 0;
     void check(Entry &entry);
 
     std::unique_ptr<kdp::Display> m_display;

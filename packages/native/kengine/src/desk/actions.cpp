@@ -216,6 +216,7 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
     , m_workspace(stage)
 {
     Desk &desk = m_desk;
+    desk.reloadScreenEdges();
     connect(&desk, &Desk::desktopShownChanged, this, &Actions::showingDesktopChanged);
     connect(&desk, &Desk::windowPicked, this, [this](KWin::Window *window) {
         if (const auto done = std::exchange(m_picking, nullptr)) {
@@ -417,6 +418,7 @@ QAction *Actions::add(const QString &name, const QString &defaults, const QStrin
 
 void Actions::reconfigure()
 {
+    m_desk.reloadScreenEdges();
     m_effects.reconfigure();
     m_tabBox.reconfigure();
     Q_EMIT configReloaded();

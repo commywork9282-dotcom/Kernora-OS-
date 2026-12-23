@@ -25,6 +25,7 @@
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <cmath>
 #include <mutex>
 
 namespace desk
@@ -38,9 +39,10 @@ constexpr const char *prelude = R"js((function (host, all) {
     all.readConfig = (key, other) => host.readConfig(key, other);
     all.callDBus = (service, path, face, method, ...rest) => host.callDBus(service, path, face, method, rest.filter(one => one !== undefined));
     all.registerShortcut = (name, text, keys, run) => host.registerShortcut(name, text, keys, run);
-    for (const name of ["registerScreenEdge", "unregisterScreenEdge", "registerTouchScreenEdge", "unregisterTouchScreenEdge"]) {
-        all[name] = () => false;
-    }
+    all.registerScreenEdge = (border, run) => host.registerEdge(border, false, run);
+    all.unregisterScreenEdge = border => host.unregisterEdge(border, false);
+    all.registerTouchScreenEdge = (border, run) => host.registerEdge(border, true, run);
+    all.unregisterTouchScreenEdge = border => host.unregisterEdge(border, true);
     all.registerUserActionsMenu = () => {};
     const check = test => (value, message) => console.assert(test(value), message || "Assertion failed");
     all.assert = check(value => value);
@@ -50,6 +52,15 @@ constexpr const char *prelude = R"js((function (host, all) {
     all.assertNotNull = check(value => value !== null);
     all.assertEquals = (expected, actual, message) => console.assert(expected === actual, message || "Assertion failed");
 }))js";
+
+std::optional<uint32_t> edgeNumber(const QJSValue &value)
+{
+    const double border = value.toNumber();
+    if (!value.isNumber() || !(border >= 0 && border < 8) || std::floor(border) != border) {
+        return std::nullopt;
+    }
+    return static_cast<uint32_t>(border);
+}
 
 void addConverters()
 {
@@ -240,6 +251,9 @@ void Script::run()
 void Script::stop()
 {
     m_owner.drop(*this);
+    if (KWin::Stage *stage = KWin::Stage::get()) {
+        stage->desk().setScreenEdgeCallbacks(*this, {});
+    }
     QDBusConnection::sessionBus().unregisterObject(path(m_number));
     deleteLater();
 }
@@ -247,6 +261,25 @@ void Script::stop()
 void PlainScript::report(const QJSValue &error) const
 {
     qWarning().noquote() << QStringLiteral("%1:%2: %3").arg(plugin(), error.property(QStringLiteral("lineNumber")).toString(), error.toString());
+}
+
+bool PlainScript::registerEdge(const QJSValue &border, bool touch, const QJSValue &run)
+{
+    const auto number = edgeNumber(border);
+    KWin::Stage *stage = KWin::Stage::get();
+    return number && stage && run.isCallable() && stage->desk().addScreenEdgeCallback(*this, {*number, touch, [this, run] {
+        if (const QJSValue result = QJSValue(run).call(); result.isError()) {
+            report(result);
+        }
+        return true;
+    }});
+}
+
+bool PlainScript::unregisterEdge(const QJSValue &border, bool touch)
+{
+    const auto number = edgeNumber(border);
+    KWin::Stage *stage = KWin::Stage::get();
+    return number && stage && stage->desk().removeScreenEdgeCallback(*this, *number, touch);
 }
 
 bool PlainScript::start(const QString &name)
