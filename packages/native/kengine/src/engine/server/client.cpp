@@ -408,7 +408,7 @@ struct Client::TransactionObject final : Object, kdp::TransactionRequests {
         if (!known(layer)) {
             return;
         }
-        if (edges > (allEdges | joined) || (edges & joined && edges != joined) || client.find<LayerObject>(layer)->window) {
+        if ((edges > allEdges && edges != joined && edges != grounded) || client.find<LayerObject>(layer)->window) {
             client.fail(id, BadValue, "bad edges");
             return;
         }

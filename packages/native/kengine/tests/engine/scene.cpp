@@ -493,6 +493,29 @@ CASE("a window without a shadow ends where its rectangle ends on the screen, lik
     CHECK((frame.clips[2].rect == Rect{372, 166, 309, 229}));
 }
 
+CASE("a grounded layer and its panes are rounded where they are on the screen")
+{
+    const auto shown = [](float x, uint32_t hold, float ground = 0) {
+        Scene scene;
+        box(scene, 1, x, 57, 200, 100);
+        for (const LayerId id : {2, 3}) {
+            scene.create(id);
+            scene.apply({SetParent{id, id - 1}, SetHold{id, hold}, SetProperty{id, Property::X, 3}, SetProperty{id, Property::Y, 4}, SetProperty{id, Property::Width, 20},
+                         SetProperty{id, Property::Height, 23}},
+                        0);
+        }
+        scene.apply({SetClip{2, true}, SetProperty{3, Property::Blur, 8}, SetPanes{3, {{0, 1, 4, 9}}}}, 0);
+        scene.setTrimmed(1, true);
+        scene.showAtTop(1);
+        const Frame frame = scene.frame({{ground, 0, 1000, 800}, 1.05f}, 0);
+        return std::array{frame.clips.at(0).rect, frame.items.at(1).rect, frame.items.at(1).panes.at(0)};
+    };
+    CHECK((shown(57, grounded) == std::array{Rect{63, 64, 21, 24}, Rect{66, 68, 21, 24}, Rect{66, 69, 4, 10}}));
+    CHECK((shown(57.4f, grounded) == shown(57, grounded)));
+    CHECK(shown(66, grounded)[1].x == 76 && shown(66, 0)[1].x == 75);
+    CHECK(shown(1057, grounded, 1000)[2].x == std::round(1063 * 1.05) - 1050);
+}
+
 CASE("programs cannot touch the light of a window")
 {
     CHECK(propertyFrom(clientPropertyCount) == Property::Zoom);

@@ -36,7 +36,9 @@ in nanoseconds of the monotonic clock.
   goes for 2 and 8 with y and height. So a layer follows when the engine changes the size of its
   parent, without a new commit. The layer of a window cannot be tied (error 5). 16, always alone, is for
   layers that lie side by side: the right and the lower edge are rounded to pixels where they are, not the
-  width and the height, so that two neighbours share the edge.
+  width and the height, so that two neighbours share the edge. 32, always alone, is for what KWin draws
+  apart from the pictures of a window, like the blur: all edges of the layer and of its panes are rounded
+  where they are on the screen, counted from the place of the window in whole units.
 
 * `set_panes` limits the blur of a layer to rectangles in its coordinates, four f32 each, at most
   1024. Without any the whole layer has it. The blur and the zoom are the same as without panes; they only

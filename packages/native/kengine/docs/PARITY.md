@@ -163,6 +163,9 @@ needs.
   its bounds in whole units, brought to pixels with exact numbers. A picture of 310 pixels that
   starts at 371.7 would end at 682, the bounds end at 681, so a menu without a shadow loses that
   column (`Scene::trim`). Pictures of single windows are not cut.
+* **The blur is rounded where it is on the screen**, not from the corner of its window: the
+  effect takes the place of the window in whole units, adds the rectangle and rounds each edge
+  (`set_hold` 32). Without it the blur of a round menu ended a pixel early in some rows.
 * **A window moved without a button hears of the pointer once.** At the first step KWin tells
   the window under the pointer that it is there, and nothing more until the end of the move
   (`Desktop::aimPointer`).

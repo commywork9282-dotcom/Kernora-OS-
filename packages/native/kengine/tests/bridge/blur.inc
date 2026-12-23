@@ -183,6 +183,20 @@ void blurs()
         covered += pane.width * pane.height;
     }
     CHECK(covered == 20 * 12 + 10 * 4);
+    for (int x = 40; x < 60; ++x) {
+        world.engine.desktop().setPlace(1, {static_cast<float>(x), area.y});
+        const auto frame = world.engine.desktop().scene().frame({{0, 0, width, height}, 1.05f}, world.now);
+        const auto glass = std::ranges::find_if(frame.items, [](const kengine::Item &item) { return item.blur > 0; });
+        CHECK(glass != frame.items.end());
+        const auto edge = [x](int inside) {
+            return static_cast<float>(((x + inside) * 105 + 50) / 100);
+        };
+        CHECK(glass->rect.x == edge(10) && glass->rect.right() == edge(40));
+        CHECK(std::ranges::all_of(glass->panes, [&](const Rect &pane) {
+            return (pane.x == edge(10) || pane.x == edge(15) || pane.x == edge(30)) && (pane.right() == edge(15) || pane.right() == edge(30) || pane.right() == edge(40));
+        }));
+    }
+    world.engine.desktop().setPlace(1, {area.x, area.y});
     CHECK(world.screen.pixel(left + 20, middle)[2] > 90 && world.screen.pixel(left + 20, middle)[0] < 165);
     CHECK(world.screen.pixel(left + 38, middle - 4)[0] > 30);
     pixel(world, left + 38, middle - 1, blue);

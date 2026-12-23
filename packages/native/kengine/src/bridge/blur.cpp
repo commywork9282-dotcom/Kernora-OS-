@@ -18,6 +18,7 @@ constexpr uint32_t xProperty = 1;
 constexpr uint32_t yProperty = 2;
 constexpr uint32_t blurProperty = 5;
 constexpr uint32_t zoomProperty = 10;
+constexpr uint32_t grounded = 32;
 
 constexpr float fullRadius = 34;
 constexpr float largestRadius = 256;
@@ -228,6 +229,8 @@ void SurfaceBlur::place()
         kdp::transaction::set_order(change, transaction, m_hull, std::numeric_limits<int32_t>::min());
         kdp::transaction::set_clip(change, transaction, m_hull, 1);
         kdp::transaction::set_parent(change, transaction, m_glass, m_hull);
+        kdp::transaction::set_hold(change, transaction, m_hull, grounded);
+        kdp::transaction::set_hold(change, transaction, m_glass, grounded);
     }
     m_shown = next;
     kdp::transaction::set_property(change, transaction, m_glass, blurProperty, next.radius);

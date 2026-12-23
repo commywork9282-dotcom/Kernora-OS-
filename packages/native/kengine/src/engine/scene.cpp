@@ -261,6 +261,8 @@ struct Scene::Place {
     int clip = -1;
     int body = -1;
     int group = -1;
+    Point ground;
+    Point origin;
     bool still = true;
     bool bare = false;
     bool negative = false;
@@ -568,6 +570,7 @@ Scene::Place Scene::placeOf(const View &view)
     Place place;
     place.x = -view.area.x * view.scale;
     place.y = -view.area.y * view.scale;
+    place.ground = {place.x, place.y};
     place.scale = view.scale;
     place.negative = view.negative;
     return place;
@@ -643,6 +646,11 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
     inside.bare = place.bare;
     inside.blurs = place.blurs;
     inside.trims = place.trims;
+    inside.ground = place.ground;
+    inside.origin = {place.origin.x + box.x, place.origin.y + box.y};
+    if (layer.trimmed) {
+        inside.origin = {std::round(inside.origin.x), std::round(inside.origin.y)};
+    }
     inside.size = {box.width, box.height};
     inside.scale = place.scale * own;
     inside.x = place.x + place.scale * (box.x + box.width * (1 - own) / 2);
@@ -659,6 +667,7 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
     const size_t firstClip = frame.clips.size();
 
     Rect rect{inside.x, inside.y, box.width * inside.scale, box.height * inside.scale};
+    const bool firm = inside.still && layer.hold == grounded;
     const bool dressed = layer.looks && !place.bare && inside.body < 0;
     Point ahead;
     Size body{rect.width, rect.height};
@@ -675,6 +684,9 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
         if (layer.hold & joined) {
             rect.width = onGrid(place.x, place.scale * box.right()) - rect.x;
             rect.height = onGrid(place.y, place.scale * box.bottom()) - rect.y;
+        }
+        if (firm) {
+            rect = onScreen({0, 0, box.width, box.height}, inside);
         }
         body = {rect.width, rect.height};
         if (dressed) {
@@ -712,15 +724,8 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
     const float blur = place.blurs ? layer.value(Property::Blur, now) * inside.scale : 0;
     const float dim = layer.value(Property::Dim, now);
     if (sight != Sight::Hidden && !rect.empty() && (layer.buffer || layer.color.alpha > 0 || blur > 0 || dim > 0)) {
-        std::vector<Rect> panes;
-        if (blur > 0) {
-            for (const Rect &pane : layer.panes) {
-                const Rect shown{inside.x + pane.x * inside.scale, inside.y + pane.y * inside.scale, pane.width * inside.scale, pane.height * inside.scale};
-                panes.push_back(inside.still ? snapped(shown) : shown);
-            }
-        }
         frame.items.push_back({layer.id, rect, corners, layer.color, layer.buffer, alpha, blur, layer.value(Property::Zoom, now), dim, place.clip, layer.part(), place.body,
-                               Paint::Whole, std::move(panes), inside.light, inside.group, inside.negative});
+                               Paint::Whole, blur > 0 ? panesOf(layer, inside) : std::vector<Rect>{}, inside.light, inside.group, inside.negative});
     }
     if (layer.clip) {
         frame.clips.push_back({rect, corners, place.clip});
@@ -738,18 +743,42 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
     if (shaped) {
         finish(layer, inside, first, frame);
     } else if (layer.trimmed && place.trims && inside.still) {
-        const Rect whole = reach(layer, {.size = place.size}, now);
-        const double unit = exactly(place.scale);
-        const float left = std::round(place.x) + static_cast<float>(std::round(std::floor(whole.x + aligning) * unit));
-        const float top = std::round(place.y) + static_cast<float>(std::round(std::floor(whole.y + aligning) * unit));
-        const float right = std::round(place.x) + static_cast<float>(std::round(std::ceil(whole.right() - aligning) * unit));
-        const float bottom = std::round(place.y) + static_cast<float>(std::round(std::ceil(whole.bottom() - aligning) * unit));
-        trim({left, top, right - left, bottom - top}, place.clip, firstItem, firstClip, frame);
+        trim(layer, place, now, firstItem, firstClip, frame);
     }
 }
 
-void Scene::trim(const Rect &kept, int outer, size_t item, size_t clip, Frame &frame)
+Rect Scene::onScreen(const Rect &area, const Place &place)
 {
+    const double unit = exactly(place.scale);
+    const auto edge = [unit](float ground, double at) {
+        return std::round(ground) + static_cast<float>(std::round(at * unit));
+    };
+    const float left = edge(place.ground.x, place.origin.x + area.x);
+    const float top = edge(place.ground.y, place.origin.y + area.y);
+    return {left, top, edge(place.ground.x, place.origin.x + area.right()) - left, edge(place.ground.y, place.origin.y + area.bottom()) - top};
+}
+
+std::vector<Rect> Scene::panesOf(const Layer &layer, const Place &inside)
+{
+    std::vector<Rect> panes;
+    for (const Rect &pane : layer.panes) {
+        const Rect shown{inside.x + pane.x * inside.scale, inside.y + pane.y * inside.scale, pane.width * inside.scale, pane.height * inside.scale};
+        panes.push_back(!inside.still ? shown : layer.hold == grounded ? onScreen(pane, inside) : snapped(shown));
+    }
+    return panes;
+}
+
+void Scene::trim(const Layer &layer, const Place &place, Nanoseconds now, size_t item, size_t clip, Frame &frame)
+{
+    Place logical;
+    logical.x = place.origin.x;
+    logical.y = place.origin.y;
+    logical.size = place.size;
+    const Rect whole = reach(layer, logical, now);
+    const float left = std::floor(whole.x + aligning) - place.origin.x;
+    const float top = std::floor(whole.y + aligning) - place.origin.y;
+    const Rect kept = onScreen({left, top, std::ceil(whole.right() - aligning) - place.origin.x - left, std::ceil(whole.bottom() - aligning) - place.origin.y - top}, place);
+    const int outer = place.clip;
     const auto items = std::span(frame.items).subspan(item);
     if (std::ranges::all_of(items, [&](const Item &one) { return one.rect.intersected(kept) == one.rect; })) {
         return;

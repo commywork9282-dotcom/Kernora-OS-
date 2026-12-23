@@ -17,6 +17,7 @@ enum Edge : uint32_t {
 };
 inline constexpr uint32_t allEdges = 15;
 inline constexpr uint32_t joined = 16;
+inline constexpr uint32_t grounded = 32;
 
 inline float nearest(float value)
 {

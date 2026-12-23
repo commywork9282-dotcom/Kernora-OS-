@@ -262,7 +262,9 @@ private:
     static void collectPlain(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
     Layer *copyOf(const Layer &layer);
     static void finish(const Layer &layer, const Place &inside, size_t first, Frame &frame);
-    static void trim(const Rect &kept, int outer, size_t item, size_t clip, Frame &frame);
+    static void trim(const Layer &layer, const Place &place, Nanoseconds now, size_t item, size_t clip, Frame &frame);
+    static Rect onScreen(const Rect &area, const Place &place);
+    static std::vector<Rect> panesOf(const Layer &layer, const Place &inside);
     static Place placeOf(const View &view);
     std::optional<Point> inside(LayerId id, Point point, Size &around, Nanoseconds now) const;
     static LayerId hit(const Layer &layer, Point point, Size around, Nanoseconds now);
