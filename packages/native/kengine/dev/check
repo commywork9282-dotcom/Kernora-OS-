@@ -15,6 +15,6 @@ while :; do
     exit "$code"
   fi
   n=$((n + 1))
-  [ "$n" -lt 600 ] || { echo "the build service did not answer" >&2; exit 90; }
+  [ "$n" -lt 1900 ] || { echo "the build service did not answer" >&2; exit 90; }
   sleep 0.5
 done

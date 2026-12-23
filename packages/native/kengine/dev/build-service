@@ -11,16 +11,20 @@ if [[ ! -e "$root/.ready" ]]; then
   tar -xJf "$cache" -C "$root" --no-same-owner --exclude='./dev/*' && echo "builder:x:$(id -u):$(id -g)::/tmp:/bin/sh" >> "$root/etc/passwd" && mkdir -p "$root/src" "$root/build" && touch "$root/.ready" || exit 1
 fi
 
+workers() {
+  awk '/^MemAvailable/ {n = int($2 / 1000000); print n < 1 ? 1 : n > 6 ? 6 : n}' /proc/meminfo
+}
+
 run() {
   local tree=$1 build=$2 filter=$3
   mkdir -p "$build"
-  timeout 280 bwrap --ro-bind "$root" / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run \
+  timeout 900 bwrap --ro-bind "$root" / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run \
     --ro-bind "$tree" /src --bind "$build" /build --unshare-all --die-with-parent --new-session \
     --clearenv --setenv PATH /usr/sbin:/usr/bin:/sbin:/bin --setenv HOME /tmp --setenv LANG C.UTF-8 \
-    --setenv FILTER "$filter" --setenv XDG_RUNTIME_DIR /run --setenv LIBGL_ALWAYS_SOFTWARE 1 --chdir /build \
+    --setenv FILTER "$filter" --setenv JOBS "$(workers)" --setenv XDG_RUNTIME_DIR /run --setenv LIBGL_ALWAYS_SOFTWARE 1 --chdir /build \
     bash -c 'set -e
       cmake -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS_DEBUG="-g1 -gz" -DCMAKE_CXX_FLAGS_DEBUG="-g1 -gz" -DKDP_SANITIZE=ON /src > cmake.log 2>&1 || { cat cmake.log; exit 1; }
-      nice ninja -j6 -k 0
+      nice ninja -j$JOBS -k 0
       nice ctest --output-on-failure -j6 --timeout 60 ${FILTER:+-R "$FILTER"}'
 }
 
@@ -33,7 +37,7 @@ while :; do
     rm -f "$request"
     name=$(basename "$(realpath "$tree/../../..")")
     printf '%s %s %s\n' "$(date +%T)" "$name" "$filter"
-    run "$tree" "$work/build-$name" "$filter" > "$tree/.build/log" 2>&1
+    (flock 9 && run "$tree" "$work/build-$name" "$filter") > "$tree/.build/log" 2>&1 9> "$work/building"
     code=$?
     printf '%s %s\n' "$id" "$code" > "$tree/.build/done.tmp" && mv "$tree/.build/done.tmp" "$tree/.build/done"
     printf '%s %s exit %s\n' "$(date +%T)" "$name" "$code"

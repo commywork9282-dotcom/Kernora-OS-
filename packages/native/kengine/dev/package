@@ -7,12 +7,16 @@ tree=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 work=${KDP_WORK:-/tmp/kdp-work}
 build="$work/package"
 [[ -e "$work/root/.ready" ]] || { echo "start dev/build-service first" >&2; exit 1; }
+exec 9> "$work/building"
+flock 9
+jobs=$(awk '/^MemAvailable/ {n = int($2 / 1000000); print n < 1 ? 1 : n > 6 ? 6 : n}' /proc/meminfo)
 rm -rf "$build"
 mkdir -p "$build/kengine"
 tar -C "$tree" --exclude=./.build -cf - . | tar -C "$build/kengine" -xf -
 bwrap --ro-bind "$work/root" / --dev /dev --proc /proc --tmpfs /tmp --bind "$build" /build \
   --unshare-all --die-with-parent --new-session --clearenv --setenv PATH /usr/sbin:/usr/bin:/sbin:/bin \
-  --setenv HOME /tmp --setenv LANG C.UTF-8 --setenv DEB_BUILD_OPTIONS parallel=6 --chdir /build/kengine \
+  --setenv HOME /tmp --setenv LANG C.UTF-8 --setenv DEB_BUILD_OPTIONS "parallel=$jobs" --chdir /build/kengine \
   dpkg-buildpackage -us -uc -b -d > "$build/log" 2>&1 || { tail -n 25 "$build/log" | cut -c1-300; exit 1; }
 cp "$build"/*.deb "$output/"
+rm -rf "$build"
 ls -l "$output"/kengine_*.deb
