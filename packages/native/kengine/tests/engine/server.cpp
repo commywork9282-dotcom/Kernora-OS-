@@ -288,6 +288,7 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     void closed(uint32_t) override {}
     void stack(std::span<const std::byte>) override {}
     void desktop_shown(uint32_t) override {}
+    void launching(std::string_view) override {}
     void room(uint32_t, float, float, float, float) override {}
     void outline(uint32_t, float, float, float, float) override {}
     void icon(uint32_t, std::string_view) override {}

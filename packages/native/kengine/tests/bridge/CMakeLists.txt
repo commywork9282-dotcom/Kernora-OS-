@@ -45,6 +45,7 @@ foreach(protocol_path
     ${PLASMA_PROTOCOLS}/kde-output-management-v2
     ${PLASMA_PROTOCOLS}/kde-output-order-v1
     ${PLASMA_PROTOCOLS}/keystate
+    ${PLASMA_PROTOCOLS}/plasma-window-management
     ${PLASMA_PROTOCOLS}/zkde-screencast-unstable-v1)
   get_filename_component(name "${protocol_path}" NAME)
   if(IS_ABSOLUTE "${protocol_path}")
@@ -79,7 +80,8 @@ set_tests_properties(bridge-random PROPERTIES TIMEOUT 10)
 set_tests_properties(bridge-executable bridge-surfaces bridge-input bridge-errors bridge-interruptions bridge-random
                      PROPERTIES ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_test(NAME bridge-key-states COMMAND test-bridge key-states)
-set_tests_properties(bridge-key-states PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+add_test(NAME bridge-launches COMMAND test-bridge launches)
+set_tests_properties(bridge-key-states bridge-launches PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_test(NAME bridge-content-type COMMAND test-bridge content-type)
 add_test(NAME bridge-tearing COMMAND test-bridge tearing)
 set_tests_properties(bridge-content-type bridge-tearing PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")

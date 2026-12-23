@@ -22,11 +22,13 @@ public:
     static std::optional<std::filesystem::path> running(pid_t process);
     bool mayUse(const std::filesystem::path &program, std::string_view interface);
     std::string iconOf(const std::string &application);
+    bool announcesLaunch(const std::string &application) const;
 
 private:
     struct Entry {
         std::string icon;
         std::string program;
+        bool announces = true;
         std::set<std::string, std::less<>> interfaces;
     };
     void refresh();

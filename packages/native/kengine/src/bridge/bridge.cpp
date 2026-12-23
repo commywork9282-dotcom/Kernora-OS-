@@ -310,7 +310,10 @@ bool Bridge::visible(const wl_client *client, const wl_global *global, void *dat
         const auto &program = Client::of(const_cast<wl_client *>(client)).program();
         return program && mayUseLockOverlay(*program);
     }
-    if (interface != Windows::name && interface != Screencast::name) {
+    if (interface != Windows::name && interface != Screencast::name && interface != KeyStates::name && interface != Launches::name) {
+        return true;
+    }
+    if (interface == KeyStates::name && isGreeter(static_cast<Bridge *>(data)->wayland(), client)) {
         return true;
     }
     const std::optional<std::filesystem::path> &program = Client::of(const_cast<wl_client *>(client)).program();

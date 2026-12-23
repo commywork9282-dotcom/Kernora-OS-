@@ -105,6 +105,28 @@ std::string Programs::iconOf(const std::string &application)
     return {};
 }
 
+bool Programs::announcesLaunch(const std::string &application) const
+{
+    if (application.empty() || application.find('/') != std::string::npos) {
+        return false;
+    }
+    std::vector<fs::path> folders = m_folders;
+    if (const std::string_view own = variable("XDG_DATA_HOME", {}); own.starts_with('/')) {
+        folders.insert(folders.begin(), fs::path(own) / "applications");
+    } else if (const std::string_view home = variable("HOME", {}); home.starts_with('/')) {
+        folders.insert(folders.begin(), fs::path(home) / ".local/share/applications");
+    }
+    for (const fs::path &folder : folders) {
+        const fs::path file = folder / (application + std::string(suffix));
+        if (std::error_code problem; !fs::is_regular_file(file, problem)) {
+            continue;
+        }
+        const std::optional<Entry> entry = read(file);
+        return entry && entry->announces;
+    }
+    return false;
+}
+
 void Programs::refresh()
 {
     std::vector<fs::file_time_type> times;
@@ -146,6 +168,7 @@ std::optional<Programs::Entry> Programs::read(const fs::path &file)
     std::string line;
     Entry entry;
     bool inside = false;
+    bool own = false;
     for (size_t count = 0; count < mostLines && std::getline(stream, line); ++count) {
         if (line.starts_with('[')) {
             inside = line.starts_with("[Desktop Entry]");
@@ -161,6 +184,9 @@ std::optional<Programs::Entry> Programs::read(const fs::path &file)
             entry.icon = value;
         } else if (key == "Exec") {
             entry.program = firstWord(value);
+        } else if (key == "X-KDE-StartupNotify" || (key == "StartupNotify" && !own)) {
+            entry.announces = value != "false";
+            own = own || key == "X-KDE-StartupNotify";
         } else if (key == "X-KDE-Wayland-Interfaces") {
             for (const std::string_view name : split(value, ',')) {
                 entry.interfaces.emplace(name);

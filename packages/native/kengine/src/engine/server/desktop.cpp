@@ -2588,6 +2588,9 @@ std::string Desktop::grantActivation(WindowId origin, uint32_t serial, std::stri
     const WindowId focused = baseOf(m_focused);
     if (!text.empty() && (trusted || !focused || origin == focused)) {
         m_activation = {text, std::string(app), origin, std::min(serial, m_lastSerial), trusted};
+        const Window *active = find(focused);
+        m_launch = {m_launch.first + 1, active && active->app == app ? std::string{} : std::string(app)};
+        changed();
     }
     return text;
 }
@@ -2601,14 +2604,23 @@ bool Desktop::honoursActivation(std::string_view token)
     if (m_activation->trusted || !focused || focused->id == m_activation->owner || focused->usedAt < m_activation->serial) {
         return true;
     }
-    m_activation.reset();
+    forgetActivation();
     return false;
+}
+
+void Desktop::forgetActivation()
+{
+    m_activation.reset();
+    if (!m_launch.second.empty()) {
+        m_launch = {m_launch.first + 1, {}};
+        changed();
+    }
 }
 
 void Desktop::outliveActivation(const Window &window)
 {
     if (m_activation && (window.app == m_activation->app || window.usedAt >= m_activation->serial)) {
-        m_activation.reset();
+        forgetActivation();
     }
 }
 
@@ -2799,6 +2811,7 @@ void Desktop::watch(DeskWatcher &watcher)
         m_published.clear();
         m_publishedStack.clear();
         m_publishedDesktop = false;
+        m_publishedLaunch = {};
         m_publishedRooms.clear();
         m_publishedOutline = {};
         m_watchers.push_back(&watcher);
@@ -2815,6 +2828,9 @@ void Desktop::watch(DeskWatcher &watcher)
     }
     watcher.stackChanged(m_publishedStack);
     watcher.desktopShown(m_publishedDesktop);
+    if (!m_publishedLaunch.second.empty()) {
+        watcher.launching(m_publishedLaunch.second);
+    }
 }
 
 void Desktop::unwatch(DeskWatcher &watcher)
@@ -2915,6 +2931,12 @@ void Desktop::publish()
         m_publishedDesktop = m_desktopShown;
         for (DeskWatcher *watcher : m_watchers) {
             watcher->desktopShown(m_desktopShown);
+        }
+    }
+    if (m_publishedLaunch != m_launch) {
+        m_publishedLaunch = m_launch;
+        for (DeskWatcher *watcher : m_watchers) {
+            watcher->launching(m_launch.second);
         }
     }
 }

@@ -94,6 +94,7 @@ add_library(kdp_bridge STATIC
   idle.cpp
   image.cpp
   key_states.cpp
+  launches.cpp
   layer.cpp
   lock_overlay.cpp
   manner.cpp

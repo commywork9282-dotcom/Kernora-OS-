@@ -815,6 +815,11 @@ public:
     {
         outline = {window, place};
     }
+    void launching(std::string_view app) override
+    {
+        launches.emplace_back(app, known.size());
+    }
+    std::vector<std::pair<std::string, size_t>> launches;
     std::map<uint32_t, Rect> rooms;
     std::pair<WindowId, Rect> outline;
     std::map<WindowId, WindowInfo> known;
@@ -822,6 +827,43 @@ public:
     int opened = 0;
     bool desktop = false;
 };
+}
+
+CASE("a program that is being started is announced until its window has the keyboard")
+{
+    using Launches = std::vector<std::pair<std::string, size_t>>;
+    Room room;
+    Owner owner;
+    Watched watcher;
+    const WindowId panel = room.window(owner, room.layer(0, 0, 400, 300), 1);
+    room.desktop.setApp(panel, "org.Panel");
+    room.desktop.watch(watcher);
+    CHECK(watcher.launches.empty());
+    room.desktop.grantActivation(0, 0, "org.One", false);
+    room.desktop.publish();
+    CHECK(watcher.launches.empty());
+    room.desktop.grantActivation(0, 0, "org.One", true);
+    room.desktop.publish();
+    CHECK((watcher.launches == Launches{{"org.One", 1}}));
+    room.desktop.grantActivation(0, 0, "org.One", true);
+    room.desktop.publish();
+    room.desktop.publish();
+    CHECK((watcher.launches == Launches{{"org.One", 1}, {"org.One", 1}}));
+    Watched late;
+    room.desktop.watch(late);
+    CHECK((late.launches == Launches{{"org.One", 1}}));
+    const LayerId root = room.layer(0, 0, 300, 200);
+    const WindowId window = room.desktop.open(owner, 2, root, WindowKind::Normal);
+    room.desktop.setApp(window, "org.One");
+    room.obey(owner, window);
+    room.desktop.publish();
+    CHECK(room.desktop.focused() == window);
+    CHECK((watcher.launches == Launches{{"org.One", 1}, {"org.One", 1}, {"", 2}}));
+    room.desktop.grantActivation(0, 0, "org.One", true);
+    room.desktop.publish();
+    CHECK(watcher.launches.back() == (std::pair<std::string, size_t>{"", 2}));
+    room.desktop.unwatch(watcher);
+    room.desktop.unwatch(late);
 }
 
 CASE("a new window stands in the middle and steps aside when it would hide another")

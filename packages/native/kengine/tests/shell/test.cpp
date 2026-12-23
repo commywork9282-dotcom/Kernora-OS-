@@ -449,6 +449,15 @@ void programs()
     CHECK(known.iconOf("a") == "strong" && known.iconOf("A") == "strong" && known.iconOf("b") == "b" && known.iconOf("c").empty());
     CHECK(!known.mayUse(shell, "one") && known.mayUse(shell, "two") && known.mayUse(shell, "three") && !known.mayUse(shell, "two,three"));
     CHECK(!known.mayUse("/bin/other", "two") && !known.mayUse("", "two"));
+    std::ofstream(weak / "quiet.desktop") << "[Desktop Entry]\nStartupNotify=false\n[Desktop Action x]\nStartupNotify=true\n";
+    std::ofstream(weak / "loud.desktop") << "[Desktop Entry]\nX-KDE-StartupNotify=true\nStartupNotify=false\n";
+    fs::create_directories(folder.path / "own/applications");
+    std::ofstream(folder.path / "own/applications/b.desktop") << "[Desktop Entry]\nStartupNotify=false\n";
+    unsetenv("XDG_DATA_HOME");
+    CHECK(known.announcesLaunch("a") && known.announcesLaunch("b") && known.announcesLaunch("loud") && !known.announcesLaunch("quiet"));
+    CHECK(!known.announcesLaunch("c") && !known.announcesLaunch("") && !known.announcesLaunch("../weak/a"));
+    setenv("XDG_DATA_HOME", (folder.path / "own").c_str(), 1);
+    CHECK(known.announcesLaunch("a") && !known.announcesLaunch("b"));
     fs::remove(weak / "b.desktop");
     fs::last_write_time(weak, fs::file_time_type::clock::now() + 5s);
     CHECK(!known.mayUse(shell, "two") && known.iconOf("b").empty());

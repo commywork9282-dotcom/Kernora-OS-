@@ -231,6 +231,7 @@ interface desk {
   event closed(window: u32);
   event stack(windows: bytes);
   event desktop_shown(on: u32);
+  event launching(app: string);
   event room(output: u32, x: f32, y: f32, width: f32, height: f32);
   event outline(window: u32, x: f32, y: f32, width: f32, height: f32);
   event icon(window: u32, name: string);

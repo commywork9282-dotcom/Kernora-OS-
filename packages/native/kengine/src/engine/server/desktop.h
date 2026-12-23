@@ -216,6 +216,7 @@ public:
     virtual void desktopShown(bool on) = 0;
     virtual void roomChanged(uint32_t screen, const Rect &room) = 0;
     virtual void outlineChanged(WindowId window, const Rect &place) = 0;
+    virtual void launching(std::string_view) {}
     virtual void shortcut(uint32_t, uint32_t) {}
     virtual void pointerPressed(uint32_t) {}
     virtual void pointerTurned(float, int32_t) {}
@@ -493,6 +494,7 @@ private:
     WindowOwner *keyOwner() const;
     void noteUse();
     void outliveActivation(const Window &window);
+    void forgetActivation();
     bool pointerHeld() const;
     void picked(std::optional<Point> at);
     void pickingKey(uint32_t code);
@@ -585,6 +587,8 @@ private:
     uint32_t m_lastLayer = 0;
     WindowId m_focused = 0;
     std::optional<ActivationToken> m_activation;
+    std::pair<uint32_t, std::string> m_launch;
+    std::pair<uint32_t, std::string> m_publishedLaunch;
     Drag m_drag;
     LayerId m_windowSpace = 0;
     LayerId m_cursorSpace = 0;

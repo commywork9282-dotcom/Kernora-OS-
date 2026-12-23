@@ -17,6 +17,7 @@
 #include <kde-output-management-v2-client.h>
 #include <kde-output-order-v1-client.h>
 #include <keystate-client.h>
+#include <plasma-window-management-client.h>
 #include <keyboard-shortcuts-inhibit-unstable-v1-client.h>
 #include <linux-dmabuf-v1-client.h>
 #include <ext-data-control-v1-client.h>
@@ -862,6 +863,8 @@ int main(int argc, char **argv)
         contentTypeTest();
     } else if (mode == "tearing") {
         tearingTest();
+    } else if (mode == "launches") {
+        launchesTest();
     } else if (mode == "key-states") {
         keyStatesTest();
     } else if (mode == "errors") {

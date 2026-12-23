@@ -208,6 +208,7 @@ Windows::Windows(wl_display *display, kdp::Display &engine, Programs &programs, 
             static_cast<Windows *>(data)->introduce(manager);
         }
     });
+    m_launches.announce(display);
 }
 
 Windows::~Windows()
@@ -511,6 +512,15 @@ void Windows::blurring(uint32_t on)
         m_blur.announce(m_wayland);
     } else {
         m_blur.retire();
+    }
+}
+
+void Windows::launching(std::string_view app)
+{
+    if (const std::string wanted(app); m_programs.announcesLaunch(wanted)) {
+        m_launches.show(wanted);
+    } else {
+        m_launches.finish();
     }
 }
 

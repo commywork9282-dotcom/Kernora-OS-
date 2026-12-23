@@ -1549,6 +1549,11 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         kdp::desk_event::desktop_shown(client.m_channel, id, on ? 1 : 0);
         client.send();
     }
+    void launching(std::string_view app) override
+    {
+        kdp::desk_event::launching(client.m_channel, id, app);
+        client.send();
+    }
     void roomChanged(uint32_t screen, const Rect &room) override
     {
         kdp::desk_event::room(client.m_channel, id, screen, room.x, room.y, room.width, room.height);
