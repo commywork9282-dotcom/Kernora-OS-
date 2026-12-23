@@ -119,6 +119,7 @@ int main(int count, char **words)
         windowMenu.show(window, at);
     });
     QObject::connect(&decorations, &desk::Decorations::menuWanted, &windowMenu, &desk::WindowMenu::show);
+    QObject::connect(&desk, &desk::Desk::menuWanted, &windowMenu, [&windowMenu](KWin::Window *window, const QPointF &at) { windowMenu.show(window, at.toPoint()); });
     desk::Launch launch(desk);
     desk::Outline outline(desk);
     desk::Charging charging(desk);

@@ -120,6 +120,7 @@ bool Manager::start()
         atom(Atom::_NET_WM_PID), atom(Atom::_NET_WM_WINDOW_OPACITY),
         atom(Atom::_NET_CLIENT_LIST), atom(Atom::_NET_CLIENT_LIST_STACKING), atom(Atom::_NET_WM_STATE_DEMANDS_ATTENTION),
         atom(Atom::_NET_NUMBER_OF_DESKTOPS), atom(Atom::_NET_CURRENT_DESKTOP), atom(Atom::_NET_WM_DESKTOP), atom(Atom::_NET_DESKTOP_NAMES),
+        atom(Atom::_GTK_SHOW_WINDOW_MENU),
     };
     xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_SUPPORTED), XCB_ATOM_ATOM, 32, supported.size(), supported.data());
     xcb_client_message_event_t notice{};
@@ -455,6 +456,8 @@ void Manager::message(const xcb_client_message_event_t &request)
         window->minimize();
     } else if (request.type == atom(Atom::_NET_WM_MOVERESIZE)) {
         window->moveResize(data[2], m_button);
+    } else if (request.type == atom(Atom::_GTK_SHOW_WINDOW_MENU)) {
+        window->showMenu(static_cast<int32_t>(data[1]), static_cast<int32_t>(data[2]));
     }
 }
 

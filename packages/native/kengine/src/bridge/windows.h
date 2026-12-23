@@ -80,6 +80,7 @@ private:
     void pressed(uint32_t) override {}
     void turned(float, int32_t) override {}
     void picked(uint32_t, float, float) override {}
+    void menu_wanted(uint32_t, float, float) override {}
     void pointed(float, float) override {}
     void desktop_info(std::string_view id, std::string_view name) override;
     void desktops_done(uint32_t rows, std::string_view current) override;

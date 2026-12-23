@@ -69,6 +69,17 @@ struct Watch : kengine::DeskWatcher {
     } desktopRequest;
     void roomChanged(uint32_t, const kengine::Rect &) override {}
     void outlineChanged(kengine::WindowId, const kengine::Rect &) override {}
+    void menuWanted(kengine::WindowId id, kengine::Point at) override
+    {
+        menu = {id, at.x, at.y};
+        ++menus;
+    }
+    struct Menu {
+        kengine::WindowId id = 0;
+        float x = 0;
+        float y = 0;
+    } menu;
+    size_t menus = 0;
 
     kengine::WindowId title(std::string_view title) const
     {
@@ -565,6 +576,21 @@ void windows(World &world, X &x)
     x.wait<xcb_client_message_event_t>(XCB_CLIENT_MESSAGE, [&](const auto &event) {
         return event.window == main && event.type == protocols && event.data.data32[0] == close;
     });
+    const auto menuMessage = x.atom("_GTK_SHOW_WINDOW_MENU");
+    const auto supported = x.property(x.root, x.atom("_NET_SUPPORTED"));
+    CHECK(supported && supported->format == 32);
+    const auto *supportedAtoms = static_cast<const xcb_atom_t *>(xcb_get_property_value(supported.get()));
+    CHECK(std::find(supportedAtoms, supportedAtoms + supported->value_len, menuMessage) != supportedAtoms + supported->value_len);
+    const auto corner = desktop.place(id);
+    CHECK(corner.has_value());
+    world.until([&] {
+        const auto now = x.geometry(main);
+        return now && now->x == std::lround(corner->x * 1.5f) && now->y == std::lround(corner->y * 1.5f);
+    });
+    x.message(main, menuMessage, 0, static_cast<uint32_t>(std::lround(corner->x * 1.5f)) + 30, static_cast<uint32_t>(std::lround(corner->y * 1.5f)) + 15);
+    world.until([&] { return world.watch.menus == 1; });
+    CHECK(world.watch.menu.id == id);
+    CHECK(std::abs(world.watch.menu.x - corner->x - 20) < 0.01f && std::abs(world.watch.menu.y - corner->y - 10) < 0.01f);
 }
 
 constexpr std::string_view utf8 = "text/plain;charset=utf-8";

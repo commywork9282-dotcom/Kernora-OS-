@@ -101,6 +101,7 @@ interface window {
   request set_process(process: u32);
   request set_opacity(opacity: f32);
   request set_colours(scheme: string);
+  request show_menu(x: f32, y: f32);
 
   event configure(serial: u32, width: f32, height: f32, states: u32, scale: f32);
   event close();
@@ -261,6 +262,7 @@ interface desk {
   event window_desktops(window: u32, desktops: string);
   event desktop_action(action: u32, window: u32, desktop: string, position: u32, name: string);
   event colours(window: u32, scheme: string);
+  event menu_wanted(window: u32, x: f32, y: f32);
 }
 
 interface capture {

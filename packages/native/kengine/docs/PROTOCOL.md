@@ -79,6 +79,8 @@ in nanoseconds of the monotonic clock.
   16 minimised. `set_state` asks for 2, 4 or 16; the answer is a `configure`.
 * `begin_move` and `begin_resize` need the serial of a button press or touch that is
   still down. Edges are bits: 1 left, 2 top, 4 right, 8 bottom.
+* `show_menu` asks for the window menu at a point relative to the content of the window;
+  beyond 16384 in either direction is error 5.
 * `close` asks; the client decides. A popup that gets `close` is already hidden, and so is a
   docked window whose screen is gone.
 * `bounds` comes before a `configure` when it has changed: the room for a window that
@@ -175,6 +177,8 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
   connection is gone the room stays free for the next one.
 * `begin_move` moves a window by its bar, with the serial of a button or finger that is still down on
   it. A maximised window gets its old size back and stays under the pointer.
+* `menu_wanted` gives a window and the point of `window.show_menu` on the desktop, to desks with the
+  shell role. Only ordinary windows have a menu.
 * `show_desktop` brings the desktop to the front until a window is activated or opened.
 * A shell desk can replace its entire shortcut table with `set_shortcuts`. Each
   row is four u32 words: kind, symbol, modifiers, token. Kinds are 1 XKB keysym,

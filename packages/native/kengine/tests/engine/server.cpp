@@ -318,6 +318,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "picked", .a = window_id, .x = x, .y = y});
     }
+    void menu_wanted(uint32_t window_id, float x, float y) override
+    {
+        note({.what = "menu_wanted", .a = window_id, .x = x, .y = y});
+    }
     void pointed(float x, float y) override
     {
         note({.what = "pointed", .x = x, .y = y});
@@ -2486,6 +2490,58 @@ CASE("a program's colours reach the desk when a window opens and whenever they c
     shell.peer.talk();
     CHECK(shell.peer.count("colours") == 3 && shell.peer.last("colours").text.empty());
     CHECK(owner.count("error") == 0);
+}
+
+CASE("a program's request for the window menu reaches the desk with the window and the point")
+{
+    World world;
+    Shown shown(world, 100, 60, {1, 0, 0, 1});
+    shown.peer.seat();
+    shown.peer.talk();
+    Trusted shell(world, 1);
+    Peer &peer = shell.peer;
+    const uint32_t desk = peer.desk();
+    kdp::desk::set_blurring(peer.channel, desk, 0);
+    peer.talk();
+    world.step();
+    peer.talk();
+    const kengine::WindowId window = newest(world);
+    const kengine::Rect place = *world.engine.desktop().place(window);
+    kdp::window::show_menu(shown.peer.channel, shown.window, 15, 25);
+    shown.peer.talk();
+    world.step();
+    peer.talk();
+    CHECK(peer.count("menu_wanted") == 1 && peer.last("menu_wanted").a == window);
+    NEAR(peer.last("menu_wanted").x, place.x + 15, 0.01);
+    NEAR(peer.last("menu_wanted").y, place.y + 25, 0.01);
+    kdp::window::show_menu(shown.peer.channel, shown.window, 16385, 0);
+    shown.peer.talk();
+    world.step();
+    shown.peer.talk();
+    CHECK(!shown.peer.open);
+    CHECK(shown.peer.count("error") == 1 && shown.peer.last("error").a == 5);
+    CHECK(shown.peer.reason == "bad place");
+    peer.talk();
+    CHECK(peer.count("menu_wanted") == 1);
+}
+
+CASE("only the shell hears which window wants its menu")
+{
+    World world;
+    Shown shown(world, 100, 60, {1, 0, 0, 1});
+    Trusted shell(world, 1);
+    Trusted bridge(world, 2);
+    shell.peer.desk();
+    bridge.peer.desk();
+    shell.peer.talk();
+    bridge.peer.talk();
+    kdp::window::show_menu(shown.peer.channel, shown.window, 15, 25);
+    shown.peer.talk();
+    world.step();
+    shell.peer.talk();
+    bridge.peer.talk();
+    CHECK(shell.peer.count("menu_wanted") == 1);
+    CHECK(bridge.peer.open && bridge.peer.count("menu_wanted") == 0);
 }
 
 CASE("workspace swipes report direction and progress")

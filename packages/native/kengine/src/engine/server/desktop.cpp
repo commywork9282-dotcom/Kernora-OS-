@@ -3490,6 +3490,18 @@ bool Desktop::beginMove(WindowId id, uint32_t number)
     return beginResize(id, number, 0);
 }
 
+void Desktop::showMenu(WindowId id, Point at)
+{
+    const Window *window = find(id);
+    const std::optional<Rect> place = window && window->kind == WindowKind::Normal ? this->place(id) : std::nullopt;
+    if (!place) {
+        return;
+    }
+    for (DeskWatcher *watcher : m_watchers) {
+        watcher->menuWanted(id, {place->x + at.x, place->y + at.y});
+    }
+}
+
 bool Desktop::beginResize(WindowId id, uint32_t number, uint32_t edges)
 {
     Window *window = find(id);
