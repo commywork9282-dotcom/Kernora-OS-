@@ -235,10 +235,9 @@ void LayerSurface::open()
     m_window = m_client.display().allocate_id(kdp::ObjectType::window);
     kdp::connection::create_window(m_client.channel(), Client::home, m_window, m_surface->node(), dockedWindow);
     m_client.display().listen(m_window, static_cast<kdp::WindowEvents *>(this));
-    kdp::window::set_app(m_client.channel(), m_window, m_scope);
     const Scope *known = scopeOf(m_scope);
     kdp::window::set_hints(m_client.channel(), m_window, (known && known->kind != DialogKind ? 19u : 3u) | (known && known->kind == DragIconKind ? outlineHint : 0u));
-    kdp::window::set_manner(m_client.channel(), m_window, known ? known->kind : NormalKind, 0);
+    kdp::window::set_manner(m_client.channel(), m_window, known ? known->kind : NormalKind, m_scope == "kwin-base" ? asideTrait : 0);
     m_dock.reset();
     tell();
 }

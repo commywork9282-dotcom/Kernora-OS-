@@ -44,8 +44,9 @@ inline constexpr uint32_t windowTypes = 18;
 enum WindowTrait : uint32_t {
     Modal = 1,
     Unmanaged = 2,
+    Aside = 4,
 };
-inline constexpr uint32_t allTraits = Modal | Unmanaged;
+inline constexpr uint32_t allTraits = Modal | Unmanaged | Aside;
 }
 
 namespace kengine::effects

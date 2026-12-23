@@ -2891,7 +2891,7 @@ void Desktop::publish()
         }
     }
     for (const auto &[id, window] : m_windows) {
-        if (!window->listed && window->kind != WindowKind::Normal) {
+        if ((!window->listed && window->kind != WindowKind::Normal) || window->traits & Aside) {
             continue;
         }
         const auto known = m_published.find(id);
@@ -2904,7 +2904,8 @@ void Desktop::publish()
     }
     std::vector<WindowId> stack;
     std::ranges::copy_if(m_order, std::back_inserter(stack), [&](WindowId id) {
-        return find(id)->listed;
+        const Window &window = *find(id);
+        return window.listed && !(window.traits & Aside);
     });
     if (stack != m_publishedStack) {
         m_publishedStack = std::move(stack);
@@ -3918,7 +3919,9 @@ std::vector<WindowId> Desktop::players() const
             all.push_back(id);
         }
     }
-    all.insert(all.end(), m_order.begin(), m_order.end());
+    std::ranges::copy_if(m_order, std::back_inserter(all), [&](WindowId id) {
+        return !(find(id)->traits & Aside);
+    });
     return all;
 }
 

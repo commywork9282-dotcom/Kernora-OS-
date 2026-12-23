@@ -766,7 +766,7 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
         const bool common = wanted == WindowType::Normal || wanted == WindowType::Menu || wanted == WindowType::Dialog || wanted == WindowType::Utility
             || wanted == WindowType::Splash || wanted == WindowType::DropdownMenu || wanted == WindowType::PopupMenu || wanted == WindowType::Tooltip
             || wanted == WindowType::ComboBox;
-        if ((!common || traits & Unmanaged) && !client.allowed(shellRole | bridgeRole, id)) {
+        if ((!common || traits & (Unmanaged | Aside)) && !client.allowed(shellRole | bridgeRole, id)) {
             return;
         }
         client.m_desktop.setManner(window, wanted, traits);

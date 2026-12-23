@@ -106,6 +106,7 @@ QWindow *Places::base(QScreen *screen)
         QSurfaceFormat format;
         format.setAlphaBufferSize(8);
         found->setFormat(format);
+        found->setProperty("kdpScope", QStringLiteral("kwin-base"));
         found->setGeometry(QRect(screen->geometry().topLeft(), QSize(1, 1)));
         found->show();
     }

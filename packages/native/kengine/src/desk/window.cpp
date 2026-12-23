@@ -98,7 +98,7 @@ QString Window::resourceName() const
 
 QString Window::resourceClass() const
 {
-    return m_app;
+    return m_app.isEmpty() ? resourceName() : m_app;
 }
 
 QString Window::desktopFileName() const
