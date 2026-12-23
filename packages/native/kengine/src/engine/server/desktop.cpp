@@ -30,6 +30,7 @@ constexpr uint32_t leftKey = 105;
 constexpr uint32_t rightKey = 106;
 constexpr uint32_t downKey = 108;
 constexpr uint32_t controlKey = 1 << 2;
+constexpr uint32_t altKey = 1 << 3;
 constexpr Nanoseconds innerEdgeDelay = 250000000;
 constexpr float tileZone = 20;
 constexpr float maximiseZone = 5;
@@ -248,6 +249,7 @@ struct Desktop::Window {
     uint32_t seen = 0;
     std::optional<std::pair<uint32_t, Point>> next;
     bool framed = false;
+    bool bare = false;
     LayerId bar = 0;
     Borders borders;
     std::optional<std::pair<uint32_t, Borders>> nextBorders;
@@ -384,6 +386,8 @@ void Desktop::resetLockInput()
     if (m_keyHolder) {
         holdKeys(*m_keyHolder, KeyHold::None);
     }
+    turnKeys(0);
+    m_popupKeys.clear();
     m_pointerHolder = nullptr;
     picked(std::nullopt);
     m_drag.cancel();
@@ -720,7 +724,7 @@ Size Desktop::sizeOf(const Window &window) const
 
 Borders Desktop::bordersOf(const Window &window) const
 {
-    const bool shows = window.framed && m_offer && window.kind == WindowKind::Normal && !(window.states & FullScreen);
+    const bool shows = window.framed && !window.bare && m_offer && window.kind == WindowKind::Normal && !(window.states & FullScreen);
     return shows ? m_offer->borders : Borders{};
 }
 
@@ -789,6 +793,18 @@ void Desktop::setFramed(WindowId id, bool on)
     if (!window->shown) {
         setBorders(*window, bordersOf(*window));
     }
+    settle(*window);
+    changed();
+}
+
+void Desktop::setBare(WindowId id, bool bare)
+{
+    Window *window = find(id);
+    if (!window || !window->framed || window->bare == bare) {
+        return;
+    }
+    window->wanted = sizeOf(*window);
+    window->bare = bare;
     settle(*window);
     changed();
 }
@@ -933,6 +949,9 @@ void Desktop::ownerGone(WindowOwner &owner)
     });
     if (ownerOf(m_focused) == &owner) {
         m_focused = 0;
+    }
+    if (ownerOf(m_keyPopup) == &owner) {
+        m_keyPopup = 0;
     }
     if (m_keyHolder == &owner) {
         m_keyHolder = nullptr;
@@ -1660,7 +1679,7 @@ void Desktop::show(Window &window)
         arrangeStack();
         m_theatre.entered(window.id);
         if (window.grabs) {
-            focus(window.id);
+            besideFocus(window) ? turnKeys(window.id) : focus(window.id);
         }
         return;
     }
@@ -1711,6 +1730,10 @@ void Desktop::hide(Window &window)
             owner->pointerLeave(serial(), m_under->layer);
         }
         m_under.reset();
+    }
+    if (m_keyPopup == window.id) {
+        const Window *parent = find(window.parent);
+        turnKeys(parent && parent->popup() && parent->grabs && parent->shown ? parent->id : 0);
     }
     if (m_focused == window.id) {
         if (window.popup() && find(window.parent)) {
@@ -1843,7 +1866,27 @@ void Desktop::tellFocus(bool on)
 
 WindowOwner *Desktop::keyOwner() const
 {
-    return m_keyHolder ? m_keyHolder : ownerOf(m_focused);
+    return m_keyHolder ? m_keyHolder : ownerOf(m_keyPopup ? m_keyPopup : m_focused);
+}
+
+bool Desktop::besideFocus(const Window &popup) const
+{
+    const Window *base = find(baseOf(popup.id));
+    return base && base->traits & Aside;
+}
+
+void Desktop::turnKeys(WindowId popup)
+{
+    if (const Window *window = find(m_keyPopup); window && window->owner) {
+        window->owner->keyboardLeave(serial(), window->object);
+    }
+    m_keyPopup = popup;
+    if (const Window *window = find(popup); window && window->owner) {
+        window->owner->keyboardEnter(serial(), window->object, {});
+    }
+    if (WindowOwner *owner = keyOwner()) {
+        owner->modifiers(serial(), m_modifiers);
+    }
 }
 
 void Desktop::holdKeys(WindowOwner &owner, KeyHold hold)
@@ -2985,7 +3028,7 @@ WindowInfo Desktop::infoOf(const Window &window) const
             window.title,
             window.app,
             parent && parent->listed ? parent->id : 0,
-            window.states | (m_grab && m_grab->window == window.id && !m_grab->edges ? uint32_t{Moving} : 0u) | (fixed || window.kind != WindowKind::Normal ? 0u : uint32_t{Resizable}) | (window.framed ? uint32_t{Framed} : 0u)
+            window.states | (m_grab && m_grab->window == window.id && !m_grab->edges ? uint32_t{Moving} : 0u) | (fixed || window.kind != WindowKind::Normal ? 0u : uint32_t{Resizable}) | (window.framed ? uint32_t{window.bare ? Undressed : Framed} : 0u)
                 | (window.listed ? 0u : uint32_t{Unseen}),
             {window.at.x, window.at.y, size.width, size.height}, window.icon, window.picture, window.opacity, desktopsOf(window), window.colours};
 }
@@ -3483,6 +3526,43 @@ bool Desktop::beginMove(const WindowOwner &framer, WindowId id, uint32_t number)
     return finger != m_fingers.end() && grab(*window, 0, m_fingerPlaces[finger->first], finger->first);
 }
 
+void Desktop::take(WindowId id, bool resize)
+{
+    Window *window = find(id);
+    if (!window || locked() || m_grab || m_drag.active()) {
+        return;
+    }
+    const Size size = sizeOf(*window);
+    const Point at = resize ? Point{window->at.x + size.width, window->at.y + size.height} : Point{window->at.x + size.width / 2, window->at.y + size.height / 2};
+    movePointer(frameTime(), at);
+    grab(*window, resize ? RightEdge | BottomEdge : 0, m_pointer, std::nullopt);
+}
+
+void Desktop::grabKey(uint32_t code)
+{
+    const float step = m_modifiers.depressed & controlKey ? 1 : m_modifiers.depressed & altKey ? 32 : 8;
+    switch (code) {
+    case escapeKey:
+        cancelGrab();
+        break;
+    case enterKey:
+    case keypadEnterKey:
+    case spaceKey:
+        endGrab();
+        break;
+    case leftKey:
+    case rightKey:
+        movePointer(frameTime(), {m_pointer.x + (code == leftKey ? -step : step), m_pointer.y});
+        break;
+    case upKey:
+    case downKey:
+        movePointer(frameTime(), {m_pointer.x, m_pointer.y + (code == upKey ? -step : step)});
+        break;
+    default:
+        break;
+    }
+}
+
 bool Desktop::grab(Window &window, uint32_t edges, Point from, std::optional<int32_t> finger)
 {
     if (locked()) {
@@ -3946,6 +4026,7 @@ void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
         return;
     }
     if (m_grab) {
+        m_buttons.insert_or_assign(button, serial());
         return;
     }
     if (m_buttons.empty()) {
@@ -4070,15 +4151,25 @@ void Desktop::deliverKey(Nanoseconds time, uint32_t code, bool pressed)
             return;
         }
     }
+    if (m_grab && pressed) {
+        grabKey(code);
+        return;
+    }
+    if (pressed && m_keyPopup && !m_keyHolder) {
+        m_popupKeys.insert(code);
+        keyOwner()->key(serial(), time, code, true);
+        return;
+    }
+    if (!pressed && m_popupKeys.erase(code)) {
+        if (const Window *window = find(m_keyPopup); window && window->owner) {
+            window->owner->key(serial(), time, code, false);
+        }
+        return;
+    }
     if (pressed ? !m_keys.insert(code).second : !m_keys.erase(code)) {
         return;
     }
-    if (m_grab && pressed && code == escapeKey) {
-        m_keys.erase(code);
-        cancelGrab();
-        return;
-    }
-    if (WindowOwner *owner = keyOwner()) {
+    if (WindowOwner *owner = m_keyHolder ? m_keyHolder : ownerOf(m_focused)) {
         if (pressed && !m_keyHolder) {
             find(baseOf(m_focused))->lastInput = activationTimestamp();
         }
@@ -4434,7 +4525,7 @@ std::optional<effects::Player> Desktop::player(WindowId id) const
     player.popup = window->popup() || window->type == WindowType::ComboBox || window->type == WindowType::DropdownMenu || window->type == WindowType::PopupMenu
         || window->type == WindowType::Tooltip;
     player.grabbing = window->grabs;
-    player.framed = window->framed && m_offer && window->kind == WindowKind::Normal && !(window->states & FullScreen);
+    player.framed = window->framed && !window->bare && m_offer && window->kind == WindowKind::Normal && !(window->states & FullScreen);
     player.minimised = window->states & Minimised;
     player.maximised = window->states & Maximised;
     player.tiled = window->states & anyTile;

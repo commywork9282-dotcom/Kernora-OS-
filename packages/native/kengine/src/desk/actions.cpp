@@ -255,6 +255,14 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
         {"Window Quick Tile Top Right", [this] { m_workspace.slotWindowQuickTileTopRight(); }},
         {"Window Quick Tile Bottom Left", [this] { m_workspace.slotWindowQuickTileBottomLeft(); }},
         {"Window Quick Tile Bottom Right", [this] { m_workspace.slotWindowQuickTileBottomRight(); }},
+        {"Window Move", active([this](KWin::Window &window) { m_desk.take(window, false); })},
+        {"Window Resize", active([this](KWin::Window &window) { m_desk.take(window, true); })},
+        {"Window No Border", active([](KWin::Window &window) { window.setNoBorder(!window.noBorder()); })},
+        {"Window Operations Menu", active([this](KWin::Window &window) {
+             if (m_openMenu) {
+                 m_openMenu(&window, window.clientGeometry().topLeft().toPoint());
+             }
+         })},
         {"Show Desktop", [this] { showDesktop(!m_desk.desktopShown()); }},
         {"Switch to Next Desktop", [this] { nextDesktop(); }},
         {"Switch to Previous Desktop", [this] { previousDesktop(); }},

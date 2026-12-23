@@ -22,6 +22,7 @@ enum State : uint32_t {
     Resizable = 32,
     Framed = 64,
     Unseen = 128,
+    Undressed = 65536,
     Moving = 4096,
     DemandsAttention = 8192,
     KeptAbove = 16384,
@@ -111,7 +112,7 @@ class Window : public QObject
     Q_PROPERTY(QStringList activities READ activities CONSTANT)
     Q_PROPERTY(int layer READ layer NOTIFY statesChanged)
     Q_PROPERTY(int maximizeMode READ maximizeMode NOTIFY maximizedChanged)
-    Q_PROPERTY(bool noBorder READ noBorder NOTIFY statesChanged)
+    Q_PROPERTY(bool noBorder READ noBorder WRITE setNoBorder NOTIFY statesChanged)
     Q_PROPERTY(bool fullScreenable READ isFullScreenable CONSTANT)
     Q_PROPERTY(bool moveableAcrossScreens READ isMovable NOTIFY fullScreenChanged)
     Q_PROPERTY(bool resize READ isResizing NOTIFY moveResizedChanged)
@@ -197,6 +198,8 @@ public:
     int layer() const;
     int maximizeMode() const;
     bool noBorder() const;
+    bool mayBeBare() const;
+    void setNoBorder(bool on);
     bool isFullScreenable() const;
     bool isResizing() const;
     qreal opacity() const;

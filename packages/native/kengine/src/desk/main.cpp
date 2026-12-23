@@ -21,13 +21,16 @@
 #include "screenshot.h"
 #include "scripting.h"
 #include "switcher.h"
+#include "window_menu.h"
 #include "workspace.h"
 
 #include <KLocalizedQmlContext>
+#include <KWindowEffects>
 #include <kglobalacceld.h>
+#include <private/qguiapplication_p.h>
 
+#include <QApplication>
 #include <QDBusConnection>
-#include <QGuiApplication>
 #include <QTimer>
 
 #include <charconv>
@@ -64,7 +67,9 @@ int main(int count, char **words)
     qputenv("QT_QPA_PLATFORM", "wayland");
     qputenv("QT_WAYLAND_DISABLE_FIXED_POSITIONS", "1");
     QGuiApplication::setQuitOnLastWindowClosed(false);
-    QGuiApplication application(count, words);
+    QApplication application(count, words);
+    KWindowEffects::isEffectAvailable(KWindowEffects::BlurBehind);
+    *QGuiApplicationPrivate::platform_name = QStringLiteral("wayland-org.kde.kwin.qpa");
     qunsetenv("QT_QPA_PLATFORM");
     qunsetenv("QT_WAYLAND_DISABLE_FIXED_POSITIONS");
     QGuiApplication::setApplicationName(QStringLiteral("kwin"));
@@ -109,6 +114,11 @@ int main(int count, char **words)
     if (!decorations.start()) {
         std::fputs("kdp-desk: windows stay without title bars\n", stderr);
     }
+    desk::WindowMenu windowMenu(desk, desktops, actions);
+    actions.onMenu([&windowMenu](KWin::Window *window, const QPoint &at) {
+        windowMenu.show(window, at);
+    });
+    QObject::connect(&decorations, &desk::Decorations::menuWanted, &windowMenu, &desk::WindowMenu::show);
     desk::Launch launch(desk);
     desk::Outline outline(desk);
     desk::Charging charging(desk);

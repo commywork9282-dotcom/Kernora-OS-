@@ -1541,6 +1541,18 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         }
         client.m_desktop.pushTile(window, sides);
     }
+    void take(uint32_t window, uint32_t resize) override
+    {
+        if (client.allowed(shellRole, id)) {
+            client.m_desktop.take(window, resize != 0);
+        }
+    }
+    void set_bare(uint32_t window, uint32_t bare) override
+    {
+        if (client.allowed(shellRole, id)) {
+            client.m_desktop.setBare(window, bare != 0);
+        }
+    }
 
     void desktop_action(uint32_t action, uint32_t window, std::string_view desktop, uint32_t position, std::string_view name) override
     {

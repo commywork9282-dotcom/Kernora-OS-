@@ -32,6 +32,7 @@ public:
     Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBox, Effects &effects, Accelerator &accelerator, Message &message, Desktops &desktops);
 
     bool showingDesktop() const;
+    void onMenu(const std::function<void(KWin::Window *, const QPoint &)> &open) { m_openMenu = open; }
 
 public Q_SLOTS:
     Q_NOREPLY void showDesktop(bool show);
@@ -66,6 +67,7 @@ private:
     Message &m_message;
     QDBusServiceWatcher m_peeker;
     std::function<void(KWin::Window *)> m_picking;
+    std::function<void(KWin::Window *, const QPoint &)> m_openMenu;
     std::map<QByteArray, std::function<void()>> m_runs;
     std::multimap<QString, std::unique_ptr<QAction>> m_offered;
     KWin::TabBox &m_tabBox;

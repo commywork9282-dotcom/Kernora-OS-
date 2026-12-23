@@ -3,6 +3,9 @@
 #include "places.h"
 
 #include <LayerShellQt/Window>
+#include <QtWaylandClient/private/qwaylanddisplay_p.h>
+#include <QtWaylandClient/private/qwaylandintegration_p.h>
+#include <QtWaylandClient/private/qwaylandwindow_p.h>
 
 #include <QGuiApplication>
 #include <QPainter>
@@ -62,7 +65,9 @@ bool Places::eventFilter(QObject *watched, QEvent *event)
 void Places::put(QWindow &window)
 {
     if (window.type() == Qt::Popup) {
-        hang(window);
+        if (!window.transientParent()) {
+            hang(window);
+        }
     } else {
         lay(window);
     }
@@ -91,6 +96,12 @@ void Places::lay(QWindow &window)
 
 void Places::hang(QWindow &window)
 {
+    if (auto *surface = dynamic_cast<QtWaylandClient::QWaylandWindow *>(window.handle())) {
+        QtWaylandClient::QWaylandDisplay *display = surface->display();
+        if (!display->lastInputDevice()) {
+            display->setLastInputDevice(display->defaultInputDevice(), 0, nullptr);
+        }
+    }
     QScreen *screen = screenOf(window);
     window.setScreen(screen);
     window.setTransientParent(base(screen));

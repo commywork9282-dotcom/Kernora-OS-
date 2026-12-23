@@ -1399,6 +1399,118 @@ CASE("a window pushed with the keys goes to halves and quarters like under KWin"
     room.desktop.pushTile(999, BottomEdge);
 }
 
+CASE("a window taken from the menu follows the pointer and the arrow keys until a click, Enter or Escape")
+{
+    Tiles room;
+    const auto pointer = [&](float x, float y) {
+        return std::abs(room.desktop.pointer().x - x) < 0.01f && std::abs(room.desktop.pointer().y - y) < 0.01f;
+    };
+    room.desktop.setPlace(room.window, {300, 226});
+    room.point(20, 700);
+    room.desktop.take(room.window, false);
+    CHECK(pointer(500, 400));
+    room.point(520, 410);
+    CHECK(room.at(room.window, 320, 284, 400, 300));
+    for (const uint32_t key : {106u, 106u, 108u, 105u}) {
+        room.desktop.key(room.now, key, true);
+        room.desktop.key(room.now, key, false);
+    }
+    CHECK(room.at(room.window, 328, 292, 400, 300) && pointer(528, 418));
+    room.desktop.setModifiers({.depressed = 1 << 2});
+    room.desktop.key(room.now, 103, true);
+    room.desktop.setModifiers({.depressed = 1 << 3});
+    room.desktop.key(room.now, 105, true);
+    room.desktop.setModifiers({});
+    CHECK(room.at(room.window, 296, 291, 400, 300));
+    CHECK(room.owner.count("key down") == 0);
+    room.press();
+    CHECK(room.owner.count("press") == 0);
+    room.release();
+    room.point(700, 600);
+    CHECK(room.at(room.window, 296, 291, 400, 300));
+
+    room.desktop.take(room.window, false);
+    room.desktop.key(room.now, 106, true);
+    room.desktop.key(room.now, 28, true);
+    room.desktop.key(room.now, 106, true);
+    CHECK(room.at(room.window, 304, 291, 400, 300) && room.owner.count("key down") == 1);
+
+    room.desktop.take(room.window, true);
+    CHECK(pointer(704, 591));
+    room.follow();
+    room.point(724, 601);
+    CHECK(room.owner.last("configure").size.width == 420 && room.owner.last("configure").size.height == 310);
+    room.follow();
+    room.desktop.key(room.now, 1, true);
+    CHECK(room.owner.last("configure").size.width == 400 && room.owner.last("configure").size.height == 300);
+    room.follow();
+    CHECK(room.at(room.window, 304, 291, 400, 300));
+    room.desktop.take(999, false);
+}
+
+CASE("a menu of the desk gets the keys while the window keeps the focus")
+{
+    Tiles room;
+    Owner desk;
+    const LayerId root = room.layer(0, 0, 1, 1);
+    const WindowId base = room.desktop.open(desk, 1, root, WindowKind::Docked);
+    room.desktop.setManner(base, WindowType::Normal, Aside);
+    room.desktop.setDock(base, {.edges = LeftEdge | TopEdge, .size = {1, 1}, .reserve = -1});
+    room.obey(desk, base);
+    const auto open = [&](uint32_t object, WindowId parent) {
+        const LayerId layer = room.layer(0, 0, 100, 80);
+        const WindowId menu = room.desktop.open(desk, object, layer, WindowKind::Popup);
+        Placement placement;
+        placement.beside = {200, 200, 1, 1};
+        placement.size = {100, 80};
+        CHECK(room.desktop.setPopup(menu, parent, placement, true));
+        room.obey(desk, menu);
+        return menu;
+    };
+    room.desktop.key(room.now, 30, true);
+    CHECK(room.desktop.focused() == room.window && room.owner.count("key down") == 1);
+    const WindowId menu = open(2, base);
+    CHECK(room.desktop.focused() == room.window && room.owner.count("blur") == 0);
+    CHECK(desk.last("focus").target == 2);
+    room.desktop.key(room.now, 30, false);
+    CHECK(room.owner.count("key up") == 1 && desk.count("key up") == 0);
+    room.desktop.key(room.now, 108, true);
+    room.desktop.key(room.now, 108, false);
+    CHECK(desk.count("key down") == 1 && desk.count("key up") == 1 && room.owner.count("key down") == 1);
+    const WindowId more = open(3, menu);
+    CHECK(desk.last("focus").target == 3);
+    room.desktop.key(room.now, 1, true);
+    room.desktop.closeWindow(more);
+    CHECK(desk.last("focus").target == 2);
+    room.desktop.closeWindow(menu);
+    room.desktop.key(room.now, 1, false);
+    CHECK(room.owner.count("key up") == 1);
+    room.desktop.key(room.now, 31, true);
+    CHECK(room.owner.count("key down") == 2 && desk.count("key down") == 2);
+}
+
+CASE("a window loses its bar on demand and gets it back")
+{
+    Tiles room;
+    Watched watch;
+    room.desktop.watch(watch);
+    const auto states = [&] {
+        room.desktop.publish();
+        return watch.known.at(room.window).states;
+    };
+    const std::optional<Rect> before = room.desktop.place(room.window);
+    CHECK((states() & (Framed | Undressed)) == Framed);
+    room.desktop.setBare(room.window, true);
+    room.follow();
+    CHECK((states() & (Framed | Undressed)) == Undressed);
+    const std::optional<Rect> bare = room.desktop.place(room.window);
+    CHECK(before && bare && bare->y == before->y - 48 && bare->height == before->height + 48 && bare->width == before->width);
+    room.desktop.setBare(room.window, false);
+    room.follow();
+    CHECK((states() & (Framed | Undressed)) == Framed && *room.desktop.place(room.window) == *before);
+    room.desktop.unwatch(watch);
+}
+
 CASE("halves are halves of the screen, not of the room the panels leave, and stand on whole units")
 {
     Tiles room;

@@ -125,7 +125,16 @@ needs.
 * **The line around a window is counted over whole units.** The corners effect stretches its
   shape over the frame together with the surface, and the surface of a Wayland window has whole
   units. Where these are more than the frame has, the line ends up to half a pixel further in
-  (`bodyLength`). X11 windows count in pixels (trait `Exact`).
+  (`bodyLength`). X11 windows count in pixels (trait `Exact`). Both ends are rounded on their
+  own, so a window that is not a whole number of pixels high can lose its lower line in one
+  place and have it in another.
+* **The menu of a window** opens with the right button on the title bar, at the pointer, and with
+  Alt+F3 at the corner of the content. It does not activate its window, and the window with the focus
+  keeps it: the keys go to the menu beside the focus (`Desktop::turnKeys`), for every popup whose
+  window at the bottom has the trait `Aside`. A click beside the menu closes it and does nothing else.
+* **The desk calls its platform `wayland-org.kde.kwin.qpa`**, as KWin does for itself, because the
+  style draws menus with square dark corners and without a shadow there. It is renamed after the
+  start: with that name Qt would look for a plugin that is not there.
 * **Windows of the desk itself** (switcher, outline, messages) get no corners and no line,
   because the corners effect leaves out the windows of KWin.
 

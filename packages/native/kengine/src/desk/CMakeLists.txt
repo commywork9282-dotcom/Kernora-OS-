@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Kernora Developers
 # SPDX-License-Identifier: GPL-3.0-or-later
-find_package(Qt6 REQUIRED COMPONENTS Core DBus Gui Qml Quick)
+find_package(Qt6 REQUIRED COMPONENTS Core DBus Gui Qml Quick WaylandClient Widgets)
 find_package(LayerShellQt REQUIRED)
+find_package(KF6ColorScheme REQUIRED)
 find_package(KF6Config REQUIRED)
 find_package(KF6GlobalAccel REQUIRED)
 find_package(KF6I18n REQUIRED)
@@ -20,8 +21,8 @@ target_compile_definitions(kdp-desk-platform PRIVATE QT_STATICPLUGIN)
 target_include_directories(kdp-desk-platform PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(kdp-desk-platform PRIVATE kdp_client K::KGlobalAccelD KF6::GlobalAccel KF6::WindowSystem PkgConfig::DESK_XKB Qt6::Gui)
 
-add_executable(kdp-desk main.cpp ../bridge/programs.cpp ../engine/night.cpp ../engine/settings.cpp actions.cpp actions.h camera.cpp charging.cpp decorations.cpp desk.cpp desktops.cpp effects.cpp film.cpp frame.cpp input_settings.cpp keyboard_layouts.cpp keys.cpp launch.cpp message.cpp nightlight.cpp outline.cpp picture.cpp places.cpp scene.cpp screenshot.cpp scripting.cpp stage.cpp stream.cpp switcher.cpp thumbnail.cpp virtual_keyboard.cpp virtualdesktop.cpp window.cpp windowmodel.cpp workspace.cpp)
+add_executable(kdp-desk main.cpp ../bridge/programs.cpp ../engine/night.cpp ../engine/settings.cpp actions.cpp actions.h camera.cpp charging.cpp colours.cpp decorations.cpp desk.cpp desktops.cpp effects.cpp film.cpp frame.cpp input_settings.cpp keyboard_layouts.cpp keys.cpp launch.cpp message.cpp nightlight.cpp outline.cpp picture.cpp places.cpp scene.cpp screenshot.cpp scripting.cpp stage.cpp stream.cpp switcher.cpp thumbnail.cpp virtual_keyboard.cpp virtualdesktop.cpp window.cpp window_menu.cpp windowmodel.cpp workspace.cpp)
 target_include_directories(kdp-desk PRIVATE ${PROJECT_SOURCE_DIR}/src/bridge ${PROJECT_SOURCE_DIR}/src/engine)
 set_target_properties(kdp-desk PROPERTIES AUTOMOC ON)
-target_link_libraries(kdp-desk PRIVATE kengine_core kdp_client kdp-desk-platform K::KGlobalAccelD KF6::GlobalAccel KF6::I18n KF6::I18nQml KDecoration3::KDecoration KDecoration3::KDecoration3Private KF6::ConfigCore KF6::ConfigGui KF6::CoreAddons LayerShellQt::Interface PkgConfig::DESK_DRM PkgConfig::DESK_EGL PkgConfig::DESK_XKB Qt6::Core Qt6::DBus Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick)
+target_link_libraries(kdp-desk PRIVATE kengine_core kdp_client kdp-desk-platform K::KGlobalAccelD KF6::GlobalAccel KF6::I18n KF6::I18nQml KDecoration3::KDecoration KDecoration3::KDecoration3Private KF6::ColorScheme KF6::ConfigCore KF6::ConfigGui KF6::CoreAddons KF6::WindowSystem LayerShellQt::Interface PkgConfig::DESK_DRM PkgConfig::DESK_EGL PkgConfig::DESK_XKB Qt6::Core Qt6::DBus Qt6::Gui Qt6::GuiPrivate Qt6::WaylandClientPrivate Qt6::Qml Qt6::Quick Qt6::Widgets)
 install(TARGETS kdp-desk DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/kernora)

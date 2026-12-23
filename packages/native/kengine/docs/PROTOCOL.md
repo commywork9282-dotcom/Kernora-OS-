@@ -215,6 +215,11 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
 * `push_tile` is the same with the keys: the sides are added to the tile the window has already. A half
   and a side across give a quarter, the opposite side takes back or turns over, a window that is there
   already goes on to the next screen on that side. Several sides at once are taken as they are.
+* `take` puts the pointer on the window and lets it follow without a button: on the middle for a move, on
+  the lower right corner for a new size. A click, Enter or Space ends it, Escape takes it back, the arrows
+  go 8 units, with Ctrl 1, with Alt 32. No other key arrives anywhere meanwhile.
+* `set_bare` takes the title bar and the line from a framed window or gives them back; the outer size
+  stays. The state `undressed` tells about it. A window that never had a frame ignores it.
 
 ### Effects
 

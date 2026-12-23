@@ -202,6 +202,9 @@ void Frame::press(uint32_t serial, Qt::MouseButton button, Qt::MouseButtons butt
         m_lastClick.invalidate();
         return;
     }
+    if (button == Qt::RightButton) {
+        Q_EMIT m_decorations.menuWanted(&m_window, onScreen(m_at).toPoint());
+    }
     if (button != Qt::LeftButton) {
         return;
     }

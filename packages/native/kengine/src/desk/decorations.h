@@ -17,6 +17,7 @@ class KPluginFactory;
 
 namespace desk
 {
+class Colours;
 class Frame;
 
 class Decorations final : public KDecoration3::DecorationBridge
@@ -35,10 +36,7 @@ public:
     std::unique_ptr<KDecoration3::DecorationSettingsPrivate> settings(KDecoration3::DecorationSettings *parent) override;
 
 Q_SIGNALS:
-    void paletteChanged();
-
-protected:
-    bool eventFilter(QObject *watched, QEvent *event) override;
+    void menuWanted(KWin::Window *window, const QPoint &at);
 
 private:
     bool offer(const KDecoration3::Decoration *example);
@@ -46,7 +44,7 @@ private:
 
     Desk &m_desk;
     KSharedConfig::Ptr m_config;
-    KSharedConfig::Ptr m_colours;
+    std::shared_ptr<Colours> m_colours;
     KConfigWatcher::Ptr m_watcher;
     KPluginFactory *m_factory = nullptr;
     std::shared_ptr<KDecoration3::DecorationSettings> m_settings;

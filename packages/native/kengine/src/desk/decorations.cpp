@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "decorations.h"
 
+#include "colours.h"
 #include "frame.h"
 
 #include <KConfigGroup>
@@ -14,7 +15,6 @@
 #include <QDebug>
 #include <QFontDatabase>
 #include <QGuiApplication>
-#include <QPalette>
 
 namespace desk
 {
@@ -90,11 +90,10 @@ private:
 class Decorated final : public QObject, public KDecoration3::DecoratedWindowPrivateV2
 {
 public:
-    Decorated(Desk &desk, Decorations &decorations, KSharedConfig::Ptr colours, KWin::Window &window, KDecoration3::DecoratedWindow *client,
-              KDecoration3::Decoration *decoration)
+    Decorated(Desk &desk, Decorations &decorations, KWin::Window &window, KDecoration3::DecoratedWindow *client, KDecoration3::Decoration *decoration)
         : DecoratedWindowPrivateV2(client, decoration)
         , m_desk(desk)
-        , m_colours(std::move(colours))
+        , m_decorations(decorations)
         , m_window(window)
         , m_scale(currentScale())
     {
@@ -138,9 +137,11 @@ public:
         connect(&m_desk, &Desk::screensChanged, client, [client, this] {
             rescale(client);
         });
-        connect(&decorations, &Decorations::paletteChanged, client, [client] {
-            Q_EMIT client->paletteChanged(QGuiApplication::palette());
+        connect(&m_window, &KWin::Window::coloursChanged, client, [client, this] {
+            dress(client);
+            Q_EMIT client->paletteChanged(palette());
         });
+        dress(client);
     }
 
     bool isActive() const override
@@ -231,17 +232,15 @@ public:
     }
     QPalette palette() const override
     {
-        return QGuiApplication::palette();
+        return m_colours->palette();
     }
     QColor color(KDecoration3::ColorGroup set, KDecoration3::ColorRole role) const override
     {
         const bool active = set == KDecoration3::ColorGroup::Active;
-        const KConfigGroup titles = m_colours->group(QStringLiteral("WM"));
-        const QPalette usual = QGuiApplication::palette();
-        if (role == KDecoration3::ColorRole::Foreground) {
-            return titles.readEntry(active ? "activeForeground" : "inactiveForeground", usual.color(QPalette::WindowText));
+        if (set == KDecoration3::ColorGroup::Warning) {
+            return role == KDecoration3::ColorRole::Foreground ? m_colours->warning() : QColor();
         }
-        return titles.readEntry(active ? "activeBackground" : "inactiveBackground", usual.color(QPalette::Window));
+        return role == KDecoration3::ColorRole::Foreground ? m_colours->text(active) : m_colours->bar(active);
     }
     Qt::Edges adjacentScreenEdges() const override
     {
@@ -326,8 +325,9 @@ public:
             window.setKeepBelow(!window.keepBelow());
         });
     }
-    void requestShowWindowMenu(const QRect &) override
+    void requestShowWindowMenu(const QRect &place) override
     {
+        Q_EMIT m_decorations.menuWanted(&m_window, (m_window.pos() + QRectF(place).bottomLeft()).toPoint());
     }
     void showApplicationMenu(int) override
     {
@@ -347,6 +347,16 @@ private:
             },
             Qt::QueuedConnection);
     }
+    void dress(KDecoration3::DecoratedWindow *client)
+    {
+        if (m_colours) {
+            disconnect(m_colours.get(), nullptr, client, nullptr);
+        }
+        m_colours = Colours::of(m_window.colours());
+        connect(m_colours.get(), &Colours::changed, client, [client, this] {
+            Q_EMIT client->paletteChanged(palette());
+        });
+    }
     qreal currentScale() const
     {
         return m_desk.screenOf(m_window.frameGeometry()).scale;
@@ -361,7 +371,8 @@ private:
     }
 
     Desk &m_desk;
-    KSharedConfig::Ptr m_colours;
+    Decorations &m_decorations;
+    std::shared_ptr<Colours> m_colours;
     KWin::Window &m_window;
     qreal m_scale;
 };
@@ -370,24 +381,14 @@ private:
 Decorations::Decorations(Desk &desk)
     : m_desk(desk)
     , m_config(KSharedConfig::openConfig(QStringLiteral("kwinrc")))
-    , m_colours(KSharedConfig::openConfig())
+    , m_colours(Colours::of({}))
     , m_watcher(KConfigWatcher::create(m_config))
 {
-    qApp->installEventFilter(this);
 }
 
 Decorations::~Decorations()
 {
     m_frames.clear();
-}
-
-bool Decorations::eventFilter(QObject *watched, QEvent *event)
-{
-    if (watched == qApp && event->type() == QEvent::ApplicationPaletteChange) {
-        m_colours->reparseConfiguration();
-        Q_EMIT paletteChanged();
-    }
-    return DecorationBridge::eventFilter(watched, event);
 }
 
 bool Decorations::start()
@@ -487,7 +488,7 @@ std::shared_ptr<KDecoration3::Decoration> Decorations::make(KWin::Window &window
 
 std::unique_ptr<KDecoration3::DecoratedWindowPrivate> Decorations::createClient(KDecoration3::DecoratedWindow *client, KDecoration3::Decoration *decoration)
 {
-    return std::make_unique<Decorated>(m_desk, *this, m_colours, *static_cast<KWin::Window *>(decoration->parent()), client, decoration);
+    return std::make_unique<Decorated>(m_desk, *this, *static_cast<KWin::Window *>(decoration->parent()), client, decoration);
 }
 
 std::unique_ptr<KDecoration3::DecorationSettingsPrivate> Decorations::settings(KDecoration3::DecorationSettings *parent)

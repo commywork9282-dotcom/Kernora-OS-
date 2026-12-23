@@ -51,6 +51,7 @@ enum WindowState : uint32_t {
     DemandsAttention = 8192,
     KeptAbove = 16384,
     KeptBelow = 32768,
+    Undressed = 65536,
 };
 inline constexpr uint32_t anyKeeping = KeptAbove | KeptBelow;
 inline constexpr uint32_t anyTile = TiledLeft | TiledTop | TiledRight | TiledBottom;
@@ -321,6 +322,8 @@ public:
     void setState(WindowId window, uint32_t state, bool on);
     void setTile(WindowId window, uint32_t edges);
     void pushTile(WindowId window, uint32_t sides);
+    void take(WindowId window, bool resize);
+    void setBare(WindowId window, bool bare);
     void setSnapping(const Snapping &snapping);
     void setOrnament(Ornament ornament);
     void setCursorTheme(std::string theme, uint32_t size);
@@ -532,6 +535,9 @@ private:
     void snapOverdue();
     void showOutline(WindowId window, const Rect &place);
     void cancelGrab();
+    void grabKey(uint32_t code);
+    bool besideFocus(const Window &popup) const;
+    void turnKeys(WindowId popup);
     void raise(Window &window);
     void lower(const Window &window);
     void keep(Window &window, uint32_t where);
@@ -601,6 +607,8 @@ private:
     std::function<void(Shot)> m_camera;
     StreamKeeper *m_projector = nullptr;
     WindowOwner *m_keyHolder = nullptr;
+    WindowId m_keyPopup = 0;
+    std::set<uint32_t> m_popupKeys;
     KeyHold m_keyHold = KeyHold::None;
     DeskWatcher *m_pointerHolder = nullptr;
     struct Picking {

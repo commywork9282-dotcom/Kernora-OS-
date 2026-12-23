@@ -310,6 +310,18 @@ bool Window::noBorder() const
     return !(m_states & desk::Framed);
 }
 
+bool Window::mayBeBare() const
+{
+    return m_states & (desk::Framed | desk::Undressed);
+}
+
+void Window::setNoBorder(bool on)
+{
+    if (m_desk && mayBeBare() && on != noBorder()) {
+        m_desk->setBare(*this, on);
+    }
+}
+
 bool Window::isFullScreenable() const
 {
     return !isSpecialWindow();
