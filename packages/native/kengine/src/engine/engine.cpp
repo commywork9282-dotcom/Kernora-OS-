@@ -14,6 +14,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fcntl.h>
+#include <linux/input-event-codes.h>
+#include <ranges>
 #include <unistd.h>
 #include <sys/epoll.h>
 #include <utility>
@@ -68,6 +70,7 @@ Engine::Engine(Loop &loop, Backend &backend, Options options)
     : m_loop(loop)
     , m_backend(backend)
     , m_options(std::move(options))
+    , m_inputHelpers(loop)
     , m_desktop(
           [this] {
               changed();
@@ -161,6 +164,7 @@ bool Engine::loadKeyboard()
             keyboard->selectLayout(m_seat.layoutGroup);
         }
         m_keyboard = std::move(keyboard);
+        m_inputHelpers.clearSticky();
         m_loadedLayout = std::move(layout);
     }
     if (habits.numLock && (replace || m_numLock != habits.numLock)) {
@@ -200,6 +204,7 @@ bool Engine::start()
         std::fputs("kengine: no keymap\n", stderr);
         return false;
     }
+    m_inputHelpers.start([this] { setKeyboardModifiers(m_keyboard->modifiers()); });
     if (const char *record = std::getenv("KDP_RECORD_LOCK"); record && std::string_view(record) == "1") {
         m_lockMarker = m_options.directory + "/kdp-protected";
         if (access(m_lockMarker.c_str(), F_OK) == 0) {
@@ -887,6 +892,9 @@ void Engine::activeChanged(bool active)
     m_desktop.setPointerSessionActive(active);
     if (!active) {
         m_desktop.cancelPointerGesture(monotonicNow());
+        m_inputHelpers.releaseTablet(0, 0, [this](const auto &binding) { deliverBinding(monotonicNow(), binding, false, true); });
+        m_inputHelpers.clearSticky();
+        setKeyboardModifiers(m_keyboard->modifiers());
         m_desktop.resetTablets(monotonicNow());
     }
     if (active) {
@@ -935,7 +943,61 @@ void Engine::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
     if (wake) {
         return;
     }
+    if (button >= BTN_MISC && button <= KEY_MAX) {
+        const TabletEvent event{.code = button, .pressed = pressed};
+        if (const auto binding = m_inputHelpers.button(*m_keyboard, InputHelpers::Mouse, {}, event)) {
+            deliverBinding(time, *binding, pressed, false);
+        } else {
+            deliverButton(time, button, pressed);
+        }
+    }
+}
+
+void Engine::deliverButton(Nanoseconds time, uint32_t button, bool pressed)
+{
+    if (pressed) {
+        if (m_buttonDown[button]++ != 0) {
+            return;
+        }
+    } else {
+        const auto down = m_buttonDown.find(button);
+        if (down == m_buttonDown.end() || --down->second != 0) {
+            return;
+        }
+        m_buttonDown.erase(down);
+    }
     m_desktop.pointerButton(time, button, pressed);
+}
+
+void Engine::deliverBinding(Nanoseconds time, const InputHelpers::Binding &binding, bool pressed, bool tablet)
+{
+    if (pressed) {
+        for (const auto key : binding.keys) {
+            if (key) {
+                deliverKey(time, key, true);
+            }
+        }
+    }
+    if (binding.target == InputHelpers::Pointer) {
+        if (pressed && tablet) {
+            m_desktop.tabletMouse(time, binding.point);
+        }
+        deliverButton(time, binding.code, pressed);
+    } else if (binding.target == InputHelpers::Tool) {
+        TabletEvent event = binding.tool;
+        event.time = time;
+        event.phase = TabletPhase::Button;
+        event.code = binding.code;
+        event.pressed = pressed;
+        m_desktop.tabletInput(event);
+    }
+    if (!pressed) {
+        for (const auto key : std::views::reverse(binding.keys)) {
+            if (key) {
+                deliverKey(time, key, false);
+            }
+        }
+    }
 }
 
 void Engine::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps120, AxisSource source)
@@ -978,13 +1040,31 @@ void Engine::keyChanged(Nanoseconds time, uint32_t key, bool pressed)
     if (wake) {
         return;
     }
-    if (pressed) {
-        m_keyboardDown.insert(key);
-    } else {
-        m_keyboardDown.erase(key);
+    if (key > KEY_MAX || (pressed ? !m_physicalKeys.insert(key).second : !m_physicalKeys.erase(key))) {
+        return;
     }
+    if (m_inputHelpers.key(time, key, pressed)) {
+        deliverKey(time, key, pressed);
+    }
+}
+
+void Engine::deliverKey(Nanoseconds time, uint32_t key, bool pressed)
+{
+    if (pressed) {
+        if (m_keyboardDown[key]++ != 0) {
+            return;
+        }
+    } else {
+        const auto down = m_keyboardDown.find(key);
+        if (down == m_keyboardDown.end() || --down->second != 0) {
+            return;
+        }
+        m_keyboardDown.erase(down);
+    }
+    const uint32_t modifier = m_keyboard->stickyModifier(key);
     const Modifiers modifiers = m_keyboard->change(key, pressed);
     m_desktop.key(time, key, pressed);
+    m_inputHelpers.sticky(modifier, pressed);
     setKeyboardModifiers(modifiers);
     if (m_keyboardReload && m_keyboardDown.empty()) {
         loadKeyboard();
@@ -1003,7 +1083,9 @@ void Engine::deviceRemoved(std::string_view sysname)
 
 void Engine::setKeyboardModifiers(const Modifiers &modifiers)
 {
-    m_desktop.setModifiers(modifiers);
+    auto withSticky = modifiers;
+    m_inputHelpers.apply(withSticky);
+    m_desktop.setModifiers(withSticky);
     if (m_seat.layoutGroup != modifiers.group) {
         m_seat.layoutGroup = modifiers.group;
         m_server.layoutsChanged();
@@ -1053,6 +1135,7 @@ void Engine::tabletDevice(const TabletDevice &device)
 
 void Engine::tabletRemoved(uint32_t device)
 {
+    m_inputHelpers.releaseTablet(device, 0, [this](const auto &binding) { deliverBinding(monotonicNow(), binding, false, true); });
     m_desktop.tabletRemoved(device);
 }
 
@@ -1067,6 +1150,18 @@ void Engine::tabletInput(const TabletEvent &event)
     if (wakeScreens()) {
         m_desktop.resetTablets(event.time);
         return;
+    }
+    m_inputHelpers.tablet(event);
+    if (event.phase == TabletPhase::ProximityOut) {
+        m_inputHelpers.releaseTablet(event.device, event.tool, [this, &event](const auto &binding) { deliverBinding(event.time, binding, false, true); });
+    } else if (event.phase == TabletPhase::Button || event.phase == TabletPhase::PadButton) {
+        const auto source = event.phase == TabletPhase::Button ? InputHelpers::Pen : InputHelpers::Pad;
+        if (const auto name = m_desktop.tabletName(event.device)) {
+            if (const auto binding = m_inputHelpers.button(*m_keyboard, source, *name, event)) {
+                deliverBinding(event.time, *binding, event.pressed, true);
+                return;
+            }
+        }
     }
     m_desktop.tabletInput(event);
 }

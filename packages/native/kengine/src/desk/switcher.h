@@ -167,10 +167,12 @@ private:
         ThisScreen,
         OtherScreens,
     };
+    enum Desktops { AnyDesktop, ThisDesktop, OtherDesktops };
     struct Config {
         int applications = AllWindows;
         int minimised = MinimisedToo;
         int screens = AnyScreen;
+        int desktops = ThisDesktop;
         bool minimisedLast = false;
         bool stackingOrder = false;
         bool desktop = false;

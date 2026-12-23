@@ -5,6 +5,7 @@
 #include "backend.h"
 #include "cursor_press.h"
 #include "keyboard.h"
+#include "input_helpers.h"
 #include "projector.h"
 #include "server/desktop.h"
 #include "server/input_devices.h"
@@ -102,6 +103,9 @@ private:
     void powerPanel(uint32_t name, uint32_t mode) override;
     void inputActivity();
     void setKeyboardModifiers(const Modifiers &modifiers);
+    void deliverKey(Nanoseconds time, uint32_t key, bool pressed);
+    void deliverButton(Nanoseconds time, uint32_t button, bool pressed);
+    void deliverBinding(Nanoseconds time, const InputHelpers::Binding &binding, bool pressed, bool tablet);
     bool wakeScreens();
     void dimPanel(uint32_t name, float factor) override;
     void setBacklight(uint32_t name, Backlight backlight, std::optional<float> level) override;
@@ -161,7 +165,10 @@ private:
     InputDevices m_inputDevices;
     Keyboard::Layout m_loadedLayout;
     std::optional<bool> m_numLock;
-    std::set<uint32_t> m_keyboardDown;
+    std::map<uint32_t, unsigned> m_keyboardDown;
+    std::set<uint32_t> m_physicalKeys;
+    std::map<uint32_t, unsigned> m_buttonDown;
+    InputHelpers m_inputHelpers;
     bool m_keyboardReload = false;
     Desktop m_desktop;
     CursorPress m_cursorPress;

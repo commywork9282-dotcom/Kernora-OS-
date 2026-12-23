@@ -122,4 +122,14 @@ int main(int argc, char **argv)
     const auto saved = kwin.readAll();
     CHECK(saved.contains("Number=2\n") && saved.contains("Rows=2\n") && saved.contains("Id_2=second\n"));
     CHECK(saved.contains("RollOverDesktops=true\n") && !saved.contains("Id_3="));
+    folder.write(QStringLiteral("kwinrc"), "[Desktops]\nNumber=2\nRows=1\nId_1=first\nId_2=second\n[Windows]\nRollOverDesktops=false\n");
+    CHECK(QDBusConnection::sessionBus().send(QDBusMessage::createSignal(QStringLiteral("/KWin"), service, QStringLiteral("reloadConfig"))));
+    CHECK(session.until([&] { return !read(session, QStringLiteral("navigationWrappingAround")).toBool(); }));
+    CHECK(read(session, QStringLiteral("rows")).toUInt() == 1);
+    call(session, QStringLiteral("/KWin"), service, QStringLiteral("nextDesktop"));
+    CHECK(current() == QStringLiteral("second"));
+    session.engine.desktop().desktopAction(8, 0, {}, 3, {});
+    CHECK(session.until([&] { return desktops(session).size() == 3; }));
+    session.engine.desktop().desktopAction(9, 0, "first", 0, "Office");
+    CHECK(session.until([&] { return desktops(session).front().name == QStringLiteral("Office"); }));
 }

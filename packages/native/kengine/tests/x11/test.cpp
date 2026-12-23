@@ -57,15 +57,17 @@ struct Watch : kengine::DeskWatcher {
     void windowClosed(kengine::WindowId id) override { windows.erase(id); }
     void stackChanged(const std::vector<kengine::WindowId> &now) override { stack = now; }
     void desktopShown(bool) override {}
-    void desktopAction(uint32_t action, kengine::WindowId window, std::string_view id, uint32_t, std::string_view) override
+    void desktopAction(uint32_t action, kengine::WindowId window, std::string_view id, uint32_t position, std::string_view name) override
     {
-        desktopRequest = {action, window, std::string(id)};
+        desktopRequest = {action, window, std::string(id), position, std::string(name)};
     }
 
     struct Request {
         uint32_t action = 0;
         kengine::WindowId window = 0;
         std::string id;
+        uint32_t position = 0;
+        std::string name;
     } desktopRequest;
     void roomChanged(uint32_t, const kengine::Rect &) override {}
     void outlineChanged(kengine::WindowId, const kengine::Rect &) override {}
@@ -280,7 +282,7 @@ struct X {
     std::map<std::string, xcb_atom_t, std::less<>> atoms;
 };
 
-xcb_window_t window(X &x, std::string_view title, xcb_window_t parent = XCB_WINDOW_NONE)
+xcb_window_t window(X &x, std::string_view title, xcb_window_t parent = XCB_WINDOW_NONE, std::optional<uint32_t> desktop = std::nullopt)
 {
     const auto id = x.make(0, 0, 96, 72);
     const auto name = x.atom("_NET_WM_NAME");
@@ -298,6 +300,9 @@ xcb_window_t window(X &x, std::string_view title, xcb_window_t parent = XCB_WIND
     xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, x.atom("_NET_WM_ICON"), XCB_ATOM_CARDINAL, 32, icon.size(), icon.data());
     if (parent) {
         xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, XCB_ATOM_WM_TRANSIENT_FOR, XCB_ATOM_WINDOW, 32, 1, &parent);
+    }
+    if (desktop) {
+        xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, x.atom("_NET_WM_DESKTOP"), XCB_ATOM_CARDINAL, 32, 1, &*desktop);
     }
     x.map(id);
     return id;
@@ -398,6 +403,13 @@ void desktops(World &world, X &x)
     CHECK(names && names->type == x.atom("UTF8_STRING") && names->format == 8);
     CHECK(xcb_get_property_value_length(names.get()) == 10);
     CHECK(std::memcmp(xcb_get_property_value(names.get()), "Work\0Play\0", 10) == 0);
+    x.message(x.root, count, 3);
+    world.until([&] { return world.watch.desktopRequest.action == 8 && world.watch.desktopRequest.position == 3; });
+    constexpr char renamed[] = "Office\0Play";
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, x.root, x.atom("_NET_DESKTOP_NAMES"), x.atom("UTF8_STRING"), 8, sizeof(renamed), renamed);
+    xcb_flush(x.connection);
+    world.until([&] { return world.watch.desktopRequest.action == 9; });
+    CHECK(world.watch.desktopRequest.id == "first" && world.watch.desktopRequest.name == "Office");
     const auto xid = window(x, "Desktop member");
     world.until([&] { return world.watch.title("Desktop member") && cardinal(xid, membership) == 0; });
     const auto id = world.watch.title("Desktop member");
@@ -413,6 +425,13 @@ void desktops(World &world, X &x)
     world.until([&] { return cardinal(xid, membership) == 1; });
     desktop.setWindowDesktops(id, {});
     world.until([&] { return cardinal(xid, membership) == UINT32_MAX; });
+    world.watch.desktopRequest = {};
+    window(x, "Assigned at map", XCB_WINDOW_NONE, 0);
+    world.until([&] {
+        const auto mapped = world.watch.title("Assigned at map");
+        return mapped && world.watch.desktopRequest.window == mapped;
+    });
+    CHECK(world.watch.desktopRequest.action == 7 && world.watch.desktopRequest.id == "first");
 }
 
 void windows(World &world, X &x)

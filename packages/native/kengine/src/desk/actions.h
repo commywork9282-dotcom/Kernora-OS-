@@ -48,7 +48,7 @@ public Q_SLOTS:
 
 Q_SIGNALS:
     void showingDesktopChanged(bool showing);
-    void reloadConfig();
+    void configReloaded();
 
 private:
     void offer(const QString &effect, bool on);

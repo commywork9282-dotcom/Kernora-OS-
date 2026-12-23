@@ -106,8 +106,8 @@ class Window : public QObject
     Q_PROPERTY(bool appletPopup READ isAppletPopup CONSTANT)
     Q_PROPERTY(bool popupWindow READ isPopupWindow CONSTANT)
     Q_PROPERTY(bool demandsAttention READ demandsAttention NOTIFY demandsAttentionChanged)
-    Q_PROPERTY(QList<KWin::VirtualDesktop *> desktops READ desktops NOTIFY desktopsChanged)
-    Q_PROPERTY(bool onAllDesktops READ isOnAllDesktops NOTIFY desktopsChanged)
+    Q_PROPERTY(QList<KWin::VirtualDesktop *> desktops READ desktops WRITE setDesktops NOTIFY desktopsChanged)
+    Q_PROPERTY(bool onAllDesktops READ isOnAllDesktops WRITE setOnAllDesktops NOTIFY desktopsChanged)
     Q_PROPERTY(QStringList activities READ activities CONSTANT)
     Q_PROPERTY(int layer READ layer NOTIFY statesChanged)
     Q_PROPERTY(int maximizeMode READ maximizeMode NOTIFY maximizedChanged)
@@ -191,8 +191,10 @@ public:
     bool isPopupWindow() const;
     bool demandsAttention() const;
     QList<KWin::VirtualDesktop *> desktops() const;
+    void setDesktops(const QList<KWin::VirtualDesktop *> &desktops);
     bool isOnDesktop(const KWin::VirtualDesktop *desktop) const;
     bool isOnAllDesktops() const;
+    void setOnAllDesktops(bool on);
     QStringList activities() const;
     int layer() const;
     int maximizeMode() const;

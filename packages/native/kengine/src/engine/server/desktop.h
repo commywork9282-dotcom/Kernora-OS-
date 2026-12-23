@@ -7,6 +7,7 @@
 
 #include "activation.h"
 #include "drag.h"
+#include "edge_pressure.h"
 #include "gestures.h"
 #include "tablets.h"
 
@@ -363,6 +364,8 @@ public:
     void previewDesktop(std::string_view id, Point direction, float progress);
     bool advanceSlide(Nanoseconds now);
     void setWindowDesktops(WindowId window, std::vector<std::string> ids);
+    void setDesktopEdges(uint32_t mode, bool wrap, Nanoseconds delay, Nanoseconds cooldown, uint32_t pushback);
+    void setScreenEdge(WindowId window, uint32_t edge);
     void desktopAction(uint32_t action, WindowId window, std::string_view id, uint32_t position, std::string_view name);
     Shortcuts &shortcuts();
     void inhibitShortcuts(LayerId layer, bool on);
@@ -416,6 +419,8 @@ public:
     void tabletRemoved(uint32_t device);
     void tabletTool(const TabletTool &tool);
     void tabletInput(const TabletEvent &event);
+    std::optional<std::string_view> tabletName(uint32_t device) const;
+    void tabletMouse(Nanoseconds time, Point point);
     void resetTablets(Nanoseconds time);
     uint32_t virtualKeyboardState() const { return m_virtualKeyboardState; }
     void virtualKeyboardState(WindowOwner &owner, uint32_t mask);
@@ -564,7 +569,19 @@ private:
     void releasePointerConstraint(bool hint);
     bool inPointerRegion(const PointerArea &area, Point point) const;
     Point constrainedDestination(Point to) const;
-    void movePointer(Nanoseconds time, Point to);
+    void movePointer(Nanoseconds time, Point to, bool hardware = false);
+    Point desktopEdge(Nanoseconds time, Point at);
+    void moveGrabToDesktop(const std::string &desktop);
+    Point panelEdge(Nanoseconds time, Point at);
+    bool panelTouchDown(int32_t finger, Point point);
+    bool panelTouchUp(int32_t finger, const std::optional<Point> &point);
+    bool panelHidden(WindowId id) const;
+    bool edgeBlocked(Rect border) const;
+    struct PanelSegment {
+        Rect border;
+        const Screen *screen;
+    };
+    std::optional<PanelSegment> panelSegment(WindowId id, uint32_t edge) const;
     Point pulledTo(Size size) const;
     void drag(Point to);
     void endGrab();
@@ -686,6 +703,26 @@ private:
     std::set<LayerId> m_shortcutInhibitors;
     Modifiers m_modifiers;
     std::optional<Grab> m_grab;
+    uint32_t m_desktopEdgeMode = 0;
+    bool m_desktopEdgeWrap = false;
+    Nanoseconds m_edgeDelay = 75000000;
+    Nanoseconds m_edgeCooldown = 350000000;
+    float m_edgePushback = 1;
+    std::array<EdgePressure, 16> m_desktopEdges;
+    struct PanelEdge {
+        uint32_t edge;
+        EdgePressure pressure;
+    };
+    std::map<WindowId, PanelEdge> m_panelEdges;
+    std::optional<Nanoseconds> m_panelEdgeTriggered;
+    struct PanelSwipe {
+        WindowId window;
+        uint32_t edge;
+        int32_t finger;
+        Point origin;
+        float distance;
+    };
+    std::optional<PanelSwipe> m_panelSwipe;
     std::pair<WindowId, Rect> m_outline;
     std::pair<WindowId, Rect> m_publishedOutline;
 

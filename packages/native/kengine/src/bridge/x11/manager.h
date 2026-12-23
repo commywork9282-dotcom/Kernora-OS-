@@ -69,6 +69,7 @@ private:
     void serial(xcb_window_t xid, uint64_t value);
     void configure(const xcb_configure_request_event_t &request);
     void message(const xcb_client_message_event_t &request);
+    void readDesktopNames();
     void listClients();
     void verifyStack();
 
@@ -128,5 +129,7 @@ private:
     };
     std::vector<Desktop> m_desktops;
     std::vector<Desktop> m_stagedDesktops;
+    bool m_readingDesktopNames = false;
+    bool m_desktopNamesDirty = false;
 };
 }

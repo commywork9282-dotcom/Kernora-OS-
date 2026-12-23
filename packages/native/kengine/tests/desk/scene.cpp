@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "desk_session.h"
 
+#include <QDBusPendingCall>
 #include <QGuiApplication>
 
 #include <linux/input-event-codes.h>
@@ -76,7 +77,7 @@ void checkScene(DeskSession &session, Fingers &fingers, Becomes becomes)
 }
 
 template<typename Becomes>
-void checkSwitcher(DeskSession &session, Fingers &fingers, Becomes becomes)
+void checkSwitcher(DeskSession &session, const DeskFolder &folder, Fingers &fingers, Becomes becomes)
 {
     auto &desktop = session.engine.desktop();
     const auto focusLeaves = [&](kengine::WindowId from) {
@@ -138,6 +139,42 @@ void checkSwitcher(DeskSession &session, Fingers &fingers, Becomes becomes)
     CHECK(session.until([&] { return desktop.focused() == second; }));
     fingers.key(KEY_LEFTALT, false);
     CHECK(becomes(125, 25, black));
+
+    session.backend.input().pointerPlaced(kengine::monotonicNow(), 0.5f, 0.85f);
+    desktop.setWindowDesktops(first, {"play"});
+    fingers.key(KEY_LEFTALT, true);
+    fingers.tap(KEY_TAB);
+    CHECK(becomes(25, 25, blue));
+    CHECK(becomes(75, 25, white));
+    fingers.key(KEY_LEFTALT, false);
+    CHECK(becomes(125, 25, black));
+    CHECK(desktop.focused() == second);
+
+    const auto setMode = [&](int mode) {
+        folder.write(QStringLiteral("kwinrc"),
+                     "[TabBox]\nLayoutName=test\nDelayTime=0\nDesktopMode=" + QByteArray::number(mode)
+                     + "\n[Desktops]\nNumber=2\nRows=1\nId_1=work\nId_2=play\nName_1=Work\nName_2=Play\n");
+        const auto reload = QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"), QStringLiteral("org.kde.KWin"), QStringLiteral("reconfigure"));
+        CHECK(QDBusConnection::sessionBus().send(reload));
+        const auto sync = QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"), QStringLiteral("org.kde.KWin"), QStringLiteral("currentDesktop"));
+        const auto pending = QDBusConnection::sessionBus().asyncCall(sync);
+        CHECK(session.until([&] { return pending.isFinished(); }));
+        CHECK(!pending.isError());
+    };
+    setMode(0);
+    fingers.key(KEY_LEFTALT, true);
+    fingers.tap(KEY_TAB);
+    CHECK(becomes(75, 25, blue));
+    fingers.key(KEY_LEFTALT, false);
+    CHECK(session.until([&] { return desktop.focused() == first; }));
+    CHECK(becomes(125, 25, black));
+    setMode(2);
+    fingers.key(KEY_LEFTALT, true);
+    fingers.tap(KEY_TAB);
+    CHECK(becomes(25, 25, blue));
+    CHECK(becomes(75, 25, white));
+    fingers.key(KEY_LEFTALT, false);
+    CHECK(session.until([&] { return desktop.focused() == second; }));
 }
 }
 
@@ -186,7 +223,7 @@ int main(int argc, char **argv)
     if (scene) {
         checkScene(session, fingers, becomes);
     } else {
-        checkSwitcher(session, fingers, becomes);
+        checkSwitcher(session, folder, fingers, becomes);
     }
     return check::failures != 0;
 }

@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <linux/input-event-codes.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <xkbcommon/xkbcommon.h>
@@ -138,5 +139,101 @@ Modifiers Keyboard::change(uint32_t key, bool pressed)
 {
     xkb_state_update_key(m_state, key + firstKey, pressed ? XKB_KEY_DOWN : XKB_KEY_UP);
     return modifiers();
+}
+
+uint32_t Keyboard::stickyModifier(uint32_t key) const
+{
+    const char *name = nullptr;
+    switch (xkb_state_key_get_one_sym(m_state, key + firstKey)) {
+    case XKB_KEY_Shift_L: case XKB_KEY_Shift_R: name = XKB_MOD_NAME_SHIFT; break;
+    case XKB_KEY_Control_L: case XKB_KEY_Control_R: name = XKB_MOD_NAME_CTRL; break;
+    case XKB_KEY_Alt_L: case XKB_KEY_Alt_R: name = XKB_MOD_NAME_ALT; break;
+    case XKB_KEY_Meta_L: case XKB_KEY_Meta_R: case XKB_KEY_Super_L: case XKB_KEY_Super_R: name = XKB_MOD_NAME_LOGO; break;
+    case XKB_KEY_ISO_Level3_Shift: case XKB_KEY_Mode_switch: name = "Mod5"; break;
+    default: return 0;
+    }
+    const auto bit = xkb_keymap_mod_get_index(m_keymap, name);
+    return bit < 32 ? 1u << bit : 0;
+}
+
+std::optional<std::array<uint32_t, 5>> Keyboard::chord(std::string_view text) const
+{
+    std::array<uint32_t, 5> keys{};
+    constexpr std::pair<std::string_view, uint32_t> alone[] = {
+        {"Shift", KEY_LEFTSHIFT}, {"Ctrl", KEY_LEFTCTRL}, {"Control", KEY_LEFTCTRL}, {"Alt", KEY_LEFTALT}, {"Meta", KEY_LEFTMETA},
+    };
+    for (const auto &[name, code] : alone) {
+        if (text == name) {
+            keys.back() = code;
+            return keys;
+        }
+    }
+    bool keypad = false;
+    while (text.size() > 1) {
+        const auto plus = text.find('+');
+        if (plus == text.npos) {
+            break;
+        }
+        const auto mod = text.substr(0, plus);
+        if (mod == "Shift") {
+            keys[0] = KEY_LEFTSHIFT;
+        } else if (mod == "Ctrl") {
+            keys[1] = KEY_LEFTCTRL;
+        } else if (mod == "Alt") {
+            keys[2] = KEY_LEFTALT;
+        } else if (mod == "Meta") {
+            keys[3] = KEY_LEFTMETA;
+        } else if (mod == "Num") {
+            keypad = true;
+        } else {
+            return std::nullopt;
+        }
+        text.remove_prefix(plus + 1);
+    }
+    constexpr std::pair<std::string_view, std::string_view> names[] = {
+        {"Esc", "Escape"}, {"Backspace", "BackSpace"}, {"Del", "Delete"}, {"Ins", "Insert"},
+        {"PgUp", "Page_Up"}, {"PgDown", "Page_Down"}, {"Space", "space"}, {"Print", "Print"},
+        {"CapsLock", "Caps_Lock"}, {"ScrollLock", "Scroll_Lock"}, {"NumLock", "Num_Lock"}, {"Backtab", "ISO_Left_Tab"},
+        {"Volume Up", "XF86AudioRaiseVolume"}, {"Volume Down", "XF86AudioLowerVolume"}, {"Volume Mute", "XF86AudioMute"},
+        {"Media Play", "XF86AudioPlay"}, {"Media Stop", "XF86AudioStop"}, {"Media Next", "XF86AudioNext"},
+        {"Media Previous", "XF86AudioPrev"}, {"Media Pause", "XF86AudioPause"},
+    };
+    for (const auto &[portable, xkb] : names) {
+        if (text == portable) {
+            text = xkb;
+            break;
+        }
+    }
+    std::string name(text);
+    if (keypad) {
+        if (text == "+" || text == "-" || text == "*" || text == "/" || text == ".") {
+            name = text == "+" ? "Add" : text == "-" ? "Subtract" : text == "*" ? "Multiply" : text == "/" ? "Divide" : "Decimal";
+        }
+        name.insert(0, "KP_");
+    }
+    const auto symbol = xkb_keysym_to_lower(!keypad && text.size() == 1
+        ? xkb_utf32_to_keysym(static_cast<unsigned char>(text.front())) : xkb_keysym_from_name(name.c_str(), XKB_KEYSYM_CASE_INSENSITIVE));
+    if (!symbol) {
+        return std::nullopt;
+    }
+    const auto layout = modifiers().group;
+    const auto last = std::min<xkb_keycode_t>(xkb_keymap_max_keycode(m_keymap), KEY_MAX + firstKey);
+    for (xkb_level_index_t level = 0; level < 2; ++level) {
+        for (auto code = std::max(firstKey, xkb_keymap_min_keycode(m_keymap)); code <= last; ++code) {
+            const xkb_keysym_t *syms = nullptr;
+            const auto group = xkb_state_key_get_layout(m_state, code);
+            const int count = xkb_keymap_key_get_syms_by_level(m_keymap, code, group == XKB_LAYOUT_INVALID ? layout : group, level, &syms);
+            for (int i = 0; i < count; ++i) {
+                if (xkb_keysym_to_lower(syms[i]) == symbol) {
+                    if (level && !keypad) {
+                        keys[0] = KEY_LEFTSHIFT;
+                    }
+                    keys.back() = code - firstKey;
+                    return keys;
+                }
+            }
+        }
+    }
+    return std::nullopt;
 }
 }

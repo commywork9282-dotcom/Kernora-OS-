@@ -127,3 +127,26 @@ and termination deadlines.
 The desk publishes `org.kde.kwin.VirtualKeyboard` on `/VirtualKeyboard`.
 The engine marks lock-screen keyboard focus before forwarding it and handles
 console and rescue keys independently of the input method.
+
+## Keyboard helpers
+
+The engine watches the configuration directories for changes to `kaccessrc`
+and `kcminputrc`, including atomic replacement. `[Keyboard]` in kaccessrc
+controls sticky and bounce keys. Sticky latches count for one key press, and
+`StickyKeysLatch` lets a second modifier press lock it until the next press.
+Bounce keys use monotonic input timestamps and suppress the release of a
+rejected press so clients receive balanced key events.
+
+`[ButtonRebinds][Mouse]`, `[ButtonRebinds][Tablet][device name]` and
+`[ButtonRebinds][TabletTool][device name]` accept the Plasma button actions.
+The mapping chosen on press is retained through release across config reloads.
+
+## Panel screen edges
+
+The bridge advertises the screen-edge manager alongside layer shell. An armed
+panel retains its buffer, geometry and layer role. The engine drops it from
+drawing and hit testing immediately and takes the edge segment from the
+panel's current geometry on its output. Pointer pressure observes the
+configured electric border delay, cooldown and pushback. A single inward
+touch swipe can also reveal the panel on release. The screen lock and an
+active full-screen window covering the edge suppress activation.

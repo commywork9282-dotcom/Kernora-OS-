@@ -17,12 +17,14 @@
 #include <kde-output-device-v2-client.h>
 #include <kde-output-management-v2-client.h>
 #include <kde-output-order-v1-client.h>
+#include <kde-screen-edge-v1-client.h>
 #include <keystate-client.h>
 #include <plasma-window-management-client.h>
 #include <keyboard-shortcuts-inhibit-unstable-v1-client.h>
 #include <linux-dmabuf-v1-client.h>
 #include <ext-data-control-v1-client.h>
 #include <wlr-data-control-unstable-v1-client.h>
+#include <wlr-layer-shell-unstable-v1-client.h>
 #include <primary-selection-unstable-v1-client.h>
 #include <pointer-constraints-unstable-v1-client.h>
 #include <pointer-gestures-unstable-v1-client.h>
@@ -287,6 +289,8 @@ struct Client {
                 self.bind(reg, name, interface, version, zwp_primary_selection_device_manager_v1_interface, self.primary);
                 self.bind(reg, name, interface, version, zxdg_decoration_manager_v1_interface, self.decorations);
                 self.bind(reg, name, interface, version, zwp_linux_dmabuf_v1_interface, self.dmabuf);
+                self.bind(reg, name, interface, version, zwlr_layer_shell_v1_interface, self.layers);
+                self.bind(reg, name, interface, version, kde_screen_edge_manager_v1_interface, self.screenEdges);
             },
             [](void *, wl_registry *, uint32_t) {},
         };
@@ -404,6 +408,8 @@ struct Client {
     zwp_primary_selection_device_manager_v1 *primary = nullptr;
     zxdg_decoration_manager_v1 *decorations = nullptr;
     zwp_linux_dmabuf_v1 *dmabuf = nullptr;
+    zwlr_layer_shell_v1 *layers = nullptr;
+    kde_screen_edge_manager_v1 *screenEdges = nullptr;
 };
 
 struct Window {
@@ -791,6 +797,7 @@ void lockSupervision(const char *supervisor, const char *self)
 #include "sandbox.inc"
 #include "errors.inc"
 #include "lifecycle.inc"
+#include "screen_edges.inc"
 }
 
 int main(int argc, char **argv)
@@ -854,6 +861,8 @@ int main(int argc, char **argv)
         blurs();
     } else if (mode == "screen-settings") {
         screenSettings();
+    } else if (mode == "screen-edges") {
+        screenEdges();
     } else if (mode == "screencast") {
         CHECK(argc == 3);
         const std::string_view which = argv[2];

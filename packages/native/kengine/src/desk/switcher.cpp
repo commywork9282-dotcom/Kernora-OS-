@@ -331,6 +331,7 @@ QKeySequence TabBox::sequence(Mode mode, bool forward) const
 TabBox::Config TabBox::read(const KConfigGroup &group)
 {
     Config config;
+    config.desktops = std::clamp(group.readEntry("DesktopMode", static_cast<int>(ThisDesktop)), static_cast<int>(AnyDesktop), static_cast<int>(OtherDesktops));
     config.applications = group.readEntry("ApplicationsMode", static_cast<int>(AllWindows));
     config.minimised = group.readEntry("MinimizedMode", static_cast<int>(MinimisedToo));
     config.screens = group.readEntry("MultiScreenMode", static_cast<int>(AnyScreen));
@@ -345,6 +346,7 @@ TabBox::Config TabBox::read(const KConfigGroup &group)
 void TabBox::reconfigure()
 {
     const KSharedConfig::Ptr all = KSharedConfig::openConfig(QStringLiteral("kwinrc"));
+    all->reparseConfiguration();
     m_main = read(all->group(QStringLiteral("TabBox")));
     m_other = read(all->group(QStringLiteral("TabBoxAlternative")));
     m_delayTime = std::max(0, all->group(QStringLiteral("TabBox")).readEntry("DelayTime", 90));
@@ -391,6 +393,11 @@ Window *TabBox::addable(Window *window, const QList<Window *> &list) const
         return nullptr;
     }
     const Config how = config();
+    const auto *manager = m_stage.desk().desktopManager();
+    const auto *desktop = manager ? manager->desktopItem(manager->current()) : nullptr;
+    if (how.desktops != AnyDesktop && window->isOnDesktop(desktop) != (how.desktops == ThisDesktop)) {
+        return nullptr;
+    }
     if (how.applications == OnePerApplication) {
         if (std::ranges::any_of(list, [window](const Window *other) {
                 return same(*other, *window);
@@ -601,7 +608,7 @@ void TabBox::show()
         if (!item->model()) {
             item->setModel(&m_model);
         }
-        item->setAllDesktops(m_mode == WindowsAlternative || m_mode == ApplicationAlternative);
+        item->setAllDesktops(how.desktops == AnyDesktop);
         item->setCurrentIndex(row);
         item->setNoModifierGrab(false);
         Q_EMIT item->aboutToShow();

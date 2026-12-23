@@ -356,7 +356,62 @@ size_t Desktop::cursorStart(const Frame &frame) const
 
 bool Desktop::acceptsInput(const Window &window) const
 {
-    return drawableLayer(window.root) && (locked() || onCurrentDesktop(window));
+    return !panelHidden(window.id) && drawableLayer(window.root) && (locked() || onCurrentDesktop(window));
+}
+
+bool Desktop::panelHidden(WindowId id) const
+{
+    return !m_panelEdges.empty() && m_panelEdges.contains(baseOf(id));
+}
+
+void Desktop::setScreenEdge(WindowId id, uint32_t edge)
+{
+    const Window *window = find(id);
+    if (!window || window->kind != WindowKind::Docked) {
+        return;
+    }
+    if (edge) {
+        if (m_panelEdges.size() >= 256 && !m_panelEdges.contains(id)) {
+            return;
+        }
+        m_panelEdges.insert_or_assign(id, PanelEdge{edge, {}});
+    } else if (!m_panelEdges.erase(id)) {
+        return;
+    }
+    if (m_panelSwipe && m_panelSwipe->window == id) {
+        m_panelSwipe->window = 0;
+    }
+    refreshDesktopVisibility();
+}
+
+std::optional<Desktop::PanelSegment> Desktop::panelSegment(WindowId id, uint32_t edge) const
+{
+    const Window *window = find(id);
+    const Screen *screen = window && window->shown && window->dock ? dockScreen(*window->dock) : nullptr;
+    if (!screen) {
+        return std::nullopt;
+    }
+    const Size size = sizeOf(*window);
+    const Rect &area = screen->area;
+    const float pixel = 1 / screen->scale;
+    Rect line;
+    if (edge == LeftEdge || edge == RightEdge) {
+        line = {edge == LeftEdge ? area.x : area.right() - pixel, window->at.y, pixel, size.height};
+    } else {
+        line = {window->at.x, edge == TopEdge ? area.y : area.bottom() - pixel, size.width, pixel};
+    }
+    const Rect border = area.intersected(line);
+    if (border.empty()) {
+        return std::nullopt;
+    }
+    return PanelSegment{border, screen};
+}
+
+bool Desktop::edgeBlocked(Rect border) const
+{
+    const Window *active = find(baseOf(m_focused));
+    const auto bounds = active && active->states & FullScreen ? place(active->id) : std::nullopt;
+    return bounds && bounds->contains({border.x + border.width / 2, border.y + border.height / 2});
 }
 
 bool Desktop::watchLock(std::function<void(uint32_t)> state)
@@ -882,6 +937,10 @@ void Desktop::closeWindow(WindowId id)
     closePopups(id);
     leave(*window);
     hide(*window);
+    m_panelEdges.erase(id);
+    if (m_panelSwipe && m_panelSwipe->window == id) {
+        m_panelSwipe->window = 0;
+    }
     if (m_scene.exists(window->root)) {
         m_scene.apply({SetParent{window->root, std::nullopt}}, frameTime());
     }
@@ -1323,8 +1382,9 @@ void Desktop::arrangeStack()
         const auto place = 2 * static_cast<int32_t>(m_order.size()) + 1;
         const int32_t order = place + (m_theatre.elevated(id) ? aboveAll : 0);
         m_order.push_back(id);
-        const bool visible = locked() || onCurrentDesktop(*window);
-        const int side = slideSide(*window);
+        const bool hidden = panelHidden(id);
+        const bool visible = !hidden && (locked() || onCurrentDesktop(*window));
+        const int side = hidden ? -1 : slideSide(*window);
         const LayerId holder = side >= 0 ? slideLayer(*window, side, changes) : visible ? m_windowSpace : 0;
         if (side < 0 && window->slideLayer) {
             clearSlideLayers(*window);
@@ -1631,7 +1691,7 @@ void Desktop::dropKept(Window &window)
 
 void Desktop::leave(Window &window)
 {
-    if ((window.shown || window.states & Minimised) && onCurrentDesktop(window)) {
+    if (!panelHidden(window.id) && (window.shown || window.states & Minimised) && onCurrentDesktop(window)) {
         m_theatre.leaving(window.id);
     }
 }
@@ -3149,7 +3209,8 @@ void Desktop::stopSlide()
 
 int Desktop::slideSide(const Window &window) const
 {
-    if (!m_slide || locked() || window.popup() || window.hints & (x11Hints | Outline)) {
+    if (!m_slide || locked() || window.popup() || window.hints & (x11Hints | Outline)
+        || (m_grab && !m_grab->edges && window.id == m_grab->window)) {
         return -1;
     }
     if (window.level == DesktopLevel || window.type == WindowType::Desktop) {
@@ -3242,6 +3303,17 @@ void Desktop::setWindowDesktops(WindowId id, std::vector<std::string> ids)
     }
 }
 
+void Desktop::moveGrabToDesktop(const std::string &desktop)
+{
+    Window *window = find(m_grab->window);
+    while (Window *parent = window ? find(window->parent) : nullptr) {
+        window = parent;
+    }
+    if (window && !window->desktops.empty()) {
+        window->desktops = {desktop};
+    }
+}
+
 void Desktop::desktopAction(uint32_t action, WindowId window, std::string_view id, uint32_t position, std::string_view name)
 {
     if (!locked() && (!window || find(window))) {
@@ -3256,7 +3328,7 @@ void Desktop::refreshDesktopVisibility(bool restoreFocus)
     if (!locked()) {
         const auto hidden = [this](WindowId id) {
             const Window *window = find(id);
-            return window && !onCurrentDesktop(*window);
+            return window && (!onCurrentDesktop(*window) || panelHidden(id));
         };
         if (restoreFocus && m_drag.active()) {
             m_drag.cancel();
@@ -3785,7 +3857,7 @@ void Desktop::refreshPointer(Nanoseconds time)
     updatePointerConstraint();
 }
 
-void Desktop::movePointer(Nanoseconds time, Point to)
+void Desktop::movePointer(Nanoseconds time, Point to, bool hardware)
 {
     float nearest = std::numeric_limits<float>::max();
     Point best = m_pointer;
@@ -3799,6 +3871,9 @@ void Desktop::movePointer(Nanoseconds time, Point to)
     }
     updatePointerConstraint();
     best = constrainedDestination(best);
+    if (hardware) {
+        best = panelEdge(time, desktopEdge(time, best));
+    }
     const bool moved = best.x != m_pointer.x || best.y != m_pointer.y;
     if (m_constrainedPointer && !moved) {
         return;
@@ -3829,7 +3904,7 @@ void Desktop::movePointer(Nanoseconds time, Point to)
 void Desktop::pointerMoved(Nanoseconds time, float dx, float dy, std::optional<Point> raw)
 {
     m_tabletCursorMode = false;
-    movePointer(time, {m_pointer.x + dx, m_pointer.y + dy});
+    movePointer(time, {m_pointer.x + dx, m_pointer.y + dy}, true);
     noticeShake(time);
     if (m_pointerSessionActive && !m_grab && !m_drag.active() && m_under && !pointerHeld()) {
         if (WindowOwner *owner = ownerOf(*m_under)) {
@@ -3844,7 +3919,7 @@ void Desktop::pointerPlaced(Nanoseconds time, float across, float along)
     if (!m_screens.empty()) {
         m_tabletCursorMode = false;
         const Rect area = m_screens.begin()->second.area;
-        movePointer(time, {area.x + across * area.width, area.y + along * area.height});
+        movePointer(time, {area.x + across * area.width, area.y + along * area.height}, true);
         noticeShake(time);
     }
 }
@@ -4108,6 +4183,9 @@ void Desktop::touchDown(Nanoseconds time, int32_t finger, float across, float al
     const Rect area = m_screens.begin()->second.area;
     const Point point{area.x + across * area.width, area.y + along * area.height};
     m_fingerPlaces.insert_or_assign(finger, point);
+    if (panelTouchDown(finger, point)) {
+        return;
+    }
     if (m_picking) {
         m_picking->finger = finger;
         return;
@@ -4150,6 +4228,9 @@ void Desktop::touchMoved(Nanoseconds time, int32_t finger, float across, float a
     }
     const Rect area = m_screens.begin()->second.area;
     place->second = {area.x + across * area.width, area.y + along * area.height};
+    if (m_panelSwipe && m_panelSwipe->finger == finger) {
+        return;
+    }
     if (m_drag.active()) {
         m_drag.touch(time, finger, place->second);
         return;
@@ -4169,6 +4250,9 @@ void Desktop::touchMoved(Nanoseconds time, int32_t finger, float across, float a
 void Desktop::touchUp(Nanoseconds time, int32_t finger)
 {
     const auto last = m_fingerPlaces.extract(finger);
+    if (m_panelSwipe && m_panelSwipe->finger == finger && panelTouchUp(finger, last ? std::optional(last.mapped()) : std::nullopt)) {
+        return;
+    }
     if (m_picking && m_picking->finger == finger && last) {
         picked(last.mapped());
         return;
@@ -4193,6 +4277,7 @@ void Desktop::touchUp(Nanoseconds time, int32_t finger)
 
 void Desktop::touchCancelled()
 {
+    m_panelSwipe.reset();
     std::set<WindowOwner *> owners;
     for (const auto &[finger, held] : m_fingers) {
         owners.insert(ownerOf(held.first));

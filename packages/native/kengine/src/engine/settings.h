@@ -27,6 +27,7 @@ public:
     bool flag(std::string_view group, std::string_view key, bool otherwise) const;
     double number(std::string_view group, std::string_view key, double otherwise) const;
     std::vector<std::string> groups() const;
+    std::vector<std::string_view> keys(std::string_view group) const;
     std::vector<std::string> list(std::string_view group, std::string_view key) const;
 
 private:

@@ -63,6 +63,7 @@ list(APPEND protocols
   ${PLASMA_PROTOCOLS}/server-decoration-palette
   ${PLASMA_PROTOCOLS}/text-input-unstable-v2
   ${PLASMA_PROTOCOLS}/zkde-screencast-unstable-v1
+  ${PLASMA_PROTOCOLS}/kde-screen-edge-v1
 )
 set(generated)
 foreach(protocol ${protocols})

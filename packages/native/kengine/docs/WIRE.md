@@ -229,7 +229,18 @@ string for all desktops. The shell can replace this list with
 shell via the engine. Actions 1–3 activate, create and remove a desktop.
 Actions 4–7 enter, leave, enter a new desktop, or replace a window's desktop
 (including all desktops when the ID is empty). Creation can include a
-zero-based insertion position and name.
+zero-based insertion position and name. Action 8 sets the desktop count
+using the position field (1–20). Action 9 renames a desktop by ID.
+
+The shell sends the desktop edge switch mode (0 disabled, 1 while moving a
+window, 2 always), navigation wrapping, pointer delay and cooldown in
+milliseconds, and pushback in desktop units. The engine moves a grabbed window
+and changes desktop together so the pointer grab survives the switch.
+
+A shell-role connection can set a docked window's auto-hide border with
+`window.set_screen_edge`. Values are 0 to show, or 1, 2, 4 and 8 to hide and
+arm the left, top, right and bottom edges, respectively. Hiding keeps the
+window mapped. The engine disarms and shows it when input triggers the segment.
 
 The shell configures slide duration in milliseconds and gaps in desktop units.
 A zero duration disables the effect. `preview_desktop` previews an adjacent

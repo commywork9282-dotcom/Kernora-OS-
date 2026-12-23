@@ -282,6 +282,32 @@ bool Window::isOnAllDesktops() const
     return !m_desk || m_desk->windowDesktops(m_number).isEmpty();
 }
 
+void Window::setDesktops(const QList<VirtualDesktop *> &desktops)
+{
+    const auto *manager = m_desk ? m_desk->desktopManager() : nullptr;
+    if (!manager || desktops.size() > static_cast<qsizetype>(manager->count())) {
+        return;
+    }
+    QStringList ids;
+    for (const auto *desktop : desktops) {
+        if (!desktop || manager->desktopItem(desktop->id()) != desktop) {
+            return;
+        }
+        if (!ids.contains(desktop->id())) {
+            ids.append(desktop->id());
+        }
+    }
+    m_desk->setWindowDesktops(m_number, ids);
+}
+
+void Window::setOnAllDesktops(bool on)
+{
+    const auto *manager = m_desk ? m_desk->desktopManager() : nullptr;
+    if (manager && on != isOnAllDesktops()) {
+        m_desk->setWindowDesktops(m_number, on ? QStringList() : QStringList{manager->current()});
+    }
+}
+
 bool Window::isOnDesktop(const VirtualDesktop *desktop) const
 {
     return !desktop || isOnAllDesktops() || desktops().contains(desktop);

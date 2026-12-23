@@ -10,7 +10,7 @@
 
 namespace bridge
 {
-class LayerSurface final : public Role, private kdp::WindowEvents
+class LayerSurface final : public Role, public Linked<LayerSurface>, private kdp::WindowEvents
 {
 public:
     static void announce(wl_display *display);
@@ -27,6 +27,9 @@ public:
     void ack_configure(uint32_t serial);
     void set_layer(uint32_t layer);
     void set_exclusive_edge(uint32_t edge);
+    bool hasScreenEdge() const;
+    void setScreenEdge(wl_resource *resource);
+    void hideAtEdge(uint32_t edge);
 
     bool mayCommit(bool content) override;
     void applied() override;
@@ -78,5 +81,7 @@ private:
     bool m_answered = false;
     bool m_shown = false;
     Extent m_size;
+    wl_resource *m_screenEdge = nullptr;
+    uint32_t m_hideEdge = 0;
 };
 }
