@@ -156,8 +156,9 @@ needs.
   no distance begins with the press because of that, a normal one after the usual distance.
 * **A window keeps the side opposite of the one it was last pulled by.** When it later takes
   another size than it was given, it grows or shrinks at the pulled side (`Window::gravity`).
-* **Windows with the same centre** stand in Present Windows in the order of their random ids,
-  so two runs of KWin differ there as well.
+* **Places of windows are exact numbers in the desk.** The engine tells them as 32 bit numbers;
+  the desk takes the whole unit or the whole pixel they stand for (`Desk::settled`). Without it
+  two windows with the same centre changed sides in Present Windows.
 * **Windows of the desk itself** (switcher, outline, messages) get no corners and no line,
   because the corners effect leaves out the windows of KWin.
 

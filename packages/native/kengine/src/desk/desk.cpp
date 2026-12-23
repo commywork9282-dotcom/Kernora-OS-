@@ -20,6 +20,7 @@ constexpr std::chrono::seconds patience(5);
 constexpr uint32_t shellRole = 1;
 constexpr uint32_t largestIcon = 512;
 constexpr float turnsPerPixel = 8;
+constexpr double lostDigits = 0.001;
 
 QList<uint32_t> numbers(std::span<const std::byte> bytes)
 {
@@ -347,7 +348,7 @@ void Desk::place(uint32_t number, float x, float y, float width, float height)
 {
     const auto at = m_windows.find(number);
     if (at != m_windows.end() && at->second.window) {
-        at->second.window->setPlace(QRectF(x, y, width, height));
+        at->second.window->setPlace(QRectF(settled(x), settled(y), settled(width), settled(height)));
         check(at->second);
     }
 }
@@ -517,7 +518,7 @@ void Desk::room(uint32_t output, float x, float y, float width, float height)
     const auto screen = m_screens.find(output);
     const QRectF exact = screen == m_screens.end() ? QRectF() : screen->second.exact;
     const auto edge = [](qreal told, qreal end) {
-        return std::abs(told - end) < 0.001 ? end : told;
+        return std::abs(told - end) < lostDigits ? end : told;
     };
     m_rooms[output] = QRectF(QPointF(edge(x, exact.left()), edge(y, exact.top())), QPointF(edge(double{x} + width, exact.right()), edge(double{y} + height, exact.bottom())));
     Q_EMIT screensChanged();
@@ -525,7 +526,7 @@ void Desk::room(uint32_t output, float x, float y, float width, float height)
 
 void Desk::outline(uint32_t number, float x, float y, float width, float height)
 {
-    Q_EMIT outlineChanged(window(number), QRectF(x, y, width, height));
+    Q_EMIT outlineChanged(window(number), QRectF(settled(x), settled(y), settled(width), settled(height)));
 }
 
 QString Desk::screenCode(uint32_t output) const
@@ -550,6 +551,21 @@ QString Desk::screenName(uint32_t output) const
 {
     const auto at = m_connectors.find(output);
     return at == m_connectors.end() || at->second.isEmpty() ? QStringLiteral("KDP-%1").arg(output) : at->second;
+}
+
+double Desk::settled(float told) const
+{
+    const double whole = std::round(told);
+    if (std::abs(whole - told) < lostDigits) {
+        return whole;
+    }
+    for (const auto &[name, screen] : m_screens) {
+        const double pixel = std::round(told * screen.scale) / screen.scale;
+        if (std::abs(pixel - told) < lostDigits) {
+            return pixel;
+        }
+    }
+    return told;
 }
 
 QRectF Desk::roomOf(uint32_t output) const

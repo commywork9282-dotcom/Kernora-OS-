@@ -161,7 +161,8 @@ int main(int argc, char **argv)
     CHECK(bus.registerService(QStringLiteral("org.kernora.Test")) && bus.registerObject(QStringLiteral("/notes"), &notes, QDBusConnection::ExportAllSlots));
     DeskSession session(folder, argv[1], argv[2], {0, 0, 0, 1},
                         {QStringLiteral("--"), QStringLiteral("sh"), QStringLiteral("-c"),
-                         QStringLiteral("export QT_QPA_PLATFORM=wayland; \"$0\" 60000 200 100 & exec sleep 60"), QString::fromLocal8Bit(argv[4])});
+                         QStringLiteral("export QT_QPA_PLATFORM=wayland; \"$0\" 60000 200 100 & until [ -e \"$1\" ]; do sleep 0.05; done; \"$0\" 60000 200 100 & exec sleep 60"),
+                         QString::fromLocal8Bit(argv[4]), folder.path() + QStringLiteral("/again")});
     Watch watch;
     session.engine.desktop().watch(watch);
     const auto noted = [&](const QString &text) {
@@ -370,6 +371,21 @@ int main(int argc, char **argv)
     script(QStringLiteral("loadScript"), {areas});
     script(QStringLiteral("start"));
     CHECK(noted(expected));
+
+    put(folder.path() + QStringLiteral("/again"), "now");
+    CHECK(session.until([&] { return watch.find("Test") != 0; }));
+    const kengine::WindowId second = watch.find("Test");
+    CHECK(session.until([&] { return watch.windows.at(second).place.x == 10; }));
+    session.engine.desktop().setPlace(second, {100 / 1.05F, 77 / 1.05F});
+    CHECK(session.until([&] { return watch.windows.at(second).place.x == 100 / 1.05F; }));
+    const QString places = folder.path() + QStringLiteral("/places.js");
+    put(places, "const note = text => callDBus('org.kernora.Test', '/notes', 'org.kernora.Test', 'note', text);\n"
+                "const place = workspace.windowList().find(window => window.caption === 'Test').frameGeometry;\n"
+                "note(['place', place.x, place.y, place.width, place.height].join(' '));");
+    session.until([] { return false; }, 200);
+    script(QStringLiteral("loadScript"), {places});
+    script(QStringLiteral("start"));
+    CHECK(noted(QStringLiteral("place 95.23809523809524 73.33333333333333 200 140")));
     session.engine.desktop().unwatch(watch);
     return check::failures != 0;
 }

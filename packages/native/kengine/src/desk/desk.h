@@ -228,6 +228,7 @@ private:
     bool m_edgesOnFullscreen = false;
     uint32_t m_cornerOffset = 0;
     void check(Entry &entry);
+    double settled(float told) const;
 
     std::unique_ptr<kdp::Display> m_display;
     std::unique_ptr<QSocketNotifier> m_readable;
