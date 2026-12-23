@@ -176,6 +176,77 @@ void checkSwitcher(DeskSession &session, const DeskFolder &folder, Fingers &fing
     fingers.key(KEY_LEFTALT, false);
     CHECK(session.until([&] { return desktop.focused() == second; }));
 }
+
+template<typename Becomes>
+void checkWindows(DeskSession &session, Fingers &fingers, Becomes becomes)
+{
+    auto &desktop = session.engine.desktop();
+    const auto shortcut = [&](uint32_t code) {
+        fingers.key(KEY_LEFTCTRL, true);
+        fingers.tap(code);
+        fingers.key(KEY_LEFTCTRL, false);
+    };
+    const auto shown = [&](Pixel behind) {
+        return becomes(20, 290, behind) && becomes(105, 31, green) + becomes(105, 31, purple, 100) == 1 && becomes(295, 268, green, 100) + becomes(295, 268, purple, 100) == 1
+            && becomes(95, 31, behind) && becomes(305, 268, behind) && becomes(110, 150, behind);
+    };
+    const auto call = [&](const QStringList &handles) {
+        auto message = QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin.Effect.WindowView1"), QStringLiteral("/org/kde/KWin/Effect/WindowView1"),
+                                                      QStringLiteral("org.kde.KWin.Effect.WindowView1"), QStringLiteral("activate"));
+        message << handles;
+        const auto pending = QDBusConnection::sessionBus().asyncCall(message);
+        CHECK(session.until([&] { return pending.isFinished(); }));
+        CHECK(!pending.isError());
+    };
+    const auto handle = [](kengine::WindowId window) {
+        const auto number = static_cast<uint32_t>(window);
+        return QStringLiteral("{6b647000-0000-4000-9000-0000%1}").arg(number, 8, 16, QLatin1Char('0'));
+    };
+    const auto first = desktop.focused();
+    CHECK(first);
+
+    shortcut(KEY_F9);
+    CHECK(shown(blue));
+    CHECK(desktop.focused() == first);
+    shortcut(KEY_F10);
+    CHECK(shown(yellow));
+    shortcut(KEY_F10);
+    CHECK(becomes(20, 290, white));
+    CHECK(becomes(20, 290, black));
+    CHECK(desktop.focused() == first);
+
+    shortcut(KEY_F9);
+    CHECK(shown(blue));
+    fingers.tap(KEY_X);
+    CHECK(becomes(105, 31, blue) && becomes(295, 268, blue));
+    fingers.tap(KEY_ESC);
+    CHECK(becomes(20, 290, white));
+    CHECK(becomes(20, 290, black));
+    shortcut(KEY_F9);
+    CHECK(shown(blue));
+    fingers.click(380, 200);
+    CHECK(becomes(20, 290, black));
+
+    call({QStringLiteral("nonsense"), handle(first + 1000)});
+    CHECK(!becomes(20, 290, grey, 200));
+    call({QStringLiteral("nonsense"), handle(first)});
+    CHECK(becomes(20, 290, grey));
+    CHECK(becomes(105, 105, green, 1000) || becomes(105, 105, purple, 1000));
+    CHECK(becomes(105, 95, grey) && becomes(295, 205, grey));
+    shortcut(KEY_F9);
+    CHECK(shown(blue));
+    shortcut(KEY_F9);
+    CHECK(becomes(20, 290, black));
+
+    desktop.setWindowDesktops(first, {"play"});
+    shortcut(KEY_F9);
+    CHECK(becomes(20, 290, blue));
+    CHECK(becomes(105, 95, blue) && !becomes(105, 105, blue, 200));
+    shortcut(KEY_F10);
+    CHECK(shown(yellow));
+    fingers.tap(KEY_ESC);
+    CHECK(becomes(20, 290, black));
+}
 }
 
 int main(int argc, char **argv)
@@ -183,7 +254,7 @@ int main(int argc, char **argv)
     CHECK(argc == 7);
     const DeskFolder folder(argv[3]);
     const QString sources = QString::fromLocal8Bit(argv[4]);
-    const bool scene = QByteArray(argv[6]) == "scene";
+    const QByteArray subject = argv[6];
     qputenv("XDG_DATA_HOME", folder.path().toUtf8());
     qputenv("QT_QUICK_BACKEND", "software");
     const auto put = [&](const QString &from, const QString &to) {
@@ -194,8 +265,9 @@ int main(int argc, char **argv)
     put(QStringLiteral("scene/main.qml"), QStringLiteral("kwin/effects/testscene/contents/ui/main.qml"));
     put(QStringLiteral("scene/metadata.json"), QStringLiteral("kwin/effects/testscene/metadata.json"));
     put(QStringLiteral("switcher/main.qml"), QStringLiteral("kwin/tabbox/test/contents/ui/main.qml"));
+    put(QStringLiteral("windows/main.qml"), QStringLiteral("kwin/effects/windowview/qml/main.qml"));
     folder.write(QStringLiteral("kwinrc"),
-                 "[KDE]\nAnimationDurationFactor=0\n[Plugins]\nkwin4_effect_shapecornersEnabled=false\noverviewEnabled=false\n[TabBox]\nLayoutName=test\nDelayTime=0\n"
+                 "[KDE]\nAnimationDurationFactor=" + QByteArray(subject == "windows" ? "0.5" : "0") + "\n[Plugins]\nkwin4_effect_shapecornersEnabled=false\noverviewEnabled=false\n[TabBox]\nLayoutName=test\nDelayTime=0\n"
                  "[Desktops]\nNumber=2\nRows=1\nId_1=work\nId_2=play\nName_1=Work\nName_2=Play\n");
     QGuiApplication application(argc, argv);
     const QString windows = QStringLiteral("export QT_QPA_PLATFORM=wayland; \"$0\" 60000 200 100 '#00ff00' & sleep 0.5; exec \"$0\" 60000 200 100 '#ff00ff'");
@@ -220,8 +292,10 @@ int main(int argc, char **argv)
         }
         return one && other;
     }));
-    if (scene) {
+    if (subject == "scene") {
         checkScene(session, fingers, becomes);
+    } else if (subject == "windows") {
+        checkWindows(session, fingers, becomes);
     } else {
         checkSwitcher(session, folder, fingers, becomes);
     }

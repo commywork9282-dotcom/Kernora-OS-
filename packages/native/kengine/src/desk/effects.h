@@ -22,6 +22,7 @@ class QQmlEngine;
 namespace KWin
 {
 class Window;
+class WindowView;
 }
 
 namespace desk
@@ -50,6 +51,7 @@ public:
     void zoomOut();
     void actualSize();
     void moveZoom(int x, int y);
+    KWin::WindowView *windowView() const;
 
     QStringList activeEffects() const;
     QStringList loadedEffects() const;
@@ -106,6 +108,7 @@ private:
     QQmlEngine &m_engine;
     KSharedConfig::Ptr m_config;
     std::vector<Scene> m_scenes;
+    std::unique_ptr<KWin::WindowView> m_windowView;
     bool m_showing = false;
     std::set<QString> m_loaded;
     std::map<QString, bool> m_wished;

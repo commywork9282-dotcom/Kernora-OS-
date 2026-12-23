@@ -35,6 +35,16 @@ QString Output::connector() const
     return m_connector;
 }
 
+QPointF Output::mapToGlobal(const QPointF &point) const
+{
+    return point + geometry().topLeft();
+}
+
+QPointF Output::mapFromGlobal(const QPointF &point) const
+{
+    return point - geometry().topLeft();
+}
+
 QRectF Output::exact() const
 {
     return m_screen.exact;

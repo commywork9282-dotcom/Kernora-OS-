@@ -47,10 +47,10 @@ void call(const char *service, const char *path, const char *interface, const ch
 }
 }
 
-QList<uint32_t> screenEdgeNumbers(const KConfigGroup &group, const char *key, bool touch)
+QList<uint32_t> screenEdgeNumbers(const KConfigGroup &group, const QByteArray &key, bool touch)
 {
     QList<uint32_t> numbers;
-    for (const QString &value : group.readEntry(key, QStringList())) {
+    for (const QString &value : group.readEntry(key.constData(), QStringList())) {
         bool valid = false;
         const uint32_t border = value.toUInt(&valid);
         if (valid && validBorder(border, touch) && !numbers.contains(border)) {

@@ -60,7 +60,7 @@ from the eye. The engine runs them.
 | --- | --- | --- | --- |
 | `org.kde.kglobalaccel` with all actions of `[kwin]` in `kglobalshortcutsrc` | every shortcut | desk (libKGlobalAccelD) + key grabs of the engine | works; missing: maximise in one direction, "Setup Window Shortcut", tiles editor (Meta+T) |
 | Actions of corners and edges, also by touch: `[ElectricBorders]`, `[TouchEdges]`, `[ScreenEdges]`, `[TabBox] BorderActivate` | Settings | engine tells the border, desk acts | works |
-| "Present Windows" (`windowview`): Ctrl+F9, Ctrl+F10, Ctrl+F7, a group of the task bar | the user | desk | missing |
+| "Present Windows" (`windowview`): Ctrl+F9, Ctrl+F10, Ctrl+F7, a group of the task bar | the user | desk | works: KWin's own scene runs unchanged on our `ExpoLayout`/`ExpoCell`, the layout equals KWin's in 400,000 random sets; missing: a touch swipe from the edge does not drag the scene along with the finger, dragging a window to another screen |
 | Meta alone opens the launcher | the launcher | engine tells, desk asks plasmashell | works |
 | Alt+Tab `org.kernora.switcher` | the user | desk | compared |
 | Edges and quick tiles, outline, tiles with 4 px between them | the user | engine; desk draws the outline | compared |

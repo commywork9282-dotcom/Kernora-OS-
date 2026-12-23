@@ -103,6 +103,11 @@ QQuickItem *SceneView::rootItem() const
     return m_root.get();
 }
 
+SceneEffect *SceneView::effect() const
+{
+    return &m_effect;
+}
+
 QQuickWindow &SceneView::window()
 {
     return *m_window;
@@ -270,6 +275,71 @@ void SceneEffect::activateView(SceneView *view)
         }
     }
     Q_EMIT activeViewChanged(view);
+}
+
+SceneView *SceneEffect::getView(Qt::Edge edge) const
+{
+    const SceneView *from = activeView();
+    if (!from) {
+        return nullptr;
+    }
+    const auto place = [edge](const SceneView &view) {
+        const QRectF area = view.screen()->geometry();
+        switch (edge) {
+        case Qt::LeftEdge:
+            return std::pair(-area.left(), -area.top());
+        case Qt::RightEdge:
+            return std::pair(area.right(), -area.top());
+        case Qt::TopEdge:
+            return std::pair(-area.top(), -area.left());
+        case Qt::BottomEdge:
+            return std::pair(area.bottom(), -area.left());
+        }
+        Q_UNREACHABLE();
+    };
+    SceneView *best = nullptr;
+    for (const auto &view : m_views) {
+        if (view->screen() && place(*view).first > place(*from).first && (!best || place(*view) < place(*best))) {
+            best = view.get();
+        }
+    }
+    return best;
+}
+
+void SceneEffect::checkItemDraggedOutOfScreen(QQuickItem *item)
+{
+    const QRectF place(item->mapToGlobal(QPointF()), item->size());
+    QList<Output *> screens;
+    for (const auto &view : m_views) {
+        if (view->screen() && item->window() != &view->window() && view->screen()->geometry().intersects(place)) {
+            screens.append(view->screen());
+        }
+    }
+    Q_EMIT itemDraggedOutOfScreen(item, screens);
+}
+
+void SceneEffect::checkItemDroppedOutOfScreen(const QPointF &position, QQuickItem *item)
+{
+    const auto at = std::ranges::find_if(m_views, [&](const auto &view) {
+        return view->screen() && item->window() != &view->window() && view->screen()->geometry().contains(position);
+    });
+    if (at != m_views.end()) {
+        Q_EMIT itemDroppedOutOfScreen(position, item, (*at)->screen());
+    }
+}
+
+bool SceneEffect::isRunning() const
+{
+    return m_running;
+}
+
+void SceneEffect::tellScenes(const char *method)
+{
+    for (const auto &view : m_views) {
+        if (view->rootItem()) {
+            QMetaObject::invokeMethod(view->rootItem(), method);
+        }
+    }
 }
 
 bool SceneEffect::isVisible() const

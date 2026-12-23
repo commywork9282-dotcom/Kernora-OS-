@@ -8,7 +8,7 @@ class KConfigGroup;
 
 namespace desk
 {
-QList<uint32_t> screenEdgeNumbers(const KConfigGroup &group, const char *key, bool touch);
+QList<uint32_t> screenEdgeNumbers(const KConfigGroup &group, const QByteArray &key, bool touch);
 }
 
 namespace KWin

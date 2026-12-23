@@ -29,6 +29,7 @@ class SceneView final : public QObject
     Q_OBJECT
     Q_PROPERTY(KWin::Output *screen READ screen CONSTANT)
     Q_PROPERTY(QQuickItem *rootItem READ rootItem NOTIFY rootItemChanged)
+    Q_PROPERTY(KWin::SceneEffect *effect READ effect CONSTANT)
 
 public:
     SceneView(SceneEffect &effect, Output &screen);
@@ -37,6 +38,7 @@ public:
 
     Output *screen() const;
     QQuickItem *rootItem() const;
+    SceneEffect *effect() const;
     QQuickWindow &window();
 
     void fill();
@@ -85,11 +87,20 @@ public:
 
     Q_INVOKABLE KWin::SceneView *viewForScreen(KWin::Output *screen) const;
     Q_INVOKABLE void activateView(KWin::SceneView *view);
+    Q_INVOKABLE KWin::SceneView *getView(Qt::Edge edge) const;
+    Q_INVOKABLE void checkItemDraggedOutOfScreen(QQuickItem *item);
+    Q_INVOKABLE void checkItemDroppedOutOfScreen(const QPointF &position, QQuickItem *item);
 
 Q_SIGNALS:
+    void itemDraggedOutOfScreen(QQuickItem *item, QList<KWin::Output *> screens);
+    void itemDroppedOutOfScreen(const QPointF &position, QQuickItem *item, KWin::Output *screen);
     void delegateChanged();
     void activeViewChanged(KWin::SceneView *view);
     void visibleChanged();
+
+protected:
+    bool isRunning() const;
+    void tellScenes(const char *method);
 
 private:
     void start();

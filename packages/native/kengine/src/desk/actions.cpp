@@ -3,6 +3,7 @@
 #include "actions.h"
 #include "desktops.h"
 #include "packing.h"
+#include "window_view.h"
 
 #include <KConfigGroup>
 #include <KGlobalAccel>
@@ -148,7 +149,7 @@ struct Owner {
 
 constexpr Owner owners[] = {
     {"Cycle Overview", "overview", false}, {"Grid View", "overview", false}, {"Overview", "overview", false},
-    {"Expose", "windowview", false},       {"Invert", "invert", true},       {"Edit Tiles", "tileseditor", false},
+    {"Expose", "windowview", true},        {"Invert", "invert", true},       {"Edit Tiles", "tileseditor", false},
     {"MoveMouse", "zoom", true},           {"MoveZoom", "zoom", true},       {"view_", "zoom", true},
 };
 
@@ -328,6 +329,10 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
         {"MoveZoomRight", [&effects] { effects.moveZoom(1, 0); }},
         {"MoveZoomUp", [&effects] { effects.moveZoom(0, -1); }},
         {"MoveZoomDown", [&effects] { effects.moveZoom(0, 1); }},
+        {"Expose", [&effects] { effects.windowView()->toggle(KWin::WindowView::ModeCurrentDesktop); }},
+        {"ExposeAll", [&effects] { effects.windowView()->toggle(KWin::WindowView::ModeAllDesktops); }},
+        {"ExposeClass", [&effects] { effects.windowView()->toggle(KWin::WindowView::ModeWindowClass); }},
+        {"ExposeClassCurrentDesktop", [&effects] { effects.windowView()->toggle(KWin::WindowView::ModeWindowClassCurrentDesktop); }},
     };
     struct Direction {
         int x;

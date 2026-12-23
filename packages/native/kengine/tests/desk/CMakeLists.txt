@@ -35,6 +35,11 @@ target_include_directories(test-desk-packing PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 target_link_libraries(test-desk-packing PRIVATE Qt6::Core Qt6::Gui)
 add_test(NAME desk-packing COMMAND $<TARGET_FILE:test-desk-packing>)
 set_tests_properties(desk-packing PROPERTIES TIMEOUT 10 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+add_executable(test-desk-heap-layout heap_layout.cpp ../../src/desk/heap_layout.cpp)
+target_include_directories(test-desk-heap-layout PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../src/desk ${CMAKE_CURRENT_SOURCE_DIR}/../support)
+target_link_libraries(test-desk-heap-layout PRIVATE Qt6::Core)
+add_test(NAME desk-heap-layout COMMAND $<TARGET_FILE:test-desk-heap-layout>)
+set_tests_properties(desk-heap-layout PROPERTIES TIMEOUT 10 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 
 find_package(KF6Config REQUIRED)
 add_executable(test-desk-night nightlight.cpp)
@@ -60,7 +65,7 @@ set_tests_properties(desk-shortcuts PROPERTIES TIMEOUT 25 ENVIRONMENT "ASAN_OPTI
 add_executable(test-desk-scene scene.cpp)
 target_include_directories(test-desk-scene PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../support)
 target_link_libraries(test-desk-scene PRIVATE kengine_engine Qt6::Core Qt6::DBus Qt6::Gui)
-foreach(case scene switcher)
+foreach(case scene switcher windows)
   add_test(NAME desk-${case} COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-scene>
            $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins ${CMAKE_CURRENT_SOURCE_DIR} $<TARGET_FILE:test-window> ${case})
   set_tests_properties(desk-${case} PROPERTIES TIMEOUT 40 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=halt_on_error=1" PROCESSORS 2)

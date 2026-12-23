@@ -4,6 +4,7 @@
 
 #include "desk.h"
 #include "window.h"
+#include "window_view.h"
 
 #include <KConfigGroup>
 
@@ -40,6 +41,7 @@ struct Known {
     bool works = false;
 };
 
+const QString windowViewName = QStringLiteral("windowview");
 const QString slideName = QStringLiteral("slide");
 const QString invertName = QStringLiteral("invert");
 const QString filterName = QStringLiteral("colorblindnesscorrection");
@@ -102,7 +104,7 @@ constexpr Known known[] = {
     {"tileseditor", true},
     {"touchpoints", false},
     {"trackmouse", false},
-    {"windowview", true},
+    {"windowview", true, true},
     {"wobblywindows", false},
     {"zoom", true, true},
     {"kwin4_effect_shapecorners", true, true},
@@ -209,6 +211,13 @@ void Effects::load(const QString &name)
             qWarning() << "kdp-desk: the effect" << name << "is broken:" << component.errors();
             return;
         }
+    } else if (name == windowViewName) {
+        const QString file = KWin::WindowView::file();
+        if (file.isEmpty()) {
+            return;
+        }
+        KWin::WindowView::registerTypes(m_engine);
+        m_windowView = std::make_unique<KWin::WindowView>(m_engine, file);
     }
     m_loaded.insert(name);
     read(name);
@@ -225,6 +234,8 @@ void Effects::unload(const QString &name)
     }
     if (Scene *gone = scene(name)) {
         gone->effect.reset();
+    } else if (name == windowViewName) {
+        m_windowView.reset();
     } else if (name == invertName) {
         m_inverted = false;
         for (const uint32_t window : std::exchange(m_turned, {})) {
@@ -279,6 +290,8 @@ void Effects::read(const QString &name)
         }
     } else if (name == shakeName) {
         tellShaking();
+    } else if (name == windowViewName) {
+        m_windowView->reconfigure(group, pace());
     } else if (name == cornersName) {
         rereadEngine();
     }
@@ -397,7 +410,7 @@ QStringList Effects::activeEffects() const
 {
     QStringList result;
     for (const QString &name : m_loaded) {
-        const bool active = name == invertName ? m_inverted || !m_turned.empty() : name == zoomName ? m_zoom.target != 1 : name == filterName || name == blurName || name == contrastName || name == cornersName;
+        const bool active = name == invertName ? m_inverted || !m_turned.empty() : name == zoomName ? m_zoom.target != 1 : name == windowViewName ? m_windowView->isVisible() : name == filterName || name == blurName || name == contrastName || name == cornersName;
         if (active) {
             result.append(name);
         }
@@ -420,6 +433,11 @@ QStringList Effects::listOfEffects() const
         result.append(QString::fromLatin1(each.name));
     }
     return result;
+}
+
+KWin::WindowView *Effects::windowView() const
+{
+    return m_windowView.get();
 }
 
 void Effects::invert()

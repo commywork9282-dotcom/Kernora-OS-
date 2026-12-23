@@ -33,6 +33,9 @@ public:
     qreal devicePixelRatio() const;
     void change(const desk::Screen &screen);
 
+    Q_INVOKABLE QPointF mapToGlobal(const QPointF &point) const;
+    Q_INVOKABLE QPointF mapFromGlobal(const QPointF &point) const;
+
 Q_SIGNALS:
     void geometryChanged();
     void scaleChanged();
