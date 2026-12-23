@@ -1527,6 +1527,15 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         client.m_desktop.previewDesktop(desktop, {static_cast<float>(x), static_cast<float>(y)}, progress);
     }
 
+    void push_tile(uint32_t window, uint32_t sides) override
+    {
+        if (!sides || sides > allEdges || opposite(sides)) {
+            client.fail(id, BadValue, "bad tile");
+            return;
+        }
+        client.m_desktop.pushTile(window, sides);
+    }
+
     void desktop_action(uint32_t action, uint32_t window, std::string_view desktop, uint32_t position, std::string_view name) override
     {
         if (!client.allowed(bridgeRole, id)) {

@@ -212,6 +212,9 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
   desk that has changed it hears nothing.
 * `set_tile` takes the edges a window is tiled to, 0 frees it. Both of two opposite edges or an
   unknown bit are error 5. Windows in full screen and windows that cannot be resized ignore it.
+* `push_tile` is the same with the keys: the sides are added to the tile the window has already. A half
+  and a side across give a quarter, the opposite side takes back or turns over, a window that is there
+  already goes on to the next screen on that side. Several sides at once are taken as they are.
 
 ### Effects
 

@@ -94,6 +94,7 @@ struct SetInput {
 struct SetLooks {
     LayerId layer;
     std::optional<Looks> looks;
+    Size whole{};
 };
 struct SetHold {
     LayerId layer;

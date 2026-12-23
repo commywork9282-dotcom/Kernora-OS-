@@ -415,7 +415,7 @@ uint32_t Window::windowKind() const
 void Window::setManner()
 {
     if (m_window) {
-        kdp::window::set_manner(m_manager.client().channel(), m_window, windowKind(), (m_modal ? modalTrait : 0u) | (m_unmanaged ? unmanagedTrait : 0u));
+        kdp::window::set_manner(m_manager.client().channel(), m_window, windowKind(), exactTrait | (m_modal ? modalTrait : 0u) | (m_unmanaged ? unmanagedTrait : 0u));
     }
 }
 

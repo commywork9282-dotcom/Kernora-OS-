@@ -524,6 +524,12 @@ void Desk::setTile(const KWin::Window &window, uint32_t edges)
     flushLater();
 }
 
+void Desk::pushTile(const KWin::Window &window, uint32_t sides)
+{
+    kdp::desk::push_tile(channel(), m_desk, window.number(), sides);
+    flushLater();
+}
+
 void Desk::setPlace(const KWin::Window &window, const QRectF &place)
 {
     kdp::desk::set_rect(channel(), m_desk, window.number(), static_cast<float>(place.x()), static_cast<float>(place.y()), static_cast<float>(place.width()),

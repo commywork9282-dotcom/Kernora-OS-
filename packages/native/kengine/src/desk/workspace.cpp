@@ -238,22 +238,20 @@ void Workspace::quickTile(uint32_t side)
     if (!window) {
         return;
     }
-    uint32_t edges = side;
+    uint32_t wanted = side;
     if (m_lastTile.isValid() && !m_lastTile.hasExpired(combineTime)) {
-        if (bool(m_lastSide & sides) != bool(side & sides)) {
-            edges |= m_lastSide;
+        const auto turned = [this, side](uint32_t some, uint32_t other) {
+            return (m_lastSide & ~some) == 0 && (side & ~other) == 0;
+        };
+        if (turned(sides, ends) || turned(ends, sides)) {
+            wanted |= m_lastSide;
         }
         m_lastTile.invalidate();
     } else {
         m_lastTile.start();
         m_lastSide = side;
     }
-    if (!(edges & sides)) {
-        edges |= sides;
-    } else if (!(edges & ends)) {
-        edges |= ends;
-    }
-    m_stage.desk().setTile(*window, edges);
+    m_stage.desk().pushTile(*window, wanted);
 }
 
 void Workspace::slotWindowQuickTileLeft()
@@ -274,6 +272,26 @@ void Workspace::slotWindowQuickTileTop()
 void Workspace::slotWindowQuickTileBottom()
 {
     quickTile(bottomEdge);
+}
+
+void Workspace::slotWindowQuickTileTopLeft()
+{
+    quickTile(topEdge | leftEdge);
+}
+
+void Workspace::slotWindowQuickTileTopRight()
+{
+    quickTile(topEdge | rightEdge);
+}
+
+void Workspace::slotWindowQuickTileBottomLeft()
+{
+    quickTile(bottomEdge | leftEdge);
+}
+
+void Workspace::slotWindowQuickTileBottomRight()
+{
+    quickTile(bottomEdge | rightEdge);
 }
 
 void registerModule(Stage &stage)

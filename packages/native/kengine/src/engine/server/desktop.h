@@ -318,6 +318,7 @@ public:
     void committed(WindowOwner &owner);
     void setState(WindowId window, uint32_t state, bool on);
     void setTile(WindowId window, uint32_t edges);
+    void pushTile(WindowId window, uint32_t sides);
     void setSnapping(const Snapping &snapping);
     void setOrnament(Ornament ornament);
     void setCursorTheme(std::string theme, uint32_t size);
@@ -472,6 +473,8 @@ private:
     const Screen *screenAt(Point point) const;
     const Screen *screenNear(Point point) const;
     const Screen *screenOf(const Window &window) const;
+    void setTile(WindowId window, uint32_t edges, const Screen *screen);
+    const Screen *beside(const Screen &screen, uint32_t side) const;
     Size contentOf(const Window &window) const;
     Size sizeOf(const Window &window) const;
     Borders bordersOf(const Window &window) const;
@@ -554,6 +557,7 @@ private:
     std::pair<uint32_t, Nanoseconds> snapFor(WindowId window, Point pointer) const;
     Point inside(LayerId layer, Point point) const;
     void refreshPointer(Nanoseconds time);
+    void refreshPointerWithin(Nanoseconds time);
     void updatePointerConstraint();
     void releasePointerConstraint(bool hint);
     bool inPointerRegion(const PointerArea &area, Point point) const;
@@ -665,6 +669,7 @@ private:
     Point m_hot;
     Point m_pointer;
     Point m_toldPointer;
+    bool m_restacked = false;
     std::map<LayerId, PointerConstraint> m_pointerConstraints;
     LayerId m_constrainedPointer = 0;
     bool m_pointerSessionActive = true;

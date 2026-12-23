@@ -2921,7 +2921,7 @@ CASE("wrong requests about manners, icons and launches end the connection")
     };
     const std::vector<Mistake> mistakes = {
         {"an unknown kind of window", 5, [](Peer &p, uint32_t) { kdp::window::set_manner(p.channel, p.window(p.layer()), 18, 0); }},
-        {"an unknown trait", 5, [](Peer &p, uint32_t) { kdp::window::set_manner(p.channel, p.window(p.layer()), 0, 8); }},
+        {"an unknown trait", 5, [](Peer &p, uint32_t) { kdp::window::set_manner(p.channel, p.window(p.layer()), 0, 16); }},
         {"an icon nowhere", 5, [](Peer &p, uint32_t id) { kdp::desk::set_icon_place(p.channel, id, 1, 2, 1e30f, 0, 1, 1); }},
         {"a picture that can change", 5, [](Peer &p, uint32_t id) { kdp::desk::set_art(p.channel, id, 1, Peer::memory(8, 8, 0, F_SEAL_SHRINK), 8); }},
         {"a picture of another size", 5, [](Peer &p, uint32_t id) { kdp::desk::set_art(p.channel, id, 1, Peer::memory(8, 8, 0, sealed), 9); }},

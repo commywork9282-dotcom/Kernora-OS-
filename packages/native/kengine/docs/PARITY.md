@@ -115,6 +115,17 @@ needs.
   size told to programs is rounded to whole pixels of the screen. Scripts get the exact
   size from `clientArea` of placement, movement, maximise, full screen and screen, and the
   rounded one from the work and full area.
+* **Tiles are shares of the screen**, not of the room beside the panels: place and size are
+  rounded to whole units one by one and then cut to the room (`Desktop::tilePlace`). At 1.05
+  the right half starts at 914, not at 914.2857.
+* **A window under a resting pointer** gets it only when the order of the windows changes, one
+  is minimised or closed, the desktop, a screen or the lock changes, a grab ends, or anything
+  comes from the pointer, a wheel too. A window that moves or grows under it gets nothing;
+  its title bar does (`Desktop::refreshPointer`).
+* **The line around a window is counted over whole units.** The corners effect stretches its
+  shape over the frame together with the surface, and the surface of a Wayland window has whole
+  units. Where these are more than the frame has, the line ends up to half a pixel further in
+  (`bodyLength`). X11 windows count in pixels (trait `Exact`).
 * **Windows of the desk itself** (switcher, outline, messages) get no corners and no line,
   because the corners effect leaves out the windows of KWin.
 

@@ -71,6 +71,7 @@ public:
     void close(const KWin::Window &window);
     void setState(const KWin::Window &window, uint32_t state, bool on);
     void setTile(const KWin::Window &window, uint32_t edges);
+    void pushTile(const KWin::Window &window, uint32_t sides);
     void setPlace(const KWin::Window &window, const QRectF &place);
     void setSkipping(const KWin::Window &window, bool bar, bool switcher);
     void pickWindow(uint32_t cursor);

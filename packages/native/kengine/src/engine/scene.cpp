@@ -31,6 +31,11 @@ float onGrid(float start, float distance)
     return std::round(start) + std::round(distance);
 }
 
+float bodyLength(float start, float length, float whole, float drawn)
+{
+    return whole > length ? length * (nearest(start + whole) - nearest(start)) / whole : drawn;
+}
+
 Rect snapped(const Rect &rect)
 {
     const float left = std::round(rect.x);
@@ -219,6 +224,7 @@ struct Scene::Layer {
     std::optional<Rect> input;
     std::optional<Rect> crop;
     std::optional<Looks> looks;
+    Size whole;
     std::shared_ptr<const Pose> pose;
     float light = 1;
     bool negative = false;
@@ -451,6 +457,7 @@ void Scene::apply(const std::vector<Change> &changes, Nanoseconds now)
                        [&](const SetLooks &set) {
                            if (Layer *layer = find(set.layer)) {
                                layer->looks = set.looks;
+                               layer->whole = set.whole;
                            }
                        },
                        [&](const SetHold &set) {
@@ -627,6 +634,7 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
     Rect rect{inside.x, inside.y, box.width * inside.scale, box.height * inside.scale};
     const bool dressed = layer.looks && !place.bare && inside.body < 0;
     Point ahead;
+    Size body{rect.width, rect.height};
     if (inside.still) {
         rect = {onGrid(place.x, place.scale * box.x), onGrid(place.y, place.scale * box.y), nearest(rect.width), nearest(rect.height)};
         if (layer.hold & RightEdge) {
@@ -637,7 +645,10 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
             const float bottom = onGrid(place.bottom, -place.scale * (place.size.height - box.bottom()));
             (layer.hold & TopEdge ? rect.height : rect.y) = bottom - (layer.hold & TopEdge ? rect.y : rect.height);
         }
+        body = {rect.width, rect.height};
         if (dressed) {
+            body.width = bodyLength(place.x + place.scale * box.x, box.width * inside.scale, layer.whole.width * inside.scale, rect.width);
+            body.height = bodyLength(place.y + place.scale * box.y, box.height * inside.scale, layer.whole.height * inside.scale, rect.height);
             const Point up{nearest(place.scale * box.x) - std::round(place.scale * box.x), nearest(place.scale * box.y) - std::round(place.scale * box.y)};
             if (layer.settledAt != layer.drawn || layer.settledFor != inside.scale) {
                 layer.settledAt = layer.drawn;
@@ -685,7 +696,7 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
     const size_t first = frame.items.size();
     if (shaped) {
         inside.body = static_cast<int>(frame.bodies.size());
-        frame.bodies.push_back({{rect.x + ahead.x, rect.y + ahead.y, rect.width, rect.height}, blended(*layer.looks, layer.value(Property::Lit, now), inside.scale)});
+        frame.bodies.push_back({{rect.x + ahead.x, rect.y + ahead.y, body.width, body.height}, blended(*layer.looks, layer.value(Property::Lit, now), inside.scale)});
     }
     for (const Layer *child : layer.children) {
         collect(*child, inside, now, frame);

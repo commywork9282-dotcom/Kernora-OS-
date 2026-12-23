@@ -57,6 +57,36 @@ uint32_t upright(bool above, bool below)
     return above ? uint32_t{TopEdge} : below ? uint32_t{BottomEdge} : 0u;
 }
 
+uint32_t facing(uint32_t side)
+{
+    return (side << 2 | side >> 2) & allEdges;
+}
+
+uint32_t whole(uint32_t edges, uint32_t pair)
+{
+    return (edges & pair) == pair ? pair : 0;
+}
+
+uint32_t sidesOf(uint32_t edges)
+{
+    return edges & ~(whole(edges, LeftEdge | RightEdge) | whole(edges, TopEdge | BottomEdge));
+}
+
+uint32_t edgesOf(uint32_t sides)
+{
+    constexpr uint32_t level = LeftEdge | RightEdge;
+    constexpr uint32_t plumb = TopEdge | BottomEdge;
+    return sides | (sides & level ? 0 : level) | (sides & plumb ? 0 : plumb);
+}
+
+uint32_t pushed(uint32_t held, uint32_t side)
+{
+    if (std::has_single_bit(held)) {
+        return (held & ~facing(side)) | side;
+    }
+    return held & facing(side) ? held & ~facing(side) : held | side;
+}
+
 uint32_t nearestEdges(Point point, const Rect &rect)
 {
     const float across = rect.width > 0 ? (point.x - rect.x) / rect.width : 0;
@@ -235,6 +265,7 @@ struct Desktop::Window {
     std::optional<bool> lit;
     std::optional<Looks> looks;
     Size covers;
+    Size whole;
     std::string icon;
     std::shared_ptr<const WindowIcon> picture;
     std::optional<Point> contentPlace;
@@ -677,7 +708,7 @@ Size Desktop::contentOf(const Window &window) const
     if (window.kind == WindowKind::Docked) {
         return size;
     }
-    return {std::round(size.width * window.scale) / window.scale, std::round(size.height * window.scale) / window.scale};
+    return {nearest(size.width * window.scale) / window.scale, nearest(size.height * window.scale) / window.scale};
 }
 
 Size Desktop::sizeOf(const Window &window) const
@@ -1277,7 +1308,7 @@ void Desktop::arrangeStack()
     }
     std::vector<Change> changes;
     std::map<WindowId, int32_t> above{{0, 0}};
-    m_order.clear();
+    const std::vector<WindowId> before = std::exchange(m_order, {});
     for (const auto &[level, id] : levels) {
         Window *window = find(id);
         const auto place = 2 * static_cast<int32_t>(m_order.size()) + 1;
@@ -1293,6 +1324,7 @@ void Desktop::arrangeStack()
             above.emplace(id, place + 1);
         }
         if (std::exchange(window->attachment, holder) != holder) {
+            m_restacked = true;
             changes.emplace_back(SetParent{window->frame, holder ? std::optional(holder) : std::nullopt});
         }
         if (side >= 0) {
@@ -1306,6 +1338,7 @@ void Desktop::arrangeStack()
             changes.emplace_back(SetOrder{window->frame, order});
         }
     }
+    m_restacked = m_restacked || m_order != before;
     for (const auto &[layer, below] : m_theatre.extras()) {
         const auto at = above.find(below);
         changes.emplace_back(SetParent{layer, at == above.end() && below && find(below)
@@ -1501,7 +1534,7 @@ void Desktop::committed(WindowOwner &owner)
     if (docked) {
         arrangeDocks();
     }
-    refreshPointer(frameTime());
+    refreshPointerWithin(frameTime());
     changed();
     for (ContentWatcher *watcher : m_contentWatchers) {
         watcher->contentChanged(own);
@@ -2057,14 +2090,58 @@ void Desktop::unhide(Window &window)
 
 void Desktop::setTile(WindowId id, uint32_t edges)
 {
+    setTile(id, edges, nullptr);
+}
+
+void Desktop::setTile(WindowId id, uint32_t edges, const Screen *screen)
+{
     Window *window = find(id);
     if (!window || window->kind != WindowKind::Normal || window->states & FullScreen || (edges && !(infoOf(*window).states & Resizable))) {
         return;
     }
     const uint32_t states = (window->states & ~(anyTile | (edges ? uint32_t{Maximised} : 0u))) | edges << tileShift;
-    if (states != window->states) {
-        change(*window, states);
+    if (states != window->states || (screen && screen != screenOf(*window))) {
+        change(*window, states, screen);
     }
+}
+
+void Desktop::pushTile(WindowId id, uint32_t sides)
+{
+    const Window *window = find(id);
+    const Screen *screen = window ? screenOf(*window) : nullptr;
+    if (!screen) {
+        return;
+    }
+    const uint32_t held = sidesOf((window->states & anyTile) >> tileShift);
+    uint32_t wanted = std::has_single_bit(sides) ? pushed(held, sides) : sides;
+    if (wanted == held) {
+        for (const uint32_t side : {LeftEdge, RightEdge, TopEdge, BottomEdge}) {
+            const Screen *next = sides & side ? beside(*screen, side) : nullptr;
+            if (next) {
+                screen = next;
+                wanted = (wanted & ~side) | facing(side);
+            }
+        }
+    }
+    setTile(id, edgesOf(wanted), screen);
+}
+
+const Screen *Desktop::beside(const Screen &screen, uint32_t side) const
+{
+    const bool level = side & (LeftEdge | RightEdge);
+    const auto start = [level](const Screen &each) {
+        return level ? each.area.x : each.area.y;
+    };
+    const Screen *found = nullptr;
+    for (const auto &[name, other] : m_screens) {
+        const bool beside = level ? other.area.y < screen.area.bottom() && screen.area.y < other.area.bottom()
+                                  : other.area.x < screen.area.right() && screen.area.x < other.area.right();
+        const float way = side & (LeftEdge | TopEdge) ? start(screen) - start(other) : start(other) - start(screen);
+        if (beside && way > 0 && (!found || way < std::abs(start(*found) - start(screen)))) {
+            found = &other;
+        }
+    }
+    return found;
 }
 
 void Desktop::setRect(WindowId id, Rect place)
@@ -2146,16 +2223,16 @@ std::optional<Rect> Desktop::largePlace(const Window &window, const Screen *scre
 
 Rect Desktop::tilePlace(const Screen &screen, uint32_t edges) const
 {
-    const Rect space = room(screen.name);
+    const Rect whole = screen.exact();
     const auto kept = m_splits.find(screen.name);
     const Point split = kept == m_splits.end() ? Point{0.5f, 0.5f} : kept->second;
-    const float middle = std::round(space.x + space.width * split.x);
-    const float centre = std::round(space.y + space.height * split.y);
-    const float left = edges & LeftEdge ? space.x : middle;
-    const float top = edges & TopEdge ? space.y : centre;
-    const float right = edges & RightEdge ? space.right() : middle;
-    const float bottom = edges & BottomEdge ? space.bottom() : centre;
-    return {left, top, right - left, bottom - top};
+    const auto part = [](float from, float length, float share, bool first, bool last) {
+        const float begin = first ? 0 : share;
+        return std::pair(std::round(from + length * begin), std::round(length * ((last ? 1 : share) - begin)));
+    };
+    const auto [x, width] = part(whole.x, whole.width, split.x, edges & LeftEdge, edges & RightEdge);
+    const auto [y, height] = part(whole.y, whole.height, split.y, edges & TopEdge, edges & BottomEdge);
+    return Rect{x, y, width, height}.intersected(room(screen.name));
 }
 
 void Desktop::arrangeTiles(uint32_t name)
@@ -2180,7 +2257,7 @@ void Desktop::moveSplit(const Window &window, Point to)
     if (!screen) {
         return;
     }
-    const Rect space = room(screen->name);
+    const Rect space = screen->exact();
     Point &split = m_splits.try_emplace(screen->name, Point{0.5f, 0.5f}).first->second;
     const Rect &start = m_grab->start;
     if (m_grab->edges & (LeftEdge | RightEdge) && space.width > 0) {
@@ -2409,9 +2486,14 @@ void Desktop::dress()
     for (size_t i = 0; i < candidates.size(); ++i) {
         const auto &[window, place] = candidates[i];
         const std::optional<Looks> looks = plain[i] ? std::nullopt : std::optional(m_ornament.looks);
-        if (window->looks != looks) {
+        const Borders &borders = window->borders;
+        const Size whole = window->traits & Exact ? Size{place.width, place.height}
+                                                  : Size{std::round(place.width - borders.left - borders.right) + borders.left + borders.right,
+                                                         std::round(place.height - borders.top - borders.bottom) + borders.top + borders.bottom};
+        if (window->looks != looks || (looks && window->whole != whole)) {
             window->looks = looks;
-            changes.emplace_back(SetLooks{window->frame, looks});
+            window->whole = whole;
+            changes.emplace_back(SetLooks{window->frame, looks, whole});
         }
         if (looks && (window->covers.width != place.width || window->covers.height != place.height)) {
             window->covers = {place.width, place.height};
@@ -3634,12 +3716,25 @@ Point Desktop::inside(LayerId layer, Point point) const
     return m_scene.inside(layer, point, frameTime()).value_or(Point{});
 }
 
+void Desktop::refreshPointerWithin(Nanoseconds time)
+{
+    if (!m_restacked && m_under && !m_grip && ownerOf(*m_under) != m_framer) {
+        const std::optional<Hit> now = hit(m_pointer);
+        if (!now || now->window != m_under->window) {
+            updatePointerConstraint();
+            return;
+        }
+    }
+    refreshPointer(time);
+}
+
 void Desktop::refreshPointer(Nanoseconds time)
 {
     if (m_grab || m_drag.active() || !m_buttons.empty()) {
         updatePointerConstraint();
         return;
     }
+    m_restacked = false;
     std::optional<Hit> now = m_picking ? std::nullopt : hit(m_pointer);
     const std::optional<Grip> grip = m_picking ? std::nullopt : gripAt(m_pointer, now ? now->window : 0);
     if (grip) {
@@ -3898,6 +3993,7 @@ void Desktop::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_
     if (m_picking) {
         return;
     }
+    refreshPointer(time);
     if (m_pointerHolder && !horizontal) {
         m_pointerHolder->pointerTurned(value, steps);
         return;

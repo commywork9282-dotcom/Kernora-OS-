@@ -1045,6 +1045,43 @@ CASE("a window that moves under a resting pointer is not told that the pointer m
     CHECK(room.framer.list() == "motion" && room.framer.last("motion").at.x == 80);
 }
 
+CASE("a window that comes under a resting pointer is entered when the stack changes, the wheel turns or the pointer moves")
+{
+    FramedRoom room;
+    Owner first;
+    Owner second;
+    const WindowId below = room.framed(first, room.layer(0, 0, 400, 300));
+    const WindowId window = room.framed(second, room.layer(0, 0, 400, 300));
+    room.bar(below);
+    room.bar(window);
+    room.desktop.setPlace(below, {0, 0});
+    room.desktop.setPlace(window, {500, 300});
+    room.point(100, 200);
+    CHECK(first.count("enter") == first.count("leave") + 1 && second.count("enter") == second.count("leave"));
+    const auto told = [&](const Owner &owner) {
+        return std::array{owner.count("enter"), owner.count("leave"), owner.count("motion"), owner.count("axis")};
+    };
+    const std::array<size_t, 4> nothing{};
+    const auto bring = [&](Point place) {
+        room.desktop.setPlace(window, place);
+        first.told.clear();
+        second.told.clear();
+        room.desktop.committed(second);
+        CHECK(told(first) == nothing && told(second) == nothing);
+    };
+    bring({50, 50});
+    room.desktop.pointerAxis(room.now, false, 10, 120, 0, false);
+    CHECK((told(first) == std::array<size_t, 4>{0, 1, 0, 0} && told(second) == std::array<size_t, 4>{1, 0, 0, 1}));
+    bring({500, 300});
+    room.point(101, 200);
+    CHECK((told(second) == std::array<size_t, 4>{0, 1, 0, 0} && told(first) == std::array<size_t, 4>{1, 0, 0, 0}));
+    bring({50, 50});
+    room.desktop.activate(below);
+    room.desktop.activate(window);
+    room.desktop.committed(second);
+    CHECK(first.count("leave") == 1 && second.count("enter") == 1);
+}
+
 CASE("a window does not wait for ever when nobody draws its title bar")
 {
     FramedRoom room;
@@ -1337,6 +1374,74 @@ CASE("half and quarter of the screen, and the way back")
     CHECK(room.at(room.window, 300, 274, 400, 300));
 }
 
+CASE("a window pushed with the keys goes to halves and quarters like under KWin")
+{
+    struct Step {
+        uint32_t side;
+        uint32_t states;
+    };
+    constexpr uint32_t left = TiledLeft | TiledTop | TiledBottom;
+    constexpr uint32_t right = TiledRight | TiledTop | TiledBottom;
+    constexpr uint32_t top = TiledLeft | TiledTop | TiledRight;
+    constexpr uint32_t bottom = TiledLeft | TiledBottom | TiledRight;
+    Tiles room;
+    for (const auto &[side, states] : {Step{LeftEdge, left}, {LeftEdge, left}, {RightEdge, right}, {BottomEdge, TiledRight | TiledBottom}, {BottomEdge, TiledRight | TiledBottom},
+                                       {TopEdge, right}, {TopEdge, TiledRight | TiledTop}, {LeftEdge, top}, {BottomEdge, bottom}, {LeftEdge, TiledLeft | TiledBottom},
+                                       {RightEdge, bottom}, {TopEdge | RightEdge, TiledRight | TiledTop}}) {
+        room.desktop.pushTile(room.window, side);
+        CHECK((room.owner.last("configure").states & anyTile) == states);
+        room.follow();
+    }
+    room.desktop.setState(room.window, Maximised, true);
+    room.follow();
+    room.desktop.pushTile(room.window, BottomEdge);
+    CHECK((room.owner.last("configure").states & (anyTile | Maximised)) == bottom);
+    room.desktop.pushTile(999, BottomEdge);
+}
+
+CASE("halves are halves of the screen, not of the room the panels leave, and stand on whole units")
+{
+    Tiles room;
+    kengine::Screen screen{1, {0, 0, 1829, 1029}, 1.05f, 60000};
+    screen.whole = {1828.5714f, 1028.5714f};
+    room.desktop.addScreen(screen);
+    Owner shell;
+    const LayerId root = room.layer(0, 0, 1829, 56);
+    const WindowId panel = room.desktop.open(shell, 9, root, WindowKind::Docked);
+    room.desktop.setDock(panel, {.edges = LeftEdge | RightEdge | BottomEdge, .size = {0, 56}, .reserve = 56});
+    room.obey(shell, panel);
+    room.desktop.pushTile(room.window, RightEdge);
+    room.follow();
+    CHECK(room.at(room.window, 914, 48, 914.2857f, 924.7619f));
+    room.desktop.pushTile(room.window, BottomEdge);
+    room.follow();
+    CHECK(room.at(room.window, 914, 562, 914.2857f, 411.4286f));
+    room.desktop.pushTile(room.window, TopEdge);
+    room.desktop.pushTile(room.window, TopEdge);
+    room.follow();
+    CHECK(room.at(room.window, 914, 48, 914.2857f, 465.7143f));
+}
+
+CASE("a window pushed against the side of its screen goes on to the next screen")
+{
+    Tiles room;
+    room.desktop.addScreen({2, {1000, 100, 800, 600}, 1, 60000});
+    room.desktop.addScreen({3, {1800, 0, 800, 600}, 1, 60000});
+    room.desktop.pushTile(room.window, RightEdge);
+    room.follow();
+    CHECK(room.at(room.window, 500, 48, 500, 752));
+    room.desktop.pushTile(room.window, RightEdge);
+    room.follow();
+    CHECK(room.at(room.window, 1000, 148, 400, 552) && (room.owner.last("configure").states & anyTile) == (TiledLeft | TiledTop | TiledBottom));
+    room.desktop.pushTile(room.window, LeftEdge);
+    room.follow();
+    CHECK(room.at(room.window, 500, 48, 500, 752));
+    room.desktop.pushTile(room.window, TopEdge);
+    room.desktop.pushTile(room.window, TopEdge);
+    room.follow();
+    CHECK(room.at(room.window, 500, 48, 500, 352));
+}
+
 CASE("the border between two halves moves both windows")
 {
     Tiles room;
@@ -1537,6 +1642,29 @@ CASE("the light of a window follows the focus in a quarter of a second")
     room.now += 250000000;
     NEAR(room.light(first), 0.2, 1e-4);
     NEAR(room.light(second), 0.1, 1e-4);
+}
+
+CASE("the shape of a window counts with whole units, except when its size is in pixels")
+{
+    Dressed room;
+    kengine::Screen screen{1, {0, 0, 1829, 1029}, 1.05f, 60000};
+    screen.whole = {1828.5714f, 1028.5714f};
+    room.desktop.addScreen(screen);
+    Owner owner;
+    const LayerId root = room.layer(0, 0, 933 / 1.05f, 451.5f / 1.05f);
+    const WindowId window = room.window(owner, root, 1);
+    room.desktop.setPlace(window, {40, 20});
+    const auto shape = [&] {
+        room.body(root);
+        const Frame frame = room.desktop.scene().frame({{0, 0, 1920, 1080}, 1.05f}, room.now);
+        return frame.bodies.at(0).rect;
+    };
+    const Rect counted = shape();
+    NEAR(counted.x, 42, 0.001);
+    NEAR(counted.width, 933 * 933 / 933.45, 0.01);
+    NEAR(counted.height, 452, 0.001);
+    room.desktop.setManner(window, WindowType::Normal, Exact);
+    NEAR(shape().width, 933, 0.001);
 }
 
 CASE("a window without frame around it has no look when it is large, in a row or special")

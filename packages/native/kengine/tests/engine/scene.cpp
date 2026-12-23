@@ -358,6 +358,27 @@ CASE("an edge exactly between two pixels goes where KWin puts it")
     }
 }
 
+CASE("the shape of a window is drawn as KWin does it, over its size in whole units")
+{
+    const auto shape = [](const Rect &place, Size whole) {
+        Scene scene;
+        box(scene, 1, place.x, place.y, place.width, place.height);
+        scene.apply({SetLooks{1, Looks{}, whole}}, 0);
+        scene.showAtTop(1);
+        const Frame frame = scene.frame({{0, 0, 2000, 1100}, 1.05f}, 0);
+        CHECK(frame.items.at(0).rect == Rect(std::round(place.x * 1.05f), std::round(place.y * 1.05f), std::round(place.width * 1.05f), std::round(place.height * 1.05f)));
+        return frame.bodies.at(0).rect;
+    };
+    const Rect across = shape({0, 540 / 1.05f, 1920 / 1.05f, 482 / 1.05f}, {1829, 459});
+    NEAR(across.width, 1920 * 1920 / 1920.45, 0.01);
+    NEAR(across.height, 482, 0.001);
+    const Rect along = shape({0, 36, 960 / 1.05f, 983.4f / 1.05f}, {914, 937});
+    NEAR(along.width, 960, 0.001);
+    NEAR(along.height, 983.4 * 984 / 983.85, 0.01);
+    const Rect told = shape({0, 36, 960 / 1.05f, 983.4f / 1.05f}, {});
+    NEAR(told.height, 983, 0.001);
+}
+
 CASE("a moved window keeps its picture in step with its frame until it is drawn again")
 {
     Scene scene;

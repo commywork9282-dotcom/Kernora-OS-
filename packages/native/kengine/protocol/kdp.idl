@@ -229,6 +229,7 @@ interface desk {
   request desktop_action(action: u32, window: u32, desktop: string, position: u32, name: string);
   request set_desktop_slide(duration: u32, horizontal_gap: u32, vertical_gap: u32, background: u32);
   request preview_desktop(desktop: string, x: i32, y: i32, progress: f32);
+  request push_tile(window: u32, sides: u32);
 
   event opened(window: u32, process: u32, level: u32, hints: u32);
   event title(window: u32, title: string);
