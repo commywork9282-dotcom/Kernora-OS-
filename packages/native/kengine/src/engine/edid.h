@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <istream>
 #include <optional>
@@ -29,4 +30,6 @@ struct Edid {
 };
 
 std::string md5(std::span<const uint8_t> data);
+std::array<uint8_t, 20> sha1(std::span<const uint8_t> data);
+std::string screenCode(const std::string &connector, const std::string &model, const std::optional<Edid> &edid);
 }

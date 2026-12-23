@@ -23,12 +23,6 @@ uint32_t parts(double value)
 {
     return static_cast<uint32_t>(std::lround(std::clamp(value, 0.0, 1.0) * tenThousand));
 }
-
-std::string codeOf(const std::string &text)
-{
-    const std::string hash = kengine::md5(std::span(reinterpret_cast<const uint8_t *>(text.data()), text.size()));
-    return hash.substr(0, 8) + '-' + hash.substr(8, 4) + "-3" + hash.substr(13, 3) + "-8" + hash.substr(17, 3) + '-' + hash.substr(20, 12);
-}
 }
 
 std::string base64(const std::vector<uint8_t> &bytes)
@@ -94,11 +88,12 @@ OutputDevice::OutputDevice(wl_display *display, Panel panel)
     , m_edid(base64(m_panel.edid))
     , m_global(wl_global_create(display, &kde_output_device_v2_interface, deviceVersion, this, bind))
 {
-    if (const auto edid = kengine::Edid::read(m_panel.edid)) {
+    const auto edid = kengine::Edid::read(m_panel.edid);
+    if (edid) {
         m_serial = edid->serial;
         m_vendor = edid->maker;
     }
-    m_code = codeOf(m_panel.connector + ':' + m_vendor + ':' + m_panel.model + ':' + m_serial);
+    m_code = kengine::screenCode(m_panel.connector, m_panel.model, edid);
 }
 
 OutputDevice::~OutputDevice()

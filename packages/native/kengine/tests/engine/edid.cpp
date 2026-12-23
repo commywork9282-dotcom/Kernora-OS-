@@ -3,6 +3,7 @@
 #include "check.h"
 #include "edid.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <random>
 #include <sstream>
@@ -85,6 +86,38 @@ CASE("the real QEMU monitor")
     }
 }
 
+
+CASE("sha1 of known blocks")
+{
+    const struct {
+        std::string text;
+        std::string sum;
+    } known[] = {
+        {std::string(0, 'a'), "da39a3ee5e6b4b0d3255bfef95601890afd80709"},
+        {std::string(1, 'a'), "86f7e437faa5a7fce15d1ddcb9eaeaea377667b8"},
+        {std::string(55, 'a'), "c1c8bbdc22796e28c0e15163d20899b65621d65a"},
+        {std::string(56, 'a'), "c2db330f6083854c99d4b5bfb6e8f29f201be699"},
+        {std::string(63, 'a'), "03f09f5b158a7a8cdad920bddc29b81c18a551f5"},
+        {std::string(64, 'a'), "0098ba824b5c16427bd7a1122a5a442a25ec644d"},
+        {std::string(65, 'a'), "11655326c708d70319be2610e8a57d9a5b959d3b"},
+        {std::string(1000, 'a'), "291e9a6c66994949b57ba5e650361e98fc36b1ba"},
+    };
+    for (const auto &entry : known) {
+        const auto sum = sha1(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t *>(entry.text.data()), entry.text.size()));
+        CHECK(std::ranges::equal(sum, fromHex(entry.sum)));
+    }
+}
+
+CASE("a screen has the code under which the settings know it")
+{
+    CHECK(screenCode("Virtual-1", "Virtual-1-QEMU Monitor", Edid::read(fromHex(realHex))) == "c59323a7-6c7c-5999-ba78-4b8c03a908f2");
+    Edid edid;
+    edid.maker = "GSM";
+    edid.note = "LG-X";
+    edid.serial = "0x0000002A";
+    CHECK(screenCode("DP-2", "\u00c9cran 27", edid) == "16b79741-8a96-5f89-ad52-42f8d4c78716");
+    CHECK(screenCode("HDMI-A-1", "HDMI-A-1-", std::nullopt) == "49354dfb-fd47-5e39-aa67-d616e3480634");
+}
 
 CASE("header and length")
 {

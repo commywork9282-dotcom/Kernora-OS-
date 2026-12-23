@@ -141,6 +141,68 @@ std::string md5(std::span<const std::uint8_t> data)
     return result;
 }
 
+std::array<std::uint8_t, 20> sha1(std::span<const std::uint8_t> data)
+{
+    std::vector<std::uint8_t> bytes(data.begin(), data.end());
+    const std::uint64_t bits = static_cast<std::uint64_t>(data.size()) * 8;
+    bytes.push_back(0x80);
+    while (bytes.size() % 64 != 56) {
+        bytes.push_back(0);
+    }
+    for (int shift = 56; shift >= 0; shift -= 8) {
+        bytes.push_back(static_cast<std::uint8_t>(bits >> shift));
+    }
+    std::array<std::uint32_t, 5> state{0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0};
+    for (std::size_t offset = 0; offset < bytes.size(); offset += 64) {
+        std::array<std::uint32_t, 80> words{};
+        for (std::size_t i = 0; i < 64; ++i) {
+            words[i / 4] = words[i / 4] << 8 | bytes[offset + i];
+        }
+        for (std::size_t i = 16; i < words.size(); ++i) {
+            words[i] = rotateLeft(words[i - 3] ^ words[i - 8] ^ words[i - 14] ^ words[i - 16], 1);
+        }
+        auto [a, b, c, d, e] = state;
+        for (std::size_t round = 0; round < words.size(); ++round) {
+            const std::uint32_t mixed = round < 20 ? ((b & c) | (~b & d)) + 0x5a827999
+                                      : round < 40 ? (b ^ c ^ d) + 0x6ed9eba1
+                                      : round < 60 ? ((b & c) | (b & d) | (c & d)) + 0x8f1bbcdc
+                                                   : (b ^ c ^ d) + 0xca62c1d6;
+            const std::uint32_t next = rotateLeft(a, 5) + mixed + e + words[round];
+            e = d;
+            d = c;
+            c = rotateLeft(b, 30);
+            b = a;
+            a = next;
+        }
+        state = {state[0] + a, state[1] + b, state[2] + c, state[3] + d, state[4] + e};
+    }
+    std::array<std::uint8_t, 20> result{};
+    for (std::size_t i = 0; i < result.size(); ++i) {
+        result[i] = static_cast<std::uint8_t>(state[i / 4] >> (24 - 8 * (i % 4)));
+    }
+    return result;
+}
+
+std::string screenCode(const std::string &connector, const std::string &model, const std::optional<Edid> &edid)
+{
+    std::vector<std::uint8_t> bytes{0x68, 0xc2, 0x3e, 0xb4, 0xf9, 0xd1, 0x5f, 0x6d, 0xbb, 0xb7, 0x28, 0x55, 0xe6, 0x67, 0x32, 0x14};
+    for (const std::string &text : {connector + ':', (edid ? edid->note : std::string()) + ':', model + ':', edid ? edid->serial : std::string()}) {
+        bytes.insert(bytes.end(), text.begin(), text.end());
+    }
+    auto code = sha1(bytes);
+    code[6] = (code[6] & 0x0f) | 0x50;
+    code[8] = (code[8] & 0x3f) | 0x80;
+    std::string text;
+    for (std::size_t i = 0; i < 16; ++i) {
+        if (i == 4 || i == 6 || i == 8 || i == 10) {
+            text += '-';
+        }
+        text += "0123456789abcdef"[code[i] >> 4];
+        text += "0123456789abcdef"[code[i] & 15];
+    }
+    return text;
+}
+
 std::optional<Edid> Edid::read(std::span<const std::uint8_t> data)
 {
     if (data.size() < 128) {
