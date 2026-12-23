@@ -736,6 +736,29 @@ CASE("a window gets the corners, the line and the shadow of the effect")
     }
 }
 
+CASE("a frame that goes up at a half leaves neither a gap nor a second shadow at the picture of its window")
+{
+    Renderer renderer(gpu());
+    Scene scene;
+    place(scene, 1, std::nullopt, {110, 110, 100, 80}, {});
+    place(scene, 2, 1, {-40, -40, 180, 160}, {0, 0, 0, 0.1f});
+    place(scene, 3, 1, {0, 0, 100, 80}, {0.2f, 0.25f, 0.3f, 1});
+    scene.apply({SetOrder{2, -5}, SetLooks{1, Looks{look(12, 1, 0.16f, 50, 0.5f), {}}}}, 0);
+    scene.showAtTop(1);
+    const Frame frame = scene.frame({{0, 0, 300, 300}, 1.05f}, 0);
+    CHECK((frame.bodies.at(0).rect == Rect{116, 116, 105, 84}) && (frame.items.back().rect == Rect{115, 115, 105, 84}));
+    const Shot shot = shoot(renderer, frame, 300, 300, {0.8f, 0.8f, 0.8f, 1});
+    NEAR(shot.at(168, 199)[0], 0.16 * 255, 1.5);
+    NEAR(shot.at(220, 158)[0], 0.16 * 255, 1.5);
+    NEAR(shot.at(168, 198)[2], 0.3 * 255, 7);
+    NEAR(shot.at(168, 116)[0], (0.2 * 0.84 + 0.16) * 255, 1.5);
+    for (const auto &[x, y, outX, outY] : {std::array{168, 115, 0, -1}, std::array{115, 158, -1, 0}, std::array{168, 200, 0, 1}, std::array{221, 158, 1, 0}}) {
+        const int edge = shot.at(x, y)[0];
+        const int next = shot.at(x + outX, y + outY)[0];
+        CHECK(edge <= next && next - edge < 8);
+    }
+}
+
 CASE("a window of several layers has one even line")
 {
     Renderer renderer(gpu());

@@ -704,6 +704,8 @@ void Scene::finish(const Layer &layer, const Place &inside, size_t first, Frame 
     Body &body = frame.bodies[inside.body];
     Look &look = body.look;
     const Rect core = body.rect.intersected({inside.x, inside.y, inside.right - inside.x, inside.bottom - inside.y});
+    body.core = core;
+    bool shadowed = false;
     float across = 0;
     float along = 0;
     for (size_t i = 0; i < items.size(); ++i) {
@@ -719,7 +721,11 @@ void Scene::finish(const Layer &layer, const Place &inside, size_t first, Frame 
                 return paints(above) && above.rect.intersected(core) == core;
             })) {
             item.paint = Paint::Around;
-        } else if (i <= mostCompared && std::ranges::none_of(items.first(i), [&](const Item &below) {
+            shadowed = true;
+            continue;
+        }
+        item.inward = shadowed;
+        if (i <= mostCompared && std::ranges::none_of(items.first(i), [&](const Item &below) {
                        return paints(below) && below.paint != Paint::Around && overlaps(below.rect, within);
                    })) {
             item.paint = Paint::Lowest;

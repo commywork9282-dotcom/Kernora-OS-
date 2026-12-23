@@ -136,6 +136,7 @@ struct Clip {
 struct Body {
     Rect rect;
     Look look;
+    Rect core = rect;
 
     bool operator==(const Body &) const = default;
 };
@@ -165,6 +166,7 @@ struct Item {
     float light = 1;
     int group = -1;
     bool negative = false;
+    bool inward = false;
 
     bool operator==(const Item &) const = default;
 };

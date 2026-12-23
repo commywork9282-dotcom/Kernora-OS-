@@ -107,6 +107,8 @@ uniform vec4 part;
 uniform float opacity;
 uniform int paint;
 uniform vec4 body;
+uniform vec4 core;
+uniform bool inward;
 uniform float radius;
 uniform float line;
 uniform vec4 lineColor;
@@ -141,11 +143,15 @@ vec4 shaped(vec4 color, vec2 p)
 {
     vec2 q = p - body.xy;
     if (any(lessThan(q, vec2(0.0))) || any(greaterThan(q, body.zw))) {
-        return color.a * 255.0 < 0.5 ? vec4(0.0) : shadeAt(q);
+        return inward || color.a * 255.0 < 0.5 ? vec4(0.0) : shadeAt(q);
     }
     vec2 middle = body.zw * 0.5;
     vec2 d = abs(q - middle) - middle + radius;
     float away = min(max(d.x, d.y), 0.0) + length(max(d, 0.0)) - radius;
+    if (paint == 3 && line > 0.0 && (any(lessThan(p, core.xy)) || any(greaterThan(p, core.xy + core.zw)))) {
+        vec4 edge = vec4(lineColor.rgb * lineColor.a, 1.0) * clamp(away + line + 0.5, 0.0, 1.0);
+        return mix(shadeAt(q), edge, clamp(0.5 - away, 0.0, 1.0));
+    }
     if (paint == 3) {
         return away > -0.5 ? shadeAt(q) : vec4(0.0);
     }
@@ -436,7 +442,7 @@ Renderer::Renderer(const Gpu &gpu, Loop *loop)
                     m_fill.place("opacity"), m_fill.place("clipCount"), m_fill.place("clipBox"), m_fill.place("clipCorners"),
                     m_fill.place("paint"),   m_fill.place("body"),      m_fill.place("radius"),  m_fill.place("line"),       m_fill.place("lineColor"),
                     m_fill.place("reach"),   m_fill.place("shade"),     m_fill.place("light"),
-                    m_fill.place("negative")};
+                    m_fill.place("negative"), m_fill.place("core"),     m_fill.place("inward")};
         m_glassAt = {m_glass.place("area"),   m_glass.place("box"),  m_glass.place("corners"),  m_glass.place("sourceSize"), m_glass.place("origin"),
                      m_glass.place("extent"), m_glass.place("zoom"), m_glass.place("strength"), m_glass.place("clipCount"),  m_glass.place("clipBox"),
                      m_glass.place("clipCorners")};
@@ -550,6 +556,8 @@ void Renderer::fill(const Item &item, const ClipList &clips, const Color &tint, 
         const Look &look = body->look;
         const Color shade = premultiplied(look.shade);
         glUniform4f(m_fillAt.body, body->rect.x, body->rect.y, body->rect.width, body->rect.height);
+        glUniform4f(m_fillAt.core, body->core.x, body->core.y, body->core.width, body->core.height);
+        glUniform1i(m_fillAt.inward, item.inward ? 1 : 0);
         glUniform1f(m_fillAt.radius, look.corner);
         glUniform1f(m_fillAt.line, look.lineColor.alpha > 0 ? look.line : 0);
         glUniform4f(m_fillAt.lineColor, look.lineColor.red, look.lineColor.green, look.lineColor.blue, look.lineColor.alpha);
@@ -925,6 +933,7 @@ void Renderer::perform(const Frame &frame, const Group &group, GLuint framebuffe
         }
         for (Body &body : part.bodies) {
             body.rect = moved(body.rect, by);
+            body.core = moved(body.core, by);
         }
         const auto items = std::span(frame.items).subspan(group.first, group.items);
         part.items.assign(items.begin(), items.end());
@@ -1059,6 +1068,7 @@ Frame Renderer::pointerThrough(const Frame &frame, size_t first)
     }
     for (Body &body : part.bodies) {
         body.rect = seen(body.rect, grown);
+        body.core = seen(body.core, grown);
     }
     const auto items = std::span(frame.items).subspan(first);
     part.items.assign(items.begin(), items.end());
