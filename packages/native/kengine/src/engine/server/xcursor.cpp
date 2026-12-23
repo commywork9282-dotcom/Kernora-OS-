@@ -35,7 +35,7 @@ constexpr size_t maxFile = 32 << 20;
 constexpr size_t maxIndex = 64 << 10;
 constexpr Nanoseconds perMillisecond = 1000000;
 
-const std::array<std::vector<const char *>, lastCursorShape> shapeNames{{
+const std::array<std::vector<const char *>, cursorShapes> shapeNames{{
     {"default", "left_ptr", "arrow", "dnd-none", "op_left_arrow"},
     {"context-menu"},
     {"help", "whats_this", "d9ce0ab605698f320427677b458ad60b", "left_ptr_help", "question_arrow", "dnd-ask", "5c6cd98b3f3ebcb1f9c7f1c204630408"},
@@ -71,6 +71,7 @@ const std::array<std::vector<const char *>, lastCursorShape> shapeNames{{
     {"all-scroll", "size_all", "fleur"},
     {"zoom-in", "zoom_in"},
     {"zoom-out", "zoom_out"},
+    {"pirate"},
 }};
 
 Bytes file(const Path &path, size_t limit)

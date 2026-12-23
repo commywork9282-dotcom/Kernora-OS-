@@ -440,6 +440,7 @@ bool Decorations::offer(const KDecoration3::Decoration *example)
     const QMarginsF borders = example->borders();
     kdp::desk::offer_frames(m_desk.channel(), m_desk.id(), static_cast<float>(borders.left()), static_cast<float>(borders.top()), static_cast<float>(borders.right()),
                             static_cast<float>(borders.bottom()), static_cast<float>(example->resizeOnlyBorderLeft()), static_cast<float>(2 * m_settings->largeSpacing()));
+    m_desk.setFrame(borders);
     m_desk.flushLater();
     return true;
 }

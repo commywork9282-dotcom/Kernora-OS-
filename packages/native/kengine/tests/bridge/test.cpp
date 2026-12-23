@@ -39,6 +39,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
+#include <csignal>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -50,6 +51,7 @@
 #include <source_location>
 #include <string>
 #include <string_view>
+#include <sys/prctl.h>
 #include <sys/eventfd.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
@@ -818,6 +820,11 @@ int main(int argc, char **argv)
         errors();
     } else if (mode == "interruptions") {
         interruptions(argv[0]);
+    } else if (mode == "killing") {
+        killing(argv[0]);
+    } else if (mode == "killed-client") {
+        CHECK(argc == 4);
+        killedClient(argv[2] == std::string_view("stubborn"), argv[3]);
     } else if (mode == "interrupted-client") {
         CHECK(argc == 4);
         interruptedClient(argv[2], argv[3]);

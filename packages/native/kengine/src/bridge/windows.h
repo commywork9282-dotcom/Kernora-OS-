@@ -75,6 +75,7 @@ private:
     void shortcut(uint32_t, uint32_t) override {}
     void pressed(uint32_t) override {}
     void turned(float, int32_t) override {}
+    void picked(uint32_t, float, float) override {}
     void blurring(uint32_t on) override;
     void desktop_shown(uint32_t on) override;
     void room(uint32_t output, float x, float y, float width, float height) override;

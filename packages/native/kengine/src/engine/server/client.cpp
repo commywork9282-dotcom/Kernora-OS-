@@ -52,9 +52,9 @@ constexpr size_t mostPanels = 64;
 constexpr uint32_t longestGlow = 3600000;
 constexpr uint32_t longestZoom = 60000;
 constexpr uint32_t longestShake = 60000;
+constexpr float farthest = 1 << 20;
 constexpr float mostTone = 100;
 constexpr uint32_t coolest = 25000;
-constexpr float farthest = 1 << 20;
 constexpr size_t mostChanges = 16384;
 constexpr size_t mostPanes = 1024;
 static_assert(sizeof(Rect) == 4 * sizeof(float) && std::is_trivially_copyable_v<Rect>);
@@ -740,6 +740,12 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
             client.m_desktop.requestX11Activation(window, timestamp);
         }
     }
+    void set_process(uint32_t process) override
+    {
+        if (client.allowed(bridgeRole, id)) {
+            client.m_desktop.setProcess(window, process);
+        }
+    }
     void set_manner(uint32_t type, uint32_t traits) override
     {
         if (type >= windowTypes || traits & ~allTraits) {
@@ -1093,6 +1099,7 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     {
         client.m_desktop.holdKeys(client, KeyHold::None);
         client.m_desktop.freePointer(*this);
+        client.m_desktop.stopPicking(*this);
         client.m_desktop.shortcuts().remove(*this);
         client.m_desktop.withdrawFrames(client);
         client.m_desktop.unwatch(*this);
@@ -1119,6 +1126,12 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
             return;
         }
         client.m_desktop.askToClose(window);
+    }
+    void kill(uint32_t window) override
+    {
+        if (client.allowed(shellRole, id)) {
+            client.m_desktop.kill(window);
+        }
     }
     void set_state(uint32_t window, uint32_t state, uint32_t on) override
     {
@@ -1357,6 +1370,45 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         if (client.allowed(shellRole, id)) {
             client.m_desktop.reconfigure();
         }
+    }
+
+    void set_rect(uint32_t window, float x, float y, float width, float height) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (!between(x, -farthest, farthest) || !between(y, -farthest, farthest) || !between(width, 1, farthest) || !between(height, 1, farthest)) {
+            client.fail(id, BadValue, "bad place for a window");
+            return;
+        }
+        client.m_desktop.setRect(window, {x, y, width, height});
+    }
+    void set_skipping(uint32_t window, uint32_t bar, uint32_t switcher) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (bar > 1 || switcher > 1) {
+            client.fail(id, BadValue, "bad skipping");
+            return;
+        }
+        client.m_desktop.setSkipping(window, bar, switcher);
+    }
+    void pick_window(uint32_t cursor) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (cursor < 1 || cursor > cursorShapes) {
+            client.fail(id, BadValue, "bad cursor");
+            return;
+        }
+        client.m_desktop.pickWindow(*this, cursor);
+    }
+    void windowPicked(WindowId window, Point at) override
+    {
+        kdp::desk_event::picked(client.m_channel, id, static_cast<uint32_t>(window), at.x, at.y);
+        client.send();
     }
 
     void set_shortcuts(std::span<const std::byte> table) override
@@ -2812,6 +2864,12 @@ void Client::configure(uint32_t window, uint32_t serial, Size size, uint32_t sta
 void Client::close(uint32_t window)
 {
     kdp::window_event::close(m_channel, window);
+    send();
+}
+
+void Client::kill(uint32_t window)
+{
+    kdp::window_event::kill(m_channel, window);
     send();
 }
 

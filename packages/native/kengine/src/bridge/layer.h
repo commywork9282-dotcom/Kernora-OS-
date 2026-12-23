@@ -58,6 +58,7 @@ private:
 
     void configure(uint32_t serial, float width, float height, uint32_t states, float scale) override;
     void close() override;
+    void kill() override;
     void placed(float x, float y) override;
     void place(float, float) override {}
     void number(uint32_t window) override;

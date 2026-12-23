@@ -22,6 +22,14 @@ constexpr uint32_t leftButton = 0x110;
 constexpr uint32_t rightButton = 0x111;
 constexpr uint32_t metaKey = 1 << 6;
 constexpr uint32_t escapeKey = 1;
+constexpr uint32_t enterKey = 28;
+constexpr uint32_t keypadEnterKey = 96;
+constexpr uint32_t spaceKey = 57;
+constexpr uint32_t upKey = 103;
+constexpr uint32_t leftKey = 105;
+constexpr uint32_t rightKey = 106;
+constexpr uint32_t downKey = 108;
+constexpr uint32_t controlKey = 1 << 2;
 constexpr Nanoseconds innerEdgeDelay = 250000000;
 constexpr float tileZone = 20;
 constexpr float maximiseZone = 5;
@@ -203,8 +211,13 @@ struct Desktop::Window {
     WindowType type = WindowType::Normal;
     uint32_t traits = 0;
     std::optional<std::string> program;
+    std::optional<uint32_t> named;
     std::optional<std::pair<LayerId, Rect>> kept;
 
+    uint32_t process() const
+    {
+        return named ? *named : owner ? owner->process() : 0;
+    }
     bool popup() const
     {
         return kind == WindowKind::Popup;
@@ -302,6 +315,7 @@ void Desktop::resetLockInput()
         holdKeys(*m_keyHolder, KeyHold::None);
     }
     m_pointerHolder = nullptr;
+    picked(std::nullopt);
     m_drag.cancel();
     if (m_grab) {
         cancelGrab();
@@ -1017,6 +1031,13 @@ void Desktop::setHints(WindowId id, uint32_t hints)
     }
 }
 
+void Desktop::setSkipping(WindowId id, bool bar, bool switcher)
+{
+    if (const Window *window = find(id)) {
+        setHints(id, (window->hints & ~(NotInTaskBar | NotInSwitcher)) | (bar ? uint32_t{NotInTaskBar} : 0u) | (switcher ? uint32_t{NotInSwitcher} : 0u));
+    }
+}
+
 void Desktop::setManner(WindowId id, WindowType type, uint32_t traits)
 {
     Window *window = find(id);
@@ -1695,6 +1716,67 @@ void Desktop::freePointer(const DeskWatcher &holder)
     }
 }
 
+void Desktop::pickWindow(DeskWatcher &asker, uint32_t cursor)
+{
+    if (locked() || m_picking || m_grab || m_drag.active()) {
+        asker.windowPicked(0, m_pointer);
+        return;
+    }
+    m_picking = Picking{&asker, cursor, {}, std::nullopt};
+    refreshPointer(frameTime());
+    placeCursor();
+    changed();
+}
+
+void Desktop::stopPicking(const DeskWatcher &asker)
+{
+    if (m_picking && m_picking->asker == &asker) {
+        m_picking.reset();
+        refreshPointer(frameTime());
+        placeCursor();
+        changed();
+    }
+}
+
+void Desktop::picked(std::optional<Point> at)
+{
+    if (!m_picking) {
+        return;
+    }
+    DeskWatcher &asker = *m_picking->asker;
+    m_picking.reset();
+    const std::optional<Hit> under = at ? hit(*at) : std::nullopt;
+    refreshPointer(frameTime());
+    placeCursor();
+    changed();
+    asker.windowPicked(under ? baseOf(under->window) : 0, at.value_or(m_pointer));
+}
+
+void Desktop::pickingKey(uint32_t code)
+{
+    const float far = m_modifiers.depressed & controlKey ? 1 : 10;
+    switch (code) {
+    case escapeKey:
+        picked(std::nullopt);
+        break;
+    case enterKey:
+    case keypadEnterKey:
+    case spaceKey:
+        picked(m_pointer);
+        break;
+    case leftKey:
+    case rightKey:
+        movePointer(frameTime(), {m_pointer.x + (code == leftKey ? -far : far), m_pointer.y});
+        break;
+    case upKey:
+    case downKey:
+        movePointer(frameTime(), {m_pointer.x, m_pointer.y + (code == upKey ? -far : far)});
+        break;
+    default:
+        break;
+    }
+}
+
 bool Desktop::pointerHeld() const
 {
     if (!m_pointerHolder) {
@@ -1847,6 +1929,31 @@ void Desktop::setTile(WindowId id, uint32_t edges)
     if (states != window->states) {
         change(*window, states);
     }
+}
+
+void Desktop::setRect(WindowId id, Rect place)
+{
+    Window *window = find(id);
+    if (!window || window->kind != WindowKind::Normal || !window->shown || window->hints & x11Hints || window->states & (Maximised | FullScreen | anyTile)
+        || (m_grab && m_grab->window == id)) {
+        return;
+    }
+    const Borders borders = bordersOf(*window);
+    const float across = borders.left + borders.right;
+    const float along = borders.top + borders.bottom;
+    const Size size{std::max(std::min(place.width, window->most.width + across), window->least.width + across),
+                    std::max(std::min(place.height, window->most.height + along), window->least.height + along)};
+    const Size now = window->sent > window->seen && window->asked.width > 0 ? window->asked : sizeOf(*window);
+    window->wanted.reset();
+    window->anchor.reset();
+    if (size.width == now.width && size.height == now.height) {
+        window->next.reset();
+        move(*window, {place.x, place.y});
+    } else {
+        configure(*window, size);
+        window->next = {window->sent, Point{place.x, place.y}};
+    }
+    changed();
 }
 
 void Desktop::change(Window &window, uint32_t states, const Screen *screen)
@@ -2128,7 +2235,7 @@ void Desktop::dress()
             continue;
         }
         if (!window->suits) {
-            window->suits = m_ornament.suits(window->owner ? programOf(window->owner->process()) : std::string(), window->app, window->title);
+            window->suits = m_ornament.suits(programOf(window->process()), window->app, window->title);
         }
         const Size size = sizeOf(*window);
         candidates.push_back({window.get(), {window->at.x, window->at.y, size.width, size.height}});
@@ -2469,6 +2576,23 @@ void Desktop::askToClose(WindowId id)
     }
 }
 
+void Desktop::kill(WindowId id)
+{
+    if (const Window *window = find(id); window && window->owner) {
+        window->owner->kill(window->object);
+    }
+}
+
+void Desktop::setProcess(WindowId id, uint32_t process)
+{
+    if (Window *window = find(id); window && window->named != process) {
+        window->named = process;
+        window->suits.reset();
+        window->program.reset();
+        changed();
+    }
+}
+
 void Desktop::shortcutWindowCommand(WindowId id, uint32_t command)
 {
     if (command == 8) {
@@ -2576,7 +2700,7 @@ WindowInfo Desktop::infoOf(const Window &window) const
     const Size size = sizeOf(window);
     const bool fixed = window.least.width == window.most.width && window.least.height == window.most.height;
     const Window *parent = find(window.parent);
-    return {window.owner ? window.owner->process() : 0,
+    return {window.owner ? window.process() : 0,
             window.level,
             window.hints | (window.kind == WindowKind::Docked ? uint32_t{IsDocked} : 0u) | static_cast<uint32_t>(window.type) << typeShift | window.traits << traitShift,
             window.title,
@@ -2988,8 +3112,8 @@ void Desktop::refreshPointer(Nanoseconds time)
         updatePointerConstraint();
         return;
     }
-    std::optional<Hit> now = hit(m_pointer);
-    const std::optional<Grip> grip = gripAt(m_pointer, now ? now->window : 0);
+    std::optional<Hit> now = m_picking ? std::nullopt : hit(m_pointer);
+    const std::optional<Grip> grip = m_picking ? std::nullopt : gripAt(m_pointer, now ? now->window : 0);
     if (grip) {
         now.reset();
     }
@@ -3112,6 +3236,15 @@ void Desktop::touchWindow(WindowId id)
 
 void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
 {
+    if (m_picking && (pressed || m_picking->buttons.contains(button))) {
+        noteUse();
+        if (pressed) {
+            m_picking->buttons.insert(button);
+        } else if (m_picking->buttons.erase(button) && m_picking->buttons.empty()) {
+            picked(button == rightButton ? std::nullopt : std::optional(m_pointer));
+        }
+        return;
+    }
     if (pressed) {
         noteUse();
         if (pointerHeld()) {
@@ -3196,6 +3329,9 @@ void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
 
 void Desktop::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source)
 {
+    if (m_picking) {
+        return;
+    }
     if (m_pointerHolder && !horizontal) {
         m_pointerHolder->pointerTurned(value, steps);
         return;
@@ -3235,6 +3371,14 @@ void Desktop::key(Nanoseconds time, uint32_t code, bool pressed)
 {
     if (pressed) {
         noteUse();
+    }
+    if (pressed && m_picking) {
+        m_pickingKeys.insert(code);
+        pickingKey(code);
+        return;
+    }
+    if (!pressed && m_pickingKeys.erase(code)) {
+        return;
     }
     if (m_shortcuts.key(time, code, pressed, m_modifiers, shortcutsBlocked() || m_drag.active() || m_grab.has_value())) {
         return;
@@ -3289,6 +3433,10 @@ void Desktop::touchDown(Nanoseconds time, int32_t finger, float across, float al
     const Rect area = m_screens.begin()->second.area;
     const Point point{area.x + across * area.width, area.y + along * area.height};
     m_fingerPlaces.insert_or_assign(finger, point);
+    if (m_picking) {
+        m_picking->finger = finger;
+        return;
+    }
     if (m_drag.active()) {
         return;
     }
@@ -3345,7 +3493,11 @@ void Desktop::touchMoved(Nanoseconds time, int32_t finger, float across, float a
 
 void Desktop::touchUp(Nanoseconds time, int32_t finger)
 {
-    m_fingerPlaces.erase(finger);
+    const auto last = m_fingerPlaces.extract(finger);
+    if (m_picking && m_picking->finger == finger && last) {
+        picked(last.mapped());
+        return;
+    }
     if (m_drag.active()) {
         m_drag.lift(time, finger);
         return;
@@ -3518,12 +3670,12 @@ bool Desktop::advanceCursor(Nanoseconds time)
     const uint32_t edges = m_grab ? m_grab->edges : m_grip ? m_grip->edges : 0;
     const bool growing = m_shaker.step(time);
     const float growth = m_shaker.size();
-    const bool clientImage = m_clientCursor && !m_grab && !m_grip && growth == 1;
+    const bool clientImage = m_clientCursor && !m_grab && !m_grip && !m_picking && growth == 1;
     Point hot = m_hot;
     if (!clientImage) {
         const auto *screen = screenAt(m_pointer);
         const float scale = screen ? screen->scale : 1;
-        const uint32_t shape = growth != 1 ? 1 : m_grab || edges ? resizeCursorShape(edges) : m_grip ? 1 : m_cursorShape;
+        const uint32_t shape = growth != 1 ? 1 : m_picking ? m_picking->cursor : m_grab || edges ? resizeCursorShape(edges) : m_grip ? 1 : m_cursorShape;
         const CursorFrame *frame = m_cursorTheme.at(shape, growth != 1 ? m_shaker.largest() : scale, time);
         const auto &image = frame ? frame->buffer : m_arrow;
         const float bufferScale = (frame ? frame->density : arrowPictureScale) / growth;
@@ -3573,7 +3725,7 @@ std::optional<effects::Player> Desktop::player(WindowId id) const
         return std::nullopt;
     }
     if (!window->program && window->owner) {
-        window->program = programOf(window->owner->process());
+        window->program = programOf(window->process());
     }
     const Size size = sizeOf(*window);
     const Rect place = window->kept ? window->kept->second : Rect{window->at.x, window->at.y, size.width, size.height};

@@ -89,6 +89,8 @@ in nanoseconds of the monotonic clock.
 * On a bridge or shell connection, `number` gives the desk number of the window. `place(x, y)`
   gives the screen position of its content when it is shown and whenever that position changes.
   The desk's `place` gives the outer frame rectangle instead.
+* `set_process` names the process a window belongs to, if it is not the one of the connection. Only for the role bridge
+  (error 6).
 * `set_icon` publishes a theme icon name. An empty name clears it. It also clears the previous
   picture. `set_icon_picture` transfers an immutable memfd containing tightly packed premultiplied
   ARGB8888, `width * 4` bytes per row, with each dimension from 1 through 512. The engine requires
@@ -195,6 +197,15 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
 * `room` gives the part of a screen that docked windows leave free, for every screen and again when
   it changes. `outline` gives the window that is being dragged and the place it would tile into;
   window 0 says that there is none.
+* `set_rect` puts a window with its frame at a place and gives it a size, 1 to 2^20. A new size is asked from the
+  window first and the place changes together with it. Docked, maximised, full screen and tiled windows, menus and a
+  window that is being dragged ignore it. `set_skipping` keeps a window out of the task bar and the switcher.
+* `pick_window` lets the user choose a window: until then the pointer has the shape `cursor`, windows and shortcuts get
+  neither buttons nor keys nor touches. The left button, Enter and Space choose, the right button and Escape do not,
+  arrows move the pointer by 10, with Ctrl by 1. `picked` gives the window and the point; window 0 if there is none, if
+  the user or the lock screen has ended it, or if someone else is choosing already. Shape 35 is `pirate`.
+* `kill` asks the owner of a window to end its program at once: it gets `window.kill`. The bridge sends SIGTERM and cuts
+  the connection after 5 s, for X11 windows at once.
 * `set_tile` takes the edges a window is tiled to, 0 frees it. Both of two opposite edges or an
   unknown bit are error 5. Windows in full screen and windows that cannot be resized ignore it.
 

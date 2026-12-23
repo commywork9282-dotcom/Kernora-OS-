@@ -25,6 +25,7 @@ public:
     void minimize();
     void moveResize(uint32_t direction, uint32_t serial);
     void close() override;
+    void kill() override;
 
     uint64_t generation() const { return m_generation; }
     uint32_t global() const { return m_global; }
@@ -44,6 +45,8 @@ private:
     void activateStartup();
     void got(xcb_atom_t name, const xcb_get_property_reply_t *reply);
     void setTitle();
+    void setProcess();
+    uint32_t process() const;
     void setApp();
     void setHints();
     void setLimits();
@@ -93,6 +96,8 @@ private:
     bool m_iconPending = false;
     bool m_iconDirty = false;
     std::array<uint32_t, 4> m_limits{};
+    uint32_t m_process = 0;
+    std::string m_machine;
     std::string m_title;
     std::string m_legacyTitle;
     std::string m_app;

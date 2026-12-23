@@ -275,7 +275,11 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
         kdp::connection::get_desk(channel, home, id);
         return id;
     }
-    void opened(uint32_t, uint32_t, uint32_t, uint32_t) override {}
+    void opened(uint32_t window_id, uint32_t process, uint32_t, uint32_t flags) override
+    {
+        processes[window_id] = process;
+        hints[window_id] = flags;
+    }
     void title(uint32_t, std::string_view) override {}
     void app(uint32_t, std::string_view) override {}
     void parent(uint32_t, uint32_t) override {}
@@ -303,6 +307,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     void turned(float value, int32_t steps) override
     {
         note({.what = "turned", .a = static_cast<uint32_t>(value), .b = static_cast<uint32_t>(steps)});
+    }
+    void picked(uint32_t window_id, float x, float y) override
+    {
+        note({.what = "picked", .a = window_id, .x = x, .y = y});
     }
 
     uint32_t source(const std::vector<std::string> &types)
@@ -539,6 +547,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "close"});
     }
+    void kill() override
+    {
+        note({.what = "kill"});
+    }
     void capabilities(uint32_t mask) override
     {
         note({.what = "capabilities", .a = mask});
@@ -621,6 +633,8 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     std::string offered;
     std::string layoutNames;
     std::map<uint32_t, std::string> monitors;
+    std::map<uint32_t, uint32_t> hints;
+    std::map<uint32_t, uint32_t> processes;
     uint32_t ids = 1;
     uint32_t current = 0;
     bool open = true;
@@ -2040,6 +2054,224 @@ CASE("the desk can hold the pointer, and windows neither lose it nor hear from i
     CHECK(shown.peer.count("press") == clicks + 2);
 }
 
+CASE("the desk can have a window picked, and nothing else hears of it")
+{
+    World world;
+    Shown shown(world, 100, 60, {1, 0, 0, 1});
+    shown.peer.seat();
+    shown.peer.talk();
+    Trusted shell(world, 1);
+    Peer &peer = shell.peer;
+    const uint32_t desk = peer.desk();
+    const uint32_t shortcuts[][4]{{1, 'K', 0, 10}};
+    kdp::desk::set_shortcuts(peer.channel, desk, std::as_bytes(std::span(shortcuts)));
+    auto &input = world.screen.input();
+    const auto hear = [&] {
+        peer.talk();
+        shown.peer.talk();
+        peer.talk();
+    };
+    const auto at = [&](float x, float y) {
+        input.pointerPlaced(world.now, x / 400, y / 300);
+        hear();
+    };
+    const auto button = [&](uint32_t which, bool down) {
+        input.pointerButton(world.now, which, down);
+        hear();
+    };
+    const auto key = [&](uint32_t code, bool down) {
+        input.keyChanged(world.now, code, down);
+        hear();
+    };
+    const auto ask = [&] {
+        kdp::desk::pick_window(peer.channel, desk, 8);
+        hear();
+    };
+    const auto place = *world.engine.desktop().place(newest(world));
+    at(place.x + 10, place.y + 10);
+    CHECK(shown.peer.count("enter") == 1);
+    const size_t moves = shown.peer.count("motion");
+
+    ask();
+    CHECK(shown.peer.count("leave") == 1 && peer.count("picked") == 0);
+    at(place.x + 20, place.y + 20);
+    button(BTN_LEFT, true);
+    button(BTN_RIGHT, true);
+    button(BTN_LEFT, false);
+    CHECK(peer.count("picked") == 0);
+    button(BTN_RIGHT, false);
+    CHECK(peer.count("picked") == 1 && peer.last("picked").a == 0);
+    ask();
+    button(BTN_LEFT, true);
+    button(BTN_LEFT, false);
+    CHECK(peer.count("picked") == 2 && peer.last("picked").a == newest(world));
+    NEAR(peer.last("picked").x, place.x + 20, 0.01);
+    CHECK(shown.peer.count("press") == 0 && shown.peer.count("motion") == moves && shown.peer.count("enter") == 3);
+
+    ask();
+    key(KEY_K, true);
+    key(KEY_K, false);
+    CHECK(peer.count("shortcut") == 0);
+    const Point before = world.engine.desktop().pointer();
+    key(KEY_RIGHT, true);
+    key(KEY_RIGHT, false);
+    NEAR(world.engine.desktop().pointer().x, before.x + 10, 0.01);
+    key(KEY_ENTER, true);
+    CHECK(peer.count("picked") == 3 && peer.last("picked").a == newest(world));
+    key(KEY_ENTER, false);
+    CHECK(shown.peer.count("key down") == 0 && shown.peer.count("key up") == 0);
+    ask();
+    key(KEY_ESC, true);
+    key(KEY_ESC, false);
+    CHECK(peer.count("picked") == 4 && peer.last("picked").a == 0);
+    key(KEY_K, true);
+    key(KEY_K, false);
+    CHECK(peer.count("shortcut") == 2);
+    key(KEY_A, true);
+    ask();
+    key(KEY_A, false);
+    CHECK(shown.peer.count("key down") == 1 && shown.peer.count("key up") == 1);
+
+    at(395, 295);
+    button(BTN_LEFT, true);
+    button(BTN_LEFT, false);
+    CHECK(peer.count("picked") == 5 && peer.last("picked").a == 0);
+    ask();
+    input.touchDown(world.now, 3, (place.x + 5) / 400, (place.y + 5) / 300);
+    input.touchMoved(world.now, 3, (place.x + 9) / 400, (place.y + 5) / 300);
+    input.touchUp(world.now, 3);
+    hear();
+    CHECK(peer.count("picked") == 6 && peer.last("picked").a == newest(world) && shown.peer.count("touch") == 0);
+    NEAR(peer.last("picked").x, place.x + 9, 0.01);
+
+    ask();
+    world.engine.desktop().beginLock();
+    hear();
+    CHECK(peer.count("picked") == 7 && peer.last("picked").a == 0);
+    ask();
+    CHECK(peer.count("picked") == 8 && peer.last("picked").a == 0);
+}
+
+CASE("a desk that dies while a window is picked gives the pointer back")
+{
+    World world;
+    Shown shown(world, 100, 60, {1, 0, 0, 1});
+    shown.peer.seat();
+    shown.peer.talk();
+    const auto place = *world.engine.desktop().place(newest(world));
+    world.screen.input().pointerPlaced(world.now, (place.x + 10) / 400, (place.y + 10) / 300);
+    {
+        Trusted shell(world, 1);
+        kdp::desk::pick_window(shell.peer.channel, shell.peer.desk(), 35);
+        shell.peer.talk();
+        shown.peer.talk();
+        CHECK(shown.peer.count("leave") == 1);
+    }
+    world.settle();
+    world.screen.input().pointerButton(world.now, BTN_LEFT, true);
+    shown.peer.talk();
+    CHECK(shown.peer.count("enter") == 2 && shown.peer.count("press") == 1);
+}
+
+CASE("the desk puts a window where it wants it, once the window has its size")
+{
+    World world;
+    Shown shown(world, 100, 60, {1, 0, 0, 1});
+    Trusted shell(world, 1);
+    Peer &peer = shell.peer;
+    const uint32_t desk = peer.desk();
+    const uint32_t window = newest(world);
+    const auto place = [&] {
+        return *world.engine.desktop().place(window);
+    };
+    const auto put = [&](Rect at) {
+        kdp::desk::set_rect(peer.channel, desk, window, at.x, at.y, at.width, at.height);
+        peer.talk();
+        shown.peer.talk();
+    };
+    const size_t before = shown.peer.count("configure");
+    put({30, 40, 100, 60});
+    CHECK(shown.peer.count("configure") == before);
+    CHECK(place().x == 30 && place().y == 40 && place().width == 100);
+
+    put({50, 60, 140, 80});
+    CHECK(shown.peer.count("configure") == before + 1 && shown.peer.last("configure").x == 140 && shown.peer.last("configure").y == 80);
+    CHECK(place().x == 30 && place().width == 100);
+    shown.peer.answer(shown.window);
+    shown.peer.colored(shown.change, shown.root, 140, 80, {1, 0, 0, 1});
+    kdp::transaction::commit(shown.peer.channel, shown.change, 2);
+    shown.peer.talk();
+    CHECK(place().x == 50 && place().y == 60 && place().width == 140 && place().height == 80);
+
+    kdp::desk::set_state(peer.channel, desk, window, Maximised, 1);
+    peer.talk();
+    shown.peer.talk();
+    const size_t large = shown.peer.count("configure");
+    put({10, 10, 100, 60});
+    CHECK(shown.peer.count("configure") == large);
+    put({10, 10, 100, 60});
+    kdp::desk::set_rect(peer.channel, desk, 987654, 0, 0, 10, 10);
+    peer.talk();
+    CHECK(peer.count("error") == 0);
+}
+
+CASE("only the bridge names processes, and only the desk has windows killed")
+{
+    World world;
+    Trusted bridge(world, 2);
+    Peer &owner = bridge.peer;
+    const uint32_t root = owner.layer();
+    const uint32_t window = owner.window(root);
+    const uint32_t change = owner.transaction();
+    kdp::window::set_process(owner.channel, window, 4321);
+    owner.talk();
+    owner.answer(window);
+    owner.colored(change, root, 100, 60, {1, 0, 0, 1});
+    kdp::transaction::commit(owner.channel, change, 1);
+    owner.talk();
+    world.step();
+    Trusted shell(world, 1);
+    const uint32_t desk = shell.peer.desk();
+    kdp::desk::kill(shell.peer.channel, desk, newest(world));
+    shell.peer.talk();
+    owner.talk();
+    CHECK(owner.count("kill") == 1 && owner.count("error") == 0 && shell.peer.count("error") == 0);
+    CHECK(shell.peer.processes.at(newest(world)) == 4321);
+    kdp::desk::kill(shell.peer.channel, desk, 987654);
+    shell.peer.talk();
+    CHECK(shell.peer.count("error") == 0);
+
+    Shown plain(world);
+    kdp::window::set_process(plain.peer.channel, plain.window, 1);
+    plain.peer.talk();
+    CHECK(plain.peer.count("error") == 1);
+}
+
+CASE("the desk hides a window from the task bar and the switcher")
+{
+    World world;
+    Shown shown(world, 100, 60, {1, 0, 0, 1});
+    Trusted shell(world, 1);
+    Peer &peer = shell.peer;
+    const uint32_t desk = peer.desk();
+    peer.talk();
+    const uint32_t window = newest(world);
+    const uint32_t usual = peer.hints.at(window);
+    CHECK((usual & 3) == 0);
+    const auto skip = [&](uint32_t bar, uint32_t switcher) {
+        kdp::desk::set_skipping(peer.channel, desk, window, bar, switcher);
+        peer.talk();
+        world.step();
+        peer.talk();
+    };
+    skip(1, 0);
+    CHECK(peer.hints.at(window) == (usual | NotInTaskBar));
+    skip(0, 1);
+    CHECK(peer.hints.at(window) == (usual | NotInSwitcher));
+    skip(0, 0);
+    CHECK(peer.hints.at(window) == usual);
+}
+
 CASE("the desk can filter, turn and magnify the picture, and pictures of the screen show it")
 {
     World world;
@@ -2181,6 +2413,11 @@ CASE("bad filters and magnifications are refused")
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::watch_shakes(channel, desk, 1, 1000, 0, 3, 1); }));
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::watch_shakes(channel, desk, 1, 1000, 4, 100, 1); }));
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::watch_shakes(channel, desk, 1, 1000, 4, 3, -1); }));
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::set_rect(channel, desk, 1, 0, 0, 0, 10); }));
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::set_rect(channel, desk, 1, 2e6f, 0, 10, 10); }));
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::set_skipping(channel, desk, 1, 2, 0); }));
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::pick_window(channel, desk, 0); }));
+    CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::pick_window(channel, desk, 36); }));
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::magnify(channel, desk, 1e9f, 0, 0, 0, 15); }));
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::magnify(channel, desk, 2, 0, 4, 0, 15); }));
     CHECK(refused([&](kdp::Channel &channel, uint32_t desk) { kdp::desk::magnify(channel, desk, 2, 0, 0, 3, 15); }));

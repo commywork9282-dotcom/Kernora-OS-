@@ -21,8 +21,10 @@
 #include <functional>
 #include <linux/input-event-codes.h>
 #include <sys/eventfd.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 #include <xcb/xcb.h>
@@ -289,6 +291,52 @@ xcb_window_t window(X &x, std::string_view title, xcb_window_t parent = XCB_WIND
     }
     x.map(id);
     return id;
+}
+
+void processes(World &world, X &x)
+{
+    const pid_t child = fork();
+    CHECK(child >= 0);
+    if (!child) {
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        for (;;) {
+            pause();
+        }
+    }
+    X other(world);
+    const auto number = static_cast<uint32_t>(child);
+    std::array<char, 256> here{};
+    gethostname(here.data(), here.size() - 1);
+    const auto name = [&](X &owner, xcb_window_t id, std::string_view machine) {
+        xcb_change_property(owner.connection, XCB_PROP_MODE_REPLACE, id, XCB_ATOM_WM_CLIENT_MACHINE, XCB_ATOM_STRING, 8, machine.size(), machine.data());
+        xcb_change_property(owner.connection, XCB_PROP_MODE_REPLACE, id, owner.atom("_NET_WM_PID"), XCB_ATOM_CARDINAL, 32, 1, &number);
+        xcb_flush(owner.connection);
+    };
+    const auto processOf = [&](std::string_view title) {
+        const auto at = world.watch.windows.find(world.watch.title(title));
+        return at == world.watch.windows.end() ? ~0u : at->second.process;
+    };
+    const auto far = window(x, "Far away");
+    world.until([&] { return processOf("Far away") == 0; });
+    name(x, far, "elsewhere.example");
+    const auto near = window(other, "Close by");
+    name(other, near, here.data());
+    world.until([&] { return processOf("Close by") == number; });
+    CHECK(processOf("Far away") == 0);
+    xcb_destroy_window(x.connection, far);
+    xcb_flush(x.connection);
+    world.until([&] { return world.watch.title("Far away") == 0; });
+    CHECK(waitpid(child, nullptr, WNOHANG) == 0);
+
+    world.engine.desktop().kill(world.watch.title("Close by"));
+    int status = 0;
+    world.until([&] { return waitpid(child, &status, WNOHANG) == child; });
+    CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+    world.until([&] {
+        free(xcb_poll_for_event(other.connection));
+        return xcb_connection_has_error(other.connection) && world.watch.title("Close by") == 0;
+    });
+    CHECK(!xcb_connection_has_error(x.connection));
 }
 
 void windows(World &world, X &x)
@@ -669,6 +717,7 @@ int main()
     World world;
     X x(world);
     windows(world, x);
+    processes(world, x);
     selections(world, x);
     restart(world, x);
     return check::failures ? 1 : 0;

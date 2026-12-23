@@ -348,6 +348,11 @@ void LayerSurface::close()
     zwlr_layer_surface_v1_send_closed(m_resource);
 }
 
+void LayerSurface::kill()
+{
+    m_client.kill();
+}
+
 void LayerSurface::placed(float, float)
 {
 }

@@ -62,6 +62,7 @@ private:
     void finished(uint32_t layer, uint32_t property, float value) override;
     void configure(uint32_t serial, float width, float height, uint32_t states, float scale) override;
     void close() override;
+    void kill() override {}
     void placed(float x, float y) override;
     void bounds(float width, float height) override;
     void place(float, float) override {}

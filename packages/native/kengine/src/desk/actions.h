@@ -4,11 +4,16 @@
 
 #include "accelerator.h"
 #include "effects.h"
+#include "message.h"
 #include "nightlight.h"
 #include "switcher.h"
 #include "workspace.h"
 
 #include <QAction>
+#include <QDBusContext>
+#include <QDBusMessage>
+#include <QDBusServiceWatcher>
+#include <QVariantMap>
 
 #include <functional>
 #include <map>
@@ -16,22 +21,33 @@
 
 namespace desk
 {
-class Actions final : public QObject
+class Actions final : public QObject, protected QDBusContext
 {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.kde.KWin")
+    Q_PROPERTY(bool showingDesktop READ showingDesktop NOTIFY showingDesktopChanged)
 
 public:
-    Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBox, Effects &effects, Accelerator &accelerator);
+    Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBox, Effects &effects, Accelerator &accelerator, Message &message);
+
+    bool showingDesktop() const;
 
 public Q_SLOTS:
-    void showDesktop(bool show);
-    void killWindow();
+    Q_NOREPLY void showDesktop(bool show);
+    Q_NOREPLY void killWindow();
     int currentDesktop() const;
-    void reconfigure();
+    bool setCurrentDesktop(int desktop);
+    void nextDesktop();
+    void previousDesktop();
+    Q_NOREPLY void reconfigure();
+    QVariantMap queryWindowInfo();
+    QVariantMap getWindowInfo(const QString &uuid) const;
+    QString activeOutputName() const;
+    QString supportInformation() const;
 
 Q_SIGNALS:
-    void showDesktopChanged(bool show);
+    void showingDesktopChanged(bool showing);
+    void reloadConfig();
 
 private:
     void offer(const QString &effect, bool on);
@@ -39,10 +55,14 @@ private:
     void command(uint32_t command);
     void switchWindow(int x, int y);
     void attention();
+    void pick(uint32_t cursor, const std::function<void(KWin::Window *)> &done);
 
     Desk &m_desk;
     Effects &m_effects;
     Accelerator &m_accelerator;
+    Message &m_message;
+    QDBusServiceWatcher m_peeker;
+    std::function<void(KWin::Window *)> m_picking;
     std::map<QByteArray, std::function<void()>> m_runs;
     std::multimap<QString, std::unique_ptr<QAction>> m_offered;
     KWin::TabBox &m_tabBox;

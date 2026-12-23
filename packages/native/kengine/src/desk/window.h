@@ -23,6 +23,7 @@ enum State : uint32_t {
     Framed = 64,
     Unseen = 128,
     Moving = 4096,
+    DemandsAttention = 8192,
     KeptAbove = 16384,
     KeptBelow = 32768,
 };
@@ -39,6 +40,7 @@ enum Hint : uint32_t {
 namespace KWin
 {
 class Output;
+class VirtualDesktop;
 class Window;
 
 class Tile final : public QObject
@@ -89,9 +91,41 @@ class Window : public QObject
     Q_PROPERTY(bool dock READ isDock CONSTANT)
     Q_PROPERTY(bool desktopWindow READ isDesktop CONSTANT)
     Q_PROPERTY(bool specialWindow READ isSpecialWindow CONSTANT)
-    Q_PROPERTY(bool skipTaskbar READ skipTaskbar NOTIFY hintsChanged)
-    Q_PROPERTY(bool skipSwitcher READ skipSwitcher NOTIFY hintsChanged)
-    Q_PROPERTY(QRectF frameGeometry READ frameGeometry NOTIFY frameGeometryChanged)
+    Q_PROPERTY(bool toolbar READ isToolbar CONSTANT)
+    Q_PROPERTY(bool menu READ isMenu CONSTANT)
+    Q_PROPERTY(bool utility READ isUtility CONSTANT)
+    Q_PROPERTY(bool splash READ isSplash CONSTANT)
+    Q_PROPERTY(bool dropdownMenu READ isDropdownMenu CONSTANT)
+    Q_PROPERTY(bool popupMenu READ isPopupMenu CONSTANT)
+    Q_PROPERTY(bool tooltip READ isTooltip CONSTANT)
+    Q_PROPERTY(bool notification READ isNotification CONSTANT)
+    Q_PROPERTY(bool criticalNotification READ isCriticalNotification CONSTANT)
+    Q_PROPERTY(bool comboBox READ isComboBox CONSTANT)
+    Q_PROPERTY(bool dndIcon READ isDragIcon CONSTANT)
+    Q_PROPERTY(bool onScreenDisplay READ isOnScreenDisplay CONSTANT)
+    Q_PROPERTY(bool appletPopup READ isAppletPopup CONSTANT)
+    Q_PROPERTY(bool popupWindow READ isPopupWindow CONSTANT)
+    Q_PROPERTY(bool demandsAttention READ demandsAttention NOTIFY demandsAttentionChanged)
+    Q_PROPERTY(QList<KWin::VirtualDesktop *> desktops READ desktops NOTIFY desktopsChanged)
+    Q_PROPERTY(bool onAllDesktops READ isOnAllDesktops NOTIFY desktopsChanged)
+    Q_PROPERTY(QStringList activities READ activities CONSTANT)
+    Q_PROPERTY(int layer READ layer NOTIFY statesChanged)
+    Q_PROPERTY(int maximizeMode READ maximizeMode NOTIFY maximizedChanged)
+    Q_PROPERTY(bool noBorder READ noBorder NOTIFY statesChanged)
+    Q_PROPERTY(bool fullScreenable READ isFullScreenable CONSTANT)
+    Q_PROPERTY(bool moveableAcrossScreens READ isMovable NOTIFY fullScreenChanged)
+    Q_PROPERTY(bool resize READ isResizing NOTIFY moveResizedChanged)
+    Q_PROPERTY(QString captionNormal READ caption NOTIFY captionChanged)
+    Q_PROPERTY(qreal opacity READ opacity CONSTANT)
+    Q_PROPERTY(bool skipTaskbar READ skipTaskbar WRITE setSkipTaskbar NOTIFY skipTaskbarChanged)
+    Q_PROPERTY(bool skipPager READ skipTaskbar NOTIFY skipTaskbarChanged)
+    Q_PROPERTY(bool skipSwitcher READ skipSwitcher WRITE setSkipSwitcher NOTIFY skipSwitcherChanged)
+    Q_PROPERTY(QRectF frameGeometry READ frameGeometry WRITE setFrameGeometry NOTIFY frameGeometryChanged)
+    Q_PROPERTY(QRectF clientGeometry READ clientGeometry NOTIFY frameGeometryChanged)
+    Q_PROPERTY(QRectF bufferGeometry READ clientGeometry NOTIFY frameGeometryChanged)
+    Q_PROPERTY(QRectF rect READ rect NOTIFY frameGeometryChanged)
+    Q_PROPERTY(QPointF pos READ pos NOTIFY frameGeometryChanged)
+    Q_PROPERTY(QSizeF size READ size NOTIFY frameGeometryChanged)
     Q_PROPERTY(qreal x READ x NOTIFY frameGeometryChanged)
     Q_PROPERTY(qreal y READ y NOTIFY frameGeometryChanged)
     Q_PROPERTY(qreal width READ width NOTIFY frameGeometryChanged)
@@ -143,9 +177,38 @@ public:
     bool isDock() const;
     bool isDesktop() const;
     bool isSpecialWindow() const;
+    bool isToolbar() const;
+    bool isMenu() const;
+    bool isUtility() const;
+    bool isSplash() const;
+    bool isDropdownMenu() const;
+    bool isPopupMenu() const;
+    bool isTooltip() const;
+    bool isComboBox() const;
+    bool isDragIcon() const;
+    bool isOnScreenDisplay() const;
+    bool isAppletPopup() const;
+    bool isPopupWindow() const;
+    bool demandsAttention() const;
+    QList<KWin::VirtualDesktop *> desktops() const;
+    bool isOnAllDesktops() const;
+    QStringList activities() const;
+    int layer() const;
+    int maximizeMode() const;
+    bool noBorder() const;
+    bool isFullScreenable() const;
+    bool isResizing() const;
+    qreal opacity() const;
     bool skipTaskbar() const;
+    void setSkipTaskbar(bool on);
     bool skipSwitcher() const;
+    void setSkipSwitcher(bool on);
     QRectF frameGeometry() const;
+    void setFrameGeometry(const QRectF &place);
+    QRectF clientGeometry() const;
+    QRectF rect() const;
+    QPointF pos() const;
+    QSizeF size() const;
     qreal x() const;
     qreal y() const;
     qreal width() const;
@@ -187,6 +250,14 @@ Q_SIGNALS:
     void resizableChanged();
     void deletedChanged();
     void hintsChanged();
+    void skipTaskbarChanged();
+    void skipSwitcherChanged();
+    void demandsAttentionChanged();
+    void desktopsChanged();
+    void moveResizedChanged();
+    void interactiveMoveResizeStarted();
+    void interactiveMoveResizeFinished();
+    void closed();
     void frameGeometryChanged(const QRectF &oldGeometry);
     void transientChanged();
     void tileChanged();
@@ -195,6 +266,8 @@ Q_SIGNALS:
 
 private:
     void ask(uint32_t state, bool on);
+    uint32_t kind() const;
+    void skip(uint32_t hint, bool on);
 
     desk::Desk *m_desk;
     uint32_t m_number;

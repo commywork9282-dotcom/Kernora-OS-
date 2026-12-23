@@ -422,6 +422,11 @@ void Desk::turned(float value, int32_t steps)
     Q_EMIT pointerTurned(steps ? steps : qRound(value * turnsPerPixel));
 }
 
+void Desk::picked(uint32_t number, float x, float y)
+{
+    Q_EMIT windowPicked(window(number), QPointF(x, y));
+}
+
 void Desk::room(uint32_t output, float x, float y, float width, float height)
 {
     m_rooms[output] = QRectF(x, y, width, height);
@@ -452,6 +457,41 @@ QRectF Desk::roomOf(uint32_t output) const
 void Desk::setTile(const KWin::Window &window, uint32_t edges)
 {
     kdp::desk::set_tile(channel(), m_desk, window.number(), edges);
+    flushLater();
+}
+
+void Desk::setPlace(const KWin::Window &window, const QRectF &place)
+{
+    kdp::desk::set_rect(channel(), m_desk, window.number(), static_cast<float>(place.x()), static_cast<float>(place.y()), static_cast<float>(place.width()),
+                        static_cast<float>(place.height()));
+    flushLater();
+}
+
+void Desk::setSkipping(const KWin::Window &window, bool bar, bool switcher)
+{
+    kdp::desk::set_skipping(channel(), m_desk, window.number(), bar, switcher);
+    flushLater();
+}
+
+void Desk::kill(const KWin::Window &window)
+{
+    kdp::desk::kill(channel(), m_desk, window.number());
+    flushLater();
+}
+
+QMarginsF Desk::frame() const
+{
+    return m_frame;
+}
+
+void Desk::setFrame(const QMarginsF &frame)
+{
+    m_frame = frame;
+}
+
+void Desk::pickWindow(uint32_t cursor)
+{
+    kdp::desk::pick_window(channel(), m_desk, cursor);
     flushLater();
 }
 

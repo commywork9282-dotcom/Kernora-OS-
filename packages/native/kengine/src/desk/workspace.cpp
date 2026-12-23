@@ -14,6 +14,7 @@ namespace KWin
 namespace
 {
 constexpr int combineTime = 1000;
+constexpr uint32_t raiseCommand = 1;
 constexpr uint32_t leftEdge = 1;
 constexpr uint32_t topEdge = 2;
 constexpr uint32_t rightEdge = 4;
@@ -138,6 +139,69 @@ QRectF Workspace::clientArea(ClientAreaOption option, Output *output, VirtualDes
 Output *Workspace::screenAt(const QPointF &point) const
 {
     return m_stage.outputAt(point);
+}
+
+QSize Workspace::desktopGridSize() const
+{
+    return {1, 1};
+}
+
+int Workspace::desktopGridWidth() const
+{
+    return desktopGridSize().width();
+}
+
+int Workspace::desktopGridHeight() const
+{
+    return desktopGridSize().height();
+}
+
+QRect Workspace::virtualScreenGeometry() const
+{
+    QRectF whole;
+    for (const Output *output : m_stage.outputs()) {
+        whole |= output->geometry();
+    }
+    return whole.toAlignedRect();
+}
+
+QSize Workspace::workspaceSize() const
+{
+    return virtualScreenGeometry().size();
+}
+
+int Workspace::workspaceWidth() const
+{
+    return workspaceSize().width();
+}
+
+int Workspace::workspaceHeight() const
+{
+    return workspaceSize().height();
+}
+
+void Workspace::removeDesktop(VirtualDesktop *)
+{
+}
+
+void Workspace::raiseWindow(Window *window)
+{
+    if (window && !window->isDeleted()) {
+        kdp::desk::shortcut_window_command(m_stage.desk().channel(), m_stage.desk().id(), window->number(), raiseCommand);
+        m_stage.desk().flushLater();
+    }
+}
+
+QList<Window *> Workspace::windowAt(const QPointF &point, int count) const
+{
+    QList<Window *> found;
+    const QList<Window *> stack = m_stage.desk().stack();
+    for (auto each = stack.crbegin(); each != stack.crend() && (count < 0 || found.size() < count); ++each) {
+        if (!(*each)->isDeleted() && !(*each)->isMinimized() && (*each)->seen() && (*each)->frameGeometry().contains(point)) {
+            found.append(*each);
+        }
+    }
+    return found;
 }
 
 void Workspace::quickTile(uint32_t side)

@@ -50,7 +50,7 @@ int main(int argc, char **argv)
     CHECK(until([&] { return !owner().isEmpty() && bus.interface()->isServiceRegistered(kwinName).value(); }));
     const QString first = owner();
     Observer observer;
-    CHECK(bus.connect(kwinName, QStringLiteral("/KWin"), kwinName, QStringLiteral("showDesktopChanged"),
+    CHECK(bus.connect(kwinName, QStringLiteral("/KWin"), kwinName, QStringLiteral("showingDesktopChanged"),
                       &observer, SLOT(shown(bool))));
     auto &input = session.backend.input();
     const auto key = [&](uint32_t code, bool down) { input.keyChanged(kengine::monotonicNow(), code, down); };

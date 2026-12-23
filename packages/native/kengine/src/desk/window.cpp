@@ -3,6 +3,7 @@
 #include "window.h"
 
 #include "desk.h"
+#include "kind.h"
 #include "stage.h"
 
 #include <KConfigGroup>
@@ -12,6 +13,8 @@
 #include <QFileInfo>
 #include <QStandardPaths>
 
+#include <array>
+
 namespace
 {
 constexpr uint32_t desktopLevel = 0;
@@ -19,9 +22,12 @@ constexpr uint32_t normalLevel = 2;
 constexpr uint32_t typeShift = 16;
 constexpr uint32_t modalHint = 1u << 24;
 constexpr uint32_t unmanagedHint = 2u << 24;
-constexpr int dialogType = 5;
-constexpr int notificationType = 11;
-constexpr int criticalNotificationType = 15;
+constexpr uint32_t resizing = 8;
+constexpr int aboveLayer = 3;
+constexpr int belowLayer = 1;
+constexpr int activeLayer = 5;
+constexpr int fullyMaximised = 3;
+constexpr std::array<int, 17> publicTypes{0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18};
 
 QString iconName(const QString &app)
 {
@@ -174,14 +180,133 @@ int Window::stackingOrder() const
     return stage ? stage->stackingOrder(*this) : -1;
 }
 
+uint32_t Window::kind() const
+{
+    return m_hints >> typeShift & 0xff;
+}
+
 int Window::windowType() const
 {
-    return static_cast<int>(m_hints >> typeShift & 0xff);
+    return kind() < publicTypes.size() ? publicTypes[kind()] : 0;
 }
 
 bool Window::isDialog() const
 {
-    return windowType() == dialogType;
+    return kind() == bridge::DialogKind;
+}
+
+bool Window::isToolbar() const
+{
+    return kind() == bridge::ToolbarKind;
+}
+
+bool Window::isMenu() const
+{
+    return kind() == bridge::MenuKind;
+}
+
+bool Window::isUtility() const
+{
+    return kind() == bridge::UtilityKind;
+}
+
+bool Window::isSplash() const
+{
+    return kind() == bridge::SplashKind;
+}
+
+bool Window::isDropdownMenu() const
+{
+    return kind() == bridge::DropdownMenuKind;
+}
+
+bool Window::isPopupMenu() const
+{
+    return kind() == bridge::PopupMenuKind;
+}
+
+bool Window::isTooltip() const
+{
+    return kind() == bridge::TooltipKind;
+}
+
+bool Window::isComboBox() const
+{
+    return kind() == bridge::ComboBoxKind;
+}
+
+bool Window::isDragIcon() const
+{
+    return kind() == bridge::DragIconKind;
+}
+
+bool Window::isOnScreenDisplay() const
+{
+    return kind() == bridge::OnScreenDisplayKind;
+}
+
+bool Window::isAppletPopup() const
+{
+    return kind() == bridge::AppletPopupKind;
+}
+
+bool Window::isPopupWindow() const
+{
+    return isDropdownMenu() || isPopupMenu() || isTooltip() || isComboBox();
+}
+
+bool Window::demandsAttention() const
+{
+    return m_states & desk::DemandsAttention;
+}
+
+QList<VirtualDesktop *> Window::desktops() const
+{
+    const Stage *stage = Stage::get();
+    return stage && !isOnAllDesktops() ? QList<VirtualDesktop *>{stage->desktop()} : QList<VirtualDesktop *>();
+}
+
+bool Window::isOnAllDesktops() const
+{
+    return isSpecialWindow();
+}
+
+QStringList Window::activities() const
+{
+    return {};
+}
+
+int Window::layer() const
+{
+    if (m_level != normalLevel) {
+        return static_cast<int>(m_level);
+    }
+    return isFullScreen() && isActive() ? activeLayer : keepAbove() ? aboveLayer : keepBelow() ? belowLayer : static_cast<int>(m_level);
+}
+
+int Window::maximizeMode() const
+{
+    return isMaximized() ? fullyMaximised : 0;
+}
+
+bool Window::noBorder() const
+{
+    return !(m_states & desk::Framed);
+}
+
+bool Window::isFullScreenable() const
+{
+    return !isSpecialWindow();
+}
+
+bool Window::isResizing() const
+{
+    return m_states & resizing;
+}
+
+qreal Window::opacity() const
+{
+    return 1;
 }
 
 bool Window::isModal() const
@@ -206,12 +331,12 @@ bool Window::isClient() const
 
 bool Window::isNotification() const
 {
-    return windowType() == notificationType;
+    return kind() == bridge::NotificationKind;
 }
 
 bool Window::isCriticalNotification() const
 {
-    return windowType() == criticalNotificationType;
+    return kind() == bridge::CriticalNotificationKind;
 }
 
 bool Window::isCloseable() const
@@ -241,7 +366,7 @@ bool Window::isMovable() const
 
 bool Window::isNormalWindow() const
 {
-    return windowType() == 0 && !isSpecialWindow();
+    return kind() == bridge::NormalKind && !isSpecialWindow();
 }
 
 bool Window::isDock() const
@@ -264,6 +389,25 @@ bool Window::skipTaskbar() const
     return m_hints & desk::NotInTaskBar;
 }
 
+void Window::setSkipTaskbar(bool on)
+{
+    skip(desk::NotInTaskBar, on);
+}
+
+void Window::setSkipSwitcher(bool on)
+{
+    skip(desk::NotInSwitcher, on);
+}
+
+void Window::skip(uint32_t hint, bool on)
+{
+    const uint32_t hints = on ? m_hints | hint : m_hints & ~hint;
+    if (m_desk && !m_deleted && hints != m_hints) {
+        update(m_level, hints);
+        m_desk->setSkipping(*this, skipTaskbar(), skipSwitcher());
+    }
+}
+
 bool Window::skipSwitcher() const
 {
     return m_hints & desk::NotInSwitcher;
@@ -272,6 +416,37 @@ bool Window::skipSwitcher() const
 QRectF Window::frameGeometry() const
 {
     return m_place;
+}
+
+void Window::setFrameGeometry(const QRectF &place)
+{
+    if (!m_desk || m_deleted || place == m_place || !(place.width() >= 1 && place.height() >= 1)) {
+        return;
+    }
+    m_desk->setPlace(*this, place);
+    if (place.size() == m_place.size() && !isSpecialWindow() && !isMaximized() && !isFullScreen() && !tileEdges()) {
+        setPlace(place);
+    }
+}
+
+QRectF Window::clientGeometry() const
+{
+    return m_desk && !noBorder() && !isFullScreen() ? m_place - m_desk->frame() : m_place;
+}
+
+QRectF Window::rect() const
+{
+    return QRectF(QPointF(), m_place.size());
+}
+
+QPointF Window::pos() const
+{
+    return m_place.topLeft();
+}
+
+QSizeF Window::size() const
+{
+    return m_place.size();
 }
 
 qreal Window::x() const
@@ -358,9 +533,15 @@ void Window::ask(uint32_t state, bool on)
 void Window::update(uint32_t level, uint32_t hints)
 {
     if (m_level != level || m_hints != hints) {
+        const uint32_t changed = std::exchange(m_hints, hints) ^ hints;
         m_level = level;
-        m_hints = hints;
         Q_EMIT hintsChanged();
+        if (changed & desk::NotInTaskBar) {
+            Q_EMIT skipTaskbarChanged();
+        }
+        if (changed & desk::NotInSwitcher) {
+            Q_EMIT skipSwitcherChanged();
+        }
     }
 }
 
@@ -436,6 +617,17 @@ void Window::setStates(uint32_t states)
     if (changed & desk::Moving) {
         Q_EMIT moveChanged();
     }
+    if (changed & (desk::Moving | resizing)) {
+        Q_EMIT moveResizedChanged();
+        if (isMoving() || isResizing()) {
+            Q_EMIT interactiveMoveResizeStarted();
+        } else {
+            Q_EMIT interactiveMoveResizeFinished();
+        }
+    }
+    if (changed & desk::DemandsAttention) {
+        Q_EMIT demandsAttentionChanged();
+    }
     if (changed & desk::KeptAbove) {
         Q_EMIT keepAboveChanged();
     }
@@ -466,5 +658,6 @@ void Window::markDeleted()
 {
     m_deleted = true;
     Q_EMIT deletedChanged();
+    Q_EMIT closed();
 }
 }

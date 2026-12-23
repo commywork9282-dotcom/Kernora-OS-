@@ -6,14 +6,17 @@
 #include "seat.h"
 #include "surface.h"
 
+#include <csignal>
 #include <cstdio>
 #include <presentation-time-server.h>
 #include <sys/socket.h>
+#include <unistd.h>
 
 namespace bridge
 {
 namespace
 {
+constexpr int killMilliseconds = 5000;
 constexpr int slowMilliseconds = 1000;
 constexpr size_t mostWaiting = 512;
 
@@ -121,7 +124,7 @@ Client::Client(Bridge &bridge, wl_client *client, std::unique_ptr<kdp::Display> 
 Client::~Client()
 {
     m_bridge.left(*this);
-    for (wl_event_source *source : {m_source, m_slow, m_ending}) {
+    for (wl_event_source *source : {m_source, m_slow, m_killing, m_ending}) {
         if (source) {
             wl_event_source_remove(source);
         }
@@ -291,6 +294,27 @@ void Client::fail(const char *why)
             wl_client_destroy(client->m_client);
         },
         this);
+}
+
+void Client::kill()
+{
+    if (m_killing) {
+        return;
+    }
+    pid_t process = 0;
+    wl_client_get_credentials(m_client, &process, nullptr, nullptr);
+    const bool other = process > 1 && process != getpid();
+    if (other) {
+        ::kill(process, SIGTERM);
+    }
+    m_killing = wl_event_loop_add_timer(m_bridge.loop(), killTick, this);
+    wl_event_source_timer_update(m_killing, other ? killMilliseconds : 1);
+}
+
+int Client::killTick(void *data)
+{
+    wl_client_destroy(static_cast<Client *>(data)->m_client);
+    return 0;
 }
 
 void Client::welcome(uint32_t, uint32_t, uint32_t)

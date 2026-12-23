@@ -72,5 +72,7 @@ private:
 };
 
 inline constexpr uint32_t lastCursorShape = 34;
+inline constexpr uint32_t pirateCursor = 35;
+inline constexpr uint32_t cursorShapes = 35;
 uint32_t resizeCursorShape(uint32_t edges);
 }

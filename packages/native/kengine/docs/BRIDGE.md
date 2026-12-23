@@ -156,6 +156,7 @@ for the engine's focus check. The Plasma window list reports and clears
   with `QDataStream`. The protocol defines neither the stream version nor a byte layout
   that the Qt-free bridge can implement. The bridge leaves this picture export pending
   until there is a compatible encoder.
+* `_NET_WM_PID` is the process of an X11 window when `WM_CLIENT_MACHINE` is this computer, otherwise it is 0.
 * XFixes tracks CLIPBOARD and PRIMARY ownership. The bridge negotiates TARGETS and
   translates UTF8_STRING, STRING and TEXT that resolves to either format to KDP text MIME types. Both
   directions support INCR. Pipe I/O and property replies are asynchronous, with

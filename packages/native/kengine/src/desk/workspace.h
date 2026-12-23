@@ -21,6 +21,15 @@ class Workspace final : public QObject
     Q_PROPERTY(KWin::VirtualDesktop *currentDesktop READ currentDesktop WRITE setCurrentDesktop NOTIFY currentDesktopChanged)
     Q_PROPERTY(QStringList activities READ activities CONSTANT)
     Q_PROPERTY(QString currentActivity READ currentActivity CONSTANT)
+    Q_PROPERTY(QList<KWin::Output *> screenOrder READ screens NOTIFY screensChanged)
+    Q_PROPERTY(QSize desktopGridSize READ desktopGridSize NOTIFY desktopsChanged)
+    Q_PROPERTY(int desktopGridWidth READ desktopGridWidth NOTIFY desktopsChanged)
+    Q_PROPERTY(int desktopGridHeight READ desktopGridHeight NOTIFY desktopsChanged)
+    Q_PROPERTY(int workspaceWidth READ workspaceWidth NOTIFY screensChanged)
+    Q_PROPERTY(int workspaceHeight READ workspaceHeight NOTIFY screensChanged)
+    Q_PROPERTY(QSize workspaceSize READ workspaceSize NOTIFY screensChanged)
+    Q_PROPERTY(QSize virtualScreenSize READ workspaceSize NOTIFY screensChanged)
+    Q_PROPERTY(QRect virtualScreenGeometry READ virtualScreenGeometry NOTIFY screensChanged)
 
 public:
     enum ClientAreaOption {
@@ -35,6 +44,20 @@ public:
     };
     Q_ENUM(ClientAreaOption)
 
+    enum ElectricBorder {
+        ElectricTop,
+        ElectricTopRight,
+        ElectricRight,
+        ElectricBottomRight,
+        ElectricBottom,
+        ElectricBottomLeft,
+        ElectricLeft,
+        ElectricTopLeft,
+        ELECTRIC_COUNT,
+        ElectricNone,
+    };
+    Q_ENUM(ElectricBorder)
+
     explicit Workspace(Stage &stage);
 
     QList<KWin::Window *> stackingOrder() const;
@@ -48,12 +71,22 @@ public:
     QStringList activities() const;
     QString currentActivity() const;
     QList<KWin::Window *> windows() const;
+    QSize desktopGridSize() const;
+    int desktopGridWidth() const;
+    int desktopGridHeight() const;
+    int workspaceWidth() const;
+    int workspaceHeight() const;
+    QSize workspaceSize() const;
+    QRect virtualScreenGeometry() const;
 
     Q_INVOKABLE QList<KWin::Window *> windowList() const;
     Q_INVOKABLE void createDesktop(int position, const QString &name);
     Q_INVOKABLE QRectF clientArea(KWin::Workspace::ClientAreaOption option, KWin::Window *window) const;
     Q_INVOKABLE QRectF clientArea(KWin::Workspace::ClientAreaOption option, KWin::Output *output, KWin::VirtualDesktop *desktop) const;
     Q_INVOKABLE KWin::Output *screenAt(const QPointF &point) const;
+    Q_INVOKABLE void removeDesktop(KWin::VirtualDesktop *desktop);
+    Q_INVOKABLE void raiseWindow(KWin::Window *window);
+    Q_INVOKABLE QList<KWin::Window *> windowAt(const QPointF &point, int count = 1) const;
 
 public Q_SLOTS:
     void slotWindowQuickTileLeft();

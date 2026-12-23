@@ -61,6 +61,8 @@ add_test(NAME bridge-random COMMAND test-bridge random)
 set_tests_properties(bridge-executable bridge-surfaces bridge-input bridge-errors PROPERTIES TIMEOUT 8)
 add_test(NAME bridge-interruptions COMMAND test-bridge interruptions)
 set_tests_properties(bridge-interruptions PROPERTIES TIMEOUT 8)
+add_test(NAME bridge-killing COMMAND test-bridge killing)
+set_tests_properties(bridge-killing PROPERTIES TIMEOUT 18 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 set_tests_properties(bridge-random PROPERTIES TIMEOUT 10)
 set_tests_properties(bridge-executable bridge-surfaces bridge-input bridge-errors bridge-interruptions bridge-random
                      PROPERTIES ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")

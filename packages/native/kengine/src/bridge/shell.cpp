@@ -1019,6 +1019,11 @@ void ShellSurface::close()
     }
 }
 
+void ShellSurface::kill()
+{
+    m_client.kill();
+}
+
 void ShellSurface::bounds(float width, float height)
 {
     if (m_toplevel) {

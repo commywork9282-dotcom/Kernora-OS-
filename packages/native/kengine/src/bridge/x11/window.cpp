@@ -8,10 +8,13 @@
 #include "surface.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
+#include <csignal>
 #include <cstring>
 #include <fcntl.h>
 #include <limits>
+#include <unistd.h>
 
 namespace bridge::x11
 {
@@ -119,11 +122,11 @@ void Window::read()
     });
     property(m_manager.atom(Atom::_NET_WM_WINDOW_TYPE));
     if (!m_unmanaged) {
-        for (const auto atom : {XCB_ATOM_WM_NAME, XCB_ATOM_WM_CLASS, XCB_ATOM_WM_TRANSIENT_FOR, XCB_ATOM_WM_NORMAL_HINTS, XCB_ATOM_WM_HINTS}) {
+        for (const auto atom : {XCB_ATOM_WM_NAME, XCB_ATOM_WM_CLASS, XCB_ATOM_WM_CLIENT_MACHINE, XCB_ATOM_WM_TRANSIENT_FOR, XCB_ATOM_WM_NORMAL_HINTS, XCB_ATOM_WM_HINTS}) {
             property(atom);
         }
         for (const auto atom : {Atom::_NET_WM_NAME, Atom::_KDE_NET_WM_DESKTOP_FILE, Atom::_GTK_APPLICATION_ID, Atom::WM_PROTOCOLS, Atom::_MOTIF_WM_HINTS,
-                                Atom::_NET_WM_STATE, Atom::_NET_WM_ICON, Atom::_NET_STARTUP_ID}) {
+                                Atom::_NET_WM_STATE, Atom::_NET_WM_ICON, Atom::_NET_WM_PID, Atom::_NET_STARTUP_ID}) {
             property(m_manager.atom(atom));
         }
     }
@@ -145,7 +148,7 @@ void Window::property(xcb_atom_t name)
     }
     const bool icon = name == atom(Atom::_NET_WM_ICON);
     if (!icon && name != XCB_ATOM_WM_NAME && name != XCB_ATOM_WM_CLASS && name != XCB_ATOM_WM_TRANSIENT_FOR
-        && name != XCB_ATOM_WM_NORMAL_HINTS && name != XCB_ATOM_WM_HINTS && name != atom(Atom::_NET_WM_NAME)
+        && name != XCB_ATOM_WM_NORMAL_HINTS && name != XCB_ATOM_WM_HINTS && name != XCB_ATOM_WM_CLIENT_MACHINE && name != atom(Atom::_NET_WM_NAME) && name != atom(Atom::_NET_WM_PID)
         && name != atom(Atom::_KDE_NET_WM_DESKTOP_FILE) && name != atom(Atom::_GTK_APPLICATION_ID) && name != atom(Atom::WM_PROTOCOLS)
         && name != atom(Atom::_NET_STARTUP_ID) && name != atom(Atom::_MOTIF_WM_HINTS) && name != atom(Atom::_NET_WM_WINDOW_TYPE) && name != atom(Atom::_NET_WM_STATE)) {
         return;
@@ -192,6 +195,13 @@ void Window::got(xcb_atom_t name, const xcb_get_property_reply_t *data)
     } else if (name == XCB_ATOM_WM_NAME || name == atom(Atom::_NET_WM_NAME)) {
         (name == XCB_ATOM_WM_NAME ? m_legacyTitle : m_title) = string();
         setTitle();
+    } else if (name == atom(Atom::_NET_WM_PID)) {
+        const auto value = words(reply, XCB_ATOM_CARDINAL);
+        m_process = value.empty() ? 0 : value.front();
+        setProcess();
+    } else if (name == XCB_ATOM_WM_CLIENT_MACHINE) {
+        m_machine = string();
+        setProcess();
     } else if (name == XCB_ATOM_WM_CLASS) {
         m_class.clear();
         if (reply.type == XCB_ATOM_STRING && reply.format == 8 && !reply.bytes_after) {
@@ -305,6 +315,7 @@ void Window::open()
     kdp::connection::create_window(client.channel(), Client::home, m_window, m_surface->surface().node(), 1);
     setTitle();
     setApp();
+    setProcess();
     m_manager.refreshParents();
     setLimits();
     setHints();
@@ -601,6 +612,21 @@ void Window::activate(uint32_t timestamp)
     }
 }
 
+uint32_t Window::process() const
+{
+    std::array<char, HOST_NAME_MAX + 1> here{};
+    gethostname(here.data(), HOST_NAME_MAX);
+    const bool local = m_machine.empty() || m_machine == "localhost" || m_machine == here.data();
+    return local ? m_process : 0;
+}
+
+void Window::setProcess()
+{
+    if (m_window) {
+        kdp::window::set_process(m_manager.client().channel(), m_window, process());
+    }
+}
+
 void Window::activateStartup()
 {
     if (m_window && m_surface && !m_startup.empty()) {
@@ -617,6 +643,15 @@ void Window::close()
     } else {
         xcb_kill_client(m_manager.connection(), m_xid);
     }
+}
+
+void Window::kill()
+{
+    const auto number = static_cast<pid_t>(process());
+    if (number > 1 && number != getpid()) {
+        ::kill(number, SIGTERM);
+    }
+    xcb_kill_client(m_manager.connection(), m_xid);
 }
 
 void Window::moveResize(uint32_t direction, uint32_t serial)

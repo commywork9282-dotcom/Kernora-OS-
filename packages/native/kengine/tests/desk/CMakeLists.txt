@@ -76,3 +76,11 @@ add_dependencies(test-desk-input-settings kdp-bridge kdp-desk test-bar)
 add_test(NAME desk-input-settings COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-input-settings>
          $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins)
 set_tests_properties(desk-input-settings PROPERTIES TIMEOUT 10 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+
+add_executable(test-desk-scripting scripting.cpp)
+set_target_properties(test-desk-scripting PROPERTIES AUTOMOC ON)
+target_include_directories(test-desk-scripting PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../support)
+target_link_libraries(test-desk-scripting PRIVATE kengine_engine Qt6::Core Qt6::DBus Qt6::Gui)
+add_test(NAME desk-scripting COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-scripting>
+         $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins $<TARGET_FILE:test-window>)
+set_tests_properties(desk-scripting PROPERTIES TIMEOUT 40 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=halt_on_error=1" PROCESSORS 2)

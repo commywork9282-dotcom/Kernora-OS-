@@ -1,0 +1,256 @@
+// SPDX-FileCopyrightText: 2026 Kernora Developers
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "desk_session.h"
+
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QGuiApplication>
+#include <QVariantMap>
+
+#include <algorithm>
+#include <linux/input-event-codes.h>
+#include <map>
+
+class Notes final : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.kernora.Test")
+
+public:
+    QStringList all;
+
+public Q_SLOTS:
+    void note(const QString &text)
+    {
+        all.append(text);
+    }
+    void bag(const QVariantMap &values)
+    {
+        all.append(QStringLiteral("bag %1").arg(values.size()));
+    }
+    QVariantMap answer(int number)
+    {
+        return {{QStringLiteral("twice"), number * 2}, {QStringLiteral("list"), QStringList{QStringLiteral("a"), QStringLiteral("b")}}};
+    }
+};
+
+namespace
+{
+const QString kwin = QStringLiteral("org.kde.KWin");
+const QString scripting = QStringLiteral("org.kde.kwin.Scripting");
+
+struct Watch : kengine::DeskWatcher {
+    void windowChanged(kengine::WindowId id, const kengine::WindowInfo *, const kengine::WindowInfo &info) override
+    {
+        windows.insert_or_assign(id, info);
+    }
+    void windowClosed(kengine::WindowId id) override
+    {
+        windows.erase(id);
+    }
+    void stackChanged(const std::vector<kengine::WindowId> &) override {}
+    void desktopShown(bool) override {}
+    void roomChanged(uint32_t, const kengine::Rect &) override {}
+    void outlineChanged(kengine::WindowId, const kengine::Rect &) override {}
+
+    kengine::WindowId find(std::string_view title) const
+    {
+        for (const auto &[id, info] : windows) {
+            if (info.title == title && !(info.states & kengine::Unseen)) {
+                return id;
+            }
+        }
+        return 0;
+    }
+
+    std::map<kengine::WindowId, kengine::WindowInfo> windows;
+};
+
+void put(const QString &path, const QByteArray &text)
+{
+    CHECK(QDir().mkpath(QFileInfo(path).path()));
+    QFile file(path);
+    CHECK(file.open(QIODevice::WriteOnly) && file.write(text) == text.size());
+}
+
+void package(const DeskFolder &folder, const QString &name, bool enabled, const QByteArray &code)
+{
+    const QString place = folder.path() + QStringLiteral("/kwin/scripts/") + name;
+    put(place + QStringLiteral("/metadata.json"),
+        QByteArray("{\"KPackageStructure\": \"KWin/Script\", \"X-Plasma-API\": \"javascript\", \"KPlugin\": {\"Id\": \"") + name.toUtf8() + "\", \"EnabledByDefault\": "
+            + (enabled ? "true" : "false") + "}}");
+    put(place + QStringLiteral("/contents/code/main.js"), "const note = text => callDBus('org.kernora.Test', '/notes', 'org.kernora.Test', 'note', text);\n" + code);
+}
+
+constexpr const char *usual = R"js(
+function watch(window) {
+    if (window.resourceClass !== "test-window") {
+        return;
+    }
+    const place = window.frameGeometry;
+    const client = window.clientGeometry;
+    note(["saw", window.caption, window.normalWindow, window.appletPopup, window.specialWindow, window.pid > 1].join(" "));
+    note(["edges", client.x - place.x, client.y - place.y, place.width - client.width, place.height - client.height].join(" "));
+    const area = workspace.clientArea(KWin.MaximizeArea, window);
+    note(["area", area.width, area.height, workspace.workspaceWidth, window.output.devicePixelRatio].join(" "));
+    window.frameGeometryChanged.connect(old => note(["from", old.width, "to", window.frameGeometry.width].join(" ")));
+    window.minimizedChanged.connect(() => note("minimised " + window.minimized));
+    const rect = window.frameGeometry;
+    rect.x = 10;
+    rect.y = 70;
+    window.frameGeometry = rect;
+    window.skipTaskbar = true;
+    window.skipSwitcher = true;
+    window.keepAbove = true;
+}
+workspace.windowList().forEach(watch);
+workspace.windowAdded.connect(watch);
+workspace.windowRemoved.connect(window => note("gone " + window.caption));
+note(["config", readConfig("Word", "none"), readConfig("Count", 3) + 1, readConfig("Nothing", "none"), readConfig("Nothing")].join(" "));
+callDBus("org.kernora.Test", "/notes", "org.kernora.Test", "bag", {});
+callDBus("org.kernora.Test", "/notes", "org.kernora.Test", "answer", 21, map => note("answer " + map.twice + " " + map.list.length));
+const timer = new QTimer();
+timer.interval = 10;
+timer.singleShot = true;
+timer.timeout.connect(() => note("tick"));
+timer.start();
+assertEquals(1, 1);
+)js";
+}
+
+int main(int argc, char **argv)
+{
+    CHECK(argc == 5);
+    const DeskFolder folder(argv[3]);
+    qputenv("XDG_DATA_HOME", folder.path().toUtf8());
+    qputenv("QT_QUICK_BACKEND", "software");
+    const auto settings = [&](const QByteArray &switches) {
+        folder.write(QStringLiteral("kwinrc"),
+                     "[org.kde.kdecoration2]\nlibrary=test-bar\n[KDE]\nAnimationDurationFactor=0\n[Script-usual]\nWord=hello\nCount=7\n"
+                     "[Plugins]\nkwin4_effect_shapecornersEnabled=false\n"
+                         + switches);
+    };
+    settings({});
+    package(folder, QStringLiteral("usual"), true, usual);
+    package(folder, QStringLiteral("spare"), false, "note('spare runs');");
+    package(folder, QStringLiteral("broken"), true, "note('broken runs'); nowhere.at.all();");
+    put(folder.path() + QStringLiteral("/kwin/onscreennotification/plasma/main.qml"),
+        "import QtQuick\nWindow { width: osd.message.length; height: osd.iconName === \"window-close\" ? 20 : 10; flags: Qt.FramelessWindowHint | Qt.WindowTransparentForInput; visible: osd.visible; color: \"red\" }\n");
+    const QString late = folder.path() + QStringLiteral("/late.js");
+    put(late, "for (const window of workspace.windowList()) { if (window.caption === 'Test') { window.frameGeometry = {x: 5, y: 60, width: 260, height: 190}; } }");
+
+    QGuiApplication application(argc, argv);
+    Notes notes;
+    auto bus = QDBusConnection::sessionBus();
+    CHECK(bus.registerService(QStringLiteral("org.kernora.Test")) && bus.registerObject(QStringLiteral("/notes"), &notes, QDBusConnection::ExportAllSlots));
+    DeskSession session(folder, argv[1], argv[2], {0, 0, 0, 1},
+                        {QStringLiteral("--"), QStringLiteral("sh"), QStringLiteral("-c"),
+                         QStringLiteral("export QT_QPA_PLATFORM=wayland; \"$0\" 60000 200 100 & exec sleep 60"), QString::fromLocal8Bit(argv[4])});
+    Watch watch;
+    session.engine.desktop().watch(watch);
+    const auto noted = [&](const QString &text) {
+        const bool found = session.until([&] { return notes.all.contains(text); });
+        if (!found) {
+            qWarning() << "there is no" << text << "in" << notes.all;
+        }
+        return found;
+    };
+    const auto call = [&](const QString &path, const QString &face, const QString &method, const QVariantList &arguments = {}) {
+        QDBusMessage message = QDBusMessage::createMethodCall(kwin, path, face, method);
+        message.setArguments(arguments);
+        const QDBusPendingCall pending = bus.asyncCall(message);
+        CHECK(session.until([&] { return pending.isFinished(); }));
+        return pending.reply();
+    };
+    const auto script = [&](const QString &method, const QVariantList &arguments = {}) {
+        return call(QStringLiteral("/Scripting"), scripting, method, arguments).arguments().value(0);
+    };
+
+    CHECK(noted(QStringLiteral("saw Test true false false true")));
+    CHECK(noted(QStringLiteral("edges 0 40 0 40")));
+    CHECK(noted(QStringLiteral("area 400 300 400 1")));
+    CHECK(noted(QStringLiteral("config hello 8 none ")));
+    CHECK(noted(QStringLiteral("bag 0")) && noted(QStringLiteral("answer 42 2")) && noted(QStringLiteral("tick")));
+    CHECK(noted(QStringLiteral("broken runs")) && !notes.all.contains(QStringLiteral("spare runs")));
+    const kengine::WindowId window = watch.find("Test");
+    const auto info = [&]() -> const kengine::WindowInfo & {
+        return watch.windows.at(window);
+    };
+    CHECK(session.until([&] { return info().place.x == 10 && info().place.y == 70; }));
+    CHECK(session.until([&] { return (info().hints & 3) == 3 && info().states & kengine::KeptAbove; }));
+    CHECK(info().place.width == 200 && info().place.height == 140);
+
+    CHECK(script(QStringLiteral("isScriptLoaded"), {QStringLiteral("usual")}).toBool());
+    CHECK(!script(QStringLiteral("isScriptLoaded"), {QStringLiteral("spare")}).toBool());
+    CHECK(!script(QStringLiteral("isScriptLoaded"), {QStringLiteral("broken")}).toBool());
+    CHECK(script(QStringLiteral("loadScript"), {late, QStringLiteral("usual")}).toInt() == -1);
+    const int number = script(QStringLiteral("loadScript"), {late, QStringLiteral("late")}).toInt();
+    CHECK(number >= 0 && info().place.width == 200);
+    CHECK(call(QStringLiteral("/Scripting/Script%1").arg(number), QStringLiteral("org.kde.kwin.Script"), QStringLiteral("run")).type() == QDBusMessage::ReplyMessage);
+    CHECK(session.until([&] { return info().place.x == 5 && info().place.y == 60 && info().place.width == 260 && info().place.height == 190; }));
+    CHECK(noted(QStringLiteral("from 200 to 260")));
+    CHECK(script(QStringLiteral("unloadScript"), {QStringLiteral("late")}).toBool());
+    CHECK(!script(QStringLiteral("unloadScript"), {QStringLiteral("late")}).toBool());
+    const int missing = script(QStringLiteral("loadScript"), {QStringLiteral("/nowhere.js"), QStringLiteral("missing")}).toInt();
+    CHECK(call(QStringLiteral("/Scripting/Script%1").arg(missing), QStringLiteral("org.kde.kwin.Script"), QStringLiteral("run")).errorName()
+          == QStringLiteral("org.kde.kwin.Scripting.FileError"));
+    CHECK(!script(QStringLiteral("isScriptLoaded"), {QStringLiteral("missing")}).toBool());
+
+    settings("spareEnabled=true\nusualEnabled=false\n");
+    call(QStringLiteral("/KWin"), kwin, QStringLiteral("reconfigure"));
+    CHECK(noted(QStringLiteral("spare runs")));
+    CHECK(script(QStringLiteral("isScriptLoaded"), {QStringLiteral("spare")}).toBool());
+    CHECK(!script(QStringLiteral("isScriptLoaded"), {QStringLiteral("usual")}).toBool());
+    settings({});
+    script(QStringLiteral("start"));
+    CHECK(session.until([&] { return notes.all.count(QStringLiteral("saw Test true false false true")) == 2; }));
+
+    auto &input = session.backend.input();
+    const auto aim = [&](float x, float y) {
+        input.pointerPlaced(kengine::monotonicNow(), x / 400, y / 300);
+    };
+    const auto click = [&](uint32_t button) {
+        input.pointerButton(kengine::monotonicNow(), button, true);
+        input.pointerButton(kengine::monotonicNow(), button, false);
+    };
+    const auto told = [&] {
+        return std::ranges::any_of(watch.windows, [](const auto &each) {
+            const kengine::WindowInfo &one = each.second;
+            return one.place.width == 87 && one.place.height == 20 && one.place.x == 156 && one.place.y == 190 && (one.hints >> 16 & 0xff) == 14 && one.level == kengine::OnScreenLevel;
+        });
+    };
+    const auto query = [&](uint32_t button) {
+        const QDBusPendingCall pending = bus.asyncCall(QDBusMessage::createMethodCall(kwin, QStringLiteral("/KWin"), kwin, QStringLiteral("queryWindowInfo")));
+        const auto ready = [&] {
+            return pending.isFinished();
+        };
+        CHECK(!session.until(ready, 300));
+        click(button);
+        CHECK(session.until(ready));
+        return pending.reply();
+    };
+    aim(100, 200);
+    CHECK(query(BTN_RIGHT).errorName() == QStringLiteral("org.kde.KWin.Error.UserCancel"));
+    const auto about = QDBusReply<QVariantMap>(query(BTN_LEFT)).value();
+    CHECK(about.value(QStringLiteral("resourceClass")) == QStringLiteral("test-window") && about.value(QStringLiteral("caption")) == QStringLiteral("Test"));
+    CHECK(about.value(QStringLiteral("width")).toDouble() == 260 && about.value(QStringLiteral("skipTaskbar")).toBool());
+    const auto same = QDBusReply<QVariantMap>(call(QStringLiteral("/KWin"), kwin, QStringLiteral("getWindowInfo"), {about.value(QStringLiteral("uuid"))})).value();
+    CHECK(same == about);
+
+    call(QStringLiteral("/KWin"), kwin, QStringLiteral("killWindow"));
+    CHECK(session.until(told));
+    input.keyChanged(kengine::monotonicNow(), KEY_ESC, true);
+    input.keyChanged(kengine::monotonicNow(), KEY_ESC, false);
+    CHECK(session.until([&] { return !told(); }));
+    session.until([] { return false; }, 100);
+    CHECK(watch.find("Test") == window);
+    call(QStringLiteral("/KWin"), kwin, QStringLiteral("killWindow"));
+    CHECK(session.until(told));
+    click(BTN_LEFT);
+    CHECK(session.until([&] { return !told() && !watch.windows.contains(window); }));
+    CHECK(noted(QStringLiteral("gone Test")));
+    session.engine.desktop().unwatch(watch);
+    return check::failures != 0;
+}
+
+#include "scripting.moc"

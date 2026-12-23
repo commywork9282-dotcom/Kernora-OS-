@@ -66,6 +66,63 @@ void interruptedClient(std::string_view stage, const char *ready)
     }
 }
 
+void killedClient(bool stubborn, const char *ready)
+{
+    prctl(PR_SET_PDEATHSIG, SIGKILL);
+    if (stubborn) {
+        std::signal(SIGTERM, SIG_IGN);
+    }
+    Client client;
+    Window window(client);
+    window.configure(client);
+    Buffer memory(client, 40, 32, redWord);
+    painted(client, window.surface, memory);
+    CHECK(bool(std::ofstream(ready)));
+    while (wl_display_dispatch(client.display) >= 0) { }
+    _exit(43);
+}
+
+void killing(const char *self)
+{
+    using Clock = std::chrono::steady_clock;
+    World world;
+    {
+        Client survivor(&world);
+        Window window(survivor);
+        window.configure(survivor);
+        Buffer memory(survivor, 70, 56, greenWord);
+        painted(survivor, window.surface, memory);
+        const auto survivorId = world.engine.desktop().focused();
+        for (const bool stubborn : {false, true}) {
+            const auto ready = world.directory.path + (stubborn ? "/stubborn" : "/mild");
+            const pid_t child = fork();
+            CHECK(child >= 0);
+            if (!child) {
+                execl(self, self, "killed-client", stubborn ? "stubborn" : "mild", ready.c_str(), static_cast<const char *>(nullptr));
+                _exit(127);
+            }
+            world.until([&] { return std::filesystem::exists(ready); }, true, 3000ms);
+            const auto victim = world.engine.desktop().focused();
+            CHECK(victim != survivorId);
+            const auto asked = Clock::now();
+            world.engine.desktop().kill(victim);
+            int status = 0;
+            world.until([&] { return waitpid(child, &status, WNOHANG) == child; }, true, 8000ms);
+            const auto took = Clock::now() - asked;
+            if (stubborn) {
+                CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 43 && took > 4500ms);
+            } else {
+                CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM && took < 2000ms);
+            }
+            world.clean(2);
+            CHECK(!world.engine.desktop().place(victim));
+            CHECK(world.engine.desktop().focused() == survivorId);
+        }
+        painted(survivor, window.surface, memory);
+    }
+    world.clean();
+}
+
 void interruptions(const char *self)
 {
     World world;

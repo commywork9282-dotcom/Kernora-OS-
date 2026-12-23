@@ -8,6 +8,7 @@
 #include <KSharedConfig>
 
 #include <QAction>
+#include <QDBusConnection>
 #include <QKeySequence>
 
 #include <algorithm>
@@ -21,6 +22,7 @@ namespace
 {
 constexpr uint32_t maximised = 2, fullscreen = 4, minimised = 16, demandsAttention = 8192;
 constexpr uint32_t wheelUp = 1, wheelDown = 2, control = 2, meta = 8;
+constexpr uint32_t crosshairCursor = 8, pirateCursor = 35;
 constexpr uint32_t raise = 1, lower = 2, above = 3, below = 4, nextScreen = 5, previousScreen = 6, focusPointer = 7, centerPointer = 8;
 struct Action {
     const char *name;
@@ -161,21 +163,69 @@ bool enabled(const char *effect)
     return KConfigGroup(KSharedConfig::openConfig(QStringLiteral("kwinrc")), QStringLiteral("Plugins")).readEntry(QString::fromLatin1(effect) + QStringLiteral("Enabled"), true);
 }
 
+QVariantMap about(const KWin::Window &window)
+{
+    QStringList desktops;
+    for (const auto *desktop : window.desktops()) {
+        desktops.append(desktop->id());
+    }
+    const QRectF place = window.frameGeometry();
+    return {
+        {QStringLiteral("resourceClass"), window.resourceClass()},
+        {QStringLiteral("resourceName"), window.resourceName()},
+        {QStringLiteral("desktopFile"), window.desktopFileName()},
+        {QStringLiteral("role"), QString()},
+        {QStringLiteral("caption"), window.caption()},
+        {QStringLiteral("clientMachine"), QString()},
+        {QStringLiteral("localhost"), true},
+        {QStringLiteral("type"), window.windowType()},
+        {QStringLiteral("x"), place.x()},
+        {QStringLiteral("y"), place.y()},
+        {QStringLiteral("width"), place.width()},
+        {QStringLiteral("height"), place.height()},
+        {QStringLiteral("desktops"), desktops},
+        {QStringLiteral("minimized"), window.isMinimized()},
+        {QStringLiteral("shaded"), false},
+        {QStringLiteral("fullscreen"), window.isFullScreen()},
+        {QStringLiteral("keepAbove"), window.keepAbove()},
+        {QStringLiteral("keepBelow"), window.keepBelow()},
+        {QStringLiteral("noBorder"), window.noBorder()},
+        {QStringLiteral("skipTaskbar"), window.skipTaskbar()},
+        {QStringLiteral("skipPager"), window.skipTaskbar()},
+        {QStringLiteral("skipSwitcher"), window.skipSwitcher()},
+        {QStringLiteral("maximizeHorizontal"), window.maximizeMode() & 2},
+        {QStringLiteral("maximizeVertical"), window.maximizeMode() & 1},
+        {QStringLiteral("uuid"), window.internalId().toString()},
+        {QStringLiteral("activities"), QStringList()},
+        {QStringLiteral("layer"), window.layer()},
+    };
+}
+
 QString textOf(const Action &action)
 {
     return action.translated ? ki18nd("kwin", action.text).toString() : QString::fromLatin1(action.text);
 }
 }
 
-Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBox, Effects &effects, Accelerator &accelerator)
+Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBox, Effects &effects, Accelerator &accelerator, Message &message)
     : m_desk(stage.desk())
     , m_effects(effects)
     , m_accelerator(accelerator)
+    , m_message(message)
+    , m_peeker(QString(), QDBusConnection::sessionBus(), QDBusServiceWatcher::WatchForUnregistration)
     , m_tabBox(tabBox)
     , m_workspace(stage)
 {
     Desk &desk = m_desk;
-    connect(&desk, &Desk::desktopShownChanged, this, &Actions::showDesktopChanged);
+    connect(&desk, &Desk::desktopShownChanged, this, &Actions::showingDesktopChanged);
+    connect(&desk, &Desk::windowPicked, this, [this](KWin::Window *window) {
+        if (const auto done = std::exchange(m_picking, nullptr)) {
+            done(window);
+        }
+    });
+    connect(&m_peeker, &QDBusServiceWatcher::serviceUnregistered, this, [this] {
+        showDesktop(false);
+    });
     const auto active = [this](auto run) {
         return [this, run] {
             if (auto *window = m_workspace.activeWindow(); window && !window->isSpecialWindow()) {
@@ -309,20 +359,100 @@ void Actions::reconfigure()
 {
     m_effects.reconfigure();
     m_tabBox.reconfigure();
+    Q_EMIT reloadConfig();
+}
+
+bool Actions::showingDesktop() const
+{
+    return m_desk.desktopShown();
 }
 
 void Actions::showDesktop(bool show)
 {
     m_desk.setDesktopShown(show);
+    m_peeker.setWatchedServices(show && calledFromDBus() ? QStringList{message().service()} : QStringList());
+}
+
+void Actions::pick(uint32_t cursor, const std::function<void(KWin::Window *)> &done)
+{
+    if (m_picking) {
+        done(nullptr);
+        return;
+    }
+    m_picking = done;
+    m_desk.pickWindow(cursor);
 }
 
 void Actions::killWindow()
 {
+    if (m_picking) {
+        return;
+    }
+    m_message.show(ki18nd("kwin", "Select window to force close with left click or enter.\nEscape or right click to cancel.").toString(), QStringLiteral("window-close"));
+    pick(pirateCursor, [this](KWin::Window *window) {
+        m_message.hide();
+        if (window) {
+            m_desk.kill(*window);
+        }
+    });
+}
+
+QVariantMap Actions::queryWindowInfo()
+{
+    if (!calledFromDBus()) {
+        return {};
+    }
+    setDelayedReply(true);
+    pick(crosshairCursor, [request = message(), bus = connection()](KWin::Window *window) {
+        if (!window) {
+            bus.send(request.createErrorReply(QStringLiteral("org.kde.KWin.Error.UserCancel"), QStringLiteral("User cancelled the query")));
+        } else if (window->isUnmanaged()) {
+            bus.send(request.createErrorReply(QStringLiteral("org.kde.KWin.Error.InvalidWindow"), QStringLiteral("Tried to query information about an unmanaged window")));
+        } else {
+            bus.send(request.createReply(about(*window)));
+        }
+    });
+    return {};
+}
+
+QVariantMap Actions::getWindowInfo(const QString &uuid) const
+{
+    const auto *window = KWin::findWindow(QUuid::fromString(uuid));
+    return window ? about(*window) : QVariantMap();
+}
+
+QString Actions::activeOutputName() const
+{
+    const auto *output = m_workspace.activeScreen();
+    return output ? output->connector() : QString();
+}
+
+QString Actions::supportInformation() const
+{
+    QString text = QStringLiteral("KEngine, KDP Bridge\n\nScreens\n");
+    for (const auto *output : m_workspace.screens()) {
+        const QRectF place = output->geometry();
+        text += QStringLiteral("%1: %2x%3 at %4,%5, scale %6\n").arg(output->connector()).arg(place.width()).arg(place.height()).arg(place.x()).arg(place.y()).arg(output->devicePixelRatio());
+    }
+    return text + QStringLiteral("\nEffects\n") + m_effects.loadedEffects().join(QLatin1Char('\n')) + QLatin1Char('\n');
 }
 
 int Actions::currentDesktop() const
 {
     return 1;
+}
+
+bool Actions::setCurrentDesktop(int)
+{
+    return false;
+}
+
+void Actions::nextDesktop()
+{
+}
+
+void Actions::previousDesktop()
+{
 }
 
 void Actions::command(uint32_t command)

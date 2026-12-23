@@ -11,11 +11,13 @@
 #include "keyboard_layouts.h"
 #include "keys.h"
 #include "launch.h"
+#include "message.h"
 #include "nightlight.h"
 #include "outline.h"
 #include "places.h"
 #include "scene.h"
 #include "screenshot.h"
+#include "scripting.h"
 #include "switcher.h"
 #include "workspace.h"
 
@@ -24,6 +26,7 @@
 
 #include <QDBusConnection>
 #include <QGuiApplication>
+#include <QTimer>
 
 #include <charconv>
 #include <csignal>
@@ -91,7 +94,10 @@ int main(int count, char **words)
     KLocalization::setupLocalizedContext(&engine);
     KWin::TabBox tabBox(stage, engine);
     desk::Effects effects(desk, engine);
-    desk::Actions actions(stage, nightLight, tabBox, effects, *platform);
+    desk::Message message(stage, engine);
+    desk::Actions actions(stage, nightLight, tabBox, effects, *platform, message);
+    desk::Scripting scripting(stage, engine);
+    QObject::connect(&actions, &desk::Actions::reloadConfig, &scripting, &desk::Scripting::start);
     platform->publish();
     desk.display().flush();
     desk::Places places;
@@ -111,7 +117,8 @@ int main(int count, char **words)
     if (!inputSettings.publish()) {
         qWarning("kdp-desk: could not publish input settings");
     }
-    bus.registerObject(QStringLiteral("/KWin"), &actions, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals);
+    bus.registerObject(QStringLiteral("/KWin"), &actions, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals | QDBusConnection::ExportAllProperties);
+    bus.registerObject(desk::Scripting::path(), &scripting, QDBusConnection::ExportScriptableSlots);
     bus.registerObject(desk::Effects::path(), &effects, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
     bus.registerObject(QStringLiteral("/org/kde/KWin/ScreenShot2"), &screenshot, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
     bus.registerObject(desk::NightLight::path(), &nightLight, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
@@ -123,5 +130,6 @@ int main(int count, char **words)
         }
     }
     tellReady();
+    QTimer::singleShot(0, &scripting, &desk::Scripting::start);
     return QGuiApplication::exec();
 }

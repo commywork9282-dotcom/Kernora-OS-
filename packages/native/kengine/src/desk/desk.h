@@ -7,6 +7,7 @@
 
 #include <QHash>
 #include <QList>
+#include <QMarginsF>
 #include <QSocketNotifier>
 #include <QStringList>
 
@@ -62,6 +63,12 @@ public:
     void close(const KWin::Window &window);
     void setState(const KWin::Window &window, uint32_t state, bool on);
     void setTile(const KWin::Window &window, uint32_t edges);
+    void setPlace(const KWin::Window &window, const QRectF &place);
+    void setSkipping(const KWin::Window &window, bool bar, bool switcher);
+    void pickWindow(uint32_t cursor);
+    void kill(const KWin::Window &window);
+    QMarginsF frame() const;
+    void setFrame(const QMarginsF &frame);
     bool desktopShown() const;
     void setDesktopShown(bool on);
     QRectF roomOf(uint32_t output) const;
@@ -82,6 +89,7 @@ Q_SIGNALS:
     void shortcutEvent(uint32_t token, uint32_t phase);
     void pointerPressed(uint32_t button);
     void pointerTurned(int distance);
+    void windowPicked(KWin::Window *window, const QPointF &at);
     void desktopShownChanged(bool on);
     void keymapGiven(int memory, uint32_t size);
     void repeatGiven(uint32_t delay, uint32_t interval);
@@ -115,6 +123,7 @@ private:
     void shortcut(uint32_t token, uint32_t phase) override;
     void pressed(uint32_t button) override;
     void turned(float value, int32_t steps) override;
+    void picked(uint32_t number, float x, float y) override;
     void blurring(uint32_t) override {}
     void room(uint32_t output, float x, float y, float width, float height) override;
     void outline(uint32_t window, float x, float y, float width, float height) override;
@@ -156,6 +165,7 @@ private:
     uint32_t m_seat = 0;
     bool m_flushPlanned = false;
     bool m_lost = false;
+    QMarginsF m_frame;
     bool m_desktopShown = false;
     std::map<uint32_t, Entry> m_windows;
     QList<uint32_t> m_stack;

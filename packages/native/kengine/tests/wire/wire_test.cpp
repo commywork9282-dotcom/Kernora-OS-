@@ -164,6 +164,7 @@ struct WindowListener : WindowRequests {
     void set_parent(uint32_t value) override { ++calls; parent = value; }
     void set_limits(float, float, float, float) override { ++calls; }
     void set_popup(uint32_t id, uint32_t, float, float, float, float, uint32_t, uint32_t, float, float, uint32_t, float, float) override { ++calls; popup = id; }
+    void set_process(uint32_t) override { ++calls; }
     void ack_configure(uint32_t) override { ++calls; }
     void set_state(uint32_t, uint32_t) override { ++calls; }
     void begin_move(uint32_t) override { ++calls; }

@@ -20,5 +20,17 @@ exposes keyboard registrations. Its pointer and axis callbacks clear the
 library's modifier-only state and have no pointer or wheel registration path.
 
 Window action handlers and the `kwin` action catalog live in
-`src/desk/actions.cpp`. The `/KWin` object exposes show desktop, the
-corresponding signal, the current desktop, and the kill-window placeholder.
+`src/desk/actions.cpp`. The `/KWin` object offers show desktop with its property
+and signal, the current desktop, reconfigure, killing a window, and the two
+questions about a window. While a window is chosen for killing, the message of
+KWin's own `kwin/onscreennotification` stands at two thirds of the free height.
+
+`src/desk/scripting.cpp` is KWin's `/Scripting`: `start` reads the packages in
+`kwin/scripts`, loads those that `kwinrc` or their metadata turn on, unloads the
+others and runs what does not run yet. It is called at the start and on every
+reconfigure. A JavaScript script sees `workspace`, `KWin`, `QTimer`,
+`readConfig`, `callDBus`, `registerShortcut` and the assertions. `options` is an
+empty object, screen edges are refused, entries for the window menu are ignored.
+Windows and the workspace have KWin's properties, with one virtual desktop.
+Setting `frameGeometry` without a new size counts at once, a new size when the
+window has it, as with KWin.

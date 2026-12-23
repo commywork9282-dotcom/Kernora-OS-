@@ -156,6 +156,7 @@ public:
     virtual ~WindowOwner() = default;
     virtual void configure(uint32_t window, uint32_t serial, Size size, uint32_t states, float scale) = 0;
     virtual void close(uint32_t window) = 0;
+    virtual void kill(uint32_t) {}
     virtual void contentPlace(uint32_t, Point) {}
     virtual void placed(uint32_t window, Point at) = 0;
     virtual void bounds(uint32_t window, Size room) = 0;
@@ -206,6 +207,7 @@ public:
     virtual void pointerPressed(uint32_t) {}
     virtual void pointerTurned(float, int32_t) {}
     virtual void blursChanged(bool) {}
+    virtual void windowPicked(WindowId, Point) {}
 };
 
 class ContentWatcher
@@ -299,6 +301,10 @@ public:
     void holdKeys(WindowOwner &owner, KeyHold hold);
     void holdPointer(DeskWatcher &holder, uint32_t process);
     void freePointer(const DeskWatcher &holder);
+    void pickWindow(DeskWatcher &asker, uint32_t cursor);
+    void stopPicking(const DeskWatcher &asker);
+    void setRect(WindowId window, Rect place);
+    void setSkipping(WindowId window, bool bar, bool switcher);
     bool beginResize(WindowId window, uint32_t serial, uint32_t edges);
     void activate(WindowId window);
     void activate(WindowId window, bool authorized);
@@ -307,6 +313,8 @@ public:
     bool honoursActivation(std::string_view token);
     Drag &dataDrag() { return m_drag; }
     void askToClose(WindowId window);
+    void kill(WindowId window);
+    void setProcess(WindowId window, uint32_t process);
     void showDesktop(bool on);
     Shortcuts &shortcuts();
     void inhibitShortcuts(LayerId layer, bool on);
@@ -455,6 +463,8 @@ private:
     void noteUse();
     void outliveActivation(const Window &window);
     bool pointerHeld() const;
+    void picked(std::optional<Point> at);
+    void pickingKey(uint32_t code);
     void tellFocus(bool on);
     void closePopups(WindowId above);
     WindowId topPopup() const;
@@ -509,6 +519,14 @@ private:
     WindowOwner *m_keyHolder = nullptr;
     KeyHold m_keyHold = KeyHold::None;
     DeskWatcher *m_pointerHolder = nullptr;
+    struct Picking {
+        DeskWatcher *asker = nullptr;
+        uint32_t cursor = 0;
+        std::set<uint32_t> buttons;
+        std::optional<int32_t> finger;
+    };
+    std::optional<Picking> m_picking;
+    std::set<uint32_t> m_pickingKeys;
     uint32_t m_pointerProcess = 0;
     std::vector<ContentWatcher *> m_contentWatchers;
     std::vector<Rect> screenAreas() const;

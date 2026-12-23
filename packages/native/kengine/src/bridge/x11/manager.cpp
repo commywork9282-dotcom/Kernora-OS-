@@ -116,6 +116,7 @@ bool Manager::start()
         atom(Atom::_NET_WM_STATE_MAXIMIZED_VERT), atom(Atom::_NET_WM_STATE_MAXIMIZED_HORZ), atom(Atom::_NET_WM_STATE_FULLSCREEN),
         atom(Atom::_NET_WM_STATE_HIDDEN), atom(Atom::_NET_WM_STATE_FOCUSED), atom(Atom::_NET_WM_STATE_SKIP_TASKBAR), atom(Atom::_NET_ACTIVE_WINDOW),
         atom(Atom::_NET_CLOSE_WINDOW), atom(Atom::_NET_WM_MOVERESIZE), atom(Atom::_NET_WM_WINDOW_TYPE), atom(Atom::_NET_WM_ICON),
+        atom(Atom::_NET_WM_PID),
         atom(Atom::_NET_CLIENT_LIST), atom(Atom::_NET_CLIENT_LIST_STACKING), atom(Atom::_NET_WM_STATE_DEMANDS_ATTENTION),
     };
     xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_SUPPORTED), XCB_ATOM_ATOM, 32, supported.size(), supported.data());

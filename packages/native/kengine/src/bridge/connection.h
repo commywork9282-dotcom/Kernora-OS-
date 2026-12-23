@@ -64,6 +64,7 @@ public:
     uint32_t makeLayer();
     void flush();
     void fail(const char *why);
+    void kill();
 
     std::vector<Surface *> surfaces;
 
@@ -71,6 +72,7 @@ private:
     Client(Bridge &bridge, wl_client *client, std::unique_ptr<kdp::Display> display);
     static int ready(int fd, uint32_t mask, void *data);
     static int slowTick(void *data);
+    static int killTick(void *data);
     static void end(void *data);
     void read();
 
@@ -92,6 +94,7 @@ private:
     std::unique_ptr<Seat> m_seat;
     wl_event_source *m_source = nullptr;
     wl_event_source *m_slow = nullptr;
+    wl_event_source *m_killing = nullptr;
     wl_event_source *m_ending = nullptr;
     uint32_t m_transaction = 0;
     uint32_t m_lastSerial = 0;
