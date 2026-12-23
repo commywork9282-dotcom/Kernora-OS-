@@ -2602,8 +2602,14 @@ void Desktop::askPlace(WindowId id, const AskedPlace &asked)
         return;
     }
     const uint32_t before = window->sent;
-    if (!(window->states & (Maximised | FullScreen | anyTile)) && window->type != WindowType::Splash) {
-        aim(*window, soughtPlace(*window, asked), 0);
+    const uint32_t kept = window->framed ? uint32_t{Maximised | FullScreen | anyTile} : uint32_t{FullScreen};
+    if (!(window->states & kept) && window->type != WindowType::Splash) {
+        const Rect place = soughtPlace(*window, asked);
+        if (window->states & anyTile) {
+            window->states &= ~anyTile;
+            window->tile = 0;
+        }
+        aim(*window, place, 0);
     }
     tellPlace(*window);
     if (window->sent == before) {

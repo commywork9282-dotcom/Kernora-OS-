@@ -787,15 +787,19 @@ void places(World &world, X &x)
         stands(id, {30, 30, 96, 72});
         CHECK(x.geometry(id)->border_width == 0);
 
+        desktop.setTile(window, kengine::LeftEdge | kengine::TopEdge | kengine::BottomEdge);
+        stands(id, {0, 0, 150, 210});
+        world.until([&] { return frame(window) == Pixels{0, 0, 150, 210}; });
+        request(id, size, {180, 210});
+        stands(id, {0, 0, 180, 210});
+        world.until([&] { return !(world.watch.windows.at(window).states & kengine::TiledLeft); });
+        request(id, position | size, {30, 30, 96, 72});
+        stands(id, {30, 30, 96, 72});
         desktop.setState(window, kengine::Maximised, true);
         stands(id, {0, 0, 300, 210});
-        while (auto *raw = xcb_poll_for_event(x.connection)) {
-            free(raw);
-        }
-        request(id, position | size, {15, 15, 60, 60});
-        x.wait<xcb_configure_notify_event_t>(XCB_CONFIGURE_NOTIFY, [&](const auto &event) {
-            return event.window == id && event.response_type & 0x80 && event.x == 0 && event.y == 0 && event.width == 300 && event.height == 210;
-        });
+        request(id, size, {240, 180});
+        stands(id, {0, 0, 240, 180});
+        CHECK(world.watch.windows.at(window).states & kengine::Maximised);
         desktop.setState(window, kengine::Maximised, false);
         stands(id, {30, 30, 96, 72});
         setLimits(x, id, {.at = {}, .gravity = XCB_GRAVITY_SOUTH_EAST, .limits = {0, 0, 111, 90}});
@@ -922,6 +926,23 @@ void places(World &world, X &x)
         stands(id, {33, 60, 90, 60});
         x.message(id, x.atom("_NET_MOVERESIZE_WINDOW"), XCB_GRAVITY_STATIC | 1 << 8 | 1 << 9, 60, 90);
         stands(id, {60, 90, 90, 60});
+        for (const bool tiled : {false, true}) {
+            if (tiled) {
+                desktop.setTile(window, kengine::LeftEdge | kengine::TopEdge | kengine::BottomEdge);
+            } else {
+                desktop.setState(window, kengine::Maximised, true);
+            }
+            const Pixels large{3, 30, tiled ? 141 : 291, 171};
+            stands(id, large);
+            while (auto *raw = xcb_poll_for_event(x.connection)) {
+                free(raw);
+            }
+            request(id, position | size, {15, 15, 60, 60});
+            x.wait<xcb_configure_notify_event_t>(XCB_CONFIGURE_NOTIFY, [&](const auto &event) {
+                return event.window == id && event.response_type & 0x80 && event.x == large.x && event.y == large.y && event.width == large.width && event.height == large.height;
+            });
+            CHECK(now(id) == large);
+        }
         desktop.setState(window, kengine::FullScreen, true);
         world.until([&] { return numbers(id, "_NET_FRAME_EXTENTS") == std::vector<uint32_t>{0, 0, 0, 0}; });
         gone(id, "Framed");
