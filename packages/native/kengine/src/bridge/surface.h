@@ -8,6 +8,7 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace bridge
@@ -53,6 +54,9 @@ public:
     {
     }
     virtual void mannerChanged()
+    {
+    }
+    virtual void coloursChanged()
     {
     }
 };
@@ -184,6 +188,8 @@ public:
     int64_t originY() const;
     void setFraming(std::optional<bool> wanted, std::optional<bool> Framing::*way);
     bool framed() const;
+    void setColours(std::string colours);
+    const std::string &colours() const;
     void prefer(float scale);
     float preferred() const;
     void applyCached();
@@ -222,6 +228,7 @@ private:
     std::unique_ptr<SurfaceShadow> m_shadow;
     std::unique_ptr<SurfaceBlur> m_blur;
     Framing m_framing;
+    std::string m_colours;
 
     int32_t m_imageWidth = 0;
     int32_t m_imageHeight = 0;

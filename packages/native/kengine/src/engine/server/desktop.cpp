@@ -267,6 +267,7 @@ struct Desktop::Window {
     Size covers;
     Size whole;
     std::string icon;
+    std::string colours;
     std::shared_ptr<const WindowIcon> picture;
     std::optional<Point> contentPlace;
     WindowType type = WindowType::Normal;
@@ -1037,6 +1038,14 @@ void Desktop::setIconPicture(WindowId id, std::shared_ptr<const WindowIcon> pict
 {
     if (Window *window = find(id)) {
         window->picture = std::move(picture);
+        changed();
+    }
+}
+
+void Desktop::setColours(WindowId id, std::string colours)
+{
+    if (Window *window = find(id)) {
+        window->colours = std::move(colours);
         changed();
     }
 }
@@ -2978,7 +2987,7 @@ WindowInfo Desktop::infoOf(const Window &window) const
             parent && parent->listed ? parent->id : 0,
             window.states | (m_grab && m_grab->window == window.id && !m_grab->edges ? uint32_t{Moving} : 0u) | (fixed || window.kind != WindowKind::Normal ? 0u : uint32_t{Resizable}) | (window.framed ? uint32_t{Framed} : 0u)
                 | (window.listed ? 0u : uint32_t{Unseen}),
-            {window.at.x, window.at.y, size.width, size.height}, window.icon, window.picture, window.opacity, desktopsOf(window)};
+            {window.at.x, window.at.y, size.width, size.height}, window.icon, window.picture, window.opacity, desktopsOf(window), window.colours};
 }
 
 const std::vector<std::string> &Desktop::desktopsOf(const Window &window) const

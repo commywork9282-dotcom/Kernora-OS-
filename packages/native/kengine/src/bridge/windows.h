@@ -94,6 +94,7 @@ private:
     void outline(uint32_t window, float x, float y, float width, float height) override;
     void icon(uint32_t window, std::string_view name) override;
     void icon_picture(uint32_t window, kdp::UniqueFd memory, uint32_t width, uint32_t height) override;
+    void colours(uint32_t, std::string_view) override {}
 
     kdp::Display &m_engine;
     Programs &m_programs;

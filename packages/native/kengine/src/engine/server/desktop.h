@@ -220,6 +220,7 @@ struct WindowInfo {
     std::shared_ptr<const WindowIcon> picture;
     float opacity = 1;
     std::vector<std::string> desktops;
+    std::string colours;
 };
 
 class DeskWatcher
@@ -298,6 +299,7 @@ public:
     void setApp(WindowId window, std::string app);
     void setIcon(WindowId window, std::string icon);
     void setIconPicture(WindowId window, std::shared_ptr<const WindowIcon> picture);
+    void setColours(WindowId window, std::string colours);
     void setParent(WindowId window, WindowId parent);
     void setLimits(WindowId window, Size least, Size most);
     bool setPopup(WindowId window, WindowId parent, const Placement &placement, bool grab);

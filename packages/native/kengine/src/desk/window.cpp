@@ -611,6 +611,19 @@ void Window::setIconPicture(const QImage &picture)
     chooseIcon();
 }
 
+QString Window::colours() const
+{
+    return m_colours;
+}
+
+void Window::setColours(const QString &colours)
+{
+    if (m_colours != colours) {
+        m_colours = colours;
+        Q_EMIT coloursChanged();
+    }
+}
+
 void Window::chooseIcon()
 {
     const QString name = m_iconName.isEmpty() ? iconName(m_app) : m_iconName;

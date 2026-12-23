@@ -43,6 +43,7 @@ foreach(protocol_path
     ${PROJECT_SOURCE_DIR}/protocol/wayland/wlr-data-control-unstable-v1
     ${PLASMA_PROTOCOLS}/blur
     ${PLASMA_PROTOCOLS}/shadow
+    ${PLASMA_PROTOCOLS}/server-decoration-palette
     ${PLASMA_PROTOCOLS}/kde-output-device-v2
     ${PLASMA_PROTOCOLS}/kde-output-management-v2
     ${PLASMA_PROTOCOLS}/kde-output-order-v1
@@ -86,7 +87,8 @@ add_test(NAME bridge-launches COMMAND test-bridge launches)
 set_tests_properties(bridge-key-states bridge-launches PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_test(NAME bridge-content-type COMMAND test-bridge content-type)
 add_test(NAME bridge-tearing COMMAND test-bridge tearing)
-set_tests_properties(bridge-content-type bridge-tearing PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+add_test(NAME bridge-palette COMMAND test-bridge palette)
+set_tests_properties(bridge-content-type bridge-tearing bridge-palette PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_test(NAME bridge-alpha COMMAND test-bridge alpha)
 set_tests_properties(bridge-alpha PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_test(NAME bridge-sandbox COMMAND test-bridge sandbox)

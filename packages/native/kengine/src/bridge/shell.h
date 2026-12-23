@@ -76,6 +76,7 @@ public:
     void framingChanged() override;
     std::optional<std::pair<float, float>> screenPosition() const override { return m_screenPosition; }
     void mannerChanged() override;
+    void coloursChanged() override;
     void setModal(bool modal);
     Link<Surface> surface() const;
     wl_resource *toplevelResource() const;
@@ -91,6 +92,7 @@ private:
     void open();
     void send(uint32_t serial);
     void sendIcon();
+    void sendColours();
     void configure(uint32_t serial, float width, float height, uint32_t states, float scale) override;
     void close() override;
     void kill() override;

@@ -20,6 +20,7 @@
 #include "image.h"
 #include "layer.h"
 #include "manner.h"
+#include "palette.h"
 #include "seat.h"
 #include "pointer_extensions.h"
 #include "screencast.h"
@@ -114,6 +115,7 @@ bool Bridge::start(const std::string &display)
     announceDialog(m_wayland);
     announceContentType(m_wayland);
     announceTearing(m_wayland);
+    announcePalette(m_wayland);
     m_sandboxes.announce(m_wayland);
     m_keyStates.announce(m_wayland);
     m_foreign = std::make_unique<Foreign>(m_wayland);

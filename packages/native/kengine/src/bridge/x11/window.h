@@ -56,6 +56,7 @@ private:
     void setFraming();
     void setIcon(const xcb_get_property_reply_t &reply);
     void sendIcon();
+    void sendColours();
     void setState(uint32_t state, bool on);
     void publishState();
     void sendProtocol(Atom protocol);
@@ -104,6 +105,7 @@ private:
     std::string m_machine;
     std::string m_title;
     std::string m_legacyTitle;
+    std::string m_colours;
     std::string m_app;
     std::string m_gtkApp;
     std::string m_class;

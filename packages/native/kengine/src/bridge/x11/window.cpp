@@ -126,7 +126,7 @@ void Window::read()
         for (const auto atom : {XCB_ATOM_WM_NAME, XCB_ATOM_WM_CLASS, XCB_ATOM_WM_CLIENT_MACHINE, XCB_ATOM_WM_TRANSIENT_FOR, XCB_ATOM_WM_NORMAL_HINTS, XCB_ATOM_WM_HINTS}) {
             property(atom);
         }
-        for (const auto atom : {Atom::_NET_WM_NAME, Atom::_KDE_NET_WM_DESKTOP_FILE, Atom::_GTK_APPLICATION_ID, Atom::WM_PROTOCOLS, Atom::_MOTIF_WM_HINTS,
+        for (const auto atom : {Atom::_NET_WM_NAME, Atom::_KDE_NET_WM_DESKTOP_FILE, Atom::_KDE_NET_WM_COLOR_SCHEME, Atom::_GTK_APPLICATION_ID, Atom::WM_PROTOCOLS, Atom::_MOTIF_WM_HINTS,
                                 Atom::_NET_WM_STATE, Atom::_NET_WM_ICON, Atom::_NET_WM_PID, Atom::_NET_STARTUP_ID, Atom::_NET_WM_DESKTOP}) {
             property(m_manager.atom(atom));
         }
@@ -152,7 +152,7 @@ void Window::property(xcb_atom_t name)
     const bool icon = name == atom(Atom::_NET_WM_ICON);
     if (!icon && !opacity && !desktop && name != XCB_ATOM_WM_NAME && name != XCB_ATOM_WM_CLASS && name != XCB_ATOM_WM_TRANSIENT_FOR
         && name != XCB_ATOM_WM_NORMAL_HINTS && name != XCB_ATOM_WM_HINTS && name != XCB_ATOM_WM_CLIENT_MACHINE && name != atom(Atom::_NET_WM_NAME) && name != atom(Atom::_NET_WM_PID)
-        && name != atom(Atom::_KDE_NET_WM_DESKTOP_FILE) && name != atom(Atom::_GTK_APPLICATION_ID) && name != atom(Atom::WM_PROTOCOLS)
+        && name != atom(Atom::_KDE_NET_WM_DESKTOP_FILE) && name != atom(Atom::_KDE_NET_WM_COLOR_SCHEME) && name != atom(Atom::_GTK_APPLICATION_ID) && name != atom(Atom::WM_PROTOCOLS)
         && name != atom(Atom::_NET_STARTUP_ID) && name != atom(Atom::_MOTIF_WM_HINTS) && name != atom(Atom::_NET_WM_WINDOW_TYPE) && name != atom(Atom::_NET_WM_STATE)) {
         return;
     }
@@ -288,6 +288,11 @@ void Window::got(xcb_atom_t name, const xcb_get_property_reply_t *data)
         for (auto value : words(reply, XCB_ATOM_ATOM)) {
             state(1, value, XCB_ATOM_NONE);
         }
+    } else if (name == atom(Atom::_KDE_NET_WM_COLOR_SCHEME)) {
+        const std::string next = string();
+        if (std::exchange(m_colours, next) != next) {
+            sendColours();
+        }
     } else if (name == atom(Atom::_NET_WM_ICON)) {
         setIcon(reply);
     }
@@ -339,6 +344,7 @@ void Window::open()
     setManner();
     setFraming();
     sendIcon();
+    sendColours();
     activateStartup();
     if (m_unmanaged || popupHint()) {
         kdp::window::set_place(client.channel(), m_window, m_x / m_manager.scale(), m_y / m_manager.scale());
@@ -508,6 +514,13 @@ void Window::setIcon(const xcb_get_property_reply_t &reply)
     }
     m_icon = iconMemory(std::as_bytes(std::span(pixels)));
     sendIcon();
+}
+
+void Window::sendColours()
+{
+    if (m_window) {
+        kdp::window::set_colours(m_manager.client().channel(), m_window, m_colours);
+    }
 }
 
 void Window::sendIcon()
