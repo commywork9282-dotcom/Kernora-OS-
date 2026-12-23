@@ -282,7 +282,7 @@ Q_SIGNALS:
     void closed();
     void frameGeometryChanged(const QRectF &oldGeometry);
     void transientChanged();
-    void tileChanged();
+    void tileChanged(QObject *tile);
     void moveChanged();
     void statesChanged();
 

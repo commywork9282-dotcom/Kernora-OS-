@@ -7,6 +7,8 @@
 #include <KConfigGroup>
 #include <KSharedConfig>
 
+#include <QJSEngine>
+
 #include <span>
 
 namespace desk
@@ -91,6 +93,7 @@ KWin::Tile *Tilings::tile(uint32_t number) const
 void Tilings::add(KWin::Output *output)
 {
     Place &place = *m_places.insert_or_assign(output, std::make_unique<Place>()).first->second;
+    QJSEngine::setObjectOwnership(&place.tiles, QJSEngine::CppOwnership);
     place.code = m_stage.desk().screenCode(output->number());
     const KConfigGroup group = settings();
     place.tiles.read(group.group(place.code).readEntry("tiles", QByteArray()), group.readEntry("padding", usualPadding));

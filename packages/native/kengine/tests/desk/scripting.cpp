@@ -239,6 +239,23 @@ int main(int argc, char **argv)
     CHECK(call(QStringLiteral("/Scripting/Script%1").arg(moving), QStringLiteral("org.kde.kwin.Script"), QStringLiteral("run")).type() == QDBusMessage::ReplyMessage);
     CHECK(noted(QStringLiteral("bar 250 150")) && info().place.x == 25 && info().place.y == 80);
     CHECK(notes.all.count(QStringLiteral("bar 260 150")) == 1);
+    const auto tiles = folder.path() + QStringLiteral("/tiles.js");
+    put(tiles, "const send = text => callDBus('org.kernora.Test', '/notes', 'org.kernora.Test', 'note', text);"
+               "const manager = workspace.tilingForScreen(workspace.screens[0]);"
+               "const window = workspace.windowList().find(each => each.caption === 'Test');"
+               "send('tiles ' + [manager.rootTile.tiles.length, manager.rootTile.padding, manager === workspace.tilingForScreen(workspace.screens[0].name), window.tile].join(' '));"
+               "window.tileChanged.connect(tile => send('tile ' + (tile ? tile.windows.length + ' ' + tile.relativeGeometry.width : 'none')));"
+               "window.tile = workspace.tilingForScreen(workspace.screens[0]).bestTileForPosition(200, 150);");
+    for (int run = 1; run <= 2; ++run) {
+        const QString name = QStringLiteral("tiles %1").arg(run);
+        const int tiling = script(QStringLiteral("loadScript"), {tiles, name}).toInt();
+        CHECK(call(QStringLiteral("/Scripting/Script%1").arg(tiling), QStringLiteral("org.kde.kwin.Script"), QStringLiteral("run")).type() == QDBusMessage::ReplyMessage);
+        CHECK(session.until([&] { return notes.all.count(QStringLiteral("tiles 3 4 true ")) == run && notes.all.count(QStringLiteral("tile 1 0.5")) == run; }));
+        CHECK(session.until([&] { return info().place.x == 102 && info().place.y == 4 && info().place.width == 196 && info().place.height == 292; }));
+        CHECK(script(QStringLiteral("unloadScript"), {name}).toBool());
+        session.engine.desktop().setTile(window, 0);
+        CHECK(session.until([&] { return info().place.width == 250 && info().place.height == 190; }));
+    }
     const int missing = script(QStringLiteral("loadScript"), {QStringLiteral("/nowhere.js"), QStringLiteral("missing")}).toInt();
     CHECK(call(QStringLiteral("/Scripting/Script%1").arg(missing), QStringLiteral("org.kde.kwin.Script"), QStringLiteral("run")).errorName()
           == QStringLiteral("org.kde.kwin.Scripting.FileError"));

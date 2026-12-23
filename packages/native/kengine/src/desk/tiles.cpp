@@ -159,7 +159,7 @@ private:
 };
 
 Tile::Tile(TileManager &manager, Tile *parent)
-    : QObject(parent)
+    : QObject(parent ? static_cast<QObject *>(parent) : &manager)
     , m_manager(manager)
     , m_parent(parent)
     , m_number(nextNumber())

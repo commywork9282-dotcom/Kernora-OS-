@@ -619,7 +619,7 @@ void Window::seat(Tile *tile)
     if (tile) {
         tile->addWindow(*this);
     }
-    Q_EMIT tileChanged();
+    Q_EMIT tileChanged(this->tile());
 }
 
 Tile *Window::seatedIn() const
@@ -780,7 +780,7 @@ void Window::setStates(uint32_t states)
     }
     if (bool(tileEdges()) != bool(m_side)) {
         const std::unique_ptr<SideTile> before = std::exchange(m_side, tileEdges() ? std::make_unique<SideTile>(this) : nullptr);
-        Q_EMIT tileChanged();
+        Q_EMIT tileChanged(this->tile());
     }
     if (changed & desk::Resizable) {
         Q_EMIT resizableChanged();
