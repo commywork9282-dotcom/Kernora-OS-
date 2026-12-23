@@ -223,6 +223,10 @@ struct Scene::Layer {
     float light = 1;
     bool negative = false;
     bool loose = false;
+    uint64_t drawn = 0;
+    mutable uint64_t settledAt = 0;
+    mutable float settledFor = 0;
+    mutable Point settled;
     std::array<Motion, propertyCount> properties;
 };
 
@@ -414,6 +418,9 @@ void Scene::apply(const std::vector<Change> &changes, Nanoseconds now)
                            if (Layer *layer = find(set.layer)) {
                                layer->buffer = set.buffer;
                                layer->bufferScale = set.scale;
+                               for (Layer *above = layer; above; above = above->parent) {
+                                   ++above->drawn;
+                               }
                            }
                        },
                        [&](const SetCrop &set) {
@@ -618,6 +625,8 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
         && !layer.moving(Property::Width) && !layer.moving(Property::Height);
 
     Rect rect{inside.x, inside.y, box.width * inside.scale, box.height * inside.scale};
+    const bool dressed = layer.looks && !place.bare && inside.body < 0;
+    Point ahead;
     if (inside.still) {
         rect = {onGrid(place.x, place.scale * box.x), onGrid(place.y, place.scale * box.y), nearest(rect.width), nearest(rect.height)};
         if (layer.hold & RightEdge) {
@@ -627,6 +636,17 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
         if (layer.hold & BottomEdge) {
             const float bottom = onGrid(place.bottom, -place.scale * (place.size.height - box.bottom()));
             (layer.hold & TopEdge ? rect.height : rect.y) = bottom - (layer.hold & TopEdge ? rect.y : rect.height);
+        }
+        if (dressed) {
+            const Point up{nearest(place.scale * box.x) - std::round(place.scale * box.x), nearest(place.scale * box.y) - std::round(place.scale * box.y)};
+            if (layer.settledAt != layer.drawn || layer.settledFor != inside.scale) {
+                layer.settledAt = layer.drawn;
+                layer.settledFor = inside.scale;
+                layer.settled = up;
+            }
+            ahead = layer.settled;
+            rect.x += up.x - ahead.x;
+            rect.y += up.y - ahead.y;
         }
         inside.x = rect.x;
         inside.y = rect.y;
@@ -661,16 +681,11 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
         frame.clips.push_back({rect, corners, place.clip});
         inside.clip = static_cast<int>(frame.clips.size()) - 1;
     }
-    const bool shaped = layer.looks && !place.bare && inside.body < 0 && !rect.empty();
+    const bool shaped = dressed && !rect.empty();
     const size_t first = frame.items.size();
     if (shaped) {
         inside.body = static_cast<int>(frame.bodies.size());
-        Rect shape = rect;
-        if (inside.still) {
-            shape.x += nearest(place.scale * box.x) - std::round(place.scale * box.x);
-            shape.y += nearest(place.scale * box.y) - std::round(place.scale * box.y);
-        }
-        frame.bodies.push_back({shape, blended(*layer.looks, layer.value(Property::Lit, now), inside.scale)});
+        frame.bodies.push_back({{rect.x + ahead.x, rect.y + ahead.y, rect.width, rect.height}, blended(*layer.looks, layer.value(Property::Lit, now), inside.scale)});
     }
     for (const Layer *child : layer.children) {
         collect(*child, inside, now, frame);

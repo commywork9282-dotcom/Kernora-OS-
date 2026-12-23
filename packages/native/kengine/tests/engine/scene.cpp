@@ -358,6 +358,39 @@ CASE("an edge exactly between two pixels goes where KWin puts it")
     }
 }
 
+CASE("a moved window keeps its picture in step with its frame until it is drawn again")
+{
+    Scene scene;
+    box(scene, 1, 20, 20, 200, 100);
+    box(scene, 2, 0, 0, 200, 100);
+    scene.apply({SetParent{2, 1}, SetLooks{1, Looks{}}, SetBuffer{2, std::make_shared<Picture>(), 1}}, 0);
+    scene.showAtTop(1);
+    const auto apart = [&scene](float scale) {
+        const Frame frame = scene.frame({{0, 0, 2000, 800}, scale}, 0);
+        const Rect rect = frame.items.at(1).rect;
+        const Rect body = frame.bodies.at(0).rect;
+        CHECK(frame.items[1].layer == 2 && rect.x == std::round(rect.x) && rect.y == std::round(rect.y));
+        return std::pair(body.x - rect.x, body.y - rect.y);
+    };
+    const auto move = [&scene](float x, float y) {
+        scene.apply({SetProperty{1, Property::X, x}, SetProperty{1, Property::Y, y}}, 0);
+    };
+    const auto draw = [&scene] {
+        scene.apply({SetBuffer{2, std::make_shared<Picture>(), 1}}, 0);
+    };
+    const std::pair together{0.0f, 0.0f};
+    CHECK(apart(1.05f) == together);
+    move(30, 110);
+    CHECK(apart(1.05f) == together);
+    draw();
+    CHECK((apart(1.05f) == std::pair{1.0f, 1.0f}));
+    move(40, 170);
+    CHECK((apart(1.05f) == std::pair{1.0f, 1.0f}));
+    draw();
+    CHECK((apart(1.05f) == std::pair{0.0f, 1.0f}));
+    CHECK(apart(1.25f) == together);
+}
+
 CASE("programs cannot touch the light of a window")
 {
     CHECK(propertyFrom(clientPropertyCount) == Property::Zoom);
