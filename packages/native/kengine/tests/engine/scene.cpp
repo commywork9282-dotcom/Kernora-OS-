@@ -453,6 +453,46 @@ CASE("a moved window is drawn again when it takes another number of pixels")
     CHECK(apart(110) == 0);
 }
 
+CASE("a window without a shadow ends where its rectangle ends on the screen, like under KWin")
+{
+    const View view{{0, 0, 2000, 1100}, 1.05f};
+    const auto kept = [&](const Rect &place, const Rect &shadow, bool trimmed) -> std::optional<Rect> {
+        Scene scene;
+        scene.create(1);
+        box(scene, 2, 0, 0, place.width, place.height);
+        box(scene, 3, shadow.x, shadow.y, shadow.width, shadow.height);
+        scene.apply({SetProperty{1, Property::X, place.x}, SetProperty{1, Property::Y, place.y}, SetParent{2, 1}, SetParent{3, 1}, SetOrder{3, -1}}, 0);
+        scene.setTrimmed(1, trimmed);
+        scene.showAtTop(1);
+        CHECK(scene.picture({1}, view, 0).clips.empty());
+        const Frame frame = scene.frame(view, 0);
+        CHECK(frame.items.size() == 2 && frame.clips.size() <= 1);
+        for (const Item &item : frame.items) {
+            CHECK(item.clip == (frame.clips.empty() ? -1 : 0));
+        }
+        return frame.clips.empty() ? std::nullopt : std::optional(frame.clips[0].rect);
+    };
+    const Rect inside{10, 10, 20, 20};
+    CHECK((kept({354, 158, 295, 218}, inside, true) == Rect{372, 166, 309, 229}));
+    CHECK((kept({648, 230, 339, 482}, inside, true) == Rect{680, 242, 356, 506}));
+    CHECK(!kept({648, 230, 339, 482}, inside, false));
+    CHECK(!kept({378, 178, 295, 218}, inside, true));
+    CHECK((kept({354, 158, 295, 218}, {-8, -8, 311, 234}, true) == Rect{363, 158, 327, 245}));
+    CHECK(!kept({354.2f, 158, 295, 218}, inside, true));
+
+    Scene scene;
+    box(scene, 1, 354, 158, 295, 218);
+    box(scene, 2, 100, 100, 500, 500);
+    box(scene, 3, 0, 0, 500, 500);
+    scene.apply({SetParent{2, 1}, SetParent{3, 2}, SetClip{1, true}, SetClip{2, true}}, 0);
+    scene.setTrimmed(1, true);
+    scene.showAtTop(1);
+    const Frame frame = scene.frame(view, 0);
+    CHECK(frame.clips.size() == 3 && frame.clips[0].outer == 2 && frame.clips[1].outer == 0 && frame.clips[2].outer == -1);
+    CHECK(frame.items[0].clip == 2 && frame.items[1].clip == 0 && frame.items[2].clip == 1);
+    CHECK((frame.clips[2].rect == Rect{372, 166, 309, 229}));
+}
+
 CASE("programs cannot touch the light of a window")
 {
     CHECK(propertyFrom(clientPropertyCount) == Property::Zoom);

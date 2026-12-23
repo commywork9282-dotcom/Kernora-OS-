@@ -237,6 +237,7 @@ public:
     void setLight(LayerId id, float light);
     void setNegative(LayerId id, bool on);
     void setLoose(LayerId id, bool on);
+    void setTrimmed(LayerId id, bool on);
     void setBlurs(bool on);
     Frame frame(const View &view, Nanoseconds now, const Guard &guard = {});
     Frame picture(const std::vector<LayerId> &layers, const View &view, Nanoseconds now, bool bare = false) const;
@@ -261,6 +262,7 @@ private:
     static void collectPlain(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
     Layer *copyOf(const Layer &layer);
     static void finish(const Layer &layer, const Place &inside, size_t first, Frame &frame);
+    static void trim(const Rect &kept, int outer, size_t item, size_t clip, Frame &frame);
     static Place placeOf(const View &view);
     std::optional<Point> inside(LayerId id, Point point, Size &around, Nanoseconds now) const;
     static LayerId hit(const Layer &layer, Point point, Size around, Nanoseconds now);

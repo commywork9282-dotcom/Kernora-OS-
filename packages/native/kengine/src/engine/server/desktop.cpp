@@ -951,6 +951,7 @@ WindowId Desktop::open(WindowOwner &owner, uint32_t object, LayerId root, Window
     window.kind = kind;
     window.desktops.push_back(m_currentDesktop);
     window.frame = engineLayer();
+    m_scene.setTrimmed(window.frame, true);
     if (kind == WindowKind::Docked) {
         window.level = AboveLevel;
         window.keys = Keys::Never;
@@ -2560,7 +2561,7 @@ std::optional<Portrait> Desktop::portrait(const StreamWish &wish, Nanoseconds no
         if (wish.cursor) {
             layers.push_back(m_cursorSpace);
         }
-        return Portrait{m_scene.picture(layers, {wish.area, wish.scale}, now), wish.area, {wish.area.width, wish.area.height}, wish.scale};
+        return Portrait{m_scene.picture(layers, {wish.area, wish.scale}, now), wish.area, {wish.area.width, wish.area.height}, wish.scale, {}};
     }
     const Window *window = find(wish.window);
     const Size size = window ? sizeOf(*window) : Size{};
@@ -2576,7 +2577,7 @@ std::optional<Portrait> Desktop::portrait(const StreamWish &wish, Nanoseconds no
         if (const auto under = wish.cursor ? hit(m_pointer) : std::nullopt; under && under->window == window->id) {
             layers.push_back(m_cursorSpace);
         }
-        return Portrait{m_scene.picture(layers, {{window->at.x + shown.x, window->at.y + shown.y, shown.width, shown.height}, scale}, now, true), shown, size, scale};
+        return Portrait{m_scene.picture(layers, {{window->at.x + shown.x, window->at.y + shown.y, shown.width, shown.height}, scale}, now, true), shown, size, scale, {}};
     }
     const Rect frame{window->at.x, window->at.y, size.width, size.height};
     const Rect most{frame.x - farthestPart, frame.y - farthestPart, frame.width + 2 * farthestPart, frame.height + 2 * farthestPart};
@@ -4097,6 +4098,11 @@ void Desktop::refreshPointer(Nanoseconds time)
         updatePointerConstraint();
         return;
     }
+    aimPointer(time);
+}
+
+void Desktop::aimPointer(Nanoseconds time)
+{
     m_restacked = false;
     std::optional<Hit> now = m_picking ? std::nullopt : hit(m_pointer);
     const std::optional<Grip> grip = m_picking ? std::nullopt : gripAt(m_pointer, now ? now->window : 0);
@@ -4113,7 +4119,7 @@ void Desktop::refreshPointer(Nanoseconds time)
         updatePointerConstraint();
         if (m_under->at.x != now->at.x || m_under->at.y != now->at.y) {
             m_under = now;
-            if (WindowOwner *owner = pointerHeld() ? nullptr : ownerOf(*now); owner && (walked || owner == m_framer)) {
+            if (WindowOwner *owner = pointerHeld() || m_grab ? nullptr : ownerOf(*now); owner && (walked || owner == m_framer)) {
                 owner->pointerMotion(time, now->at);
             }
         }
@@ -4169,6 +4175,9 @@ void Desktop::movePointer(Nanoseconds time, Point to, bool hardware)
     if (m_drag.active()) {
         m_drag.pointer(time, m_pointer);
     } else if (m_grab && !m_grab->finger) {
+        if (m_buttons.empty()) {
+            aimPointer(time);
+        }
         drag(m_pointer);
     } else if (!m_buttons.empty()) {
         if (m_under && !pointerHeld()) {
@@ -4303,6 +4312,9 @@ void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
         return;
     }
     if (m_grab) {
+        if (m_buttons.empty() && !m_grab->finger) {
+            aimPointer(time);
+        }
         m_buttons.insert_or_assign(button, serial());
         return;
     }
@@ -4368,7 +4380,7 @@ void Desktop::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_
     if (m_shortcuts.axis(horizontal, value, m_modifiers, shortcutsBlocked() || m_drag.active() || m_grab.has_value())) {
         return;
     }
-    if (WindowOwner *owner = m_under ? ownerOf(*m_under) : nullptr) {
+    if (WindowOwner *owner = m_under && !m_grab ? ownerOf(*m_under) : nullptr) {
         if (inverted) {
             owner->invertedPointerAxis(time, horizontal, value, steps, source);
         } else {

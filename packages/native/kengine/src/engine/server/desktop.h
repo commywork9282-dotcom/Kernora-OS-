@@ -611,6 +611,7 @@ private:
     Point inside(LayerId layer, Point point) const;
     void refreshPointer(Nanoseconds time);
     void refreshPointerWithin(Nanoseconds time);
+    void aimPointer(Nanoseconds time);
     void updatePointerConstraint();
     void releasePointerConstraint(bool hint);
     bool inPointerRegion(const PointerArea &area, Point point) const;

@@ -14,6 +14,7 @@ constexpr std::array<double, propertyCount> restingValues = {0, 0, 1, 1, 0, 0, 0
 constexpr std::array<double, propertyCount> thresholds = {0.1, 0.1, 0.0005, 0.002, 0.1, 0.1, 0.1, 0.1, 0.002, 0.0005, 0.002};
 constexpr float largest = 1 << 20;
 constexpr size_t mostCompared = 32;
+constexpr float aligning = 0.01f;
 constexpr float widestGroup = 8192;
 
 size_t slot(Property property)
@@ -39,6 +40,11 @@ float pixels(float start, float length, float whole)
 float bodyLength(float length, float whole, float drawn, float counted)
 {
     return whole > 0 ? length * counted / std::max(whole, length) : drawn;
+}
+
+double exactly(float scale)
+{
+    return std::round(double{scale} * 1e5) / 1e5;
 }
 
 Rect snapped(const Rect &rect)
@@ -234,6 +240,7 @@ struct Scene::Layer {
     float light = 1;
     bool negative = false;
     bool loose = false;
+    bool trimmed = false;
     uint64_t drawn = 0;
     mutable uint64_t settledAt = 0;
     mutable float settledFor = 0;
@@ -258,6 +265,7 @@ struct Scene::Place {
     bool bare = false;
     bool negative = false;
     bool blurs = true;
+    bool trims = false;
     const Guard *guard = nullptr;
 };
 
@@ -353,6 +361,13 @@ void Scene::setLoose(LayerId id, bool on)
 {
     if (Layer *layer = find(id)) {
         layer->loose = on;
+    }
+}
+
+void Scene::setTrimmed(LayerId id, bool on)
+{
+    if (Layer *layer = find(id)) {
+        layer->trimmed = on;
     }
 }
 
@@ -522,6 +537,7 @@ Frame Scene::frame(const View &view, Nanoseconds now, const Guard &guard)
     Place place = placeOf(view);
     place.guard = guard ? &guard : nullptr;
     place.blurs = m_blurs;
+    place.trims = true;
     for (const Layer *child : m_top->children) {
         frame.tops.emplace_back(child->id, frame.items.size());
         collect(*child, place, now, frame);
@@ -540,6 +556,7 @@ Frame Scene::picture(const std::vector<LayerId> &layers, const View &view, Nanos
     for (const LayerId id : layers) {
         if (const Layer *layer = find(id)) {
             frame.tops.emplace_back(id, frame.items.size());
+            place.trims = !layer->trimmed;
             collectPlain(*layer, place, now, frame);
         }
     }
@@ -575,6 +592,7 @@ void Scene::collectPosed(const Layer &layer, const Place &place, Nanoseconds now
     own.clip = -1;
     own.body = -1;
     own.still = true;
+    own.trims = false;
     own.group = static_cast<int>(frame.groups.size());
     const size_t first = frame.items.size();
     frame.groups.emplace_back();
@@ -624,6 +642,7 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
     inside.guard = sight == Sight::Open ? nullptr : place.guard;
     inside.bare = place.bare;
     inside.blurs = place.blurs;
+    inside.trims = place.trims;
     inside.size = {box.width, box.height};
     inside.scale = place.scale * own;
     inside.x = place.x + place.scale * (box.x + box.width * (1 - own) / 2);
@@ -636,6 +655,8 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
     inside.negative = place.negative != layer.negative;
     inside.still = place.still && !layer.loose && own == 1 && !layer.moving(Property::X) && !layer.moving(Property::Y) && !layer.moving(Property::Scale)
         && !layer.moving(Property::Width) && !layer.moving(Property::Height);
+    const size_t firstItem = frame.items.size();
+    const size_t firstClip = frame.clips.size();
 
     Rect rect{inside.x, inside.y, box.width * inside.scale, box.height * inside.scale};
     const bool dressed = layer.looks && !place.bare && inside.body < 0;
@@ -716,7 +737,31 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
     }
     if (shaped) {
         finish(layer, inside, first, frame);
+    } else if (layer.trimmed && place.trims && inside.still) {
+        const Rect whole = reach(layer, {.size = place.size}, now);
+        const double unit = exactly(place.scale);
+        const float left = std::round(place.x) + static_cast<float>(std::round(std::floor(whole.x + aligning) * unit));
+        const float top = std::round(place.y) + static_cast<float>(std::round(std::floor(whole.y + aligning) * unit));
+        const float right = std::round(place.x) + static_cast<float>(std::round(std::ceil(whole.right() - aligning) * unit));
+        const float bottom = std::round(place.y) + static_cast<float>(std::round(std::ceil(whole.bottom() - aligning) * unit));
+        trim({left, top, right - left, bottom - top}, place.clip, firstItem, firstClip, frame);
     }
+}
+
+void Scene::trim(const Rect &kept, int outer, size_t item, size_t clip, Frame &frame)
+{
+    const auto items = std::span(frame.items).subspan(item);
+    if (std::ranges::all_of(items, [&](const Item &one) { return one.rect.intersected(kept) == one.rect; })) {
+        return;
+    }
+    const int number = static_cast<int>(frame.clips.size());
+    for (Clip &one : std::span(frame.clips).subspan(clip)) {
+        one.outer = one.outer == outer ? number : one.outer;
+    }
+    for (Item &one : items) {
+        one.clip = one.clip == outer ? number : one.clip;
+    }
+    frame.clips.push_back({kept, {}, outer});
 }
 
 void Scene::finish(const Layer &layer, const Place &inside, size_t first, Frame &frame)

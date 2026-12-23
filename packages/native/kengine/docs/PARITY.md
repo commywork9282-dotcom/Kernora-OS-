@@ -159,6 +159,13 @@ needs.
 * **Places of windows are exact numbers in the desk.** The engine tells them as 32 bit numbers;
   the desk takes the whole unit or the whole pixel they stand for (`Desk::settled`). Without it
   two windows with the same centre changed sides in Present Windows.
+* **A window is cut at its rectangle on the screen.** KWin paints a window only inside
+  its bounds in whole units, brought to pixels with exact numbers. A picture of 310 pixels that
+  starts at 371.7 would end at 682, the bounds end at 681, so a menu without a shadow loses that
+  column (`Scene::trim`). Pictures of single windows are not cut.
+* **A window moved without a button hears of the pointer once.** At the first step KWin tells
+  the window under the pointer that it is there, and nothing more until the end of the move
+  (`Desktop::aimPointer`).
 * **The screens of the desk have their exact scale.** Qt's Wayland platform knows only whole
   scales, so styles asked for icons twice as large and shrank them. The desk brings its own small
   platform (`src/desk/platform.cpp`) over the one of Qt; it is called `wayland-kdp` until Qt asks

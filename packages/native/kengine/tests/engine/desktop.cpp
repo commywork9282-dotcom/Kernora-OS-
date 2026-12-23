@@ -1467,6 +1467,33 @@ CASE("a window taken from the menu follows the pointer and the arrow keys until 
     room.desktop.take(999, false);
 }
 
+CASE("a window moved without a button hears that the pointer is over it, and nothing more until the end")
+{
+    Tiles room;
+    room.desktop.setPlace(room.window, {300, 226});
+    room.point(20, 700);
+    room.desktop.take(room.window, false);
+    room.owner.told.clear();
+    room.desktop.key(room.now, 106, true);
+    CHECK(room.owner.list() == "enter" && room.owner.last("enter").at.x == 208);
+    room.desktop.key(room.now, 106, true);
+    room.point(560, 440);
+    room.desktop.pointerAxis(room.now, false, 15, 120, 0);
+    CHECK(room.owner.list() == "enter");
+    room.desktop.key(room.now, 28, true);
+    CHECK(room.owner.list() == "enter");
+    room.point(561, 440);
+    CHECK(room.owner.list() == "enter, motion");
+
+    room.desktop.take(room.window, false);
+    room.owner.told.clear();
+    room.press();
+    CHECK(room.owner.list() == "enter");
+    room.point(600, 440);
+    room.release();
+    CHECK(room.owner.list() == "enter");
+}
+
 CASE("a menu of the desk gets the keys while the window keeps the focus")
 {
     Tiles room;
@@ -2031,6 +2058,19 @@ CASE("the light of a window follows the focus in a quarter of a second")
     room.now += 250000000;
     NEAR(room.light(first), 0.2, 1e-4);
     NEAR(room.light(second), 0.1, 1e-4);
+}
+
+CASE("a menu ends where its rectangle ends on the screen")
+{
+    Room room;
+    Owner owner;
+    const WindowId window = room.window(owner, room.layer(0, 0, 700, 500));
+    const WindowId menu = room.desktop.open(owner, 2, room.layer(0, 0, 295, 218), WindowKind::Popup);
+    CHECK(room.desktop.setPopup(menu, window, {{204, 8, 0, 0}, 0, RightEdge | BottomEdge, {}, 0, {295, 218}}, true));
+    room.obey(owner, menu);
+    CHECK(room.at(menu, 354, 158, 295, 218));
+    const Frame frame = room.desktop.scene().frame({{0, 0, 1000, 800}, 1.05f}, room.now);
+    CHECK(frame.clips.size() == 1 && (frame.clips[0].rect == Rect{372, 166, 309, 229}));
 }
 
 CASE("the shape of a window counts with whole units, except when its size is in pixels")
