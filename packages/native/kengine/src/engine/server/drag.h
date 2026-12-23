@@ -97,6 +97,9 @@ private:
         uint32_t attached = 0;
         Point attachedOffset;
         std::optional<Point> attachedStart;
+        uint32_t target = 0;
+        Point settled{-1, -1};
+        Nanoseconds raisesAt = 0;
         uint32_t snap = 0;
         uint32_t snapScreen = 0;
         Nanoseconds snapsAt = 0;
@@ -127,6 +130,8 @@ private:
     void placeIcon();
     void showFate(bool accepted, uint32_t action);
     void moveAttached();
+    void follow(uint32_t window);
+    void raiseTarget();
     uint32_t nextOffer();
 
     Desktop &m_desktop;

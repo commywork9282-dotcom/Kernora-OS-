@@ -5,6 +5,7 @@
 #include "desktop.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace kengine
@@ -21,6 +22,8 @@ constexpr uint32_t copyCursor = 12;
 constexpr uint32_t moveCursor = 13;
 constexpr uint32_t forbiddenCursor = 15;
 constexpr uint32_t closedHandCursor = 17;
+constexpr Nanoseconds raiseDelay = 1000000000;
+constexpr float settledWithin = 10;
 
 bool offers(std::string_view types, std::string_view type)
 {
@@ -430,6 +433,33 @@ void Drag::moveAttached()
     }
 }
 
+void Drag::follow(uint32_t window)
+{
+    Grab &grab = *m_grab;
+    const Nanoseconds raisesAt = m_desktop.frameTime() + raiseDelay;
+    if (window && window != grab.target) {
+        m_desktop.giveKeys(window);
+        grab.raisesAt = raisesAt;
+    }
+    if (window && std::abs(grab.at.x - grab.settled.x) + std::abs(grab.at.y - grab.settled.y) > settledWithin) {
+        grab.settled = grab.at;
+        grab.raisesAt = raisesAt;
+    }
+    grab.target = window;
+}
+
+void Drag::raiseTarget()
+{
+    m_grab->raisesAt = 0;
+    if (Desktop::Window *window = m_desktop.find(m_grab->target)) {
+        m_desktop.raise(*window);
+        if (Desktop::Window *attached = m_desktop.find(m_grab->attached)) {
+            m_desktop.raise(*attached);
+        }
+        m_desktop.changed();
+    }
+}
+
 void Drag::update(Nanoseconds time, Point at, bool moved)
 {
     Grab &grab = *m_grab;
@@ -440,8 +470,11 @@ void Drag::update(Nanoseconds time, Point at, bool moved)
     if (moved) {
         placeIcon();
     }
-    const auto hit = m_desktop.hit(at, grab.attached);
-    WindowOwner *owner = hit && !hit->bar ? m_desktop.ownerOf(*hit) : nullptr;
+    const auto hit = m_desktop.dropPlace(at, grab.attached);
+    if (moved) {
+        follow(hit ? hit->window : 0);
+    }
+    WindowOwner *owner = hit ? m_desktop.ownerOf(*hit) : nullptr;
     DragEndpoint *peer = endpoint(owner);
     if (grab.x11 && moved) {
         if (auto *origin = endpoint(grab.source.owner)) {
@@ -478,9 +511,15 @@ void Drag::update(Nanoseconds time, Point at, bool moved)
 
 void Drag::refresh(Nanoseconds time)
 {
-    if (m_grab) {
-        update(time, m_grab->at, false);
+    if (!m_grab) {
+        return;
     }
+    if (m_grab->raisesAt && m_desktop.frameTime() >= m_grab->raisesAt) {
+        raiseTarget();
+    } else if (m_grab->raisesAt) {
+        m_desktop.changed();
+    }
+    update(time, m_grab->at, false);
 }
 
 void Drag::pointer(Nanoseconds time, Point at)
@@ -492,6 +531,10 @@ void Drag::pointer(Nanoseconds time, Point at)
 
 void Drag::button(Nanoseconds time, uint32_t button, bool pressed)
 {
+    if (!pressed && !m_grab->finger) {
+        raiseTarget();
+        m_grab->target = 0;
+    }
     if (!pressed && m_grab->button == button && !m_grab->finger) {
         if (m_grab->x11) {
             m_grab->source.owner->pointerButton(m_desktop.serial(), time, button, false);
@@ -510,6 +553,7 @@ void Drag::touch(Nanoseconds time, int32_t finger, Point at)
 void Drag::lift(Nanoseconds time, int32_t finger)
 {
     if (m_grab->finger == finger) {
+        raiseTarget();
         end(time, true);
     }
 }
@@ -571,6 +615,7 @@ void Drag::end(Nanoseconds time, bool drop)
         } else if (!drop && grab.attachedStart) {
             m_desktop.moveDragWindow(grab.attached, *grab.attachedStart);
         }
+        m_desktop.touchWindow(grab.attached);
         m_desktop.showOutline(0, {});
     }
     if (!grab.x11 || drop) {

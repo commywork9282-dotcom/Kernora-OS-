@@ -25,11 +25,13 @@ struct DragEvents {
                 };
                 wl_data_offer_add_listener(created, &events, context);
             },
-            .enter = [](void *data, wl_data_device *, uint32_t stamp, wl_surface *surface, wl_fixed_t, wl_fixed_t, wl_data_offer *entered) {
+            .enter = [](void *data, wl_data_device *, uint32_t stamp, wl_surface *surface, wl_fixed_t across, wl_fixed_t along, wl_data_offer *entered) {
                 auto &self = *static_cast<DragEvents *>(data);
                 self.under = surface;
                 self.offer = entered;
                 self.serial = stamp;
+                self.x = wl_fixed_to_double(across);
+                self.y = wl_fixed_to_double(along);
                 ++self.enters;
             },
             .leave = [](void *data, wl_data_device *) {
@@ -37,8 +39,11 @@ struct DragEvents {
                 self.under = nullptr;
                 ++self.leaves;
             },
-            .motion = [](void *data, wl_data_device *, uint32_t, wl_fixed_t, wl_fixed_t) {
-                ++static_cast<DragEvents *>(data)->motions;
+            .motion = [](void *data, wl_data_device *, uint32_t, wl_fixed_t across, wl_fixed_t along) {
+                auto &self = *static_cast<DragEvents *>(data);
+                self.x = wl_fixed_to_double(across);
+                self.y = wl_fixed_to_double(along);
+                ++self.motions;
             },
             .drop = [](void *data, wl_data_device *) { ++static_cast<DragEvents *>(data)->drops; },
             .selection = [](void *data, wl_data_device *, wl_data_offer *selected) {
@@ -89,6 +94,8 @@ struct DragEvents {
     wl_data_offer *offer = nullptr;
     wl_data_offer *selection = nullptr;
     std::string mime;
+    double x = 0;
+    double y = 0;
     uint32_t serial = 0;
     uint32_t actions = 0;
     uint32_t action = 0;
@@ -206,6 +213,9 @@ void dragTest(std::string_view mode)
         destination = std::make_unique<Window>(*second);
         other = std::make_unique<DragEvents>(*second);
         destination->configure(*second);
+        if (mode == "cross") {
+            xdg_surface_set_window_geometry(destination->shell, 4, 3, 36, 30);
+        }
         small = std::make_unique<Buffer>(*second, 42, 34, blueWord);
         small->commit(destination->surface);
         second->wait([&] { return destination->state(XDG_TOPLEVEL_STATE_ACTIVATED); });
@@ -262,6 +272,7 @@ void dragTest(std::string_view mode)
     }
     std::unique_ptr<Window> attached;
     std::unique_ptr<Buffer> attachedImage;
+    kengine::WindowId attachedId = 0;
     if (toplevelDrag) {
         attached = std::make_unique<Window>(*first);
         xdg_toplevel_drag_v1_attach(toplevelDrag, attached->toplevel, 3, 4);
@@ -269,6 +280,7 @@ void dragTest(std::string_view mode)
         attachedImage = std::make_unique<Buffer>(*first, 25, 22, greenWord);
         attachedImage->commit(attached->surface);
         first->wait([&] { return input.focus == attached->surface; });
+        attachedId = world.engine.desktop().focused();
     }
     if (icon) {
         Buffer picture(*first, 9, 8, greenWord);
@@ -296,6 +308,7 @@ void dragTest(std::string_view mode)
         moveGrab(target.x + 10, target.y + 10);
         receiver.wait([&] { return to.under == destination->surface; });
         first->wait([&] { return from.leaves == 1; });
+        CHECK(to.x == (mode == "cross" ? 14 : 10) && to.y == (mode == "cross" ? 13 : 10));
     } else {
         CHECK(to.under == origin.surface);
     }
@@ -363,10 +376,12 @@ void dragTest(std::string_view mode)
     }
     moveGrab(target.x + 13, target.y + 13);
     receiver.wait([&] { return to.motions > 0; });
+    CHECK(to.x == (mode == "cross" ? 17 : 13) && to.y == (mode == "cross" ? 16 : 13));
     first->sync();
     CHECK(input.motions == normalMotions && input.buttons.size() == normalButtons);
     if (toplevelDrag) {
-        const auto place = world.focused();
+        const auto place = *world.engine.desktop().place(attachedId);
+        CHECK(world.engine.desktop().focused() != attachedId);
         CHECK(place.x == target.x + 10 && place.y == target.y + 9);
         CHECK(from.enters == 1 && to.under == destination->surface);
     }
@@ -398,6 +413,7 @@ void dragTest(std::string_view mode)
         return;
     }
     release();
+    CHECK(!toplevelDrag || world.engine.desktop().focused() == attachedId);
     receiver.wait([&] { return to.drops == 1 && to.under == nullptr; });
     first->wait([&] { return from.performed == 1; });
     if (mode == "ask-invalid") {

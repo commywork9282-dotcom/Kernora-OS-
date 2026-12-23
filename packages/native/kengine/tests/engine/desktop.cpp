@@ -1459,3 +1459,164 @@ CASE("a window without frame around it has no look when it is large, in a row or
     room.obey(owner, three);
     CHECK(!room.body(third));
 }
+
+namespace
+{
+struct Landing final : DragEndpoint {
+    void enter(uint32_t offer, uint32_t, LayerId over, Point point, bool, uint32_t, std::string_view) override
+    {
+        number = offer;
+        layer = over;
+        at = point;
+        ++enters;
+    }
+    void motion(Nanoseconds, Point point) override
+    {
+        at = point;
+        ++motions;
+    }
+    void leave() override
+    {
+        layer = 0;
+        ++leaves;
+    }
+    void drop(uint32_t) override
+    {
+        ++drops;
+    }
+    void offerAction(uint32_t, uint32_t) override { }
+    void target(uint32_t, std::string_view) override { }
+    void sourceAction(uint32_t, uint32_t) override { }
+    void sourcePosition(uint32_t, Point, bool) override { }
+    void transfer(uint32_t, std::string_view, kdp::UniqueFd) override { }
+    void performed(uint32_t) override { }
+    void finished(uint32_t) override { }
+    void cancelled(uint32_t) override { }
+
+    uint32_t number = 0;
+    LayerId layer = 0;
+    Point at;
+    int enters = 0;
+    int leaves = 0;
+    int motions = 0;
+    int drops = 0;
+};
+
+struct Dragging : FramedRoom {
+    Dragging()
+    {
+        desktop.watch(watcher);
+        from = framed(owner, source, 1);
+        bar(from);
+        to = framed(other, destination, 2);
+        bar(to);
+        desktop.setPlace(from, {20, 20});
+        desktop.setPlace(to, {200, 120});
+        desktop.dataDrag().connect(owner, left);
+        desktop.dataDrag().connect(other, right);
+        desktop.activate(from);
+        point(60, 100);
+        press();
+        CHECK(desktop.dataDrag().start(owner, 1, owner.last("press").serial, source, 0, {}, 3, "text/plain", false));
+        point(61, 100);
+    }
+    ~Dragging()
+    {
+        desktop.unwatch(watcher);
+    }
+    WindowId top()
+    {
+        desktop.publish();
+        return watcher.stack.back();
+    }
+
+    Owner owner;
+    Owner other;
+    Landing left;
+    Landing right;
+    Watched watcher;
+    LayerId source = layer(0, 0, 300, 200);
+    LayerId middle = layer(100, 100, 100, 50, source);
+    LayerId destination = layer(0, 0, 300, 200);
+    WindowId from = 0;
+    WindowId to = 0;
+};
+}
+
+CASE("a drag stays with the window over its frame and its inner layers")
+{
+    Dragging room;
+    const Rect place = *room.desktop.place(room.from);
+    CHECK(room.left.layer == room.source && room.left.enters == 1);
+    room.desktop.dataDrag().accept(room.owner, room.left.number, "text/plain");
+    CHECK(room.desktop.dataDrag().cursor() != 15u);
+    room.point(place.x + 50, place.y - 20);
+    CHECK(room.left.layer == room.source && room.left.enters == 1 && room.left.leaves == 0);
+    NEAR(room.left.at.x, 50, 0.01);
+    NEAR(room.left.at.y, -20, 0.01);
+    room.point(place.x - 5, place.y + 30);
+    CHECK(room.left.leaves == 0);
+    NEAR(room.left.at.x, -5, 0.01);
+    room.point(place.x + 120, place.y + 110);
+    CHECK(room.left.layer == room.source && room.left.enters == 1);
+    NEAR(room.left.at.x, 120, 0.01);
+    NEAR(room.left.at.y, 110, 0.01);
+    room.point(900, 700);
+    CHECK(room.left.layer == 0 && room.left.leaves == 1);
+}
+
+CASE("a drag focuses the window under it at once and raises it after a second of rest")
+{
+    Dragging room;
+    CHECK(room.desktop.focused() == room.from);
+    CHECK(room.top() == room.from);
+    room.point(450, 300);
+    CHECK(room.desktop.focused() == room.to);
+    CHECK(room.right.layer == room.destination);
+    room.now += 900000000;
+    CHECK(room.top() == room.from);
+    room.point(470, 300);
+    room.now += 900000000;
+    CHECK(room.top() == room.from);
+    room.point(473, 303);
+    room.now += 100000000;
+    CHECK(room.top() == room.to);
+
+    room.point(60, 200);
+    CHECK(room.desktop.focused() == room.from);
+    CHECK(room.top() == room.to);
+    room.release();
+    CHECK(room.top() == room.from);
+}
+
+CASE("a click on a window with a modal dialog goes to the dialog")
+{
+    Room room;
+    Owner owner;
+    const WindowId main = room.window(owner, room.layer(0, 0, 400, 300), 1);
+    const WindowId other = room.window(owner, room.layer(0, 0, 200, 100), 2);
+    room.desktop.setPlace(main, {0, 0});
+    room.desktop.setPlace(other, {700, 600});
+    const WindowId dialog = room.desktop.open(owner, 3, room.layer(0, 0, 100, 80), WindowKind::Normal);
+    room.desktop.setParent(dialog, main);
+    room.obey(owner, dialog);
+    room.desktop.setPlace(dialog, {150, 100});
+    const auto click = [&](float x, float y) {
+        room.point(x, y);
+        room.press();
+        room.release();
+    };
+    click(20, 20);
+    CHECK(room.desktop.focused() == main);
+    room.desktop.setManner(dialog, WindowType::Normal, Modal);
+    click(750, 650);
+    CHECK(room.desktop.focused() == other);
+    click(20, 20);
+    CHECK(room.desktop.focused() == dialog);
+    room.desktop.activate(other);
+    room.desktop.activate(main);
+    CHECK(room.desktop.focused() == dialog);
+    room.desktop.closeWindow(dialog);
+    room.desktop.activate(main);
+    CHECK(room.desktop.focused() == main);
+}

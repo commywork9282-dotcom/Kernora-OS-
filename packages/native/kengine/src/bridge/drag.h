@@ -70,6 +70,8 @@ private:
     wl_resource *m_device = nullptr;
     std::map<uint32_t, DragOffer *> m_offers;
     uint32_t m_under = 0;
+    float m_shiftX = 0;
+    float m_shiftY = 0;
     Link<Surface> m_icon;
     int32_t m_iconX = 0;
     int32_t m_iconY = 0;

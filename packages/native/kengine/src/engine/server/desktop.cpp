@@ -2558,10 +2558,7 @@ void Desktop::activate(WindowId id)
         setDesktopShown(false);
         arrangeStack();
     }
-    raise(*window);
-    if (window->shown && takesKeys(*window, Keys::OnClick) && !within(m_focused, id)) {
-        focus(id);
-    }
+    touchWindow(id);
 }
 
 void Desktop::activate(WindowId id, bool authorized)
@@ -3149,14 +3146,25 @@ std::optional<Desktop::Hit> Desktop::hit(Point point, WindowId ignored) const
     return std::nullopt;
 }
 
-std::optional<Desktop::Grip> Desktop::gripAt(Point point, WindowId below) const
+std::optional<Desktop::Hit> Desktop::dropPlace(Point point, WindowId ignored) const
+{
+    const auto found = hit(point, ignored);
+    const auto grip = gripAt(point, found ? found->window : 0, ignored);
+    const Window *window = find(grip ? grip->window : found ? found->window : 0);
+    if (!window) {
+        return std::nullopt;
+    }
+    return Hit{window->root, window->id, inside(window->root, point)};
+}
+
+std::optional<Desktop::Grip> Desktop::gripAt(Point point, WindowId below, WindowId ignored) const
 {
     if (locked() || !m_offer || m_offer->grip <= 0) {
         return std::nullopt;
     }
     for (auto id = m_order.rbegin(); id != m_order.rend() && *id != below; ++id) {
         const Window &window = *find(*id);
-        if (bordersOf(window) == Borders{} || window.states & Maximised) {
+        if (bordersOf(window) == Borders{} || window.states & Maximised || belongs(window.id, ignored)) {
             continue;
         }
         const Size size = sizeOf(window);
@@ -3320,8 +3328,35 @@ void Desktop::touchWindow(WindowId id)
         return;
     }
     raise(*window);
-    if (takesKeys(*window, Keys::OnClick) && !within(m_focused, id)) {
-        focus(id);
+    if (const WindowId modal = modalOf(id)) {
+        raise(*find(modal));
+    }
+    giveKeys(id);
+}
+
+WindowId Desktop::modalOf(WindowId id) const
+{
+    for (const auto &[other, window] : m_windows) {
+        if (window->parent != id || !window->shown || window->popup() || window->states & Minimised) {
+            continue;
+        }
+        if (window->traits & Modal) {
+            return other;
+        }
+        if (const WindowId further = modalOf(other)) {
+            return further;
+        }
+    }
+    return 0;
+}
+
+void Desktop::giveKeys(WindowId id)
+{
+    const WindowId modal = modalOf(id);
+    const WindowId taker = modal ? modal : id;
+    const Window *window = find(taker);
+    if (window && window->shown && !window->popup() && takesKeys(*window, Keys::OnClick) && !within(m_focused, taker)) {
+        focus(taker);
     }
 }
 

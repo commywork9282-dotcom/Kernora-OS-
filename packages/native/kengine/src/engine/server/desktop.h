@@ -436,9 +436,11 @@ private:
     void setBar(Window &window, LayerId bar);
     bool awaitsBar(Window &window);
     void showOverdue();
-    std::optional<Grip> gripAt(Point point, WindowId below) const;
+    std::optional<Grip> gripAt(Point point, WindowId below, WindowId ignored = 0) const;
     bool grab(Window &window, uint32_t edges, Point from, std::optional<int32_t> finger);
     void touchWindow(WindowId window);
+    WindowId modalOf(WindowId window) const;
+    void giveKeys(WindowId window);
     WindowOwner *ownerOf(WindowId window) const;
     WindowOwner *ownerOf(const Hit &hit) const;
     WindowId baseOf(WindowId window) const;
@@ -501,6 +503,7 @@ private:
     void resetLockInput();
     void dismissGreeter();
     std::optional<Hit> hit(Point point, WindowId ignored = 0) const;
+    std::optional<Hit> dropPlace(Point point, WindowId ignored) const;
     void moveDragWindow(WindowId window, Point content);
     void finishDragWindow(WindowId window, Point pointer, uint32_t state);
     std::pair<uint32_t, Nanoseconds> snapFor(WindowId window, Point pointer) const;
