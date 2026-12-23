@@ -26,6 +26,7 @@ namespace
 {
 constexpr size_t mostWindows = 768;
 constexpr size_t mostReplies = 16384;
+constexpr size_t mostAtOnce = 256;
 constexpr uint32_t allDesktops = UINT32_MAX;
 constexpr uint32_t maxDesktops = 20;
 constexpr uint32_t maxNameSize = 512;
@@ -63,8 +64,10 @@ Manager::Manager(Server &server, Client &client, xcb_connection_t *xcb, xcb_wind
 
 Manager::~Manager()
 {
-    if (m_source) {
-        wl_event_source_remove(m_source);
+    for (auto *source : {m_source, m_rest}) {
+        if (source) {
+            wl_event_source_remove(source);
+        }
     }
     m_drag.reset();
     m_selections.reset();
@@ -80,7 +83,8 @@ bool Manager::alive() const
 bool Manager::start()
 {
     m_source = wl_event_loop_add_fd(m_client.bridge().loop(), xcb_get_file_descriptor(m_xcb), WL_EVENT_READABLE, ready, this);
-    if (!m_source) {
+    m_rest = wl_event_loop_add_timer(m_client.bridge().loop(), [](void *data) { return ready(0, 0, data); }, this);
+    if (!m_source || !m_rest) {
         return false;
     }
     std::array<xcb_intern_atom_cookie_t, atomNames.size()> requests;
@@ -123,6 +127,7 @@ bool Manager::start()
         atom(Atom::_NET_WM_PID), atom(Atom::_NET_WM_WINDOW_OPACITY),
         atom(Atom::_NET_CLIENT_LIST), atom(Atom::_NET_CLIENT_LIST_STACKING), atom(Atom::_NET_WM_STATE_DEMANDS_ATTENTION),
         atom(Atom::_NET_NUMBER_OF_DESKTOPS), atom(Atom::_NET_CURRENT_DESKTOP), atom(Atom::_NET_WM_DESKTOP), atom(Atom::_NET_DESKTOP_NAMES),
+        atom(Atom::_GTK_SHOW_WINDOW_MENU),
     };
     xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_SUPPORTED), XCB_ATOM_ATOM, 32, supported.size(), supported.data());
     xcb_client_message_event_t notice{};
@@ -192,35 +197,39 @@ void Manager::await(unsigned sequence, Reply callback)
 
 bool Manager::dispatch()
 {
-    if (m_failed || !alive() || xcb_connection_has_error(m_xcb)) {
-        return false;
-    }
-    size_t events = 0;
-    while (auto *incoming = xcb_poll_for_event(m_xcb)) {
-        event(*incoming);
-        free(incoming);
-        if (++events == 256) {
-            wl_event_source_check(m_source);
-            break;
+    const auto works = [this] { return !m_failed && alive() && !xcb_connection_has_error(m_xcb); };
+    size_t handled = 0;
+    for (size_t before = 1; works() && before != handled && handled < mostAtOnce;) {
+        before = handled;
+        while (handled < mostAtOnce) {
+            const std::unique_ptr<xcb_generic_event_t, decltype(&free)> incoming(xcb_poll_for_event(m_xcb), free);
+            if (!incoming) {
+                break;
+            }
+            event(*incoming);
+            ++handled;
         }
-    }
-    for (auto at = m_replies.begin(); at != m_replies.end();) {
-        void *reply = nullptr;
-        xcb_generic_error_t *error = nullptr;
-        if (!xcb_poll_for_reply(m_xcb, at->first, &reply, &error)) {
-            ++at;
-            continue;
+        while (handled < mostAtOnce && !m_replies.empty()) {
+            void *reply = nullptr;
+            xcb_generic_error_t *error = nullptr;
+            if (!xcb_poll_for_reply(m_xcb, m_replies.begin()->first, &reply, &error)) {
+                break;
+            }
+            const auto done = m_replies.extract(m_replies.begin());
+            done.mapped()(reply);
+            free(reply);
+            free(error);
+            ++handled;
         }
-        auto done = m_replies.extract(at++);
-        done.mapped()(reply);
-        free(reply);
-        free(error);
+        if (m_selections) {
+            m_selections->flush();
+        }
+        xcb_flush(m_xcb);
     }
-    if (m_selections) {
-        m_selections->flush();
+    if (handled >= mostAtOnce) {
+        wl_event_source_timer_update(m_rest, 1);
     }
-    xcb_flush(m_xcb);
-    return !m_failed && !xcb_connection_has_error(m_xcb);
+    return works();
 }
 
 void Manager::event(const xcb_generic_event_t &raw)
@@ -466,6 +475,8 @@ void Manager::message(const xcb_client_message_event_t &request)
         window->minimize();
     } else if (request.type == atom(Atom::_NET_WM_MOVERESIZE)) {
         window->moveResize(data[2], m_button);
+    } else if (request.type == atom(Atom::_GTK_SHOW_WINDOW_MENU)) {
+        window->showMenu(static_cast<int32_t>(data[1]), static_cast<int32_t>(data[2]));
     }
 }
 

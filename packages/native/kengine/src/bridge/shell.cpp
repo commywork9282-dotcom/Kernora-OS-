@@ -228,8 +228,14 @@ public:
             kdp::window::set_app(channel(), id, m_app);
         }
     }
-    void show_window_menu(wl_resource *, uint32_t, int32_t, int32_t)
+    void show_window_menu(wl_resource *, uint32_t, int32_t x, int32_t y)
     {
+        if (const uint32_t id = window()) {
+            const Box corner = m_owner ? m_owner->geometry().value_or(Box{}) : Box{};
+            const float across = static_cast<float>(x) - static_cast<float>(corner.left);
+            const float along = static_cast<float>(y) - static_cast<float>(corner.top);
+            kdp::window::show_menu(channel(), id, std::clamp(across, -16384.0f, 16384.0f), std::clamp(along, -16384.0f, 16384.0f));
+        }
     }
     void move(wl_resource *, uint32_t serial)
     {

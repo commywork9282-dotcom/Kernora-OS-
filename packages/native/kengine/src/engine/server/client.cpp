@@ -638,6 +638,14 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
         }
         client.m_desktop.beginResize(window, serial, edges);
     }
+    void show_menu(float x, float y) override
+    {
+        if (!between(x, -16384, 16384) || !between(y, -16384, 16384)) {
+            client.fail(id, BadValue, "bad place");
+            return;
+        }
+        client.m_desktop.showMenu(window, {x, y});
+    }
     bool shell()
     {
         return client.allowed(shellRole, id);
@@ -1463,6 +1471,13 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     {
         kdp::desk_event::picked(client.m_channel, id, static_cast<uint32_t>(window), at.x, at.y);
         client.send();
+    }
+    void menuWanted(WindowId window, Point at) override
+    {
+        if (client.m_roles & shellRole) {
+            kdp::desk_event::menu_wanted(client.m_channel, id, static_cast<uint32_t>(window), at.x, at.y);
+            client.send();
+        }
     }
     void pointed(Point at) override
     {

@@ -85,6 +85,7 @@ private:
     void pressed(uint32_t) override {}
     void turned(float, int32_t) override {}
     void picked(uint32_t, float, float) override {}
+    void menu_wanted(uint32_t, float, float) override {}
     void pointed(float, float) override {}
     void desktop_info(std::string_view id, std::string_view name) override;
     void desktops_done(uint32_t rows, std::string_view current) override;
@@ -110,6 +111,7 @@ private:
     uint8_t m_selectionEvent = 0;
     bool m_failed = false;
     wl_event_source *m_source = nullptr;
+    wl_event_source *m_rest = nullptr;
     uint32_t m_desk = 0;
     uint32_t m_button = 0;
     uint64_t m_generation = 0;

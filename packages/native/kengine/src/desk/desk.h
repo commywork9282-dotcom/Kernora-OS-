@@ -106,6 +106,7 @@ Q_SIGNALS:
     void pointerPressed(uint32_t button);
     void pointerTurned(int distance);
     void windowPicked(KWin::Window *window, const QPointF &at);
+    void menuWanted(KWin::Window *window, const QPointF &at);
     void pointerMoved(const QPointF &at);
     void desktopShownChanged(bool on);
     void keymapGiven(int memory, uint32_t size);
@@ -146,6 +147,7 @@ private:
     void pressed(uint32_t button) override;
     void turned(float value, int32_t steps) override;
     void picked(uint32_t number, float x, float y) override;
+    void menu_wanted(uint32_t number, float x, float y) override;
     void pointed(float x, float y) override;
     void desktop_info(std::string_view, std::string_view) override {}
     void desktops_done(uint32_t, std::string_view) override {}

@@ -796,6 +796,7 @@ void lockSupervision(const char *supervisor, const char *self)
 #include "screencast.inc"
 #include "small.inc"
 #include "palette.inc"
+#include "menu.inc"
 #include "sandbox.inc"
 #include "errors.inc"
 #include "lifecycle.inc"
@@ -892,6 +893,8 @@ int main(int argc, char **argv)
         tearingTest();
     } else if (mode == "palette") {
         paletteTest();
+    } else if (mode == "menu") {
+        menuTest();
     } else if (mode == "launches") {
         launchesTest();
     } else if (mode == "alpha") {
