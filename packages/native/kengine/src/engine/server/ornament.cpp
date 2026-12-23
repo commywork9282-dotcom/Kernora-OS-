@@ -17,8 +17,8 @@ constexpr const char *group = "Round-Corners";
 constexpr float tolerance = 1;
 constexpr float widestGap = 40;
 constexpr int longestRow = 5;
-constexpr std::array<std::string_view, 8> neverDressed = {"kwin",      "kwin_x11", "kwin_wayland", "kscreenlocker_greet",
-                                                          "ksmserver", "krunner",  "ksplashqml",   "ksmserver-logout-greeter"};
+constexpr std::array<std::string_view, 9> neverDressed = {"kwin",    "kwin_x11",   "kwin_wayland",             "kdp-desk", "kscreenlocker_greet", "ksmserver",
+                                                          "krunner", "ksplashqml", "ksmserver-logout-greeter"};
 constexpr std::string_view dash = " \u2014 ";
 
 char lower(char c)

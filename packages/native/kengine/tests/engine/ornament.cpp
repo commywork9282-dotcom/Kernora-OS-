@@ -64,6 +64,7 @@ CASE("excluded windows are found by program, app and the end of the title")
     CHECK(!ornament.suits("viewer", "viewer", "picture \u2014 org.kernora.screenshot"));
     CHECK(ornament.suits("viewer", "viewer", "org.kernora.screenshot \u2014 Viewer"));
     CHECK(!ornament.suits("krunner", "krunner", ""));
+    CHECK(!ornament.suits("kdp-desk", "kwin", ""));
     CHECK(ornament.suits("krunner-like", "krunner", ""));
 }
 
