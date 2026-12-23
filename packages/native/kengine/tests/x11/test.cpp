@@ -589,6 +589,22 @@ void windows(World &world, X &x)
     });
     desktop.setState(id, 4, false);
     world.until([&] { return !(world.watch.windows.at(id).states & 4); });
+    const auto above = x.atom("_NET_WM_STATE_ABOVE");
+    const auto below = x.atom("_NET_WM_STATE_BELOW");
+    const auto listed = [&](xcb_atom_t atom) {
+        const auto hints = x.property(main, state);
+        if (!hints || hints->format != 32) {
+            return false;
+        }
+        const auto *items = static_cast<const uint32_t *>(xcb_get_property_value(hints.get()));
+        return std::find(items, items + hints->value_len, atom) != items + hints->value_len;
+    };
+    x.message(main, state, 1, above);
+    world.until([&] { return (world.watch.windows.at(id).states & 16384) && listed(above); });
+    x.message(main, state, 1, below);
+    world.until([&] { return (world.watch.windows.at(id).states & 32768) && !(world.watch.windows.at(id).states & 16384) && !listed(above) && listed(below); });
+    x.message(main, state, 0, below);
+    world.until([&] { return !(world.watch.windows.at(id).states & (16384 | 32768)) && !listed(above) && !listed(below); });
     const auto protocols = x.atom("WM_PROTOCOLS");
     const auto close = x.atom("WM_DELETE_WINDOW");
     desktop.askToClose(id);

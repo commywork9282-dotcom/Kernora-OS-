@@ -2188,6 +2188,9 @@ void Desktop::keep(Window &window, uint32_t where)
         window.states = (window.states & ~anyKeeping) | where;
         arrangeStack();
         refreshPointer(frameTime());
+        if (window.traits & Exact) {
+            settle(window);
+        }
         changed();
     }
 }
