@@ -743,6 +743,26 @@ CASE("see-through colours lose the black point like in KWin")
     }
 }
 
+CASE("a window behind a dialog is as dark as in KWin")
+{
+    struct Sample {
+        std::array<int, 3> before;
+        std::array<int, 3> after;
+    };
+    Renderer renderer(gpu());
+    for (const Sample &sample : {Sample{{11, 15, 17}, {3, 5, 6}}, Sample{{21, 26, 31}, {8, 10, 13}}, Sample{{27, 32, 37}, {10, 13, 15}}, Sample{{53, 66, 128}, {21, 26, 51}}, Sample{{185, 195, 200}, {74, 78, 80}}}) {
+        Scene scene;
+        const auto [red, green, blue] = sample.before;
+        place(scene, 1, std::nullopt, {0, 0, 16, 16}, {red / 255.0f, green / 255.0f, blue / 255.0f, 1});
+        scene.showAtTop(1);
+        scene.setLight(1, 0.4f);
+        const Shot shot = shoot(renderer, scene.frame({{0, 0, 16, 16}, 1}, 0), 16, 16);
+        for (int channel = 0; channel < 3; ++channel) {
+            NEAR(shot.at(8, 8)[channel], sample.after[channel], 1);
+        }
+    }
+}
+
 CASE("a window gets the corners, the line and the shadow of the effect")
 {
     Renderer renderer(gpu());

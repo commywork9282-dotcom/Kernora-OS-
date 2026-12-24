@@ -73,6 +73,7 @@ float covered(vec2 p)
 }
 
 const float blackPoint = 0.0024563;
+const float screenBlack = 0.00005;
 )";
 
 constexpr char turning[] = R"(
@@ -93,7 +94,7 @@ vec4 dimmed(vec4 color, float light)
         return color;
     }
     float part = pow(light, 2.2);
-    vec3 linear = pow(max(color.rgb / color.a, vec3(0.0)), vec3(2.2)) * part - blackPoint * (1.0 - part);
+    vec3 linear = pow(max(color.rgb / color.a, vec3(0.0)), vec3(2.2)) * part - screenBlack * (1.0 - part);
     return vec4(pow(max(linear, vec3(0.0)), vec3(1.0 / 2.2)) * color.a, color.a);
 }
 )";
