@@ -3765,7 +3765,7 @@ CASE("windows of a removed desktop go to the one that takes its number, under th
     room.desktop.unwatch(watcher);
 }
 
-CASE("a window from a removed desktop is seen at once when its place in the stack stays")
+CASE("a window from a removed desktop gets the resting pointer when its place in the stack stays")
 {
     Room room;
     Owner lower, upper;
@@ -3783,6 +3783,5 @@ CASE("a window from a removed desktop is seen at once when its place in the stac
     CHECK(lower.count("enter") == before);
 
     CHECK(room.desktop.configureDesktops({{"one", "One"}}, 1, "one"));
-    room.point(451, 150);
     CHECK(lower.count("enter") == before + 1 && room.desktop.focused() == active);
 }
