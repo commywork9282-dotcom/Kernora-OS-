@@ -3,6 +3,7 @@
 #include "window_keys.h"
 
 #include "desk.h"
+#include "server/ornament.h"
 #include "stage.h"
 
 #include <KGlobalAccel>
@@ -15,6 +16,8 @@
 #include <QHBoxLayout>
 #include <QKeySequenceEdit>
 #include <QLabel>
+#include <QPainter>
+#include <QPainterPath>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QToolButton>
@@ -28,6 +31,7 @@ namespace
 {
 constexpr qsizetype mostChoices = 128;
 constexpr QLatin1String ownPrefix("_k_session:");
+constexpr QSize usualSize(200, 100);
 
 QList<KGlobalShortcutInfo> others(const QKeySequence &keys)
 {
@@ -98,6 +102,8 @@ public:
         });
         m_edit->setFocus();
         setWindowFlags(Qt::Popup);
+        setAttribute(Qt::WA_TranslucentBackground);
+        resize(usualSize);
     }
 
     const QKeySequence &keys() const
@@ -115,6 +121,23 @@ public:
             m_keys = {};
         }
         QDialog::accept();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        const auto ornament = kengine::Ornament::read(kengine::Settings::read(kengine::Settings::places("kwinrc")));
+        const kengine::Look look = ornament.on ? ornament.looks.resting : kengine::Look();
+        const auto shape = [&](qreal inset) {
+            QPainterPath path;
+            const qreal corner = std::max(look.corner - inset, 0.0);
+            path.addRoundedRect(QRectF(rect()).adjusted(inset, inset, -inset, -inset), corner, corner);
+            return path;
+        };
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.fillPath(shape(0), palette().window());
+        painter.fillPath(shape(0) - shape(look.line), QColor::fromRgbF(look.lineColor.red, look.lineColor.green, look.lineColor.blue, look.lineColor.alpha));
     }
 
 private:
@@ -167,10 +190,16 @@ WindowKeys::WindowKeys(Desk &desk)
     });
     connect(&desk, &Desk::windowRemoved, this, [this](const KWin::Window *window) {
         drop(window->number());
-        if (m_chooser && window == m_window) {
-            m_chooser->reject();
+        if (window == m_window) {
+            close();
         }
     });
+    connect(&desk, &Desk::virtualDesktopChanged, this, &WindowKeys::close);
+    connect(&desk, &Desk::activeChanged, this, [this] {
+        if (m_window && !m_window->isActive()) {
+            close();
+        }
+    }, Qt::QueuedConnection);
 }
 
 WindowKeys::~WindowKeys() = default;
@@ -192,6 +221,13 @@ void WindowKeys::ask(KWin::Window &window)
     }
     m_chooser->move(at.toPoint());
     m_chooser->show();
+}
+
+void WindowKeys::close()
+{
+    if (m_chooser) {
+        m_chooser->reject();
+    }
 }
 
 void WindowKeys::finish(bool good)

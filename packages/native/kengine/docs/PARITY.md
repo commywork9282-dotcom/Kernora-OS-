@@ -236,7 +236,9 @@ needs.
   focus stealing levels.
 * **Keys of a window** ("Set Window Shortcut…" in its menu, or from a rule): the keys are in its title, "Files {Meta+X}",
   also in the task bar, and activate it. Another global shortcut or window keeps its keys. Of a rule with several keys,
-  "Meta+(XYZ)", each window takes the first free one.
+  "Meta+(XYZ)", each window takes the first free one. The question has the corners and the line of a window that is not
+  active: it is the one window of KWin with a title, so the corners effect takes it.
+* **The menu of a window and the question for its keys close** when another window becomes active or the desktop changes.
 * A new window on another desktop takes the user there when it gets the focus.
 * A Wayland window has the file name of its program as its name and the app id as its class; an X11 window has both
   from WM_CLASS. Rules, scripts, the exceptions of the title bar and `getWindowInfo` compare with these.

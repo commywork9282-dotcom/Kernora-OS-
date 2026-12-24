@@ -40,13 +40,26 @@ WindowMenu::WindowMenu(Desk &desk, Desktops &desktops, Actions &actions, WindowK
     , m_keys(keys)
 {
     connect(&desk, &Desk::windowRemoved, this, [this](const KWin::Window *window) {
-        if (m_menu && window == m_window) {
-            m_menu->close();
+        if (window == m_window) {
+            close();
         }
     });
+    connect(&desk, &Desk::virtualDesktopChanged, this, &WindowMenu::close);
+    connect(&desk, &Desk::activeChanged, this, [this] {
+        if (m_window && !m_window->isActive()) {
+            close();
+        }
+    }, Qt::QueuedConnection);
 }
 
 WindowMenu::~WindowMenu() = default;
+
+void WindowMenu::close()
+{
+    if (m_menu) {
+        m_menu->close();
+    }
+}
 
 void WindowMenu::show(KWin::Window *window, const QPoint &at)
 {

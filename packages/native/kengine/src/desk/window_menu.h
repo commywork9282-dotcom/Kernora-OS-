@@ -31,6 +31,7 @@ public:
 private:
     using Run = std::function<void(KWin::Window &)>;
 
+    void close();
     void build();
     void prepare();
     void listDesktops();

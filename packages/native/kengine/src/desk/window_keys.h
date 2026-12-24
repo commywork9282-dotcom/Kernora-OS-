@@ -31,6 +31,7 @@ private:
     void set(KWin::Window &window, const QKeySequence &keys);
     bool free(const QKeySequence &keys, const KWin::Window &window) const;
     void drop(uint32_t window);
+    void close();
     void finish(bool good);
 
     Desk &m_desk;
