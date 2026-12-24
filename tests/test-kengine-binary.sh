@@ -48,6 +48,11 @@ done
   || fail "installing the package starts something"
 grep -Fq '/usr/libexec/kernora/kdp-mode off' "$temporary_root/control/prerm" \
   || fail "removing the package leaves the experimental mode on"
+grep -Fq '[ -d /var/lib/kernora/kdp ]' "$temporary_root/control/prerm" \
+  && ! grep -Fq 'kdp/enabled' "$temporary_root/control/prerm" \
+  || fail "removing the package after a rescue leaves the login screen on a session that is gone"
+grep -Fq 'systemctl stop kernora-rescue.service' "$temporary_root/control/prerm" \
+  || fail "removing the package leaves the rescue program running"
 [[ -s "$root/usr/share/icons/hicolor/scalable/apps/kdp.svg" ]] || fail "the icon is missing"
 [[ -s "$root/usr/share/doc/kengine/copyright" ]] || fail "copyright is missing"
 

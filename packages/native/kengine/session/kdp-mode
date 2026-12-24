@@ -152,7 +152,9 @@ Session=kernora-kdp
     rm -f "$state/enabled" || exit 1
     rm -f "$login_override"
     automatic_login_off
-    login_starts plasma.desktop
+    if grep -q '^Session=.*/kernora-kdp\.desktop$' "$login_state" 2>/dev/null; then
+      login_starts plasma.desktop
+    fi
     "$systemctl_cmd" disable kernora-rescue.service 2>/dev/null || :
     content="$(date -u +%Y-%m-%dT%H:%M:%SZ) $reason
 "

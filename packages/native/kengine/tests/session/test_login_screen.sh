@@ -32,6 +32,10 @@ grep -Fxq 'Session=/usr/share/wayland-sessions/plasma.desktop' "$login/state.con
 [ "$(grep -c '^Session=' "$login/state.conf")" = 1 ] || fail "two sessions are chosen after off"
 [ ! -e "$override" ] || fail "the automatic login is still changed"
 
+sed -i 's|^Session=.*|Session=/usr/share/wayland-sessions/other.desktop|' "$login/state.conf"
+"$session_dir/kdp-mode" off || fail "off failed while the mode is off"
+grep -Fxq 'Session=/usr/share/wayland-sessions/other.desktop' "$login/state.conf" || fail "a session chosen since is thrown away"
+
 rm "$login/state.conf"
 "$session_dir/kdp-mode" on || fail "on failed without the state of the login screen"
 [ "$(cat "$login/state.conf")" = '[Last]
@@ -63,6 +67,12 @@ Session=nor-this' ] || fail "the automatic login is wrong: $(cat "$main")"
 "$session_dir/kdp-mode" off keys || fail "off failed with an automatic login"
 sed 's/^Session = /Session=/' "$work/before" | cmp - "$main" || fail "the old settings are not back"
 [ ! -e "$state/login-session" ] || fail "the old session is still kept"
+
+"$session_dir/kdp-mode" on || fail "on failed"
+rm "$state/enabled"
+"$session_dir/kdp-mode" off || fail "off failed after the keys had turned the mode off"
+sed 's/^Session = /Session=/' "$work/before" | cmp - "$main" || fail "the old settings are not back after the keys"
+[ ! -e "$override" ] || fail "the automatic login is still changed after the keys"
 
 "$session_dir/kdp-mode" on || fail "on failed"
 rm "$state/login-session"

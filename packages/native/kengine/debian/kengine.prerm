@@ -1,8 +1,13 @@
 #!/bin/sh
 set -e
 
-if [ "$1" = remove ] && [ -e /var/lib/kernora/kdp/enabled ]; then
-  /usr/libexec/kernora/kdp-mode off settings || :
+if [ "$1" = remove ]; then
+  if [ -d /var/lib/kernora/kdp ]; then
+    /usr/libexec/kernora/kdp-mode off settings || :
+  fi
+  if [ -d /run/systemd/system ]; then
+    systemctl stop kernora-rescue.service || :
+  fi
 fi
 
 #DEBHELPER#

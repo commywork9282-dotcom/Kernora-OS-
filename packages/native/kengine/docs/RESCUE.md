@@ -82,6 +82,9 @@ refuses to turn the mode on if the service is not running; it also sets `attempt
 to 0, and the login screen starts the experimental session next. `off` disables the service for the next start of the computer and lets it run
 until then.
 
+After the keys only `enabled` is gone. The login screen still names the experimental session, which starts Plasma
+with KWin then. `off` cleans this up, also when the mode is off already, and removing the package runs it.
+
 ## When the engine ends
 
 `kdp-supervise --engine kengine` is the first process of the session. It starts the engine with a trusted
