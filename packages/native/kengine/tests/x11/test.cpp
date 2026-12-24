@@ -1303,9 +1303,25 @@ void restart(World &world, X &x)
         CHECK(kill(world.child(), SIGTERM) == 0);
         world.until([&] { return world.watch.windows.empty() && world.child() == 0; });
     }
-    X last(world);
-    window(last, "After termination");
-    world.until([&] { return world.watch.title("After termination"); });
+    pid_t stays = 0;
+    {
+        X last(world);
+        window(last, "After termination");
+        world.until([&] { return world.watch.title("After termination"); });
+        constexpr std::string_view resources = "Xft.dpi:\t100\n";
+        xcb_change_property(last.connection, XCB_PROP_MODE_REPLACE, last.root, last.atom("RESOURCE_MANAGER"), XCB_ATOM_STRING, 8, resources.size(), resources.data());
+        CHECK(last.property(last.root, last.atom("RESOURCE_MANAGER"))->value_len == resources.size());
+        stays = world.child();
+    }
+    world.until([&] { return world.watch.windows.empty(); });
+    const auto end = std::chrono::steady_clock::now() + 300ms;
+    while (std::chrono::steady_clock::now() < end) {
+        world.turn();
+        std::this_thread::sleep_for(5ms);
+    }
+    CHECK(stays > 0 && world.child() == stays);
+    X next(world);
+    CHECK(next.property(next.root, next.atom("RESOURCE_MANAGER"))->value_len == 13);
 }
 }
 

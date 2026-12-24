@@ -146,7 +146,7 @@ void Server::launch()
         setenv("WAYLAND_SOCKET", waylandArg.c_str(), 1);
         execlp("Xwayland", "Xwayland", displayArg.c_str(), "-rootless", "-nolisten", "tcp", "-auth",
                m_display.authority().c_str(), "-listenfd", pathArg.c_str(), "-listenfd", abstractArg.c_str(), "-wm",
-               wmArg.c_str(), "-displayfd", readyArg.c_str(), "-terminate", static_cast<char *>(nullptr));
+               wmArg.c_str(), "-displayfd", readyArg.c_str(), "-noreset", static_cast<char *>(nullptr));
         _exit(127);
     }
     if (m_child < 0) {
