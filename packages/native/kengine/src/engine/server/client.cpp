@@ -3271,6 +3271,11 @@ void Client::hideOutput(uint32_t name)
     }
 }
 
+bool Client::frameAwaited() const
+{
+    return !m_waiting.empty();
+}
+
 void Client::frameDrawn(uint32_t output)
 {
     for (Shown &shown : m_waiting) {

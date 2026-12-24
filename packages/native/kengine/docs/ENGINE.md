@@ -68,6 +68,16 @@ A buffer that comes with `set_changed` follows the one before it: `Buffer::steps
 each of the last four contents of its layer. `Damage` marks just these parts, and the texture of the content before,
 once nobody shows it, is taken over and only the parts are sent to the GPU.
 
+When nothing has changed and no program waits for a frame, the screen is not switched at all.
+
+## The pointer apart from the picture
+
+An output that is also a `PointerPlane` shows the pointer on a plane of the graphics card. The engine draws the
+layers of the pointer into a square of `pointerRoom` pixels, with the brightness and warmth of the screen, and hands
+it over only when it looks different; after that it is only moved, at once with each motion, without a new frame.
+Drawn into the picture it is when it is larger than the plane, under the lens and under colour filters.
+`KENGINE_POINTER=drawn` always draws it.
+
 `KENGINE_DRAWING=checked` draws each frame a second time as a whole and tells about every pixel that differs;
 `KENGINE_DRAWING=whole` draws nothing in parts. Nearly all tests run checked.
 

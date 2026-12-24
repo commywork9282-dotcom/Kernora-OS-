@@ -25,6 +25,7 @@ public:
         Monitor monitor{};
         std::vector<Mode> modes{};
         bool refuses = false;
+        int pointer = 64;
     };
     enum class Clock {
         Real,
@@ -45,6 +46,8 @@ public:
     void plug(const Shape &shape);
     void unplug();
     std::array<uint8_t, 4> pixel(int x, int y);
+    std::array<uint8_t, 4> picturePixel(int x, int y);
+    bool pointerApart() const;
     bool save(const std::string &path);
 
 private:

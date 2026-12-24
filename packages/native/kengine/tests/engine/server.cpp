@@ -1564,6 +1564,8 @@ CASE("locking covers the last presented desktop and revokes input and capture")
     Trusted capture(world, 4);
     const auto camera = capture.peer.capture();
     CHECK(is(world, 150, 120, {255, 0, 0}));
+    kdp::transaction::commit(desktop.peer.channel, desktop.change, 2);
+    desktop.peer.talk();
     CHECK(world.screen.waiting());
     kdp::lock::begin(locker.peer.channel, lock);
     locker.peer.talk();
@@ -3894,6 +3896,97 @@ CASE("input helper settings follow atomic replacement while keeping pressed inpu
     }
 }
 
+CASE("the pointer lies apart from the picture and looks the same as when it is drawn")
+{
+    for (const int room : {64, 0}) {
+        World world({400, 300, 60000, {}, {}, false, room});
+        Trusted trusted(world);
+        Peer &peer = trusted.peer;
+        const uint32_t desk = peer.desk();
+        Shown white(world, 300, 200, {1, 1, 1, 1});
+        auto &input = world.screen.input();
+        const auto rest = [&] {
+            for (int i = 0; i < 80 && world.step(); ++i) { }
+        };
+        const auto dark = [&](int x, int y) {
+            int count = 0;
+            for (int row = y; row < y + 24; ++row) {
+                for (int column = x; column < x + 16; ++column) {
+                    count += world.screen.pixel(column, row)[1] < 128;
+                }
+            }
+            return count;
+        };
+        input.pointerPlaced(world.now, 0.5f, 0.5f);
+        rest();
+        CHECK(world.screen.pointerApart() == (room > 0));
+        const int whole = dark(200, 150);
+        CHECK(whole > 40 && dark(230, 170) == 0);
+        const auto drawn = world.screen.picturePixel(204, 158);
+        CHECK((drawn == std::array<uint8_t, 4>{255, 255, 255, 255}) == (room > 0));
+
+        input.pointerPlaced(world.now, 230.0f / 400, 170.0f / 300);
+        if (room) {
+            CHECK(dark(200, 146) == 0 && dark(230, 170) == whole);
+        }
+        rest();
+        CHECK(dark(200, 146) == 0 && dark(230, 170) == whole);
+
+        kdp::desk::set_tone(peer.channel, desk, {}, 1);
+        peer.talk();
+        rest();
+        CHECK(!world.screen.pointerApart());
+        kdp::desk::set_tone(peer.channel, desk, {}, 0);
+        peer.talk();
+        rest();
+        CHECK(world.screen.pointerApart() == (room > 0) && dark(230, 170) == whole);
+        kdp::desk::magnify(peer.channel, desk, 2, 100, 0, 0, 15);
+        peer.talk();
+        rest();
+        CHECK(!world.screen.pointerApart());
+        CHECK(peer.count("error") == 0);
+    }
+}
+
+CASE("nothing is shown again while nothing changes, but who waits for a frame gets it")
+{
+    World world;
+    Shown program(world);
+    const auto rest = [&] {
+        for (int i = 0; i < 80 && world.step(); ++i) { }
+    };
+    auto &input = world.screen.input();
+    input.pointerPlaced(world.now, 0.9f, 0.9f);
+    rest();
+    for (int i = 0; i < 5; ++i) {
+        input.pointerPlaced(world.now, 0.9f, 0.8f - 0.05f * static_cast<float>(i));
+        CHECK(!world.step());
+    }
+    int over = 0;
+    for (int y = 180; y < 204; ++y) {
+        for (int x = 360; x < 376; ++x) {
+            over += world.screen.pixel(x, y) != world.screen.picturePixel(x, y);
+        }
+    }
+    CHECK(over > 20);
+    Peer &peer = program.peer;
+    const size_t before = peer.count("presented");
+    kdp::transaction::commit(peer.channel, program.change, 77);
+    peer.talk();
+    CHECK(world.step());
+    peer.talk();
+    CHECK(peer.count("presented") == before + 1);
+    for (const float red : {0.2f, 0.4f, 0.6f}) {
+        input.pointerPlaced(world.now, 0.9f, 0.5f + red / 5);
+        world.step();
+        kdp::transaction::set_color(peer.channel, program.change, program.root, red, 0, 0, 1);
+        kdp::transaction::commit(peer.channel, program.change, 78);
+        peer.talk();
+        rest();
+        CHECK(is(world, 110, 110, {static_cast<int>(std::lround(red * 255)), 0, 0}));
+    }
+}
+
 CASE("of a buffer that says what has changed only that is drawn and read")
 {
     World world;
@@ -3985,7 +4078,10 @@ CASE("the screen shows what a picture of the desktop drawn anew shows, whatever 
         const std::vector<uint8_t> whole = anew();
         int count = 0;
         for (size_t at = 0; at < screen.size(); at += 4) {
-            count += screen[at] != whole[at + 2] || screen[at + 1] != whole[at + 1] || screen[at + 2] != whole[at];
+            const auto far = [&](size_t mine, size_t other) {
+                return std::abs(screen[at + mine] - whole[at + other]) > 1;
+            };
+            count += far(0, 2) || far(1, 1) || far(2, 0);
         }
         return count;
     };

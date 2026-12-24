@@ -208,6 +208,7 @@ struct Frame {
     bool moving = false;
 
     Rect seen(const Item &item, float width, float height) const;
+    Frame part(size_t first, size_t count, Point by) const;
 };
 
 struct View {

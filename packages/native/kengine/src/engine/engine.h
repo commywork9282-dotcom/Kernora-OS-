@@ -49,6 +49,7 @@ public:
         std::function<void(Options &)> refresh{};
         std::string cursorPress{};
         Drawing drawing = Drawing::Parts;
+        bool pointerPlane = true;
     };
 
     Engine(Loop &loop, Backend &backend, Options options);
@@ -71,6 +72,12 @@ private:
         std::optional<uint32_t> pendingPower;
         std::optional<float> told;
         Damage damage;
+        Damage pointer;
+        Gains pointerGains{1, 1, 1};
+        std::pair<int, int> pointerAt;
+        bool pointerApart = false;
+        bool pointerLeaves = false;
+        bool pointerRefused = false;
         bool dirty = false;
         bool planned = false;
         bool inFlight = false;
@@ -125,6 +132,10 @@ private:
     std::vector<Panel> panels();
     void showPanels();
     Gains light(Head &head);
+    void liftPointer(Head &head, Frame &frame, const Gains &gains);
+    void dropPointer(Head &head);
+    void movePointers();
+    static std::optional<std::pair<int, int>> pointerCorner(const Frame &frame, int room);
     void prove(const Head &head, const Frame &frame, const Sheet &sheet, uint32_t framebuffer);
     float scaleFor(const Output &output) const;
     void arrange();

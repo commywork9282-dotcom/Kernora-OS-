@@ -316,6 +316,10 @@ void Engine::outputReplaced(Output &output)
     head.output = &output;
     head.inFlight = false;
     head.damage = {};
+    head.pointerApart = false;
+    head.pointerLeaves = false;
+    head.pointerRefused = false;
+    head.pointer.lose();
     head.dirty = true;
     head.shown = 0;
     head.shownLock = 0;
@@ -586,6 +590,108 @@ Gains Engine::light(Head &head)
     return gains;
 }
 
+std::optional<std::pair<int, int>> Engine::pointerCorner(const Frame &frame, int room)
+{
+    if (frame.items.empty()) {
+        return {};
+    }
+    Rect all;
+    for (const Item &item : frame.items) {
+        all = all.united(item.rect);
+    }
+    const float left = std::floor(all.x);
+    const float top = std::floor(all.y);
+    if (all.empty() || std::ceil(all.right()) - left > static_cast<float>(room) || std::ceil(all.bottom()) - top > static_cast<float>(room)) {
+        return {};
+    }
+    return std::pair{static_cast<int>(left), static_cast<int>(top)};
+}
+
+void Engine::dropPointer(Head &head)
+{
+    if (std::exchange(head.pointerApart, false)) {
+        if (auto *plane = dynamic_cast<PointerPlane *>(head.output)) {
+            plane->hidePointer();
+        }
+    }
+    head.pointerLeaves = false;
+    head.pointer.lose();
+}
+
+void Engine::liftPointer(Head &head, Frame &frame, const Gains &gains)
+{
+    auto *plane = dynamic_cast<PointerPlane *>(head.output);
+    const int room = plane && m_options.pointerPlane && !head.pointerRefused ? plane->pointerRoom() : 0;
+    const size_t first = std::min(frame.cursorAt, frame.items.size());
+    if (room <= 0) {
+        return;
+    }
+    const Rect screen{0, 0, static_cast<float>(head.output->width()), static_cast<float>(head.output->height())};
+    if (std::ranges::all_of(frame.items.begin() + static_cast<ptrdiff_t>(first), frame.items.end(), [&screen](const Item &item) { return item.rect.intersected(screen).empty(); })) {
+        dropPointer(head);
+        frame.items.resize(first);
+        return;
+    }
+    const auto corner = frame.lens.plain() && frame.tone.plain() ? pointerCorner(frame.part(first, frame.items.size() - first, {}), room) : std::nullopt;
+    if (!corner) {
+        head.pointerLeaves = head.pointerApart;
+        return;
+    }
+    const auto [x, y] = *corner;
+    const Frame pointer = frame.part(first, frame.items.size() - first, {static_cast<float>(-x), static_cast<float>(-y)});
+    const Sheet sheet{room, room, {0, 0, 0, 0}, gains};
+    if (!head.pointer.next(pointer, sheet, 1).empty() || !head.pointerApart) {
+        const Texture canvas(room, room, GL_RGBA8);
+        m_renderer->draw(pointer, canvas.framebuffer(), room, room, sheet.background);
+        if (gains != Gains{1, 1, 1}) {
+            m_renderer->tint(canvas.framebuffer(), room, room, gains);
+        }
+        std::vector<uint32_t> pixels(size_t(room) * static_cast<size_t>(room));
+        glBindFramebuffer(GL_FRAMEBUFFER, canvas.framebuffer());
+        glReadPixels(0, 0, room, room, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        for (uint32_t &pixel : pixels) {
+            pixel = (pixel & 0xff00ff00) | (pixel & 0xff) << 16 | (pixel >> 16 & 0xff);
+        }
+        const Point point = m_desktop.pointer();
+        const auto hot = [room](float place, float origin, float scale, int corner) {
+            return std::clamp(static_cast<int>(std::lround((place - origin) * scale)) - corner, 0, room - 1);
+        };
+        if (!plane->showPointer(pixels, x, y, hot(point.x, head.screen.area.x, head.screen.scale, x), hot(point.y, head.screen.area.y, head.screen.scale, y))) {
+            dropPointer(head);
+            head.pointerRefused = true;
+            return;
+        }
+    } else if (head.pointerAt != *corner) {
+        plane->movePointer(x, y);
+    }
+    head.pointerApart = true;
+    head.pointerLeaves = false;
+    head.pointerAt = *corner;
+    head.pointerGains = gains;
+    frame.items.resize(first);
+}
+
+void Engine::movePointers()
+{
+    for (auto &[id, head] : m_heads) {
+        if (!m_active || !head.pointerApart || head.pointerLeaves || head.power) {
+            continue;
+        }
+        auto &plane = dynamic_cast<PointerPlane &>(*head.output);
+        const int room = plane.pointerRoom();
+        const Frame frame = m_desktop.pointerPicture({head.screen.area, head.screen.scale});
+        const auto corner = pointerCorner(frame, room);
+        if (!corner || *corner == head.pointerAt) {
+            continue;
+        }
+        const auto [x, y] = *corner;
+        if (head.pointer.still(frame.part(0, frame.items.size(), {static_cast<float>(-x), static_cast<float>(-y)}), {room, room, {0, 0, 0, 0}, head.pointerGains})) {
+            plane.movePointer(x, y);
+            head.pointerAt = *corner;
+        }
+    }
+}
+
 long long Engine::oldPixels() const
 {
     return m_oldPixels;
@@ -748,7 +854,14 @@ void Engine::draw(uint32_t id)
         changed();
     }
     const Sheet sheet{head.output->width(), head.output->height(), epoch ? Color{0, 0, 0, 1} : m_options.background, light(head)};
+    liftPointer(head, frame, sheet.gains);
     const Region region = head.damage.next(frame, sheet, m_options.drawing == Drawing::Whole ? 0 : head.output->age());
+    if (head.damage.quiet() && !head.dirty && !head.pointerLeaves && head.shown && head.pendingLock == epoch && !m_server.frameAwaited()) {
+        head.damage.skip();
+        m_server.animationsFinished(frame.finished);
+        m_projector.wake();
+        return;
+    }
     auto sampled = m_renderer->draw(frame, framebuffer, sheet.width, sheet.height, sheet.background, &region);
     if (sheet.gains != Gains{1, 1, 1}) {
         m_renderer->tint(framebuffer, sheet.width, sheet.height, sheet.gains, &region);
@@ -923,6 +1036,9 @@ void Engine::framePresented(Output &output, Nanoseconds time)
     Head &head = at->second;
     head.inFlight = false;
     head.shown = time;
+    if (head.pointerLeaves) {
+        dropPointer(head);
+    }
     head.shownLock = head.pendingLock;
     checkLockCoverage();
     m_server.framePresented(output.id(), time, head.screen.refresh);
@@ -952,6 +1068,8 @@ void Engine::activeChanged(bool active)
             if (head.pendingPower) {
                 powerPanel(head.panel, *head.pendingPower);
             }
+            head.pointerApart = false;
+            head.pointer.lose();
         }
         changed();
     }
@@ -969,6 +1087,7 @@ void Engine::relativePointer(Nanoseconds time, float dx, float dy, float rawX, f
         return;
     }
     m_desktop.pointerMoved(time, dx, dy, Point{rawX, rawY});
+    movePointers();
 }
 
 void Engine::pointerPlaced(Nanoseconds time, float across, float along)
@@ -978,6 +1097,7 @@ void Engine::pointerPlaced(Nanoseconds time, float across, float along)
         return;
     }
     m_desktop.pointerPlaced(time, across, along);
+    movePointers();
 }
 
 void Engine::pointerButton(Nanoseconds time, uint32_t button, bool pressed)

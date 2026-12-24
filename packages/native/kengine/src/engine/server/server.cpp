@@ -199,6 +199,13 @@ void Server::hideOutput(uint32_t name, Nanoseconds time)
     }
 }
 
+bool Server::frameAwaited() const
+{
+    return std::ranges::any_of(m_clients, [](const auto &entry) {
+        return entry.second->frameAwaited();
+    });
+}
+
 void Server::frameDrawn(uint32_t output)
 {
     for (const auto &[number, client] : m_clients) {

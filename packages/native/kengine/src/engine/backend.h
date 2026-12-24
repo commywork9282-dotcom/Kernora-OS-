@@ -39,6 +39,16 @@ public:
     virtual bool present(int fence = -1) = 0;
 };
 
+class PointerPlane
+{
+public:
+    virtual ~PointerPlane() = default;
+    virtual int pointerRoom() const = 0;
+    virtual bool showPointer(std::span<const uint32_t> pixels, int x, int y, int hotX, int hotY) = 0;
+    virtual void movePointer(int x, int y) = 0;
+    virtual void hidePointer() = 0;
+};
+
 struct Offer {
     Monitor monitor;
     std::vector<Mode> modes;

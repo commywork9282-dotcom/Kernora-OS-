@@ -216,6 +216,21 @@ Region Damage::next(const Frame &frame, const Sheet &sheet, int age)
     return region;
 }
 
+bool Damage::quiet() const
+{
+    return !m_past.empty() && m_past.front().empty();
+}
+
+void Damage::skip()
+{
+    m_past.pop_front();
+}
+
+bool Damage::still(const Frame &frame, const Sheet &sheet) const
+{
+    return m_last && between(*m_last, printOf(frame, sheet), frame).empty();
+}
+
 void Damage::lose()
 {
     m_last.reset();

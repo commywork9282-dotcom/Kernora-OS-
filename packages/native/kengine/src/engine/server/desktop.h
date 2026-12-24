@@ -337,6 +337,7 @@ public:
     bool drawableLayer(LayerId layer) const;
     Sight sight(LayerId layer) const;
     size_t cursorStart(const Frame &frame) const;
+    Frame pointerPicture(const View &view) const;
     bool lockLayer(LayerId layer) const;
     bool allowLockOverlay(LayerId layer);
     void watchVisibility(std::function<void()> changed);

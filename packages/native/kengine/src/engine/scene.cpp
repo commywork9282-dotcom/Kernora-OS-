@@ -540,6 +540,34 @@ Rect Frame::seen(const Item &item, float width, float height) const
     return bounds;
 }
 
+Frame Frame::part(size_t first, size_t count, Point by) const
+{
+    const auto move = [by](Rect &rect) {
+        rect.x += by.x;
+        rect.y += by.y;
+    };
+    Frame part;
+    part.scale = scale;
+    part.clips = clips;
+    part.bodies = bodies;
+    for (Clip &clip : part.clips) {
+        move(clip.rect);
+    }
+    for (Body &body : part.bodies) {
+        move(body.rect);
+        move(body.core);
+    }
+    const auto from = items.begin() + static_cast<ptrdiff_t>(first);
+    part.items.assign(from, from + static_cast<ptrdiff_t>(count));
+    for (Item &item : part.items) {
+        move(item.rect);
+        for (Rect &pane : item.panes) {
+            move(pane);
+        }
+    }
+    return part;
+}
+
 Frame Scene::frame(const View &view, Nanoseconds now, const Guard &guard)
 {
     Frame frame;

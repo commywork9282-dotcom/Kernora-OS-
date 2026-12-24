@@ -33,6 +33,7 @@ public:
     Idle &idle() { return m_idle; }
     void showOutput(const Screen &screen);
     void hideOutput(uint32_t name, Nanoseconds time);
+    bool frameAwaited() const;
     void frameDrawn(uint32_t output);
     void framePresented(uint32_t output, Nanoseconds time, uint32_t refresh);
     void animationsFinished(const std::vector<Finished> &finished);

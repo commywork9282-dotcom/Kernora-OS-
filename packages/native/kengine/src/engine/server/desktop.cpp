@@ -5107,6 +5107,11 @@ void Desktop::lookThrough(Frame &frame, const View &view, const View &room, bool
     }
 }
 
+Frame Desktop::pointerPicture(const View &view) const
+{
+    return m_scene.picture({m_cursorSpace}, roomFor(view, true), frameTime());
+}
+
 void Desktop::makeCursor()
 {
     m_ownCursor = engineLayer();

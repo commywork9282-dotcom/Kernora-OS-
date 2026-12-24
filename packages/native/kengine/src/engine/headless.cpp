@@ -5,13 +5,14 @@
 
 #include "loop.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <utility>
 
 namespace kengine
 {
-class Headless::Panel final : public Output, public PanelPower
+class Headless::Panel final : public Output, public PanelPower, public PointerPlane
 {
 public:
     Panel(Headless &headless, uint32_t id, const Shape &shape)
@@ -85,6 +86,46 @@ public:
         }
         return true;
     }
+    int pointerRoom() const override
+    {
+        return m_shape.pointer;
+    }
+    bool showPointer(std::span<const uint32_t> pixels, int x, int y, int, int) override
+    {
+        if (pixels.size() != size_t(m_shape.pointer) * static_cast<size_t>(m_shape.pointer)) {
+            return false;
+        }
+        m_pointer.assign(pixels.begin(), pixels.end());
+        movePointer(x, y);
+        return true;
+    }
+    void movePointer(int x, int y) override
+    {
+        m_pointerX = x;
+        m_pointerY = y;
+    }
+    void hidePointer() override
+    {
+        m_pointer.clear();
+    }
+    bool pointerApart() const
+    {
+        return !m_pointer.empty();
+    }
+    std::array<uint8_t, 4> under(std::array<uint8_t, 4> pixel, int x, int y) const
+    {
+        const int across = x - m_pointerX;
+        const int along = y - m_pointerY;
+        if (m_pointer.empty() || across < 0 || along < 0 || across >= m_shape.pointer || along >= m_shape.pointer) {
+            return pixel;
+        }
+        const uint32_t top = m_pointer[size_t(along) * static_cast<size_t>(m_shape.pointer) + static_cast<size_t>(across)];
+        const uint32_t rest = 255 - (top >> 24);
+        for (const int channel : {0, 1, 2}) {
+            pixel[channel] = static_cast<uint8_t>(std::min(255u, ((top >> (16 - 8 * channel)) & 255) + (pixel[channel] * rest + 127) / 255));
+        }
+        return pixel;
+    }
     void shown(Nanoseconds time)
     {
         m_waiting = false;
@@ -109,6 +150,9 @@ private:
     Monitor m_monitor;
     Texture m_front;
     Texture m_back;
+    std::vector<uint32_t> m_pointer;
+    int m_pointerX = 0;
+    int m_pointerY = 0;
     uint64_t m_presented = 0;
     bool m_waiting = false;
     bool m_powered = true;
@@ -225,6 +269,21 @@ void Headless::unplug()
     }
 }
 
+bool Headless::pointerApart() const
+{
+    return m_panel && m_panel->pointerApart();
+}
+
+std::array<uint8_t, 4> Headless::picturePixel(int x, int y)
+{
+    std::array<uint8_t, 4> value{};
+    if (m_panel) {
+        glBindFramebuffer(GL_FRAMEBUFFER, m_panel->picture().framebuffer());
+        glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, value.data());
+    }
+    return value;
+}
+
 std::array<uint8_t, 4> Headless::pixel(int x, int y)
 {
     std::array<uint8_t, 4> value{};
@@ -234,6 +293,7 @@ std::array<uint8_t, 4> Headless::pixel(int x, int y)
     if (m_panel) {
         glBindFramebuffer(GL_FRAMEBUFFER, m_panel->picture().framebuffer());
         glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, value.data());
+        return m_panel->under(value, x, y);
     }
     return value;
 }
@@ -249,6 +309,10 @@ bool Headless::save(const std::string &path)
     if (m_panel->visible()) {
         glBindFramebuffer(GL_FRAMEBUFFER, m_panel->picture().framebuffer());
         glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        for (int at = 0; m_panel->pointerApart() && at < width * height; ++at) {
+            uint8_t *pixel = &pixels[size_t(at) * 4];
+            std::ranges::copy(m_panel->under({pixel[0], pixel[1], pixel[2], pixel[3]}, at % width, at / width), pixel);
+        }
     } else {
         for (size_t i = 3; i < pixels.size(); i += 4) {
             pixels[i] = 255;

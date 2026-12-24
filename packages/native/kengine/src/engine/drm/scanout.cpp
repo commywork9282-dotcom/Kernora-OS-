@@ -17,6 +17,7 @@
 #include <xf86drm.h>
 
 #include <sys/epoll.h>
+#include <sys/mman.h>
 #include <time.h>
 
 #include <algorithm>
@@ -29,6 +30,7 @@
 #include <iterator>
 #include <map>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -40,6 +42,7 @@ namespace
 {
 constexpr uint32_t format = DRM_FORMAT_XRGB8888;
 constexpr Nanoseconds flipDeadline = 5000000000;
+constexpr uint64_t largestPointer = 512;
 using Resources = std::unique_ptr<drmModeRes, decltype(&drmModeFreeResources)>;
 using Connector = std::unique_ptr<drmModeConnector, decltype(&drmModeFreeConnector)>;
 using Encoder = std::unique_ptr<drmModeEncoder, decltype(&drmModeFreeEncoder)>;
@@ -195,6 +198,55 @@ struct Buffer {
     uint32_t fb = 0;
     GLuint fbo = 0;
     GLuint colour = 0;
+};
+
+class PointerSheet
+{
+public:
+    static std::unique_ptr<PointerSheet> create(int fd, uint32_t width, uint32_t height)
+    {
+        drm_mode_create_dumb made{};
+        made.width = width;
+        made.height = height;
+        made.bpp = 32;
+        if (drmIoctl(fd, DRM_IOCTL_MODE_CREATE_DUMB, &made) != 0) {
+            return {};
+        }
+        std::unique_ptr<PointerSheet> sheet(new PointerSheet(fd, made.handle, made.size));
+        drm_mode_map_dumb map{};
+        map.handle = made.handle;
+        if (made.pitch != width * 4 || drmIoctl(fd, DRM_IOCTL_MODE_MAP_DUMB, &map) != 0) {
+            return {};
+        }
+        void *memory = mmap(nullptr, made.size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, static_cast<off_t>(map.offset));
+        if (memory == MAP_FAILED) {
+            return {};
+        }
+        sheet->m_pixels = {static_cast<uint32_t *>(memory), size_t(width) * height};
+        std::ranges::fill(sheet->m_pixels, 0);
+        return sheet;
+    }
+    ~PointerSheet()
+    {
+        if (!m_pixels.empty()) {
+            munmap(m_pixels.data(), m_bytes);
+        }
+        drm_mode_destroy_dumb gone{m_handle};
+        drmIoctl(m_fd, DRM_IOCTL_MODE_DESTROY_DUMB, &gone);
+    }
+    PointerSheet(const PointerSheet &) = delete;
+    PointerSheet &operator=(const PointerSheet &) = delete;
+
+    uint32_t handle() const { return m_handle; }
+    std::span<uint32_t> pixels() const { return m_pixels; }
+
+private:
+    PointerSheet(int fd, uint32_t handle, size_t bytes) : m_fd(fd), m_handle(handle), m_bytes(bytes) {}
+
+    int m_fd;
+    uint32_t m_handle;
+    size_t m_bytes;
+    std::span<uint32_t> m_pixels;
 };
 
 bool Buffer::create(gbm_device *device, Gpu &gpu, uint32_t width, uint32_t height,
@@ -386,7 +438,7 @@ public:
     {
     }
 
-    class Screen final : public Output, public PanelPower
+    class Screen final : public Output, public PanelPower, public PointerPlane
     {
     public:
         Screen(Card &owner, const Connection &connection, uint32_t crtcId, uint32_t planeId)
@@ -397,6 +449,7 @@ public:
 
         ~Screen() override
         {
+            hidePointer();
             card.loop.cancel(failure);
             card.loop.cancel(beating);
             if (modeBlob) {
@@ -411,6 +464,11 @@ public:
         uint32_t refreshMillihertz() const override { return drm::refreshMillihertz(mode); }
         bool supportsPower() const override { return card.atomic; }
         bool setPower(bool on) override;
+        int pointerRoom() const override { return card.pointerRoom; }
+        bool showPointer(std::span<const uint32_t> pixels, int x, int y, int hotX, int hotY) override;
+        void movePointer(int x, int y) override;
+        void hidePointer() override;
+        bool sendPointer(uint32_t flags);
         size_t prepareBlack();
         uint32_t beginFrame() override;
         int age() const override;
@@ -441,6 +499,13 @@ public:
         std::optional<Nanoseconds> completed;
         bool removed = false;
         bool powered = true;
+        std::array<std::unique_ptr<PointerSheet>, 2> sheets;
+        size_t sheet = 0;
+        bool pointing = false;
+        int pointerX = 0;
+        int pointerY = 0;
+        int hotX = 0;
+        int hotY = 0;
         uint64_t failure = 0;
         uint64_t beating = 0;
         Beat beat;
@@ -481,6 +546,7 @@ public:
     bool changed = false;
     bool addModifiers = false;
     bool monotonic = false;
+    int pointerRoom = 0;
     Snapshot saved;
     std::map<uint32_t, LegacyState> legacy;
     std::vector<std::unique_ptr<Screen>> screens;
@@ -541,6 +607,67 @@ bool Scanout::Card::Screen::setPower(bool on)
     }
     powered = on;
     return true;
+}
+
+bool Scanout::Card::Screen::sendPointer(uint32_t flags)
+{
+    drm_mode_cursor2 wish{};
+    wish.flags = flags;
+    wish.crtc_id = crtc;
+    wish.x = pointerX;
+    wish.y = pointerY;
+    if (pointing) {
+        wish.width = static_cast<uint32_t>(card.pointerRoom);
+        wish.height = static_cast<uint32_t>(card.pointerRoom);
+        wish.handle = sheets[sheet]->handle();
+        wish.hot_x = hotX;
+        wish.hot_y = hotY;
+    }
+    return drmIoctl(card.fd, DRM_IOCTL_MODE_CURSOR2, &wish) == 0;
+}
+
+bool Scanout::Card::Screen::showPointer(std::span<const uint32_t> pixels, int x, int y, int hotAcross, int hotAlong)
+{
+    const auto room = static_cast<uint32_t>(card.pointerRoom);
+    if (!room || !card.active || removed || pixels.size() != size_t(room) * room) {
+        return false;
+    }
+    const size_t next = 1 - sheet;
+    if (!sheets[next]) {
+        sheets[next] = PointerSheet::create(card.fd, room, room);
+    }
+    if (!sheets[next]) {
+        return false;
+    }
+    std::ranges::copy(pixels, sheets[next]->pixels().begin());
+    sheet = next;
+    pointing = true;
+    pointerX = x;
+    pointerY = y;
+    hotX = hotAcross;
+    hotY = hotAlong;
+    if (!sendPointer(DRM_MODE_CURSOR_BO | DRM_MODE_CURSOR_MOVE)) {
+        std::fprintf(stderr, "KEngine DRM: no pointer plane on %s: %s\n", shown.connector.c_str(), std::strerror(errno));
+        pointing = false;
+        return false;
+    }
+    return true;
+}
+
+void Scanout::Card::Screen::movePointer(int x, int y)
+{
+    pointerX = x;
+    pointerY = y;
+    if (pointing && card.active) {
+        sendPointer(DRM_MODE_CURSOR_MOVE);
+    }
+}
+
+void Scanout::Card::Screen::hidePointer()
+{
+    if (std::exchange(pointing, false) && card.active) {
+        sendPointer(DRM_MODE_CURSOR_BO);
+    }
 }
 
 size_t Scanout::Card::Screen::prepareBlack()
@@ -633,6 +760,12 @@ bool Scanout::Card::start()
     } else if (errno != EINVAL && errno != EOPNOTSUPP && errno != ENOTTY) {
         return false;
     }
+    uint64_t across = 0;
+    uint64_t along = 0;
+    if (drmGetCap(fd, DRM_CAP_CURSOR_WIDTH, &across) != 0 || drmGetCap(fd, DRM_CAP_CURSOR_HEIGHT, &along) != 0) {
+        across = along = 64;
+    }
+    pointerRoom = across == along && across <= largestPointer ? static_cast<int>(across) : 0;
     gbm.reset(gbm_create_device(fd));
     if (!gbm) {
         return false;
@@ -971,6 +1104,11 @@ bool Scanout::Card::rebuild(bool force)
         } else if (!atomic && !commitLegacy(*state, next)) {
             return false;
         }
+        for (Screen *screen : next) {
+            if (screen->pointing) {
+                screen->sendPointer(DRM_MODE_CURSOR_BO | DRM_MODE_CURSOR_MOVE);
+            }
+        }
     }
 
     for (auto &screen : created) {
@@ -1050,10 +1188,13 @@ void Scanout::Card::stop(bool restoreState)
         return;
     }
     stopped = true;
-    active = false;
     if (watched) {
         loop.forget(fd);
     }
+    for (const auto &screen : screens) {
+        screen->hidePointer();
+    }
+    active = false;
     makeCurrent();
     if (watched && pending()) {
         pollfd event{fd, POLLIN, 0};
@@ -1119,6 +1260,7 @@ void Scanout::Card::pause()
     answer(false);
     for (const auto &screen : screens) {
         screen->drawing = -1;
+        screen->pointing = false;
         loop.cancel(std::exchange(screen->failure, 0));
     }
 }
@@ -1157,6 +1299,9 @@ bool Scanout::Card::resume()
         glFinish();
         if (!(atomic ? commitAtomic(*state, current) : commitLegacy(*state, current))) {
             return false;
+        }
+        for (Screen *screen : current) {
+            screen->sendPointer(DRM_MODE_CURSOR_BO);
         }
     }
     active = true;

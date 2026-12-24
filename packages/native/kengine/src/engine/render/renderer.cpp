@@ -947,32 +947,8 @@ void Renderer::perform(const Frame &frame, const Group &group, GLuint framebuffe
     if (across <= 0 || along <= 0 || pose.scale <= 0 || pose.crop.empty() || pose.frame.width <= 0 || pose.frame.height <= 0) {
         return;
     }
-    const auto moved = [](Rect rect, Point by) {
-        rect.x += by.x;
-        rect.y += by.y;
-        return rect;
-    };
     const auto shifted = [&](Point by) {
-        Frame part;
-        part.scale = frame.scale;
-        part.clips = frame.clips;
-        part.bodies = frame.bodies;
-        for (Clip &clip : part.clips) {
-            clip.rect = moved(clip.rect, by);
-        }
-        for (Body &body : part.bodies) {
-            body.rect = moved(body.rect, by);
-            body.core = moved(body.core, by);
-        }
-        const auto items = std::span(frame.items).subspan(group.first, group.items);
-        part.items.assign(items.begin(), items.end());
-        for (Item &item : part.items) {
-            item.rect = moved(item.rect, by);
-            for (Rect &pane : item.panes) {
-                pane = moved(pane, by);
-            }
-        }
-        return part;
+        return frame.part(group.first, group.items, by);
     };
     if (pose.glass && std::ranges::any_of(std::span(frame.items).subspan(group.first, group.items), [](const Item &item) { return item.blur > 0; })) {
         const Frame part = shifted({group.origin.x - group.frame.x, group.origin.y - group.frame.y});

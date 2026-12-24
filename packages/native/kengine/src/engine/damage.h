@@ -27,6 +27,9 @@ class Damage
 public:
     Region next(const Frame &frame, const Sheet &sheet, int age);
     void lose();
+    bool quiet() const;
+    void skip();
+    bool still(const Frame &frame, const Sheet &sheet) const;
 
 private:
     struct Mark {
