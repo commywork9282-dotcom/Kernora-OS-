@@ -4,6 +4,8 @@
 
 #include <array>
 
+#include <linux/input-event-codes.h>
+
 CASE("a window appears after its first answer and its first commit")
 {
     Room room;
@@ -3940,6 +3942,135 @@ CASE("a touch panel belongs to the screen of its size, else to the built-in one"
     CHECK(owner.last("slide").at.x == 150 && owner.last("slide").at.y == 100);
 }
 
+namespace
+{
+struct Pens {
+    Room room;
+    Owner owner;
+
+    Pens()
+    {
+        room.desktop.addScreen({.name = 1, .area = {0, 0, 1000, 800}, .scale = 1, .connector = "Left"});
+        room.desktop.addScreen({.name = 2, .area = {1000, 100, 500, 400}, .scale = 2, .connector = "Right"});
+        room.desktop.tabletDevice({.id = 8, .kind = TabletPenDevice});
+        room.desktop.tabletTool({.id = 3, .device = 8});
+    }
+
+    bool at(Point share, Point wanted)
+    {
+        room.desktop.tabletInput({.device = 8, .tool = 3, .phase = TabletPhase::Motion, .point = share});
+        const Point now = room.desktop.pointer();
+        return std::abs(now.x - wanted.x) < 0.01f && std::abs(now.y - wanted.y) < 0.01f;
+    }
+};
+}
+
+CASE("a finger lands on the screen its panel is tied to")
+{
+    Pens pens;
+    const auto touched = [&](std::string_view output) {
+        pens.room.desktop.touchDown(pens.room.now, 4, 0.5f, 0.5f, {}, output);
+        const uint32_t active = pens.room.desktop.activeScreen();
+        pens.room.desktop.touchUp(pens.room.now, 4);
+        return active;
+    };
+    CHECK(touched("Right") == 2 && touched("Left") == 1 && touched("Right") == 2);
+    CHECK(touched("Gone") == 1 && touched("Right") == 2 && touched("") == 1);
+}
+
+CASE("a pen covers its screen from the first to the last pixel, and the screen under it is the active one")
+{
+    Pens pens;
+    CHECK(pens.at({0, 0}, {0, 0}) && pens.at({1, 1}, {999, 799}) && pens.at({0.5f, 0.25f}, {499.5f, 199.75f}));
+    CHECK(pens.room.desktop.activeScreen() == 1);
+    pens.room.desktop.tabletMapped(8, {.output = "Right"});
+    CHECK(pens.at({0, 0}, {1000, 100}) && pens.at({0.5f, 0.5f}, {1249.75f, 299.75f}) && pens.at({1, 1}, {1499, 499}));
+    CHECK(pens.room.desktop.activeScreen() == 2);
+    pens.room.desktop.tabletMapped(8, {.output = "Gone"});
+    CHECK(pens.at({0.5f, 0.5f}, {1249.75f, 299.75f}));
+    pens.room.desktop.useScreen(1);
+    CHECK(pens.at({1, 1}, {999, 799}));
+}
+
+CASE("a pen can cover a part of the screen or the whole desktop")
+{
+    Pens pens;
+    pens.room.desktop.tabletMapped(8, {.output = "Left", .area = {0.25f, 0.5f, 0.5f, 0.25f}});
+    CHECK(pens.at({0, 0}, {249.75f, 399.5f}) && pens.at({1, 1}, {748.75f, 598.5f}));
+    pens.room.desktop.tabletMapped(8, {.output = "Left", .wholeDesktop = true});
+    CHECK(pens.at({0, 0}, {0, 0}) && pens.room.desktop.activeScreen() == 1);
+    CHECK(pens.at({0.75f, 0.5f}, {1124.25f, 399.5f}) && pens.room.desktop.activeScreen() == 2);
+    pens.room.desktop.tabletMapped(8, {.wholeDesktop = true, .area = {0.5f, 0, 0.5f, 1}});
+    CHECK(pens.at({0, 0}, {749.5f, 0}) && pens.at({0.5f, 0.5f}, {1124, 399.5f}));
+}
+
+CASE("the last pixels of a part are cut like KWin cuts them")
+{
+    Pens pens;
+    pens.room.desktop.tabletMapped(8, {.output = "Left", .area = {0.25f, 0.25f, 0.5f, 0.5f}});
+    CHECK(pens.at({1, 1}, {249.75f + 499, 199.75f + 399}));
+}
+
+CASE("a finger hides the pointer until the mouse is used, and a pen until it comes back")
+{
+    Pens pens;
+    auto &desktop = pens.room.desktop;
+    const auto shown = [&] {
+        const Frame frame = desktop.scene().frame({{0, 0, 1000, 800}, 1}, pens.room.now);
+        return desktop.cursorStart(frame) != frame.items.size();
+    };
+    const auto touch = [&] {
+        desktop.touchDown(pens.room.now, 4, 0.5f, 0.5f);
+        desktop.touchUp(pens.room.now, 4);
+    };
+    desktop.pointerPlaced(pens.room.now, 0.1f, 0.1f);
+    CHECK(shown());
+    touch();
+    CHECK(!shown());
+    desktop.pointerMoved(pens.room.now, 1, 0);
+    CHECK(shown());
+    touch();
+    desktop.pointerButton(pens.room.now, BTN_LEFT, true);
+    desktop.pointerButton(pens.room.now, BTN_LEFT, false);
+    CHECK(shown());
+    touch();
+    desktop.pointerAxis(pens.room.now, false, 1, 0, 0, false);
+    CHECK(shown());
+    touch();
+    desktop.tabletInput({.device = 8, .tool = 3, .phase = TabletPhase::ProximityIn, .point = {0.2f, 0.2f}});
+    CHECK(shown());
+    desktop.tabletInput({.device = 8, .tool = 3, .phase = TabletPhase::ProximityOut});
+    CHECK(!shown());
+    desktop.pointerMoved(pens.room.now, 1, 0);
+    CHECK(shown());
+}
+
+CASE("there is no pointer on the screen without a mouse")
+{
+    Pens pens;
+    auto &desktop = pens.room.desktop;
+    const auto shown = [&] {
+        const Frame frame = desktop.scene().frame({{0, 0, 1000, 800}, 1}, pens.room.now);
+        return desktop.cursorStart(frame) != frame.items.size();
+    };
+    desktop.pointerPlaced(pens.room.now, 0.1f, 0.1f);
+    CHECK(shown());
+    desktop.setPointerThere(false);
+    CHECK(!shown());
+    desktop.showPointer(true);
+    CHECK(!shown());
+    desktop.setPointerThere(true);
+    CHECK(shown());
+}
+
+CASE("a button of a pen that stands for a mouse button presses where the pen is")
+{
+    Pens pens;
+    pens.room.desktop.tabletMapped(8, {.output = "Right"});
+    pens.room.desktop.tabletMouse(pens.room.now, 8, {0.5f, 0.5f});
+    CHECK(std::abs(pens.room.desktop.pointer().x - 1249.75f) < 0.01f && std::abs(pens.room.desktop.pointer().y - 299.75f) < 0.01f);
+}
+
 CASE("fingers and pens land where they touch a turned screen")
 {
     Room room;
@@ -3950,8 +4081,9 @@ CASE("fingers and pens land where they touch a turned screen")
     struct Turned {
         Turn turn;
         Point at;
+        Point pen;
     };
-    for (const auto &[turn, at] : {Turned{Turn::Quarter, {600, 100}}, {Turn::ThreeQuarters, {200, 900}}, {Turn::MirroredQuarter, {200, 100}}}) {
+    for (const auto &[turn, at, pen] : {Turned{Turn::Quarter, {600, 100}, {600.25f, 99.9f}}, {Turn::ThreeQuarters, {200, 900}, {199.75f, 900.1f}}, {Turn::MirroredQuarter, {200, 100}, {199.75f, 99.9f}}}) {
         room.desktop.addScreen({.name = 1, .area = {0, 0, 800, 1000}, .turn = turn});
         room.desktop.setPlace(window, {0, 0});
         room.desktop.touchDown(room.now, 1, 0.1f, 0.25f);
@@ -3960,7 +4092,7 @@ CASE("fingers and pens land where they touch a turned screen")
         CHECK(std::abs(owner.last("slide").at.x - (800 - at.x)) < 0.01f && std::abs(owner.last("slide").at.y - (1000 - at.y)) < 0.01f);
         room.desktop.touchUp(room.now, 1);
         room.desktop.tabletInput({.device = 8, .tool = 3, .phase = TabletPhase::Motion, .point = {0.1f, 0.25f}});
-        CHECK(std::abs(room.desktop.pointer().x - at.x) < 0.01f && std::abs(room.desktop.pointer().y - at.y) < 0.01f);
+        CHECK(std::abs(room.desktop.pointer().x - pen.x) < 0.01f && std::abs(room.desktop.pointer().y - pen.y) < 0.01f);
         room.desktop.tabletInput({.device = 8, .tool = 3, .phase = TabletPhase::ProximityOut});
     }
     room.desktop.addScreen({.name = 1, .area = {0, 0, 1000, 800}, .turn = Turn::Half});

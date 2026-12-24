@@ -42,6 +42,10 @@ private:
     void configureDevice(libinput_device *device);
     void publishDevice(libinput_device *device);
     bool changeDevice(libinput_device *device, DeviceSetting setting, float value);
+    bool changeDevice(libinput_device *device, DeviceText which, std::string_view text);
+    bool calibrate(libinput_device *device);
+    void mapTablet(libinput_device *device);
+    void readTool(libinput_device *device, libinput_tablet_tool *tool);
 
     Session &m_session;
     kengine::Loop &m_loop;
@@ -53,10 +57,23 @@ private:
     std::map<uint32_t, unsigned> m_keys;
     std::set<uint32_t> m_consoleKeys;
     std::set<libinput_device *> m_lids;
-    std::map<libinput_device *, double> m_scrollFactors;
+    struct Known {
+        uint32_t capabilities = 0;
+        uint32_t sendMode = 0;
+        double scrollFactor = 1;
+        DeviceMapping mapping{};
+        Calibration calibration{};
+        uint32_t orientation = 0;
+        PressureCurve curve{};
+        double pressureMin = 0;
+        double pressureMax = 1;
+        DeviceTexts texts{};
+        DeviceHabits usual{};
+    };
+    std::map<libinput_device *, Known> m_known;
+    std::map<const libinput_device_group *, uint32_t> m_groups;
     std::set<uint32_t> m_buttons;
     std::set<int32_t> m_touches;
-    std::map<libinput_device *, uint32_t> m_sendModes;
     libinput_device *m_gestureDevice = nullptr;
     Gesture m_gesture;
     void gesture(libinput_event *event);

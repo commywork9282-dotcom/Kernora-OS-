@@ -37,6 +37,7 @@ public:
     bool showingDesktop() const;
     void onMenu(const std::function<void(KWin::Window *, const QPoint &)> &open) { m_openMenu = open; }
     void onKeys(const std::function<void(KWin::Window &)> &ask) { m_askKeys = ask; }
+    void onTablets(const std::function<QStringList(const QStringList &)> &move) { m_moveTablets = move; }
 
 public Q_SLOTS:
     Q_NOREPLY void showDesktop(bool show);
@@ -62,6 +63,7 @@ private:
     void switchWindow(int x, int y);
     void moveWindowToDesktop(KWin::Window &window, int desktop, bool follow);
     void attention();
+    void moveTablets();
     void pick(uint32_t cursor, const std::function<void(KWin::Window *)> &done);
 
     Desk &m_desk;
@@ -74,6 +76,7 @@ private:
     std::function<void(KWin::Window *)> m_picking;
     std::function<void(KWin::Window *, const QPoint &)> m_openMenu;
     std::function<void(KWin::Window &)> m_askKeys;
+    std::function<QStringList(const QStringList &)> m_moveTablets;
     std::map<QByteArray, std::function<void()>> m_runs;
     std::multimap<QString, std::unique_ptr<QAction>> m_offered;
     KWin::TabBox &m_tabBox;

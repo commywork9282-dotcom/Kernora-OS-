@@ -141,6 +141,7 @@ int main(int count, char **words)
     keyboardLayouts.publish(bus);
     desk::TabletMode tabletMode;
     desk::InputSettings inputSettings(desk, bus);
+    actions.onTablets([&inputSettings](const QStringList &outputs) { return inputSettings.moveTablets(outputs); });
     inputSettings.onModes([&tabletMode](bool available, bool on) { tabletMode.see(available, on); });
     bus.registerObject(desk::TabletMode::path(), &tabletMode, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties | QDBusConnection::ExportAllSignals);
     if (!inputSettings.publish()) {

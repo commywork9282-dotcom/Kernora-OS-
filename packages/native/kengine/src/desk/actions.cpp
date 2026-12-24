@@ -352,6 +352,7 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
         {"MoveMouseToCenter", [this] { command(centerPointer); }},
         {"Activate Window Demanding Attention", [this] { attention(); }},
         {"Kill Window", [this] { killWindow(); }},
+        {"Move Tablet to Next Output", [this] { moveTablets(); }},
         {"Setup Window Shortcut", active([this](KWin::Window &window) { m_askKeys(window); })},
         {"Toggle Night Color", [&nightLight] { nightLight.toggle(); }},
         {"Invert", [&effects] { effects.invert(); }},
@@ -514,6 +515,20 @@ void Actions::killWindow()
             m_desk.kill(*window);
         }
     });
+}
+
+void Actions::moveTablets()
+{
+    QStringList outputs;
+    for (const auto *output : m_workspace.screens()) {
+        outputs << output->connector();
+    }
+    if (outputs.isEmpty() || !m_moveTablets) {
+        return;
+    }
+    const QStringList moved = m_moveTablets(outputs);
+    m_message.show(moved.size() == 1 ? ki18nd("kwin", "Tablet moved to %1").subs(moved.first()).toString() : ki18nd("kwin", "Tablets switched outputs").toString(),
+                   QStringLiteral("input-tablet"), 5000);
 }
 
 QVariantMap Actions::queryWindowInfo()

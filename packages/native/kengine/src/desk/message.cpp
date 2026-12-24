@@ -27,6 +27,9 @@ Message::Message(KWin::Stage &stage, QQmlEngine &engine)
 {
     m_fade.setStartValue(1.0);
     m_fade.setEndValue(0.0);
+    m_end.setSingleShot(true);
+    m_end.setInterval(0);
+    connect(&m_end, &QTimer::timeout, this, &Message::hide);
     m_fade.setDuration(250);
     m_fade.setEasingCurve(QEasingCurve::InOutCubic);
     connect(&m_fade, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
@@ -61,11 +64,16 @@ QString Message::iconName() const
 
 int Message::timeout() const
 {
-    return 0;
+    return m_end.interval();
 }
 
-void Message::show(const QString &message, const QString &iconName)
+void Message::show(const QString &message, const QString &iconName, int timeout)
 {
+    m_end.stop();
+    if (m_end.interval() != timeout) {
+        m_end.setInterval(timeout);
+        Q_EMIT timeoutChanged();
+    }
     if (std::exchange(m_message, message) != message) {
         Q_EMIT messageChanged();
     }
@@ -77,10 +85,14 @@ void Message::show(const QString &message, const QString &iconName)
     if (!std::exchange(m_visible, true)) {
         Q_EMIT visibleChanged();
     }
+    if (timeout > 0) {
+        m_end.start();
+    }
 }
 
 void Message::hide()
 {
+    m_end.stop();
     m_fade.stop();
     m_covered = false;
     if (std::exchange(m_visible, false)) {

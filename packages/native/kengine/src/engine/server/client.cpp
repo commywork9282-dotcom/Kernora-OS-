@@ -2103,6 +2103,13 @@ struct Client::InputSettingsObject final : Object, InputDeviceWatch, kdp::InputS
         client.send();
     }
 
+    void set_text(uint32_t serial, std::string_view sysname, uint32_t which, std::string_view value) override
+    {
+        const bool accepted = validDeviceSysname(sysname) && client.m_seatInfo.devices->setText(sysname, which, value);
+        kdp::input_settings_event::applied(client.m_channel, id, serial, accepted);
+        client.send();
+    }
+
     void reload_keyboard() override
     {
         if (client.m_seatInfo.reloadKeyboard) {
@@ -2115,6 +2122,11 @@ struct Client::InputSettingsObject final : Object, InputDeviceWatch, kdp::InputS
         for (size_t index = 0; index < device.properties.size(); ++index) {
             property(device, index);
         }
+        for (size_t index = 0; index < device.texts.size(); ++index) {
+            text(device, index);
+        }
+        kdp::input_settings_event::details(client.m_channel, id, device.sysname, device.group, device.padButtons,
+                                           device.millimetres.width, device.millimetres.height);
         kdp::input_settings_event::added(client.m_channel, id, device.sysname, device.name, device.vendor,
                                          device.product, device.capabilities, device.buttons, device.taps);
         client.send();
@@ -2130,6 +2142,13 @@ struct Client::InputSettingsObject final : Object, InputDeviceWatch, kdp::InputS
     {
         const auto &field = device.properties[index];
         kdp::input_settings_event::property(client.m_channel, id, device.sysname, index, field.value, field.fallback, field.supported);
+        client.send();
+    }
+
+    void text(const InputDevice &device, size_t index) override
+    {
+        const auto &field = device.texts[index];
+        kdp::input_settings_event::text(client.m_channel, id, device.sysname, index, field.value, field.fallback, field.supported);
         client.send();
     }
 

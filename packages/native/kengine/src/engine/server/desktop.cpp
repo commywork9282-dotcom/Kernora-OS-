@@ -796,8 +796,17 @@ Point Desktop::middleOf(const Screen &screen)
     return {screen.area.x + std::floor((screen.area.width - 1) / 2), screen.area.y + std::floor((screen.area.height - 1) / 2)};
 }
 
-const Screen &Desktop::screenOfPanel(Size millimetres) const
+const Screen *Desktop::screenNamed(std::string_view connector) const
 {
+    const auto found = std::ranges::find_if(m_screens, [&](const auto &each) { return !connector.empty() && each.second.connector == connector; });
+    return found == m_screens.end() ? nullptr : &found->second;
+}
+
+const Screen &Desktop::screenOfPanel(Size millimetres, std::string_view output) const
+{
+    if (const Screen *named = screenNamed(output)) {
+        return *named;
+    }
     const auto fits = [&](const auto &each) {
         const Screen &screen = each.second;
         return screen.millimetresWide > 0 && std::lround(millimetres.width) == screen.millimetresWide && std::lround(millimetres.height) == screen.millimetresHigh;
@@ -5176,6 +5185,7 @@ void Desktop::movePointer(Nanoseconds time, Point to, bool hardware)
 
 void Desktop::pointerMoved(Nanoseconds time, float dx, float dy, std::optional<Point> raw)
 {
+    showPointer(true);
     m_tabletCursorMode = false;
     movePointer(time, {m_pointer.x + dx, m_pointer.y + dy}, true);
     noticeShake(time);
@@ -5189,6 +5199,7 @@ void Desktop::pointerMoved(Nanoseconds time, float dx, float dy, std::optional<P
 
 void Desktop::pointerPlaced(Nanoseconds time, float across, float along)
 {
+    showPointer(true);
     if (!m_screens.empty()) {
         m_tabletCursorMode = false;
         Rect area;
@@ -5263,6 +5274,7 @@ void Desktop::giveKeys(WindowId id)
 
 void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
 {
+    showPointer(true);
     if (!pressed && m_overheard.erase(button)) {
         m_listener->overheardButton(serial(), time, button, false);
     }
@@ -5370,6 +5382,7 @@ void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
 
 void Desktop::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source, bool inverted)
 {
+    showPointer(true);
     if (m_picking) {
         return;
     }
@@ -5490,14 +5503,15 @@ void Desktop::setModifiers(const Modifiers &modifiers)
     }
 }
 
-void Desktop::touchDown(Nanoseconds time, int32_t finger, float across, float along, Size panel)
+void Desktop::touchDown(Nanoseconds time, int32_t finger, float across, float along, Size panel, std::string_view output)
 {
+    showPointer(false);
     noteUse();
     m_shortcuts.interrupt();
     if (m_screens.empty() || m_fingerPlaces.contains(finger)) {
         return;
     }
-    const Screen &screen = screenOfPanel(panel);
+    const Screen &screen = screenOfPanel(panel, output);
     m_fingerScreens.insert_or_assign(finger, screen.name);
     const Point point = placeOn(screen, {across, along});
     if (m_fingerPlaces.empty()) {
@@ -5774,7 +5788,7 @@ bool Desktop::advanceCursor(Nanoseconds time)
     const bool tablet = m_tabletCursorMode && !m_picking && !m_grab && !m_drag.active();
     const auto tool = tablet && m_cursorTool ? m_tabletFocus.find(*m_cursorTool) : m_tabletFocus.end();
     const TabletFocus *pen = tool != m_tabletFocus.end() && !tool->second.mouse ? &tool->second : nullptr;
-    const bool visible = !tablet || tool != m_tabletFocus.end();
+    const bool visible = m_pointerThere && !m_pointerHidden && (!tablet || tool != m_tabletFocus.end());
     const float growth = pen || m_picking ? 1 : m_shaker.size();
     const uint32_t edges = m_grab ? m_grab->edges : m_shownGrip && !pen ? m_shownGrip->edges : 0;
     const Point at = pen ? pen->point : m_picking ? m_picking->pen.value_or(m_pointer) : m_pointer;
@@ -5811,6 +5825,22 @@ bool Desktop::advanceCursor(Nanoseconds time)
                    SetProperty{m_cursorSpace, Property::Y, at.y - hot.y}}, time);
     m_scene.setLoose(m_cursorSpace, growth != 1 || m_magnifier.zoom() != 1);
     return growing || (visible && !custom && m_cursorTheme.animated());
+}
+
+void Desktop::showPointer(bool on)
+{
+    if (std::exchange(m_pointerHidden, !on) == on) {
+        placeCursor();
+        changed();
+    }
+}
+
+void Desktop::setPointerThere(bool on)
+{
+    if (std::exchange(m_pointerThere, on) != on) {
+        placeCursor();
+        changed();
+    }
 }
 
 Point Desktop::pointer() const

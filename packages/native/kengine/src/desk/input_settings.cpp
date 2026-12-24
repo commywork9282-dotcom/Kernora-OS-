@@ -7,24 +7,34 @@
 #include <KConfigGroup>
 #include <KSharedConfig>
 
+#include <QCryptographicHash>
+#include <QDBusArgument>
+#include <QDBusMetaType>
 #include <QDBusVariant>
 #include <QDir>
 #include <QFileInfo>
+#include <QLocale>
+#include <QRectF>
 #include <QStandardPaths>
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
+#include <utility>
 
 namespace desk
 {
 namespace
 {
 using kengine::DeviceSetting;
+using kengine::DeviceText;
 
 const QString root = QStringLiteral("/org/kde/KWin/InputDevice");
 const QString manager = QStringLiteral("org.kde.KWin.InputDeviceManager");
 const QString input = QStringLiteral("org.kde.KWin.InputDevice");
 const QString dbusProperties = QStringLiteral("org.freedesktop.DBus.Properties");
+
+enum class Shape { Flag, Real, Unsigned, Signed };
 
 struct Property {
     DeviceSetting setting;
@@ -32,11 +42,28 @@ struct Property {
     const char *support;
     const char *fallback;
     uint mask = 0;
-    bool number = false;
+    Shape shape = Shape::Flag;
 };
 
+struct TextProperty {
+    DeviceText which;
+    const char *name;
+    const char *support;
+    const char *fallback;
+};
+
+constexpr auto textProperties = std::to_array<TextProperty>({
+    {DeviceText::OutputName, "outputName", nullptr, nullptr},
+    {DeviceText::OutputArea, "outputArea", nullptr, "defaultOutputArea"},
+    {DeviceText::InputArea, "inputArea", "supportsInputArea", "defaultInputArea"},
+    {DeviceText::Calibration, "calibrationMatrix", "supportsCalibrationMatrix", "defaultCalibrationMatrix"},
+    {DeviceText::PressureCurve, "pressureCurve", nullptr, "defaultPressureCurve"},
+});
+
+constexpr uint firstText = kengine::deviceSettingKeys.size();
+
 constexpr auto properties = std::to_array<Property>({
-    {DeviceSetting::Enabled, "enabled", "supportsDisableEvents", nullptr},
+    {DeviceSetting::Enabled, "enabled", "supportsDisableEvents", "enabledByDefault"},
     {DeviceSetting::LeftHanded, "leftHanded", "supportsLeftHanded", "leftHandedEnabledByDefault"},
     {DeviceSetting::NaturalScroll, "naturalScroll", "supportsNaturalScroll", "naturalScrollEnabledByDefault"},
     {DeviceSetting::TapToClick, "tapToClick", nullptr, "tapToClickEnabledByDefault"},
@@ -46,16 +73,20 @@ constexpr auto properties = std::to_array<Property>({
     {DeviceSetting::MiddleEmulation, "middleEmulation", "supportsMiddleEmulation", "middleEmulationEnabledByDefault"},
     {DeviceSetting::DisableWhileTyping, "disableWhileTyping", "supportsDisableWhileTyping", "disableWhileTypingEnabledByDefault"},
     {DeviceSetting::DisableWithMouse, "disableEventsOnExternalMouse", "supportsDisableEventsOnExternalMouse", "disableEventsOnExternalMouseEnabledByDefault"},
-    {DeviceSetting::Acceleration, "pointerAcceleration", "supportsPointerAcceleration", "defaultPointerAcceleration", 0, true},
+    {DeviceSetting::Acceleration, "pointerAcceleration", "supportsPointerAcceleration", "defaultPointerAcceleration", 0, Shape::Real},
     {DeviceSetting::AccelerationProfile, "pointerAccelerationProfileFlat", "supportsPointerAccelerationProfileFlat", "defaultPointerAccelerationProfileFlat", 1},
     {DeviceSetting::AccelerationProfile, "pointerAccelerationProfileAdaptive", "supportsPointerAccelerationProfileAdaptive", "defaultPointerAccelerationProfileAdaptive", 2},
     {DeviceSetting::ScrollMethod, "scrollTwoFinger", "supportsScrollTwoFinger", "scrollTwoFingerEnabledByDefault", 1},
     {DeviceSetting::ScrollMethod, "scrollEdge", "supportsScrollEdge", "scrollEdgeEnabledByDefault", 2},
     {DeviceSetting::ScrollMethod, "scrollOnButtonDown", "supportsScrollOnButtonDown", "scrollOnButtonDownEnabledByDefault", 4},
-    {DeviceSetting::ScrollButton, "scrollButton", nullptr, "defaultScrollButton"},
+    {DeviceSetting::ScrollButton, "scrollButton", nullptr, "defaultScrollButton", 0, Shape::Unsigned},
     {DeviceSetting::ClickMethod, "clickMethodAreas", "supportsClickMethodAreas", "defaultClickMethodAreas", 1},
     {DeviceSetting::ClickMethod, "clickMethodClickfinger", "supportsClickMethodClickfinger", "defaultClickMethodClickfinger", 2},
-    {DeviceSetting::ScrollFactor, "scrollFactor", nullptr, "defaultScrollFactor", 0, true},
+    {DeviceSetting::ScrollFactor, "scrollFactor", nullptr, nullptr, 0, Shape::Real},
+    {DeviceSetting::MapToWorkspace, "mapToWorkspace", nullptr, "defaultMapToWorkspace"},
+    {DeviceSetting::Orientation, "orientationDBus", nullptr, nullptr, 0, Shape::Signed},
+    {DeviceSetting::PressureMin, "pressureRangeMin", nullptr, "defaultPressureRangeMin", 0, Shape::Real},
+    {DeviceSetting::PressureMax, "pressureRangeMax", nullptr, "defaultPressureRangeMax", 0, Shape::Real},
 });
 
 QString fromWire(std::string_view text)
@@ -72,13 +103,83 @@ KConfigGroup configGroup(uint vendor, uint product, const QString &name)
 
 QVariant valueOf(const Property &field, float value)
 {
-    if (field.setting == DeviceSetting::ScrollButton) {
+    switch (field.shape) {
+    case Shape::Unsigned:
         return static_cast<uint>(value);
-    }
-    if (field.number) {
-        return static_cast<double>(value);
+    case Shape::Signed:
+        return static_cast<int>(value);
+    case Shape::Real:
+        return kengine::decimal(value);
+    case Shape::Flag:
+        break;
     }
     return field.mask ? value == static_cast<float>(field.mask) : value != 0;
+}
+
+QRectF areaOf(std::string_view text)
+{
+    std::array<double, 4> values{0, 0, 1, 1};
+    const auto parts = QByteArrayView(text.data(), text.size()).toByteArray().split(',');
+    for (qsizetype index = 0; parts.size() == 4 && index < 4; ++index) {
+        values[index] = parts[index].toDouble();
+    }
+    return {values[0], values[1], values[2], values[3]};
+}
+
+QVariant valueOf(DeviceText which, std::string_view text)
+{
+    switch (which) {
+    case DeviceText::OutputArea:
+    case DeviceText::InputArea:
+        return areaOf(text);
+    case DeviceText::Calibration: {
+        const auto cells = kengine::Calibration::from(text).value_or(kengine::Calibration{}).cells;
+        QStringList columns;
+        for (int column = 0; column < 3; ++column) {
+            columns << QString::number(cells[column]) << QString::number(cells[column + 3]) << QString::number(column == 2 ? 1 : 0) << QStringLiteral("0");
+        }
+        return QString((columns << QStringLiteral("0,0,0,1")).join(u','));
+    }
+    case DeviceText::PressureCurve: {
+        const auto curve = kengine::PressureCurve::from(text).value_or(kengine::PressureCurve{});
+        return QStringLiteral("%1,%2;%3,%4;").arg(QString::number(curve.x1), QString::number(curve.y1), QString::number(curve.x2), QString::number(curve.y2));
+    }
+    default:
+        return fromWire(text);
+    }
+}
+
+QByteArray decimalText(double value)
+{
+    return QByteArray::number(value, 'g', QLocale::FloatingPointShortest);
+}
+
+std::optional<QByteArray> textFrom(DeviceText which, const QVariant &value)
+{
+    if (which == DeviceText::OutputArea || which == DeviceText::InputArea) {
+        QRectF area;
+        if (value.typeId() == QMetaType::QRectF) {
+            area = value.toRectF();
+        } else if (const auto argument = value.value<QDBusArgument>(); value.typeId() == qMetaTypeId<QDBusArgument>() && argument.currentSignature() == QStringLiteral("(dddd)")) {
+            argument >> area;
+        } else {
+            return std::nullopt;
+        }
+        return decimalText(area.x()) + ',' + decimalText(area.y()) + ',' + decimalText(area.width()) + ',' + decimalText(area.height());
+    }
+    if (value.typeId() != QMetaType::QString) {
+        return std::nullopt;
+    }
+    const QString text = value.toString();
+    if (which == DeviceText::Calibration) {
+        const QStringList cells = text.split(u',');
+        QByteArrayList values;
+        for (qsizetype index = 0; index < 16; ++index) {
+            values << decimalText(cells.size() == 16 ? cells[index].toFloat() : index % 5 == 0 ? 1 : 0);
+        }
+        return QByteArray::fromStdString(kengine::Calibration::from(values.join(',').toStdString()).value_or(kengine::Calibration{}).text());
+    }
+    return text.toUtf8();
 }
 }
 
@@ -143,7 +244,11 @@ QVariantMap InputSettings::properties(const Device &device) const
     QVariantMap result{
         {QStringLiteral("name"), device.name},
         {QStringLiteral("vendor"), device.vendor}, {QStringLiteral("product"), device.product},
-        {QStringLiteral("supportedButtons"), device.buttons}, {QStringLiteral("tapFingerCount"), device.taps},
+        {QStringLiteral("supportedButtons"), static_cast<int>(device.buttons)}, {QStringLiteral("tapFingerCount"), static_cast<int>(device.taps)},
+        {QStringLiteral("size"), device.size}, {QStringLiteral("tabletPadButtonCount"), static_cast<uint>(device.padButtons)},
+        {QStringLiteral("deviceGroupId"), QString::fromLatin1(QCryptographicHash::hash("group " + QByteArray::number(device.group), QCryptographicHash::Sha1).toBase64())},
+        {QStringLiteral("supportsOutputArea"), (device.capabilities & kengine::DeviceTabletTool) != 0},
+        {QStringLiteral("supportsPressureRange"), (device.fields[static_cast<size_t>(DeviceSetting::PressureMin)].supported & 2) != 0},
     };
     for (const auto &[name, flag] : std::array{
              std::pair{"keyboard", kengine::DeviceKeyboard}, std::pair{"alphaNumericKeyboard", kengine::DeviceAlphaKeyboard},
@@ -162,6 +267,16 @@ QVariantMap InputSettings::properties(const Device &device) const
         }
         if (field.fallback) {
             result.insert(QLatin1String(field.fallback), valueOf(field, entry.fallback));
+        }
+    }
+    for (const auto &field : textProperties) {
+        const auto &entry = device.texts[static_cast<size_t>(field.which)];
+        result.insert(QLatin1String(field.name), valueOf(field.which, entry.value));
+        if (field.support) {
+            result.insert(QLatin1String(field.support), entry.supported);
+        }
+        if (field.fallback) {
+            result.insert(QLatin1String(field.fallback), valueOf(field.which, entry.fallback));
         }
     }
     return result;
@@ -187,9 +302,9 @@ QString InputSettings::introspect(const QString &path) const
     auto map = properties(*device);
     map.insert(QStringLiteral("sysName"), sysname);
     for (auto it = map.cbegin(); it != map.cend(); ++it) {
-        const QLatin1String type(it->typeId() == QMetaType::Bool ? "b" : it->typeId() == QMetaType::UInt ? "u"
-                                 : it->typeId() == QMetaType::Double ? "d" : "s");
-        const bool writable = std::ranges::any_of(desk::properties, [&](const Property &field) { return it.key() == QLatin1String(field.name); });
+        const QLatin1String type(QDBusMetaType::typeToSignature(it->metaType()));
+        const auto named = [&](const auto &field) { return it.key() == QLatin1String(field.name); };
+        const bool writable = std::ranges::any_of(desk::properties, named) || std::ranges::any_of(textProperties, named);
         xml += QStringLiteral("<property name=\"%1\" type=\"%2\" access=\"%3\"/>")
                    .arg(it.key(), type, writable ? QStringLiteral("readwrite") : QStringLiteral("read"));
     }
@@ -247,6 +362,11 @@ bool InputSettings::handleMessage(const QDBusMessage &message, const QDBusConnec
 
 bool InputSettings::setProperty(const QDBusMessage &message, const QDBusConnection &bus, const QString &sysname, const QString &name, const QVariant &value)
 {
+    if (const auto field = std::ranges::find_if(textProperties, [&](const TextProperty &item) { return name == QLatin1String(item.name); });
+        !sysname.isEmpty() && field != textProperties.end()) {
+        const auto text = textFrom(field->which, value);
+        return text ? setText(message, bus, sysname, static_cast<uint>(field->which), *text) : bus.send(message.createErrorReply(QDBusError::InvalidArgs, name));
+    }
     const auto field = std::ranges::find_if(desk::properties, [&](const Property &item) { return name == QLatin1String(item.name); });
     if (sysname.isEmpty() || field == desk::properties.end()) {
         return bus.send(message.createErrorReply(QDBusError::PropertyReadOnly, name));
@@ -255,13 +375,13 @@ bool InputSettings::setProperty(const QDBusMessage &message, const QDBusConnecti
     const uint index = static_cast<uint>(field->setting);
     const auto &entry = device->fields[index];
     const int type = value.typeId();
-    const bool numeric = field->number || field->setting == DeviceSetting::ScrollButton;
+    const bool numeric = field->shape != Shape::Flag;
     if ((numeric && type != QMetaType::Double && type != QMetaType::Int && type != QMetaType::UInt)
         || (!numeric && type != QMetaType::Bool)) {
         return bus.send(message.createErrorReply(QDBusError::InvalidArgs, name));
     }
     const double number = numeric ? value.toDouble() : value.toBool() ? 1 : 0;
-    if (!std::isfinite(number) || number < -1 || number > 65535 || (numeric && field->setting == DeviceSetting::ScrollButton
+    if (!std::isfinite(number) || number < -1 || number > 65535 || ((field->shape == Shape::Unsigned || field->shape == Shape::Signed)
         && std::floor(number) != number) || (field->setting == DeviceSetting::Acceleration && number > 1)
         || (field->setting == DeviceSetting::ScrollFactor && number > 100)) {
         return bus.send(message.createErrorReply(QDBusError::InvalidArgs, name));
@@ -278,18 +398,61 @@ bool InputSettings::setProperty(const QDBusMessage &message, const QDBusConnecti
     if (m_changes.size() >= 128) {
         return bus.send(message.createErrorReply(QDBusError::LimitsExceeded, name));
     }
-    const bool queued = std::ranges::any_of(m_changes, [&](const Change &change) {
-        return change.sysname == sysname && change.index == index;
+    ask({message, bus, sysname, index, field->mask, requested, 0, 0, {}});
+    return true;
+}
+
+bool InputSettings::setText(const QDBusMessage &message, const QDBusConnection &bus, const QString &sysname, uint which, const QByteArray &text)
+{
+    const auto &device = *m_devices.constFind(sysname);
+    const char *name = kengine::deviceTextKeys[which];
+    if (!device.texts[which].supported || !kengine::validDeviceText(static_cast<DeviceText>(which), text.toStdString())
+        || configGroup(device.vendor, device.product, device.name).isEntryImmutable(name)) {
+        return bus.send(message.createErrorReply(QDBusError::Failed, QLatin1String(name)));
+    }
+    if (m_changes.size() >= 128) {
+        return bus.send(message.createErrorReply(QDBusError::LimitsExceeded, QLatin1String(name)));
+    }
+    ask({message, bus, sysname, firstText + which, 0, 0, 0, 0, text});
+    return true;
+}
+
+QStringList InputSettings::moveTablets(const QStringList &outputs)
+{
+    QStringList moved;
+    for (auto device = m_devices.cbegin(); device != m_devices.cend() && !outputs.isEmpty(); ++device) {
+        if (!device->announced || !(device->capabilities & kengine::DeviceTabletTool)) {
+            continue;
+        }
+        const auto which = static_cast<uint>(DeviceText::OutputName);
+        QByteArray now = QByteArray::fromStdString(device->texts[which].value);
+        for (const Change &change : std::as_const(m_changes)) {
+            if (change.sysname == device.key() && change.index == firstText + which) {
+                now = change.text;
+            }
+        }
+        const qsizetype at = now.isEmpty() ? -1 : outputs.indexOf(QString::fromUtf8(now));
+        moved << outputs[(at + 1) % outputs.size()];
+        ask({{}, m_bus, device.key(), firstText + which, 0, 0, 0, 0, moved.last().toUtf8()});
+    }
+    return moved;
+}
+
+void InputSettings::ask(Change change)
+{
+    const bool queued = std::ranges::any_of(m_changes, [&](const Change &other) {
+        return other.sysname == change.sysname && other.index == change.index;
     });
     if (++m_serial == 0) {
         ++m_serial;
     }
-    m_changes.insert(m_serial, {message, bus, sysname, index, field->mask, requested, 0, 0});
-    message.setDelayedReply(true);
+    if (change.call.type() != QDBusMessage::InvalidMessage) {
+        change.call.setDelayedReply(true);
+    }
+    m_changes.insert(m_serial, std::move(change));
     if (!queued) {
         sendChange(m_serial);
     }
-    return true;
 }
 
 void InputSettings::sendChange(uint serial)
@@ -298,6 +461,11 @@ void InputSettings::sendChange(uint serial)
     const auto device = m_devices.constFind(change.sysname);
     if (device == m_devices.cend()) {
         applied(serial, 0);
+        return;
+    }
+    if (change.index >= firstText) {
+        kdp::input_settings::set_text(m_display.channel(), m_object, serial, change.sysname.toStdString(), change.index - firstText, change.text.toStdString());
+        m_desk.flushLater();
         return;
     }
     const auto &entry = device->fields[change.index];
@@ -345,9 +513,37 @@ void InputSettings::property(std::string_view sysname, uint32_t index, float val
             changed.insert(QLatin1String(field.name), valueOf(field, value));
         }
     }
-    auto signal = QDBusMessage::createSignal(root + u'/' + name, dbusProperties, QStringLiteral("PropertiesChanged"));
-    signal << input << changed << QStringList{};
+    this->changed(name, changed);
+}
+
+void InputSettings::changed(const QString &sysname, const QVariantMap &values)
+{
+    auto signal = QDBusMessage::createSignal(root + u'/' + sysname, dbusProperties, QStringLiteral("PropertiesChanged"));
+    signal << input << values << QStringList{};
     m_bus.send(signal);
+}
+
+void InputSettings::text(std::string_view sysname, uint32_t which, std::string_view value, std::string_view fallback, uint32_t supported)
+{
+    if (which >= kengine::deviceTextKeys.size()) {
+        return;
+    }
+    const QString name = fromWire(sysname);
+    auto &device = m_devices[name];
+    const std::string before = std::exchange(device.texts[which], {std::string(value), std::string(fallback), supported != 0}).value;
+    if (!device.announced || before == value) {
+        return;
+    }
+    const auto field = std::ranges::find_if(textProperties, [&](const TextProperty &item) { return static_cast<uint32_t>(item.which) == which; });
+    changed(name, {{QLatin1String(field->name), valueOf(field->which, value)}});
+}
+
+void InputSettings::details(std::string_view sysname, uint32_t group, int32_t pad_buttons, float wide, float high)
+{
+    auto &device = m_devices[fromWire(sysname)];
+    device.group = group;
+    device.padButtons = pad_buttons;
+    device.size = {kengine::decimal(wide), kengine::decimal(high)};
 }
 
 void InputSettings::added(std::string_view sysname, std::string_view name, uint32_t vendor, uint32_t product, uint32_t capabilities, uint32_t buttons, uint32_t taps)
@@ -374,7 +570,9 @@ void InputSettings::removed(std::string_view sysname)
     m_modes.start();
     for (auto change = m_changes.begin(); change != m_changes.end();) {
         if (change->sysname == node) {
-            change->bus.send(change->call.createErrorReply(QDBusError::UnknownObject, node));
+            if (change->call.type() != QDBusMessage::InvalidMessage) {
+                change->bus.send(change->call.createErrorReply(QDBusError::UnknownObject, node));
+            }
             change = m_changes.erase(change);
         } else {
             ++change;
@@ -419,24 +617,35 @@ void InputSettings::applied(uint32_t serial, uint32_t accepted)
     const Change change = pending.value();
     m_changes.erase(pending);
     const auto device = m_devices.constFind(change.sysname);
+    const bool words = change.index >= firstText;
     if (accepted && device != m_devices.cend()) {
         auto config = configGroup(device->vendor, device->product, device->name);
-        const auto key = kengine::deviceSettingKeys[change.index];
-        const auto setting = static_cast<DeviceSetting>(change.index);
-        if (setting < DeviceSetting::Acceleration) {
-            config.writeEntry(key, change.value != 0);
-        } else if (setting == DeviceSetting::Acceleration || setting == DeviceSetting::ScrollFactor) {
-            config.writeEntry(key, static_cast<double>(change.value));
+        if (words) {
+            config.writeEntry(kengine::deviceTextKeys[change.index - firstText], QString::fromUtf8(change.text));
         } else {
-            config.writeEntry(key, static_cast<uint>(change.value));
+            const auto field = std::ranges::find_if(desk::properties, [&](const Property &item) { return static_cast<uint>(item.setting) == change.index; });
+            const auto key = kengine::deviceSettingKeys[change.index];
+            if (field->setting == DeviceSetting::Acceleration) {
+                config.writeEntry(key, QString::number(kengine::decimal(change.value), 'f', 3));
+            } else {
+                config.writeEntry(key, field->mask ? QVariant(static_cast<uint>(change.value)) : valueOf(*field, change.value));
+            }
         }
         if (config.sync()) {
-            change.bus.send(change.call.createReply());
+            if (change.call.type() != QDBusMessage::InvalidMessage) {
+                change.bus.send(change.call.createReply());
+            }
             sendNext(change.sysname, change.index);
             return;
         }
-        kdp::input_settings::set(m_display.channel(), m_object, 0, change.sysname.toStdString(), change.index, change.previous);
-        m_desk.flushLater();
+        if (!words) {
+            kdp::input_settings::set(m_display.channel(), m_object, 0, change.sysname.toStdString(), change.index, change.previous);
+            m_desk.flushLater();
+        }
+    }
+    if (change.call.type() == QDBusMessage::InvalidMessage) {
+        sendNext(change.sysname, change.index);
+        return;
     }
     change.bus.send(change.call.createErrorReply(QDBusError::Failed, QStringLiteral("Could not apply the input setting")));
     sendNext(change.sysname, change.index);

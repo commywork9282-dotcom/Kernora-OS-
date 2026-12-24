@@ -67,6 +67,7 @@ from the eye. The engine runs them.
 | Own tiles: `[Tiling]` in `kwinrc`, windows dropped with Shift, pulled inner edges, "Window Custom Quick Tile …" | the user, scripts (`tilingForScreen`, `window.tile`) | engine holds the windows, desk the tree | works: 260,000 random states of the tree, with what is stored of it, equal KWin's |
 | Tiles editor (`tileseditor`, Meta+T) | the user | desk | works: KWin's own scene runs unchanged |
 | Layouts, repeat, pointer and touchpad settings from `kxkbrc`, `kcminputrc` | Settings | engine | works |
+| Pen tablets and touch panels: screen, parts, matrix, orientation, pressure; "Move Tablet to Next Output" | Settings, the user | engine maps, desk has the properties and the shortcut | compared |
 | `org.kde.KWin`: `/KWin`, `/Effects`, `/Scripting`, `/VirtualDesktopManager`, `/org/kde/KWin/InputDevice`, `ScreenShot2`, `NightLight` | Settings, screenshot, notifications | desk | works |
 | Tablet mode: `/org/kde/KWin`, `org.kde.KWin.TabletModeManager`, `[Input] TabletMode` | the tray, the shade, notifications (`Kirigami.Settings.tabletMode`) | engine tells devices and the switch, desk decides | works |
 | `kde_output_management_v2`, `kde_output_device_v2` | Settings, KScreen | engine; bridge | works |
@@ -153,7 +154,10 @@ needs.
   windows go back too, but not those that the user has pulled or changed since then (`Desktop::recall`). A set is known by the
   names and places of its screens.
 * **A panel without a wish** opens on the active screen and stays on that one. When its screen goes, it is closed.
-* **A touch panel** belongs to the screen with the same size in millimetres, else to the built-in one, else to the first.
+* **A touch panel** belongs to the screen named in its settings, else to the one with the same size in millimetres, else to
+  the built-in one, else to the first.
+* **A pen** goes to the active screen and makes the screen under it the active one.
+* **The pointer hides** when a finger touches a screen or a pen leaves, until the mouse is used.
   A pointer with places of its own, as in a virtual machine, reaches all screens together.
 * **A turned screen.** All four sides are the same as in KWin to the pixel, also the panels, the windows and their
   places after turning back (`_build/kdp-vm/turned`). The pointer keeps its share of the screen.
@@ -365,6 +369,12 @@ needs.
 
 ## Different because we want it
 
+* The orientation of a pen or touch panel stays as it was chosen. KWin 6.3.6 sets it back to 0 at every start and every
+  change of the screens, also in `kcminputrc`.
+* When the screen named for a touch panel is not plugged in, KWin loses the touches. Here the panel goes back to the
+  screen it would have without a name.
+* A pressure curve that is no curve is refused. KWin crashes on it.
+* The pressure of a pen with a curve differs by up to 0.0002, because Qt works the curve out less exactly.
 * A window without an icon has the logo of KDP (`data/kdp.svg`, `kdp` in the icon theme) where KWin shows the logo of
   Wayland. An X11 window without one keeps the logo of X.
 * Over the menus of X11 programs that name no pointer of their own (GTK 4) KWin shows the black cross of the X
@@ -386,6 +396,9 @@ session and writes down where all windows are, `grab2` films both screens on one
 with a screen of 1920x1080 at 1.05 and one of 1024x768 at 1: sending, tiling, pulling, menus, switcher, Recents, lock,
 showing the desktop, unplugging and plugging in, X11 programs, both pointer planes.
 
+Mouse, touchpad, touch panel, pen and pad: `_build/kdp-vm/fakes on` makes them in the guest with uinput, `fakes list`
+prints every property of `org.kde.KWin.InputDevice`, `fakes do 'pen 0.5 0.5 1'` uses them. On 2026-12-24 the lists of
+all six devices were equal, and so were the places of touches and pens under all settings but for what is said above.
 
 `_build/kdp-vm`: `./kwin; ./scenario kwin; ./session; ./scenario kdp; ./pairs kwin kdp`. The
 packages in the VM must be those of the same branch: on 2026-12-22 the blur differed only

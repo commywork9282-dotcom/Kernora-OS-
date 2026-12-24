@@ -7,7 +7,9 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 #include <string_view>
+#include <utility>
 
 namespace kengine
 {
@@ -24,6 +26,11 @@ bool equalsFold(std::string_view value, std::string_view word)
         }
     }
     return true;
+}
+
+bool isOrientation(uint32_t value)
+{
+    return value <= 2 || value == 4 || value == 8;
 }
 
 std::optional<bool> flag(std::string_view value)
@@ -68,33 +75,201 @@ std::optional<double> real(std::string_view value)
     return parsed;
 }
 
-std::string groupOf(DeviceKind kind)
+template<size_t Count>
+bool numbers(std::string_view text, std::array<double, Count> &values)
 {
-    switch (kind) {
-    case DeviceKind::Keyboard:
-        return "Libinput][Defaults][Keyboard";
-    case DeviceKind::Touchpad:
-        return "Libinput][Defaults][Touchpad";
-    case DeviceKind::Pointer:
-        return "Libinput][Defaults][Pointer";
-    case DeviceKind::Other:
-        break;
+    for (size_t index = 0; index < Count; ++index) {
+        const size_t comma = text.find(',');
+        if ((comma == std::string_view::npos) != (index + 1 == Count)) {
+            return false;
+        }
+        const auto value = real(text.substr(0, comma));
+        if (!value || std::abs(*value) > 1000) {
+            return false;
+        }
+        values[index] = *value;
+        text.remove_prefix(comma == std::string_view::npos ? text.size() : comma + 1);
+    }
+    return true;
+}
+
+bool hasGroup(const Settings &input, const std::string &group)
+{
+    return std::ranges::any_of(input.groups(), [&](const std::string &name) {
+        return name == group || name.starts_with(group + "][");
+    });
+}
+
+std::string usualGroup(const Settings &input, uint32_t capabilities)
+{
+    for (const auto &[capability, name] : {std::pair{DeviceAlphaKeyboard, "Keyboard"}, std::pair{DeviceTouchpad, "Touchpad"}, std::pair{DevicePointer, "Pointer"}}) {
+        const std::string group = std::string("Libinput][Defaults][") + name;
+        if ((capabilities & capability) && hasGroup(input, group)) {
+            return group;
+        }
     }
     return "Libinput][Defaults";
 }
 
-bool anyKey(const Settings &input, const std::string &group)
+bool ownOnly(std::string_view key)
 {
-    for (const char *key : {"Enabled", "LeftHanded", "NaturalScroll", "TapToClick", "TapAndDrag", "TapDragLock",
-                            "MiddleButtonEmulation", "LmrTapButtonMap", "DisableWhileTyping", "DisableEventsOnExternalMouse",
-                            "PointerAcceleration", "PointerAccelerationProfile", "ScrollMethod", "ScrollButton",
-                            "ClickMethod", "ScrollFactor"}) {
-        if (input.text(group, key).has_value()) {
-            return true;
+    return key.starts_with("Output") || key.starts_with("TabletTool") || key == "InputArea";
+}
+
+using Lookup = std::function<std::optional<std::string>(const char *)>;
+
+DeviceHabits habitsFrom(const Lookup &get)
+{
+    DeviceHabits result;
+    const auto getFlag = [&](const char *key) -> std::optional<bool> {
+        const auto value = get(key);
+        return value ? flag(*value) : std::nullopt;
+    };
+    const auto getReal = [&](const char *key, double low, double high) -> std::optional<double> {
+        const auto value = get(key);
+        const auto parsed = value ? real(*value) : std::nullopt;
+        return parsed && *parsed >= low && *parsed <= high ? parsed : std::nullopt;
+    };
+    const auto getNumber = [&](const char *key, const auto &fits) -> std::optional<uint32_t> {
+        const auto value = get(key);
+        const auto parsed = value ? number<uint32_t>(*value) : std::nullopt;
+        return parsed && fits(*parsed) ? parsed : std::nullopt;
+    };
+    result.enabled = getFlag("Enabled");
+    result.leftHanded = getFlag("LeftHanded");
+    result.naturalScroll = getFlag("NaturalScroll");
+    result.tapToClick = getFlag("TapToClick");
+    result.tapAndDrag = getFlag("TapAndDrag");
+    result.tapDragLock = getFlag("TapDragLock");
+    result.middleEmulation = getFlag("MiddleButtonEmulation");
+    result.leftMiddleRightTap = getFlag("LmrTapButtonMap");
+    result.disableWhileTyping = getFlag("DisableWhileTyping");
+    result.disableWithMouse = getFlag("DisableEventsOnExternalMouse");
+    result.acceleration = getReal("PointerAcceleration", -1, 1);
+    result.accelerationProfile = getNumber("PointerAccelerationProfile", [](uint32_t value) { return value == 1 || value == 2; });
+    result.scrollMethod = getNumber("ScrollMethod", [](uint32_t value) { return value <= 2 || value == 4; });
+    result.scrollButton = getNumber("ScrollButton", [](uint32_t value) { return value >= 1 && value <= 0xffff; });
+    result.clickMethod = getNumber("ClickMethod", [](uint32_t value) { return value <= 2; });
+    if (const auto factor = getReal("ScrollFactor", 0, 100); factor && *factor > 0) {
+        result.scrollFactor = *factor;
+    }
+    result.mapToWorkspace = getFlag("MapToWorkspace");
+    result.orientation = getNumber("Orientation", isOrientation);
+    result.pressureMin = getReal("TabletToolPressureRangeMin", 0, 1);
+    result.pressureMax = getReal("TabletToolPressureRangeMax", 0, 1);
+    for (size_t index = 0; index < deviceTextKeys.size(); ++index) {
+        if (auto value = get(deviceTextKeys[index]); value && validDeviceText(static_cast<DeviceText>(index), *value)) {
+            result.texts[index] = std::move(value);
         }
+    }
+    return result;
+}
+}
+
+double decimal(float value)
+{
+    std::array<char, 32> digits;
+    const auto end = std::to_chars(digits.data(), digits.data() + digits.size(), value);
+    double result = value;
+    std::from_chars(digits.data(), end.ptr, result);
+    return result;
+}
+
+std::optional<Rect> deviceArea(std::string_view text)
+{
+    std::array<double, 4> values;
+    if (!numbers(text, values) || values[2] < 0 || values[3] < 0) {
+        return std::nullopt;
+    }
+    return Rect{static_cast<float>(values[0]), static_cast<float>(values[1]), static_cast<float>(values[2]), static_cast<float>(values[3])};
+}
+
+bool validDeviceText(DeviceText which, std::string_view text)
+{
+    switch (which) {
+    case DeviceText::OutputName:
+        return text.size() <= 256 && std::ranges::none_of(text, [](unsigned char byte) { return byte < 32 || byte == 127; });
+    case DeviceText::OutputArea:
+    case DeviceText::InputArea:
+        return deviceArea(text).has_value();
+    case DeviceText::Calibration:
+        return Calibration::from(text).has_value();
+    case DeviceText::PressureCurve:
+        return PressureCurve::from(text).has_value();
+    case DeviceText::Count:
+        break;
     }
     return false;
 }
+
+std::optional<Calibration> Calibration::from(std::string_view text)
+{
+    std::array<double, 16> values;
+    if (!numbers(text, values)) {
+        return std::nullopt;
+    }
+    Calibration result;
+    for (size_t index = 0; index < result.cells.size(); ++index) {
+        result.cells[index] = static_cast<float>(values[index / 3 * 4 + index % 3]);
+    }
+    return result;
+}
+
+std::string Calibration::text() const
+{
+    std::string result;
+    for (size_t index = 0; index < cells.size(); ++index) {
+        std::array<char, 32> digits;
+        const auto end = std::to_chars(digits.data(), digits.data() + digits.size(), cells[index] == 0 ? 0 : cells[index]);
+        result.append(digits.data(), end.ptr);
+        result += index % 3 == 2 ? ",0," : ",";
+    }
+    return result + "0,0,1,0,0,0,0,1";
+}
+
+Calibration Calibration::turned(uint32_t orientation) const
+{
+    const Calibration by = orientation == 1 ? Calibration{{0, -1, 1, 1, 0, 0}}
+        : orientation == 4                 ? Calibration{{0, 1, 0, -1, 0, 1}}
+        : orientation == 8                 ? Calibration{{-1, 0, 1, 0, -1, 1}}
+                                           : Calibration{};
+    Calibration result;
+    for (size_t row = 0; row < 2; ++row) {
+        const float *own = &cells[row * 3];
+        for (size_t column = 0; column < 3; ++column) {
+            result.cells[row * 3 + column] = own[0] * by.cells[column] + own[1] * by.cells[3 + column] + (column == 2 ? own[2] : 0);
+        }
+    }
+    return result;
+}
+
+std::optional<PressureCurve> PressureCurve::from(std::string_view text)
+{
+    std::array<std::array<double, 2>, 2> points;
+    for (auto &point : points) {
+        const size_t end = text.find(';');
+        if (!numbers(text.substr(0, end), point)) {
+            return std::nullopt;
+        }
+        text.remove_prefix(end == std::string_view::npos ? text.size() : end + 1);
+    }
+    const auto within = [](double value) { return std::clamp(value, 0.0, 1.0); };
+    return PressureCurve{within(points[0][0]), within(points[0][1]), within(points[1][0]), within(points[1][1])};
+}
+
+double PressureCurve::at(double pressure) const
+{
+    const auto along = [](double t, double first, double second) {
+        const double rest = 1 - t;
+        return 3 * rest * rest * t * first + 3 * rest * t * t * second + t * t * t;
+    };
+    double low = 0;
+    double high = 1;
+    for (int step = 0; step < 40; ++step) {
+        const double middle = (low + high) / 2;
+        (along(middle, x1, x2) < pressure ? low : high) = middle;
+    }
+    return std::clamp(along((low + high) / 2, y1, y2), 0.0, 1.0);
 }
 
 KeyboardHabits KeyboardHabits::read(const Settings &layout, const Settings &input)
@@ -125,66 +300,20 @@ KeyboardHabits KeyboardHabits::read(const Settings &layout, const Settings &inpu
     return result;
 }
 
-DeviceHabits DeviceHabits::read(const Settings &input, DeviceKind kind, uint32_t vendor, uint32_t product, const std::string &name)
+DeviceHabits DeviceHabits::read(const Settings &input, uint32_t capabilities, uint32_t vendor, uint32_t product, const std::string &name)
 {
-    DeviceHabits result;
     const std::string own = "Libinput][" + std::to_string(vendor) + "][" + std::to_string(product) + "][" + name;
-    std::string usual = groupOf(kind);
-    if (kind == DeviceKind::Other || !anyKey(input, usual)) {
-        usual = "Libinput][Defaults";
-    }
-    auto get = [&](const char *key) -> std::optional<std::string> {
-        if (const auto value = input.text(own, key)) {
-            return value;
-        }
-        return input.text(usual, key);
-    };
-    auto getFlag = [&](const char *key) -> std::optional<bool> {
-        const auto value = get(key);
-        return value ? flag(*value) : std::nullopt;
-    };
-    result.enabled = getFlag("Enabled");
-    result.leftHanded = getFlag("LeftHanded");
-    result.naturalScroll = getFlag("NaturalScroll");
-    result.tapToClick = getFlag("TapToClick");
-    result.tapAndDrag = getFlag("TapAndDrag");
-    result.tapDragLock = getFlag("TapDragLock");
-    result.middleEmulation = getFlag("MiddleButtonEmulation");
-    result.leftMiddleRightTap = getFlag("LmrTapButtonMap");
-    result.disableWhileTyping = getFlag("DisableWhileTyping");
-    result.disableWithMouse = getFlag("DisableEventsOnExternalMouse");
-    if (const auto value = get("PointerAcceleration"); value) {
-        const auto parsed = real(*value);
-        if (parsed && *parsed >= -1 && *parsed <= 1) {
-            result.acceleration = *parsed;
-        }
-    }
-    if (const auto value = get("PointerAccelerationProfile"); value) {
-        if (const auto parsed = number<uint32_t>(*value); parsed && *parsed >= 1 && *parsed <= 2) {
-            result.accelerationProfile = *parsed;
-        }
-    }
-    if (const auto value = get("ScrollMethod"); value) {
-        if (const auto parsed = number<uint32_t>(*value); parsed && (*parsed == 0 || *parsed == 1 || *parsed == 2 || *parsed == 4)) {
-            result.scrollMethod = *parsed;
-        }
-    }
-    if (const auto value = get("ScrollButton"); value) {
-        if (const auto parsed = number<uint32_t>(*value); parsed && *parsed >= 1 && *parsed <= 0xffff) {
-            result.scrollButton = *parsed;
-        }
-    }
-    if (const auto value = get("ClickMethod"); value) {
-        if (const auto parsed = number<uint32_t>(*value); parsed && *parsed <= 2) {
-            result.clickMethod = *parsed;
-        }
-    }
-    if (const auto value = get("ScrollFactor"); value) {
-        if (const auto parsed = real(*value); parsed && *parsed > 0 && *parsed <= 100) {
-            result.scrollFactor = *parsed;
-        }
-    }
-    return result;
+    const std::string usual = usualGroup(input, capabilities);
+    return habitsFrom([&](const char *key) {
+        const auto value = input.text(own, key);
+        return value || ownOnly(key) ? value : input.text(usual, key);
+    });
+}
+
+DeviceHabits DeviceHabits::usual(const Settings &input, uint32_t capabilities)
+{
+    const std::string usual = usualGroup(input, capabilities);
+    return habitsFrom([&](const char *key) { return ownOnly(key) ? std::nullopt : input.text(usual, key); });
 }
 }
 
@@ -208,6 +337,11 @@ bool DeviceProperty::accepts(DeviceSetting setting, float candidate) const
         return candidate > 0 && candidate <= 100;
     case DeviceSetting::ScrollButton:
         return candidate >= 1 && candidate <= 65535 && std::floor(candidate) == candidate;
+    case DeviceSetting::Orientation:
+        return candidate >= 0 && isOrientation(static_cast<uint32_t>(std::min(candidate, 16.0f))) && std::floor(candidate) == candidate;
+    case DeviceSetting::PressureMin:
+    case DeviceSetting::PressureMax:
+        return candidate >= 0 && candidate <= 1;
     case DeviceSetting::ScrollMethod:
     case DeviceSetting::ClickMethod:
         if (candidate == 0) {

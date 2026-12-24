@@ -257,7 +257,7 @@ void dragTest(std::string_view mode)
     first->wait([&] { return from.under == origin.surface; });
     CHECK(!input.under);
     const auto shows = [&](uint32_t side, const std::source_location &location = std::source_location::current()) {
-        first->wait([&] { return cursorWidth(world) == (touch ? arrow : side); }, true, location);
+        first->wait([&] { return cursorWidth(world) == (touch ? 0 : side); }, true, location);
     };
     shows(forbidden);
     if (!touch) {

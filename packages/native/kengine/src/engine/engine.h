@@ -122,11 +122,12 @@ private:
     void tabletActivity() override;
     void lidOpened() override;
     void folded(bool on) override;
-    void touchPanel(float millimetresWide, float millimetresHigh) override;
+    void touchPanel(Size millimetres, const std::string &output) override;
     void invertedPointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source) override;
     void pointerGesture(const Gesture &event) override;
     void tabletDevice(const TabletDevice &device) override;
     void tabletRemoved(uint32_t device) override;
+    void tabletMapped(uint32_t device, const DeviceMapping &mapping) override;
     void tabletTool(const TabletTool &tool) override;
     void tabletInput(const TabletEvent &event) override;
 
@@ -201,9 +202,12 @@ private:
     std::set<uint32_t> m_wakeButtons;
     std::set<int32_t> m_wakeTouches;
     Size m_touchPanel;
+    std::string m_touchOutput;
     std::shared_ptr<Engine *> m_self = std::make_shared<Engine *>(this);
     void deviceAdded(InputDevice device) override;
+    void devicesChanged();
     void deviceRemoved(std::string_view sysname) override;
+    void deviceSupports(std::string_view sysname, DeviceSetting setting, uint32_t supported) override;
     bool loadKeyboard();
 
     InputDevices m_inputDevices;

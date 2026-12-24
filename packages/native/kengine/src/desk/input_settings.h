@@ -10,6 +10,7 @@
 #include <QDBusVirtualObject>
 #include <QFileSystemWatcher>
 #include <QMap>
+#include <QSizeF>
 #include <QTimer>
 
 #include <functional>
@@ -24,6 +25,7 @@ public:
     InputSettings(Desk &desk, QDBusConnection bus);
     ~InputSettings() override;
     bool publish();
+    QStringList moveTablets(const QStringList &outputs);
     void onModes(std::function<void(bool, bool)> told);
 
 private:
@@ -34,7 +36,11 @@ private:
         uint capabilities = 0;
         uint buttons = 0;
         uint taps = 0;
+        uint group = 0;
+        int padButtons = -1;
+        QSizeF size{-1, -1};
         std::array<kengine::DeviceProperty, kengine::deviceSettingKeys.size()> fields{};
+        std::array<kengine::DeviceTextProperty, kengine::deviceTextKeys.size()> texts{};
         bool announced = false;
     };
     struct Change {
@@ -46,12 +52,16 @@ private:
         float requested;
         float previous;
         float value;
+        QByteArray text;
     };
 
     QString introspect(const QString &path) const override;
     bool handleMessage(const QDBusMessage &message, const QDBusConnection &bus) override;
     QVariantMap properties(const Device &device) const;
     bool setProperty(const QDBusMessage &message, const QDBusConnection &bus, const QString &sysname, const QString &name, const QVariant &value);
+    bool setText(const QDBusMessage &message, const QDBusConnection &bus, const QString &sysname, uint which, const QByteArray &text);
+    void ask(Change change);
+    void changed(const QString &sysname, const QVariantMap &values);
     void watchConfig();
     void sendChange(uint serial);
     void sendNext(const QString &sysname, uint index);
@@ -61,6 +71,8 @@ private:
     void removed(std::string_view sysname) override;
     void applied(uint32_t serial, uint32_t accepted) override;
     void folded(uint32_t on) override;
+    void text(std::string_view sysname, uint32_t which, std::string_view value, std::string_view fallback, uint32_t supported) override;
+    void details(std::string_view sysname, uint32_t group, int32_t pad_buttons, float wide, float high) override;
     void tellModes();
 
     Desk &m_desk;

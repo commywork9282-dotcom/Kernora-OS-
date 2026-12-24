@@ -4,6 +4,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QTimer>
 #include <QVariantAnimation>
 
 #include <memory>
@@ -23,7 +24,7 @@ class Message final : public QObject
     Q_PROPERTY(bool visible READ visible NOTIFY visibleChanged)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
     Q_PROPERTY(QString iconName READ iconName NOTIFY iconNameChanged)
-    Q_PROPERTY(int timeout READ timeout CONSTANT)
+    Q_PROPERTY(int timeout READ timeout NOTIFY timeoutChanged)
 
 public:
     Message(KWin::Stage &stage, QQmlEngine &engine);
@@ -34,13 +35,14 @@ public:
     QString iconName() const;
     int timeout() const;
 
-    void show(const QString &message, const QString &iconName);
+    void show(const QString &message, const QString &iconName, int timeout = 0);
     void hide();
 
 Q_SIGNALS:
     void visibleChanged();
     void messageChanged();
     void iconNameChanged();
+    void timeoutChanged();
 
 private:
     void load();
@@ -53,6 +55,7 @@ private:
     QString m_message;
     QString m_iconName;
     QVariantAnimation m_fade;
+    QTimer m_end;
     bool m_visible = false;
     bool m_covered = false;
     bool m_loaded = false;

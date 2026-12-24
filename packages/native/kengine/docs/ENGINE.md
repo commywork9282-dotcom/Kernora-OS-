@@ -227,6 +227,20 @@ rejected press so clients receive balanced key events.
 `[ButtonRebinds][TabletTool][device name]` accept the Plasma button actions.
 The mapping chosen on press is retained through release across config reloads.
 
+The defaults of a device come from the libinput device and then from
+the first group that is there: `[Libinput][Defaults][Keyboard]` for a full
+keyboard, `[Touchpad]` for a touchpad, `[Pointer]` for a pointer, and
+`[Libinput][Defaults]` itself. The group of the device has the last word.
+
+A pen covers the screen of its `OutputName`, else the active one, or the whole
+desktop with `MapToWorkspace`. `OutputArea` is cut in device pixels.
+`Desktop::penPlace` turns the share of the tablet into a point.
+
+A finger or a pen that leaves hides the pointer. A move, a button or the wheel
+of a mouse, or a pen that comes near, shows it again; a pointer moved by the
+engine does not. Without any mouse there is no pointer (`Desktop::showPointer`,
+`Desktop::setPointerThere`).
+
 ## Panel screen edges
 
 The bridge advertises the screen-edge manager alongside layer shell. An armed

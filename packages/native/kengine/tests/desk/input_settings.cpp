@@ -7,6 +7,10 @@
 #include <QDBusPendingCall>
 #include <QDBusVariant>
 #include <QGuiApplication>
+#include <QRectF>
+#include <QSizeF>
+
+#include <map>
 
 namespace
 {
@@ -118,7 +122,7 @@ int main(int argc, char **argv)
     CHECK(set(session, path, QStringLiteral("pointerAcceleration"), 0.5).type() == QDBusMessage::ReplyMessage);
     CHECK(writes == 1 && live == 0.5f);
     CHECK(get(session, path, input, QStringLiteral("pointerAcceleration")).toDouble() == 0.5);
-    const auto saved = DeviceHabits::read(Settings::read(Settings::places("kcminputrc")), DeviceKind::Pointer, 12, 34, "Test Mouse");
+    const auto saved = DeviceHabits::read(Settings::read(Settings::places("kcminputrc")), DevicePointer, 12, 34, "Test Mouse");
     CHECK(saved.acceleration == 0.5);
     const auto first = request(path, QStringLiteral("Set"),
                                {input, QStringLiteral("pointerAcceleration"), QVariant::fromValue(QDBusVariant(-1))});
@@ -127,6 +131,90 @@ int main(int argc, char **argv)
     CHECK(session.until([&] { return first.isFinished() && second.isFinished(); }));
     CHECK(!first.isError() && !second.isError());
     CHECK(writes == 3 && live == 1);
+
+    InputDevice pen;
+    pen.sysname = "event30";
+    pen.name = "Test Pen";
+    pen.vendor = 56;
+    pen.product = 78;
+    pen.capabilities = DeviceTabletTool;
+    pen.group = 5;
+    pen.millimetres = {200, 66.6667f};
+    pen.properties[static_cast<size_t>(DeviceSetting::Orientation)] = {0, 0, 1};
+    pen.properties[static_cast<size_t>(DeviceSetting::MapToWorkspace)] = {0, 0, 1};
+    pen.properties[static_cast<size_t>(DeviceSetting::PressureMin)] = {0, 0, 1};
+    const char *const usual[]{"", "0,0,1,1", "0,0,1,1", "1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1", "0,0;1,1;"};
+    for (size_t index = 0; index < pen.texts.size(); ++index) {
+        pen.texts[index] = {usual[index], usual[index], true};
+    }
+    std::map<DeviceText, std::string> told;
+    std::map<DeviceSetting, float> numbers;
+    pen.applyText = [&](DeviceText which, std::string_view text) {
+        told[which] = text;
+        return true;
+    };
+    pen.apply = [&](DeviceSetting setting, float value) {
+        numbers[setting] = value;
+        return true;
+    };
+    devices.deviceAdded(std::move(pen));
+    const QString penPath = base + QStringLiteral("/event30");
+    CHECK(session.until([&] { return hotplug.addedName == QStringLiteral("event30"); }));
+    const auto know = [&](const char *name) { return get(session, penPath, input, QLatin1String(name)); };
+    const auto change = [&](const char *name, const QVariant &value) { return set(session, penPath, QLatin1String(name), value).type() == QDBusMessage::ReplyMessage; };
+    const auto stored = [&] { return DeviceHabits::read(Settings::read(Settings::places("kcminputrc")), DeviceTabletTool, 56, 78, "Test Pen"); };
+    const auto written = [&](DeviceText which) { return stored().texts[static_cast<size_t>(which)].value_or("nothing"); };
+    CHECK(qdbus_cast<QSizeF>(know("size")) == QSizeF(200, 66.6667));
+    CHECK(know("tabletPadButtonCount") == QVariant(~0u) && know("supportedButtons").typeId() == QMetaType::Int && know("tapFingerCount").typeId() == QMetaType::Int);
+    CHECK(QByteArray::fromBase64(know("deviceGroupId").toByteArray()).size() == 20);
+    CHECK(know("supportsOutputArea").toBool() && know("supportsInputArea").toBool() && know("supportsCalibrationMatrix").toBool() && know("enabledByDefault").typeId() == QMetaType::Bool);
+    CHECK(qdbus_cast<QRectF>(know("defaultOutputArea")) == QRectF(0, 0, 1, 1) && know("defaultPressureCurve") == QStringLiteral("0,0;1,1;"));
+
+    CHECK(change("outputName", QStringLiteral("HDMI-A-1")) && know("outputName") == QStringLiteral("HDMI-A-1"));
+    CHECK(told[DeviceText::OutputName] == "HDMI-A-1" && written(DeviceText::OutputName) == "HDMI-A-1");
+    CHECK(change("outputArea", QRectF(0.1, 0.25, 0.5, 0.75)) && qdbus_cast<QRectF>(know("outputArea")) == QRectF(0.1, 0.25, 0.5, 0.75));
+    CHECK(told[DeviceText::OutputArea] == "0.1,0.25,0.5,0.75" && written(DeviceText::OutputArea) == "0.1,0.25,0.5,0.75");
+    CHECK(!change("inputArea", QRectF(0, 0, -1, 1)) && !change("inputArea", QStringLiteral("0,0,1,1")) && !told.contains(DeviceText::InputArea));
+    CHECK(change("calibrationMatrix", QStringLiteral("0.5,0,0.25,0,0,0.75,0.125,0,0,0,1,0,0,0,0,1")));
+    CHECK(know("calibrationMatrix") == QStringLiteral("0.5,0,0,0,0,0.75,0,0,0.25,0.125,1,0,0,0,0,1"));
+    CHECK(told[DeviceText::Calibration] == "0.5,0,0.25,0,0,0.75,0.125,0,0,0,1,0,0,0,0,1" && written(DeviceText::Calibration) == told[DeviceText::Calibration]);
+    CHECK(change("calibrationMatrix", QStringLiteral("nonsense")) && know("calibrationMatrix") == know("defaultCalibrationMatrix"));
+    CHECK(change("pressureCurve", QStringLiteral("0.25,0;1,0.75;")) && know("pressureCurve") == QStringLiteral("0.25,0;1,0.75;") && written(DeviceText::PressureCurve) == "0.25,0;1,0.75;");
+    CHECK(!change("pressureCurve", QStringLiteral("junk")) && know("pressureCurve") == QStringLiteral("0.25,0;1,0.75;"));
+    CHECK(change("orientationDBus", 8) && know("orientationDBus") == QVariant(8) && !change("orientationDBus", 3) && numbers[DeviceSetting::Orientation] == 8);
+    CHECK(change("pressureRangeMin", 0.2) && know("pressureRangeMin").toDouble() == 0.2 && change("mapToWorkspace", true) && know("mapToWorkspace").toBool());
+    CHECK(stored().orientation == 8u && stored().pressureMin == 0.2 && stored().mapToWorkspace == true);
+    CHECK(!know("supportsPressureRange").toBool());
+    devices.deviceSupports("event30", DeviceSetting::PressureMin, 3);
+    CHECK(session.until([&] { return know("supportsPressureRange").toBool(); }) && know("pressureRangeMin").toDouble() == 0.2);
+
+    const auto move = [&] {
+        auto message = QDBusMessage::createMethodCall(QStringLiteral("org.kde.kglobalaccel"), QStringLiteral("/component/kwin"), QStringLiteral("org.kde.kglobalaccel.Component"), QStringLiteral("invokeShortcut"));
+        message << QStringLiteral("Move Tablet to Next Output");
+        CHECK(bus.send(message));
+    };
+    const auto connector = [&](uint32_t which) { return QString::fromStdString(std::next(session.engine.desktop().screens().begin(), which)->second.connector); };
+    const QString only = connector(0);
+    move();
+    CHECK(session.until([&] { return know("outputName") == only; }) && written(DeviceText::OutputName) == only.toStdString());
+    session.backend.plugBeside({500, 300, 60000});
+    const QString other = connector(1);
+    CHECK(!other.isEmpty() && other != only);
+    const auto screens = [&] {
+        auto message = QDBusMessage::createMethodCall(service, QStringLiteral("/KWin"), service, QStringLiteral("supportInformation"));
+        const auto answer = bus.asyncCall(message, 2000);
+        CHECK(session.until([&] { return answer.isFinished(); }));
+        return answer.reply().arguments().value(0).toString();
+    };
+    CHECK(session.until([&] { return screens().contains(other); }));
+    for (const QString &next : {other, only, other}) {
+        move();
+        CHECK(session.until([&] { return know("outputName") == next; }));
+    }
+    session.backend.unplugBeside();
+    devices.deviceRemoved("event30");
+    CHECK(session.until([&] { return hotplug.removedName == QStringLiteral("event30"); }));
+
     const QString root = QStringLiteral("/org/kde/KWin");
     const QString modes = QStringLiteral("org.kde.KWin.TabletModeManager");
     CHECK(bus.connect(service, root, modes, QStringLiteral("tabletModeChanged"), &hotplug, SLOT(tablet(bool))));

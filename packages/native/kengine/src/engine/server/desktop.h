@@ -515,7 +515,7 @@ public:
     void pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source, bool inverted = false);
     void key(Nanoseconds time, uint32_t code, bool pressed);
     void setModifiers(const Modifiers &modifiers);
-    void touchDown(Nanoseconds time, int32_t finger, float across, float along, Size panel = {});
+    void touchDown(Nanoseconds time, int32_t finger, float across, float along, Size panel = {}, std::string_view output = {});
     void touchMoved(Nanoseconds time, int32_t finger, float across, float along);
     void touchUp(Nanoseconds time, int32_t finger);
     void touchCancelled();
@@ -531,10 +531,13 @@ public:
     void forgetTabletClient(WindowOwner &owner);
     void tabletDevice(const TabletDevice &device);
     void tabletRemoved(uint32_t device);
+    void tabletMapped(uint32_t device, const DeviceMapping &mapping);
     void tabletTool(const TabletTool &tool);
     void tabletInput(const TabletEvent &event);
     std::optional<std::string_view> tabletName(uint32_t device) const;
-    void tabletMouse(Nanoseconds time, Point point);
+    void tabletMouse(Nanoseconds time, uint32_t device, Point point);
+    void showPointer(bool on);
+    void setPointerThere(bool on);
     void resetTablets(Nanoseconds time);
     uint32_t virtualKeyboardState() const { return m_virtualKeyboardState; }
     void virtualKeyboardState(WindowOwner &owner, uint32_t mask);
@@ -615,7 +618,9 @@ private:
     LayerId engineLayer();
     const Screen *screenAt(Point point) const;
     const Screen *screenNear(Point point) const;
-    const Screen &screenOfPanel(Size millimetres) const;
+    const Screen &screenOfPanel(Size millimetres, std::string_view output) const;
+    const Screen *screenNamed(std::string_view connector) const;
+    Point penPlace(uint32_t device, Point share) const;
     static Point placeOn(const Screen &screen, Point share);
     static Point middleOf(const Screen &screen);
     const Screen *screenOf(const Window &window) const;
@@ -1056,6 +1061,8 @@ private:
     std::optional<uint32_t> m_cursorTool;
     std::set<uint32_t> m_pickingTips;
     bool m_tabletCursorMode = false;
+    bool m_pointerHidden = false;
+    bool m_pointerThere = true;
     void endTabletTool(uint32_t tool, Nanoseconds time);
     void endTabletPad(uint32_t pad, Nanoseconds time);
     void tabletPadInput(const TabletEvent &event, const TabletDevice &device);

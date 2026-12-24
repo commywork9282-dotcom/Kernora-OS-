@@ -487,7 +487,8 @@ pictures of one size are given at once and all of them are forgotten together wh
   a pen over the focused window raises it. A press on a window that is focused already raises it at once. The one
   who draws a title bar decides about presses on it. `keys` in `keyboard_enter` is an array of u32 key
   codes. Codes are Linux input codes.
-* `capabilities` is a set of bits: 1 pointer, 2 keyboard, 4 touch. It can come again.
+* `capabilities` is a set of bits: 1 pointer, 2 keyboard, 4 touch. It comes again when the first mouse or touch panel
+  is plugged in and when the last one goes. The keyboard is always there.
 * Application keys are repeated by the client. `repeat` gives the delay before the first repeat and the time
   between repeats, in microseconds; an interval of 0 means none.
 * The keymap is a text in XKB format, format 1, read-only shared memory.
@@ -605,18 +606,28 @@ pictures of one size are given at once and all of them are forgotten together wh
   switch, 512 switch of a lid, 1024 switch of a tablet mode, 2048 not to be counted for the tablet mode (udev
   tag `kwin-ignore-tablet-mode`). `removed` names a device that is gone. There are at most 128 devices; sysnames have the form `event`
   and digits (6 to 15 characters) and a name is at most 1024 printable characters.
-* On `get_input_settings` the connection hears `property` for each of the 16 settings of each device there,
-  then `added`; later it hears `added` and `removed` as devices come and go.
+* On `get_input_settings` the connection hears `property` for each of the 20 settings and `text` for
+  each of the 5 texts of each device there, then `details` and `added`; later it hears `added` and `removed` as devices come and go.
 * `property` gives a setting of a device: 0 Enabled, 1 LeftHanded, 2 NaturalScroll, 3 TapToClick, 4
   TapAndDrag, 5 TapDragLock, 6 MiddleEmulation, 7 LmrTapButtonMap, 8 DisableWhileTyping, 9 DisableWithMouse,
-  10 Acceleration, 11 AccelerationProfile, 12 ScrollMethod, 13 ScrollButton, 14 ClickMethod, 15 ScrollFactor.
+  10 Acceleration, 11 AccelerationProfile, 12 ScrollMethod, 13 ScrollButton, 14 ClickMethod, 15 ScrollFactor, 16
+  MapToWorkspace, 17 Orientation, 18 and 19 the lower and upper end of the pressure range of a pen.
   `value` is the value now, `fallback` the default and `supported` the bits it can take (0 means it cannot be
-  changed; a profile, method or click method can take the bits 1, 2 or 4). The events come before the first
+  changed; a profile, method or click method can take the bits 1, 2 or 4; bit 2 of PressureMin says that the pen
+  itself knows a pressure range, which shows with its first event). The events come before the first
   `added` and again after an accepted `set`.
+* `text` gives a setting that is a text: 0 OutputName, the connector of the screen a pen or touch panel belongs to
+  (empty: the engine chooses); 1 OutputArea and 2 InputArea, the parts of the screen and of the tablet as four numbers
+  "x,y,width,height" from 0 to 1; 3 CalibrationMatrix, 16 numbers in rows; 4 TabletToolPressureCurve, the two inner
+  points of a curve as "x,y;x,y;". `supported` is 1 when it can be changed.
+* `details` gives the number of the physical device, the buttons of a pad (-1 when it is not one) and the size in
+  millimetres (-1 when it is not known).
 * `set` asks for a value. `applied` answers with the serial and 1 or 0. It is 0 when the sysname, setting or
   value is not acceptable, or the device refuses it: a switch takes 0 or 1, acceleration -1 to 1, scroll
-  factor above 0 up to 100, scroll button a whole number 1 to 65535, and a profile, method or click method 0
-  or one of the bits in `supported`.
+  factor above 0 up to 100, scroll button a whole number 1 to 65535, orientation 0, 1, 2, 4 or 8, an end
+  of the pressure range 0 to 1, and a profile, method or click method 0 or one of the bits in `supported`.
+* `set_text` does the same for a text. A name of a screen has at most 256 bytes and no control characters; the other
+  texts must have the form above.
 * `reload_keyboard` makes the engine read the keyboard settings again. It sends no event.
 * `folded` tells the state of the tablet mode switch: 1 folded to a tablet, 0 not. It comes when the switch
   moves, and on `get_input_settings` if it is folded then.

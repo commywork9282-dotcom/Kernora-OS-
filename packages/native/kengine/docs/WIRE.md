@@ -194,13 +194,18 @@ the effective group to the focused keyboard and to the desk.
 
 A shell-role connection can open one `input_settings` object. Each device has
 an evdev sysname, a human-readable name, decimal vendor and product IDs, and a
-capability mask. Property events precede the device's first `added` event and
+capability mask. Property, text and detail events precede the device's first `added` event and
 carry the current value, default, and supported values. A zero support mask
 means the property cannot be changed. `removed` invalidates the sysname and
 its properties. A set request returns its serial and whether the backend
 accepted it. The engine validates the setting and selected value before
 passing either to the backend. The desk writes accepted settings through
 KConfig. Reload requests reread the keyboard settings in place.
+
+Settings that are not one number go as text (`set_text`, `text`): the screen
+of a pen or touch panel, the parts of the screen and the tablet, the matrix
+and the pressure curve. The engine parses each text in full before the
+backend sees it and sends the accepted text back.
 
 ## Text input and virtual keyboard
 

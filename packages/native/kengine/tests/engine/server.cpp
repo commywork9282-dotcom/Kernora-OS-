@@ -1239,6 +1239,34 @@ CASE("input reaches the client with a keymap it can trust")
     CHECK(peer.last("touch").x == 50 && peer.last("touch").y == 30);
 }
 
+CASE("the seat has what is plugged in")
+{
+    World world;
+    Shown shown(world);
+    Peer &peer = shown.peer;
+    peer.seat();
+    peer.talk();
+    CHECK(peer.last("capabilities").a == (HasPointer | HasKeyboard));
+    auto &devices = static_cast<InputDeviceObserver &>(world.engine);
+    const auto has = [&](uint32_t capabilities, size_t told) {
+        peer.talk();
+        return peer.last("capabilities").a == capabilities && peer.count("capabilities") == told;
+    };
+    devices.deviceAdded({.sysname = "event1", .name = "Mouse", .capabilities = DevicePointer});
+    CHECK(has(HasPointer | HasKeyboard, 1));
+    devices.deviceAdded({.sysname = "event2", .name = "Screen", .capabilities = DeviceTouch});
+    CHECK(has(HasPointer | HasKeyboard | HasTouch, 2));
+    devices.deviceAdded({.sysname = "event3", .name = "Touchpad", .capabilities = DevicePointer});
+    devices.deviceRemoved("event1");
+    CHECK(has(HasPointer | HasKeyboard | HasTouch, 2));
+    devices.deviceRemoved("event3");
+    CHECK(has(HasKeyboard | HasTouch, 3));
+    devices.deviceRemoved("event2");
+    CHECK(has(HasKeyboard, 4));
+    devices.deviceAdded({.sysname = "event1", .name = "Mouse", .capabilities = DevicePointer});
+    CHECK(has(HasPointer | HasKeyboard, 5));
+}
+
 CASE("a mistake ends only the client that made it")
 {
     World world;

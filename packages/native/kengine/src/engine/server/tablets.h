@@ -3,6 +3,7 @@
 #pragma once
 
 #include "../geometry.h"
+#include "../habits.h"
 #include "../motion.h"
 
 #include <cstdint>
@@ -45,6 +46,7 @@ struct TabletDevice {
     std::string name;
     std::string path;
     std::vector<uint32_t> padGroups;
+    DeviceMapping mapping{};
 };
 
 struct TabletTool {

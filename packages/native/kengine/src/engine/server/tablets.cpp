@@ -164,13 +164,44 @@ std::optional<std::string_view> Desktop::tabletName(uint32_t device) const
     return at == m_tabletDevices.end() ? std::nullopt : std::optional<std::string_view>(at->second.name);
 }
 
-void Desktop::tabletMouse(Nanoseconds time, Point point)
+void Desktop::tabletMapped(uint32_t device, const DeviceMapping &mapping)
+{
+    if (const auto known = m_tabletDevices.find(device); known != m_tabletDevices.end()) {
+        known->second.mapping = mapping;
+    }
+}
+
+Point Desktop::penPlace(uint32_t device, Point share) const
+{
+    const auto known = m_tabletDevices.find(device);
+    const DeviceMapping mapping = known == m_tabletDevices.end() ? DeviceMapping{} : known->second.mapping;
+    const auto along = [](float way, float from, float part, float pixels) {
+        return (pixels - 1) * from + std::clamp(way, 0.0f, 1.0f) * std::trunc((pixels - 1) * part);
+    };
+    if (mapping.wholeDesktop) {
+        Rect whole;
+        for (const auto &[name, screen] : m_screens) {
+            whole = whole.united(screen.area);
+        }
+        return {whole.x + along(share.x, mapping.area.x, mapping.area.width, whole.width),
+                whole.y + along(share.y, mapping.area.y, mapping.area.height, whole.height)};
+    }
+    const Screen *named = screenNamed(mapping.output);
+    const Screen &screen = named ? *named : m_screens.at(m_activeScreen);
+    const Rect whole = screen.exact();
+    Size pixels{std::round(whole.width * screen.scale), std::round(whole.height * screen.scale)};
+    if (sideways(screen.turn)) {
+        std::swap(pixels.width, pixels.height);
+    }
+    return placeOn(screen, {along(share.x, mapping.area.x, mapping.area.width, pixels.width) / pixels.width,
+                            along(share.y, mapping.area.y, mapping.area.height, pixels.height) / pixels.height});
+}
+
+void Desktop::tabletMouse(Nanoseconds time, uint32_t device, Point point)
 {
     if (!m_screens.empty() && std::isfinite(point.x) && std::isfinite(point.y)) {
-        const Rect area = m_screens.at(m_activeScreen).area;
         m_tabletCursorMode = false;
-        movePointer(time, {area.x + std::clamp(point.x, 0.0f, 1.0f) * area.width,
-                           area.y + std::clamp(point.y, 0.0f, 1.0f) * area.height});
+        movePointer(time, penPlace(device, point));
     }
 }
 
@@ -191,6 +222,9 @@ void Desktop::tabletInput(const TabletEvent &event)
     if (tool == m_tabletTools.end() || tool->second.device != event.device) {
         return;
     }
+    if (event.phase == TabletPhase::ProximityIn || event.phase == TabletPhase::ProximityOut) {
+        showPointer(event.phase == TabletPhase::ProximityIn);
+    }
     if (event.phase == TabletPhase::ProximityOut) {
         m_pickingTips.erase(event.tool);
         endTabletTool(event.tool, event.time);
@@ -205,8 +239,10 @@ void Desktop::tabletInput(const TabletEvent &event)
     if (m_screens.empty() || !std::isfinite(event.point.x) || !std::isfinite(event.point.y)) {
         return;
     }
-    const Screen &screen = m_screens.at(m_activeScreen);
-    const Point point = placeOn(screen, {std::clamp(event.point.x, 0.0f, 1.0f), std::clamp(event.point.y, 0.0f, 1.0f)});
+    const Point point = penPlace(event.device, event.point);
+    if (const Screen *under = event.phase == TabletPhase::Button ? nullptr : screenNear(point)) {
+        useScreen(under->name);
+    }
     if (m_picking) {
         m_picking->pen = point;
         m_picking->moved = true;

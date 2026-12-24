@@ -23,11 +23,12 @@ public:
     virtual void tabletActivity() = 0;
     virtual void lidOpened() = 0;
     virtual void folded(bool on) = 0;
-    virtual void touchPanel(float millimetresWide, float millimetresHigh) = 0;
+    virtual void touchPanel(Size millimetres, const std::string &output) = 0;
     virtual void invertedPointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source) = 0;
     virtual void pointerGesture(const Gesture &event) = 0;
     virtual void tabletDevice(const TabletDevice &device) = 0;
     virtual void tabletRemoved(uint32_t device) = 0;
+    virtual void tabletMapped(uint32_t device, const DeviceMapping &mapping) = 0;
     virtual void tabletTool(const TabletTool &tool) = 0;
     virtual void tabletInput(const TabletEvent &event) = 0;
 };

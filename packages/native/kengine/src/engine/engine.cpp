@@ -1312,7 +1312,7 @@ void Engine::deliverBinding(Nanoseconds time, const InputHelpers::Binding &bindi
     }
     if (binding.target == InputHelpers::Pointer) {
         if (pressed && tablet) {
-            m_desktop.tabletMouse(time, binding.point);
+            m_desktop.tabletMouse(time, binding.tool.device, binding.point);
         }
         deliverButton(time, binding.code, pressed);
     } else if (binding.target == InputHelpers::Tool) {
@@ -1406,11 +1406,28 @@ void Engine::deliverKey(Nanoseconds time, uint32_t key, bool pressed)
 void Engine::deviceAdded(InputDevice device)
 {
     m_inputDevices.deviceAdded(std::move(device));
+    devicesChanged();
+}
+
+void Engine::devicesChanged()
+{
+    const bool pointer = m_inputDevices.has(DevicePointer);
+    const uint32_t capabilities = HasKeyboard | (pointer ? HasPointer : 0u) | (m_inputDevices.has(DeviceTouch) ? HasTouch : 0u);
+    m_desktop.setPointerThere(pointer);
+    if (std::exchange(m_seat.capabilities, capabilities) != capabilities) {
+        m_server.seatChanged();
+    }
+}
+
+void Engine::deviceSupports(std::string_view sysname, DeviceSetting setting, uint32_t supported)
+{
+    m_inputDevices.deviceSupports(sysname, setting, supported);
 }
 
 void Engine::deviceRemoved(std::string_view sysname)
 {
     m_inputDevices.deviceRemoved(sysname);
+    devicesChanged();
 }
 
 void Engine::setKeyboardModifiers(const Modifiers &modifiers)
@@ -1428,6 +1445,7 @@ void Engine::touchDown(Nanoseconds time, int32_t finger, float across, float alo
 {
     inputActivity();
     if (wakeScreens()) {
+        m_desktop.showPointer(false);
         m_wakeTouches.insert(finger);
         return;
     }
@@ -1435,12 +1453,13 @@ void Engine::touchDown(Nanoseconds time, int32_t finger, float across, float alo
         m_seat.capabilities |= HasTouch;
         m_server.seatChanged();
     }
-    m_desktop.touchDown(time, finger, across, along, std::exchange(m_touchPanel, {}));
+    m_desktop.touchDown(time, finger, across, along, std::exchange(m_touchPanel, {}), std::exchange(m_touchOutput, {}));
 }
 
-void Engine::touchPanel(float millimetresWide, float millimetresHigh)
+void Engine::touchPanel(Size millimetres, const std::string &output)
 {
-    m_touchPanel = {millimetresWide, millimetresHigh};
+    m_touchPanel = millimetres;
+    m_touchOutput = output;
 }
 
 void Engine::touchMoved(Nanoseconds time, int32_t finger, float across, float along)
@@ -1474,6 +1493,11 @@ void Engine::tabletRemoved(uint32_t device)
 {
     m_inputHelpers.releaseTablet(device, 0, [this](const auto &binding) { deliverBinding(monotonicNow(), binding, false, true); });
     m_desktop.tabletRemoved(device);
+}
+
+void Engine::tabletMapped(uint32_t device, const DeviceMapping &mapping)
+{
+    m_desktop.tabletMapped(device, mapping);
 }
 
 void Engine::tabletTool(const TabletTool &tool)

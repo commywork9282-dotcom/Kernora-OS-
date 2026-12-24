@@ -153,7 +153,7 @@ void tablets()
     CHECK(log.devices == 1 && log.pads == 1 && log.groupsReady == 1 && log.tools == 0);
 
     const auto area = world.focused();
-    const kengine::Point position{(area.x + 8) / width, (area.y + 16) / height};
+    const kengine::Point position{(area.x + 8) / (width - 1), (area.y + 16) / (height - 1)};
     input.tabletTool({1, 1, ZWP_TABLET_TOOL_V2_TYPE_PEN, (2ull << 32) | 17, (3ull << 32) | 18,
                       kengine::TabletPressure | kengine::TabletTilt});
     input.tabletInput({world.now, 1, 1, TabletPhase::ProximityIn, position});
@@ -184,7 +184,7 @@ void tablets()
     world.until([&] { return cursorHidden() && world.screen.pixel(x - 2, y - 3) == red; });
     zwp_tablet_tool_v2_set_cursor(log.lastTool, originalProximity, cursor, 2, 3);
 
-    const kengine::Point moved{(x + 20.0f) / width, (y + 12.0f) / height};
+    const kengine::Point moved{(x + 20.0f) / (width - 1), (y + 12.0f) / (height - 1)};
     input.tabletInput({world.now, 1, 1, TabletPhase::Motion, moved});
     client.wait([&] { return log.frames == 3; });
     world.until([&] { return world.screen.pixel(x + 19, y + 10) == blue; });

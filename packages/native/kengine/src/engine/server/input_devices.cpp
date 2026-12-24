@@ -75,6 +75,11 @@ void InputDevices::fold(bool on)
     }
 }
 
+bool InputDevices::has(uint32_t capability) const
+{
+    return std::ranges::any_of(m_devices, [&](const auto &each) { return (each.second.capabilities & capability) != 0; });
+}
+
 void InputDevices::unwatch(InputDeviceWatch &watch)
 {
     m_watches.erase(&watch);
@@ -97,5 +102,36 @@ bool InputDevices::set(std::string_view sysname, uint32_t index, float value)
         watch->property(device, index);
     }
     return true;
+}
+
+bool InputDevices::setText(std::string_view sysname, uint32_t index, std::string_view value)
+{
+    const auto entry = m_devices.find(sysname);
+    if (entry == m_devices.end() || index >= entry->second.texts.size()) {
+        return false;
+    }
+    auto &device = entry->second;
+    auto &property = device.texts[index];
+    const auto which = static_cast<DeviceText>(index);
+    if (!property.supported || !validDeviceText(which, value) || !device.applyText || !device.applyText(which, value)) {
+        return false;
+    }
+    property.value = value;
+    for (auto *watch : m_watches) {
+        watch->text(device, index);
+    }
+    return true;
+}
+
+void InputDevices::deviceSupports(std::string_view sysname, DeviceSetting setting, uint32_t supported)
+{
+    const auto entry = m_devices.find(sysname);
+    const auto index = static_cast<size_t>(setting);
+    if (entry == m_devices.end() || index >= entry->second.properties.size() || std::exchange(entry->second.properties[index].supported, supported) == supported) {
+        return;
+    }
+    for (auto *watch : m_watches) {
+        watch->property(entry->second, index);
+    }
 }
 }
