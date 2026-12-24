@@ -13,6 +13,8 @@ namespace bridge
 {
 class Surface;
 
+std::string newHandle();
+
 class Foreign
 {
 public:
@@ -20,6 +22,7 @@ public:
     ~Foreign();
 
     std::string share(Surface &surface);
+    std::string parentOf(const Surface &child) const;
 
 private:
     class Exported;
@@ -33,6 +36,7 @@ private:
     void importSurface(wl_client *client, uint32_t id, const char *handle);
     void setParent(Surface &child, const Imported &parent);
     void clearParent(const Imported &parent);
+    static void tell(const Surface &child);
 
     std::map<std::string, Exported *, std::less<>> m_exports;
     std::vector<Relation> m_parents;

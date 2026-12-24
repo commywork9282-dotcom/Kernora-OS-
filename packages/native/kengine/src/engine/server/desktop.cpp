@@ -287,6 +287,8 @@ struct Desktop::Window {
     bool shown = false;
     bool dismissed = false;
     WindowId parent = 0;
+    std::string token;
+    std::string joined;
     Point at;
     uint32_t states = 0;
     uint32_t tile = 0;
@@ -1274,6 +1276,46 @@ void Desktop::setColours(WindowId id, std::string colours)
 }
 
 void Desktop::setParent(WindowId id, WindowId parent)
+{
+    Window *window = find(id);
+    if (window) {
+        window->joined.clear();
+    }
+    adopt(id, parent);
+}
+
+bool Desktop::share(WindowId id, std::string token)
+{
+    Window *window = find(id);
+    if (!window || window->token == token) {
+        return true;
+    }
+    if (!token.empty() && std::ranges::any_of(m_windows, [&](const auto &entry) { return entry.second->token == token; })) {
+        return false;
+    }
+    window->token = std::move(token);
+    if (!window->token.empty()) {
+        for (const auto &[other, child] : m_windows) {
+            if (child->joined == window->token) {
+                adopt(other, id);
+            }
+        }
+    }
+    return true;
+}
+
+void Desktop::join(WindowId id, std::string token)
+{
+    if (Window *window = find(id)) {
+        window->joined = std::move(token);
+        const auto known = std::ranges::find_if(m_windows, [&](const auto &entry) {
+            return !window->joined.empty() && entry.second->token == window->joined;
+        });
+        adopt(id, known == m_windows.end() ? 0 : known->first);
+    }
+}
+
+void Desktop::adopt(WindowId id, WindowId parent)
 {
     Window *window = find(id);
     if (window && window->parent != parent && !window->popup() && !(parent && belongs(parent, id))) {

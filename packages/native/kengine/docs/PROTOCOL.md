@@ -96,6 +96,9 @@ in nanoseconds of the monotonic clock.
 * On a bridge or shell connection, `number` gives the desk number of the window. `place(x, y)`
   gives the screen position of its content when it is shown and whenever that position changes.
   The desk's `place` gives the outer frame rectangle instead.
+* `share(token)` gives a window a secret of 16 to 128 printable characters without spaces; only one window can have it.
+  `join(token)` makes the window with this secret the parent, also when it belongs to another connection or appears later.
+  An empty token takes the secret or the wish back. `set_parent` ends a `join`.
 * `ask_place` and `ask_order` carry the wishes of an X11 program. Only for the role bridge (error 6).
   `ask_place` gives the place and the size of the content. `parts` says which of them count: 1 x, 2 y, 4 width,
   8 height; 16 says that a tool asks and not the program. `gravity` is the edge or corner of the frame that stands where the

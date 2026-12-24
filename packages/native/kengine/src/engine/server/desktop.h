@@ -359,6 +359,8 @@ public:
     void setPictures(WindowId window, std::shared_ptr<const Pictures> pictures, IconUse use = IconUse::Window);
     void setColours(WindowId window, std::string colours);
     void setParent(WindowId window, WindowId parent);
+    bool share(WindowId window, std::string token);
+    void join(WindowId window, std::string token);
     void setLimits(WindowId window, Size least, Size most);
     bool setPopup(WindowId window, WindowId parent, const Placement &placement, bool grab);
     void setDock(WindowId window, const Dock &dock);
@@ -501,6 +503,7 @@ private:
     bool onCurrentDesktop(const Window &window) const;
     bool hasDesktop(std::string_view id) const;
     void refreshDesktopVisibility(bool restoreFocus = false);
+    void adopt(WindowId window, WindowId parent);
     void tellDesktops(DeskWatcher &watcher) const;
     bool beginSlide(std::string_view id, Point direction);
     void settleSlide(bool commit);

@@ -122,8 +122,9 @@ With the shell role, the bridge also offers `zwlr_layer_shell_v1` 5,
 
 Output order uses the `wl_output.name` values with the bridge's main output first.
 The dialog extension stores the modal hint. The foreign extensions track handles and
-revoke their imports when the export or its toplevel is destroyed. Cross-client
-parenting in the engine needs a KDP request.
+revoke their imports when the export or its toplevel is destroyed. A dialog of another
+program gets its parent with `window.share` and `window.join`; `xdg_toplevel.set_parent` counts
+more, as under KWin.
 
 Added since: text input 1, 2 and 3, input method 1, pointer constraints, relative motion and
 gestures, tablets 2, idle inhibition and notification, shortcut inhibition, the output device and
@@ -184,8 +185,11 @@ for the engine's focus check. The Plasma window list reports and clears
   the place that KDP knows. A change of the extents keeps the content where it is and changes the X window.
   The extents that are drawn are those of the buffer with the right size.
 * `XRaiseWindow`, `XLowerWindow` and `_NET_RESTACK_WINDOW` become `window.ask_order`.
-* `_NET_FRAME_EXTENTS` and `_KDE_NET_WM_FRAME_STRUT` give the frame, `_NET_WORKAREA`, `_NET_DESKTOP_GEOMETRY`,
-  `_NET_DESKTOP_VIEWPORT` and `_NET_SHOWING_DESKTOP` the desktop. The window manager is called `KWin`: Java and other
+* `_NET_FRAME_EXTENTS` and `_KDE_NET_WM_FRAME_STRUT` give the frame, `_NET_WORKAREA`, `_NET_DESKTOP_GEOMETRY`
+  (in dp, as KWin gives it), `_NET_DESKTOP_LAYOUT`, `_NET_DESKTOP_VIEWPORT` and `_NET_SHOWING_DESKTOP` the desktop.
+  `_NET_WM_ALLOWED_ACTIONS` follows the rules of KWin. `_NET_SUPPORTED` has KWin's names in KWin's order, without
+  those that the bridge does not honour yet: shading, struts, activities, `_NET_WM_VISIBLE_NAME`, `_NET_WM_ICON_GEOMETRY`,
+  `_NET_WM_FULLSCREEN_MONITORS`, `_KDE_NET_WM_SHADOW`, `_NET_WM_OPAQUE_REGION` and the KDE type `OVERRIDE`. The window manager is called `KWin`: Java and other
   toolkits choose their behaviour by this name.
 * X11 geometry and input use the largest output scale. A 96-pixel X11 buffer occupies
   64 dp at scale 1.5, preserving its pixel dimensions on that output. Outputs with a

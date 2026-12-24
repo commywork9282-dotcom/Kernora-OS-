@@ -78,6 +78,8 @@ public:
     void mannerChanged() override;
     void coloursChanged() override;
     void setModal(bool modal);
+    void parentChanged();
+    const std::string &token();
     Link<Surface> surface() const;
     wl_resource *toplevelResource() const;
     void setToplevel(Toplevel *toplevel);
@@ -107,6 +109,7 @@ private:
 
     wl_resource *m_resource;
     Client &m_client;
+    std::string m_token;
     Link<Shell> m_shell;
     Link<Surface> m_surface;
     Toplevel *m_toplevel = nullptr;

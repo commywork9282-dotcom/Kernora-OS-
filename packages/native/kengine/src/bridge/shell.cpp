@@ -397,13 +397,20 @@ private:
             m_asked &= ~state;
         }
     }
+public:
     void sendParent()
     {
-        if (const uint32_t id = window()) {
+        const uint32_t id = window();
+        const auto surface = m_owner ? m_owner->surface() : Link<Surface>();
+        const auto foreign = m_parent || !surface ? std::string() : m_owner->client().bridge().foreign().parentOf(*surface.get());
+        if (id && !foreign.empty()) {
+            kdp::window::join(channel(), id, foreign);
+        } else if (id) {
             kdp::window::set_parent(channel(), id, m_parent ? m_parent->window() : 0);
         }
     }
 
+private:
     static constexpr int32_t farthest = 1 << 20;
     wl_resource *m_resource;
     Link<ShellSurface> m_owner;
@@ -826,6 +833,9 @@ void ShellSurface::open()
             m_surface->manner->tell(m_window);
         }
         m_toplevel->opened();
+        if (!m_token.empty()) {
+            kdp::window::share(m_client.channel(), m_window, m_token);
+        }
         m_client.seat().drag().windowChanged(*m_surface.get());
         sendIcon();
         sendColours();
@@ -912,6 +922,24 @@ Client &ShellSurface::client() const
 void ShellSurface::number(uint32_t window)
 {
     m_number = window;
+}
+
+const std::string &ShellSurface::token()
+{
+    if (m_token.empty()) {
+        m_token = newHandle();
+        if (m_window) {
+            kdp::window::share(m_client.channel(), m_window, m_token);
+        }
+    }
+    return m_token;
+}
+
+void ShellSurface::parentChanged()
+{
+    if (m_toplevel) {
+        m_toplevel->sendParent();
+    }
 }
 
 uint32_t ShellSurface::number() const

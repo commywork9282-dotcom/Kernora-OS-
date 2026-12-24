@@ -133,6 +133,82 @@ void dialogs(World &world)
     CHECK(interface == &xdg_wm_dialog_v1_interface);
 }
 
+void foreignParents(World &world)
+{
+    struct Parents final : kengine::DeskWatcher {
+        void windowChanged(kengine::WindowId id, const kengine::WindowInfo *, const kengine::WindowInfo &info) override { windows.insert_or_assign(id, info); }
+        void windowClosed(kengine::WindowId id) override { windows.erase(id); }
+        void stackChanged(const std::vector<kengine::WindowId> &) override {}
+        void desktopShown(bool) override {}
+        void roomChanged(uint32_t, const kengine::Rect &) override {}
+        void outlineChanged(kengine::WindowId, const kengine::Rect &) override {}
+        kengine::WindowId called(std::string_view title) const
+        {
+            const auto found = std::ranges::find_if(windows, [title](const auto &entry) { return entry.second.title == title; });
+            return found == windows.end() ? 0 : found->first;
+        }
+        std::map<kengine::WindowId, kengine::WindowInfo> windows;
+    } watch;
+    auto &desktop = world.engine.desktop();
+    desktop.watch(watch);
+    Client owner(&world);
+    Window parent(owner);
+    xdg_toplevel_set_title(parent.toplevel, "Owner");
+    parent.configure(owner);
+    Buffer large(owner, 120, 90, blueWord);
+    large.commit(parent.surface);
+    owner.wait([&] { return watch.called("Owner") != 0; });
+    const auto ownerId = watch.called("Owner");
+    std::string handle;
+    const zxdg_exported_v2_listener exportedEvents{
+        [](void *data, zxdg_exported_v2 *, const char *key) { *static_cast<std::string *>(data) = key; },
+    };
+    auto *exported = owner.keep(zxdg_exporter_v2_export_toplevel(global<zxdg_exporter_v2>(owner, zxdg_exporter_v2_interface), parent.surface));
+    zxdg_exported_v2_add_listener(exported, &exportedEvents, &handle);
+    owner.wait([&] { return !handle.empty(); });
+
+    Client visitor(&world);
+    Window early(visitor);
+    Window own(visitor);
+    xdg_toplevel_set_title(early.toplevel, "Early");
+    xdg_toplevel_set_title(own.toplevel, "Own");
+    auto *importer = global<zxdg_importer_v2>(visitor, zxdg_importer_v2_interface);
+    auto *borrowed = visitor.keep(zxdg_importer_v2_import_toplevel(importer, handle.c_str()));
+    auto *second = visitor.keep(zxdg_importer_v2_import_toplevel(importer, handle.c_str()));
+    zxdg_imported_v2_set_parent_of(borrowed, early.surface);
+    early.configure(visitor);
+    own.configure(visitor);
+    Buffer small(visitor, 40, 30, redWord);
+    Buffer other(visitor, 40, 30, redWord);
+    small.commit(early.surface);
+    other.commit(own.surface);
+    visitor.wait([&] { return watch.called("Early") && watch.called("Own"); });
+    const auto earlyId = watch.called("Early");
+    const auto ownId = watch.called("Own");
+    const auto parentOf = [&](kengine::WindowId id) { return watch.windows.at(id).parent; };
+    CHECK(parentOf(earlyId) == ownerId && parentOf(ownId) == 0);
+    visitor.wait([&] { return desktop.place(ownerId) && desktop.place(earlyId); });
+    const auto above = desktop.place(ownerId);
+    const auto dialog = desktop.place(earlyId);
+    CHECK(std::abs(above->x + above->width / 2 - dialog->x - dialog->width / 2) <= 1 && std::abs(above->y + above->height / 2 - dialog->y - dialog->height / 2) <= 1);
+
+    zxdg_imported_v2_set_parent_of(second, own.surface);
+    visitor.wait([&] { return parentOf(ownId) == ownerId; });
+    xdg_toplevel_set_parent(own.toplevel, early.toplevel);
+    visitor.wait([&] { return parentOf(ownId) == earlyId; });
+    xdg_toplevel_set_parent(own.toplevel, nullptr);
+    visitor.wait([&] { return parentOf(ownId) == ownerId; });
+    visitor.forget(second);
+    zxdg_imported_v2_destroy(second);
+    visitor.wait([&] { return parentOf(ownId) == 0; });
+    CHECK(parentOf(earlyId) == ownerId);
+    owner.forget(exported);
+    zxdg_exported_v2_destroy(exported);
+    owner.sync();
+    visitor.wait([&] { return parentOf(earlyId) == 0; });
+    desktop.unwatch(watch);
+}
+
 void foreignSurfaces(World &world)
 {
     Client owner(&world);

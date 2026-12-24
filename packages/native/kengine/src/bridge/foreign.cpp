@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <sys/random.h>
+#include <utility>
 #include <xdg-foreign-unstable-v2-server.h>
 
 namespace bridge
@@ -19,6 +20,7 @@ wl_resource *toplevelOf(const Surface &surface)
         return static_cast<const ShellSurface *>(surface.role())->toplevelResource();
     }
     return nullptr;
+}
 }
 
 std::string newHandle()
@@ -35,7 +37,6 @@ std::string newHandle()
         handle.push_back(hex[byte & 0xf]);
     }
     return handle;
-}
 }
 
 class Foreign::Imported
@@ -57,10 +58,11 @@ public:
         m_foreign.setParent(child, *this);
     }
 
+    const Surface *parent() const;
     void revoke()
     {
-        m_foreign.clearParent(*this);
         m_parent = nullptr;
+        m_foreign.clearParent(*this);
         zxdg_imported_v2_send_destroyed(m_resource);
     }
 
@@ -76,6 +78,7 @@ public:
     Exported(wl_resource *resource, Foreign &foreign, Surface &surface, wl_resource *role, std::string handle)
         : m_foreign(foreign)
         , m_handle(std::move(handle))
+        , m_own(surface)
         , m_shown(role)
     {
         observe(m_surface, surface.resource());
@@ -93,6 +96,10 @@ public:
     const std::string &handle() const
     {
         return m_handle;
+    }
+    const Surface &surface() const
+    {
+        return m_own;
     }
     bool shows(const wl_resource *role) const
     {
@@ -139,6 +146,7 @@ private:
 
     Foreign &m_foreign;
     std::string m_handle;
+    Surface &m_own;
     const wl_resource *m_shown;
     Watch m_surface{};
     Watch m_role{};
@@ -160,9 +168,14 @@ Foreign::Imported::Imported(wl_resource *resource, Foreign &foreign, Exported *p
 Foreign::Imported::~Imported()
 {
     if (m_parent) {
-        m_parent->remove(*this);
+        std::exchange(m_parent, nullptr)->remove(*this);
         m_foreign.clearParent(*this);
     }
+}
+
+const Surface *Foreign::Imported::parent() const
+{
+    return m_parent ? &m_parent->surface() : nullptr;
 }
 
 Foreign::Foreign(wl_display *display)
@@ -239,10 +252,34 @@ void Foreign::setParent(Surface &child, const Imported &parent)
 {
     std::erase_if(m_parents, [&child](const Relation &relation) { return !relation.child || relation.child.get() == &child; });
     m_parents.push_back({child.link(), &parent});
+    tell(child);
+}
+
+void Foreign::tell(const Surface &child)
+{
+    if (toplevelOf(child)) {
+        static_cast<ShellSurface *>(child.role())->parentChanged();
+    }
+}
+
+std::string Foreign::parentOf(const Surface &child) const
+{
+    const auto known = std::ranges::find_if(m_parents, [&child](const Relation &relation) { return relation.child.get() == &child; });
+    const Surface *above = known == m_parents.end() ? nullptr : known->parent->parent();
+    return above && toplevelOf(*above) ? static_cast<ShellSurface *>(above->role())->token() : std::string();
 }
 
 void Foreign::clearParent(const Imported &parent)
 {
-    std::erase_if(m_parents, [&parent](const Relation &relation) { return !relation.child || relation.parent == &parent; });
+    std::vector<Link<Surface>> orphans;
+    std::erase_if(m_parents, [&](const Relation &relation) {
+        if (relation.child && relation.parent == &parent) {
+            orphans.push_back(relation.child);
+        }
+        return !relation.child || relation.parent == &parent;
+    });
+    for (const auto &orphan : orphans) {
+        tell(*orphan.get());
+    }
 }
 }

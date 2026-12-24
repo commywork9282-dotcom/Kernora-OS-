@@ -896,6 +896,8 @@ int main(int argc, char **argv)
         world.clean();
         foreignSurfaces(world);
         world.clean();
+        foreignParents(world);
+        world.clean();
         outputOrder(world);
         world.clean();
         toplevelIcon(world);

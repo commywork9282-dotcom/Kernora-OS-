@@ -196,6 +196,8 @@ struct WindowListener : WindowRequests {
     void show_menu(float, float) override { ++calls; }
     void ask_place(float, float, float, float, uint32_t, uint32_t) override { ++calls; }
     void ask_order(uint32_t, uint32_t, uint32_t) override { ++calls; }
+    void share(std::string_view) override { ++calls; }
+    void join(std::string_view) override { ++calls; }
 };
 
 struct ConnectionRequestsLog : ConnectionRequests {

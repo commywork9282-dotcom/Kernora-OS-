@@ -1207,6 +1207,14 @@ CASE("a mistake ends only the client that made it")
         {"a level without the role", 6, [](Peer &p) { kdp::window::set_level(p.channel, p.window(p.layer()), 9); }},
         {"a place without the role", 6, [](Peer &p) { kdp::window::set_place(p.channel, p.window(p.layer()), 9, 9); }},
         {"a wish for a place without the role", 6, [](Peer &p) { kdp::window::ask_place(p.channel, p.window(p.layer()), 9, 9, 9, 9, 3, 3); }},
+        {"a token that is easy to guess", 5, [](Peer &p) { kdp::window::share(p.channel, p.window(p.layer()), "short"); }},
+        {"a token with a space", 5, [](Peer &p) { kdp::window::join(p.channel, p.window(p.layer()), "0123456789 abcdef"); }},
+        {"a token without an end", 5, [](Peer &p) { kdp::window::join(p.channel, p.window(p.layer()), std::string(129, 'a')); }},
+        {"a token of another window", 5,
+         [](Peer &p) {
+             kdp::window::share(p.channel, p.window(p.layer()), "0123456789abcdef");
+             kdp::window::share(p.channel, p.window(p.layer()), "0123456789abcdef");
+         }},
         {"a wish for an order without the role", 6, [](Peer &p) { kdp::window::ask_order(p.channel, p.window(p.layer()), 0, 0, 0); }},
         {"the keys without the role", 6, [](Peer &p) { kdp::window::set_keys(p.channel, p.window(p.layer()), 0); }},
         {"hints without the role", 6, [](Peer &p) { kdp::window::set_hints(p.channel, p.window(p.layer()), 1); }},

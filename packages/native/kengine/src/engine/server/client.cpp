@@ -574,6 +574,27 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
         }
         client.m_desktop.setParent(window, above ? above->window : 0);
     }
+    bool secret(std::string_view token)
+    {
+        const bool plain = std::ranges::all_of(token, [](char letter) { return letter > ' ' && letter <= '~'; });
+        if (!plain || (!token.empty() && (token.size() < 16 || token.size() > 128))) {
+            client.fail(id, BadValue, "bad token");
+            return false;
+        }
+        return true;
+    }
+    void share(std::string_view token) override
+    {
+        if (secret(token) && !client.m_desktop.share(window, std::string(token))) {
+            client.fail(id, BadValue, "the token belongs to another window");
+        }
+    }
+    void join(std::string_view token) override
+    {
+        if (secret(token)) {
+            client.m_desktop.join(window, std::string(token));
+        }
+    }
     void set_limits(float min_width, float min_height, float max_width, float max_height) override
     {
         for (const float limit : {min_width, min_height, max_width, max_height}) {

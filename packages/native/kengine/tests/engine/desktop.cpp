@@ -848,6 +848,52 @@ public:
 };
 }
 
+CASE("a dialog of another program joins a window by its token")
+{
+    Room room;
+    Owner owner;
+    Owner stranger;
+    Watched watcher;
+    room.desktop.watch(watcher);
+    const std::string token = "0123456789abcdef";
+    const WindowId window = room.window(owner, room.layer(0, 0, 400, 300), 1);
+    room.desktop.setPlace(window, {100, 100});
+    const WindowId other = room.window(owner, room.layer(0, 0, 50, 50), 2);
+    CHECK(room.desktop.share(window, token) && room.desktop.share(window, token));
+    CHECK(!room.desktop.share(other, token));
+
+    const WindowId dialog = room.desktop.open(stranger, 1, room.layer(0, 0, 200, 100), WindowKind::Normal);
+    room.desktop.join(dialog, token);
+    room.obey(stranger, dialog);
+    CHECK(room.at(dialog, 200, 200, 200, 100));
+    const auto parentOf = [&](WindowId id) {
+        room.desktop.publish();
+        return watcher.known.at(id).parent;
+    };
+    CHECK(parentOf(dialog) == window && parentOf(other) == 0);
+
+    room.desktop.join(window, token);
+    CHECK(parentOf(window) == 0);
+    room.desktop.join(other, "a token of nobody");
+    CHECK(parentOf(other) == 0);
+    room.desktop.join(other, "fedcba9876543210");
+    room.desktop.share(window, "fedcba9876543210");
+    CHECK(parentOf(other) == window && parentOf(dialog) == window);
+    room.desktop.setParent(other, 0);
+    room.desktop.share(window, "");
+    room.desktop.share(window, "fedcba9876543210");
+    CHECK(parentOf(other) == 0);
+
+    room.desktop.setParent(dialog, 0);
+    room.desktop.join(dialog, token);
+    CHECK(parentOf(dialog) == 0);
+    CHECK(room.desktop.share(other, token));
+    CHECK(parentOf(dialog) == other);
+    room.desktop.join(dialog, "");
+    CHECK(parentOf(dialog) == 0);
+    room.desktop.unwatch(watcher);
+}
+
 CASE("a program that is being started is announced until its window has the keyboard")
 {
     using Launches = std::vector<std::pair<std::string, size_t>>;
