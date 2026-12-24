@@ -77,6 +77,9 @@ an order below or above 0 as `place_below` and `place_above` say.
 | `close`, `popup_done` | `close` |
 | `xdg_popup.configure` | `placed` and `configure` |
 
+Orders for a toplevel that arrive together become one `configure` with the last size, so a new window is told its size
+once. `ack_configure` for the last serial covers the ones before it.
+
 Protocol errors of `xdg_wm_base` are sent as its description says.
 
 A window is asked for a sign of life (`xdg_wm_base.ping`, `_NET_WM_PING`) as KWin does it: a Wayland window when it

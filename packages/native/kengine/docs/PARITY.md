@@ -209,6 +209,8 @@ needs.
 * **A window behind its dialog** is darker by 0.4^2.2. This dimming takes away only the black of the screen
   (`screenBlack`), a window that can be seen through also the black of the source (`blackPoint`), so the two end in
   different dark colours (`dimmed`, `settled` in `renderer.cpp`).
+* **The opacity of a window** comes before its corners, line and shadow. So the line stays as it is, and the dark
+  parts lose the black of the source as those of a see-through picture do. The opacity of an effect comes after.
 * **A removed desktop.** When it was the current one, the focus first goes to a window of the next one. The windows then go to
   the desktop that takes its number, or to the last one. They do not get the keys; on the current desktop they stand
   under the windows of the active program, on another one on top (`Desktop::configureDesktops`).
@@ -240,6 +242,9 @@ needs.
   edge can take 1 or 2 px from the other direction, so a maximised window pulled at its right edge no longer reaches the panel.
 
 * The rule "Screen" does nothing for a new Wayland window in KWin. Here the window opens on that screen.
+* "Remember" in KWin 6.3.6 lasts until the end of the session, because nothing brings the new values to the settings it
+  writes. When the position is remembered as well, the size is lost before the window opens. Here both are kept.
+* When a rule changes the opacity of an open window, KWin shows it with the next picture of the program. Here at once.
 * Below a maximised window KWin leaves one row of the wallpaper when the panel hides. Here the window reaches the edge.
 
 ## Different because we want it
