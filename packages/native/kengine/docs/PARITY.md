@@ -215,6 +215,9 @@ needs.
 * **A removed desktop.** When it was the current one, the focus first goes to a window of the next one. The windows then go to
   the desktop that takes its number, or to the last one. They do not get the keys; on the current desktop they stand
   under the windows of the active program, on another one on top (`Desktop::configureDesktops`).
+* **Frames.** Both begin a frame late, so that programs which answer the last one are still in it, and tell a program
+  that its picture is drawn before it is on the screen. In the VM two programs that draw all the time get 59 frames
+  in a second each, under KWin 58 and 44.
 * **Effects of KWin start with `loadEffect`.** `reconfigure` alone only stores a switch until the next login there, here
   it is enough.
 * **After a crash of the compositor** programs that can connect again keep their windows, the shell starts again, X11

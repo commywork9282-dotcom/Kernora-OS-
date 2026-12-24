@@ -638,6 +638,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "presented", .a = serial, .time = time});
     }
+    void drawn(uint32_t serial, uint64_t time) override
+    {
+        note({.what = "drawn", .a = serial, .time = time});
+    }
     void finished(uint32_t layer_id, uint32_t property, float value) override
     {
         note({.what = "finished", .a = layer_id, .b = property, .x = value});
@@ -1048,9 +1052,14 @@ CASE("a picture reaches the screen and the buffer comes back")
     kdp::transaction::set_buffer(peer.channel, change, root, red, 1);
     kdp::transaction::commit(peer.channel, change, 10);
     peer.talk();
+    peer.talk();
+    CHECK(world.screen.waiting());
     CHECK(peer.count("presented") == 0);
+    CHECK(peer.count("drawn") == 1 && peer.last("drawn").a == 10 && peer.last("drawn").object == change);
     CHECK(world.step());
     peer.talk();
+    CHECK(peer.count("drawn") == 1);
+    CHECK(peer.last("drawn").time == peer.last("presented").time);
     CHECK(peer.last("presented").a == 10 && peer.last("presented").object == change);
     CHECK(peer.last("presented").time == static_cast<uint64_t>(world.now));
     CHECK(is(world, 110, 105, {255, 0, 0}));
@@ -1511,6 +1520,57 @@ CASE("a screen can go and come back while a client waits for its frame")
     shown.peer.talk();
     CHECK(shown.peer.last("presented").a == 9);
     CHECK(is(world, 150, 120, {255, 0, 0}));
+}
+
+CASE("programs that answer a frame one after the other are all in the next one")
+{
+    Headless::Shape even{400, 300, 2000};
+    even.handover = 1000000;
+    World world(even);
+    world.now = monotonicNow();
+    Shown first(world, 40, 40);
+    Shown second(world, 40, 40);
+    const auto live = [&](Nanoseconds end) {
+        while (monotonicNow() < end && !world.screen.waiting()) {
+            world.now = monotonicNow();
+            world.loop.turn(1000000);
+        }
+        return world.screen.waiting();
+    };
+    const auto paint = [&](Shown &program, uint32_t serial, Color color) {
+        kdp::transaction::set_color(program.peer.channel, program.change, program.root, color.red, color.green, color.blue, 1);
+        kdp::transaction::commit(program.peer.channel, program.change, serial);
+        program.peer.channel.flush();
+    };
+    const auto show = [&] {
+        world.now = monotonicNow();
+        world.screen.show(world.now);
+        return world.now;
+    };
+    Nanoseconds shown = 0;
+    for (uint32_t frame = 0; frame < 6; ++frame) {
+        paint(first, 10 + frame, {1, 0, frame / 10.0f, 1});
+        CHECK(live(monotonicNow() + 2000000000));
+        shown = show();
+    }
+    world.settle();
+    first.peer.talk();
+    paint(first, 20, {0, 1, 0, 1});
+    CHECK(!live(shown + 100000000));
+    first.peer.talk();
+    CHECK(first.peer.last("drawn").a == 15);
+    paint(second, 30, {0, 0, 1, 1});
+    CHECK(live(shown + 2000000000));
+    first.peer.talk();
+    second.peer.talk();
+    CHECK(first.peer.last("drawn").a == 20 && second.peer.last("drawn").a == 30);
+    CHECK(first.peer.last("drawn").time == static_cast<uint64_t>(shown + 500000000));
+    CHECK(second.peer.last("drawn").time == first.peer.last("drawn").time);
+    CHECK(first.peer.last("presented").a == 15);
+    show();
+    first.peer.talk();
+    second.peer.talk();
+    CHECK(first.peer.last("presented").a == 20 && second.peer.last("presented").a == 30);
 }
 
 CASE("a console switch stops drawing and everything is drawn after it")

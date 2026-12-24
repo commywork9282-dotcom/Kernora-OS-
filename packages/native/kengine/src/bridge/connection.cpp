@@ -6,6 +6,7 @@
 #include "seat.h"
 #include "surface.h"
 
+#include <algorithm>
 #include <csignal>
 #include <cstdio>
 #include <presentation-time-server.h>
@@ -404,5 +405,21 @@ void Client::presented(uint32_t serial, uint64_t time, uint32_t refresh)
 
 void Client::finished(uint32_t, uint32_t, float)
 {
+}
+
+void Client::drawn(uint32_t serial, uint64_t time)
+{
+    const auto at = m_waiting.find(serial);
+    if (at == m_waiting.end()) {
+        return;
+    }
+    for (const Link<FrameAnswer> &answer : at->second) {
+        if (answer && answer->kind() == FrameAnswer::Kind::Callback) {
+            answer->shown(*this, time, 0);
+        }
+    }
+    if (std::ranges::none_of(at->second, [](const Link<FrameAnswer> &answer) { return bool(answer); })) {
+        m_waiting.erase(at);
+    }
 }
 }

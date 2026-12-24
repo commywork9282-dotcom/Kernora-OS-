@@ -96,6 +96,7 @@ private:
     void dmabuf(uint64_t device, kdp::UniqueFd table, uint32_t count) override;
     void presented(uint32_t serial, uint64_t time, uint32_t refresh) override;
     void finished(uint32_t layer, uint32_t property, float value) override;
+    void drawn(uint32_t serial, uint64_t time) override;
 
     Bridge &m_bridge;
     wl_client *m_client;

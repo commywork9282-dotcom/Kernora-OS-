@@ -206,10 +206,10 @@ bool Server::frameAwaited() const
     });
 }
 
-void Server::frameDrawn(uint32_t output)
+void Server::frameDrawn(uint32_t output, Nanoseconds time)
 {
     for (const auto &[number, client] : m_clients) {
-        client->frameDrawn(output);
+        client->frameDrawn(output, time);
     }
 }
 

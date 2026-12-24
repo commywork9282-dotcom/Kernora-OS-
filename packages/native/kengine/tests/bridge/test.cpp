@@ -30,6 +30,10 @@
 #include <primary-selection-unstable-v1-client.h>
 #include <pointer-constraints-unstable-v1-client.h>
 #include <pointer-gestures-unstable-v1-client.h>
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wshadow"
+#include <presentation-time-client.h>
+#pragma GCC diagnostic pop
 #include <relative-pointer-unstable-v1-client.h>
 #include <security-context-v1-client.h>
 #include <server-decoration-palette-client.h>
@@ -541,6 +545,35 @@ struct Buffer {
     int releases = 0;
 };
 
+template<class T>
+T *global(Client &client, const wl_interface &interface, const std::function<void(T *)> &bound = {}, uint32_t newest = UINT32_MAX)
+{
+    struct Find {
+        Client &client;
+        const wl_interface &interface;
+        const std::function<void(T *)> &bound;
+        uint32_t newest;
+        T *object = nullptr;
+    } search{client, interface, bound, newest};
+    auto *registryProxy = wl_display_get_registry(client.display);
+    const wl_registry_listener listener{
+        [](void *data, wl_registry *registry, uint32_t name, const char *type, uint32_t version) {
+            auto &find = *static_cast<Find *>(data);
+            const T *before = find.object;
+            find.client.bind(registry, name, type, std::min(version, find.newest), find.interface, find.object);
+            if (find.object != before && find.bound) {
+                find.bound(find.object);
+            }
+        },
+        [](void *, wl_registry *, uint32_t) {},
+    };
+    wl_registry_add_listener(registryProxy, &listener, &search);
+    client.sync();
+    wl_registry_destroy(registryProxy);
+    CHECK(search.object);
+    return search.object;
+}
+
 struct Frame {
     Frame(Client &client, wl_surface *surface)
         : callback(client.keep(wl_surface_frame(surface)))
@@ -563,6 +596,29 @@ struct Frame {
     wl_callback *callback;
     int count = 0;
     uint32_t time = 0;
+};
+
+struct OnScreen {
+    OnScreen(Client &owner, wl_surface *surface)
+        : client(owner)
+    {
+        static const wp_presentation_feedback_listener listener{
+            [](void *, struct wp_presentation_feedback *, wl_output *) {},
+            [](void *data, struct wp_presentation_feedback *feedback, uint32_t, uint32_t seconds, uint32_t rest, uint32_t, uint32_t, uint32_t, uint32_t) {
+                auto &self = *static_cast<OnScreen *>(data);
+                ++self.count;
+                self.milliseconds = static_cast<uint32_t>((uint64_t{seconds} * 1000000000 + rest) / 1000000);
+                self.client.forget(feedback);
+                wp_presentation_feedback_destroy(feedback);
+            },
+            [](void *, struct wp_presentation_feedback *) {},
+        };
+        struct wp_presentation_feedback *feedback = client.keep(wp_presentation_feedback(global<wp_presentation>(client, wp_presentation_interface), surface));
+        wp_presentation_feedback_add_listener(feedback, &listener, this);
+    }
+    Client &client;
+    int count = 0;
+    uint32_t milliseconds = 0;
 };
 
 void pictureClient(const char *ready)
@@ -593,9 +649,9 @@ void pictureClient(const char *ready)
         CHECK(pwrite(buffer.file.get(), middle.data(), 160, (y * 60 + 10) * 4) == 160);
     }
     xdg_surface_set_window_geometry(window.shell, 10, 8, 40, 32);
-    Frame frame(client, window.surface);
+    OnScreen seen(client, window.surface);
     buffer.commit(window.surface);
-    frame.wait(client);
+    client.wait([&] { return seen.count == 1; });
     CHECK(bool(std::ofstream(ready)));
     for (;;) {
         pause();

@@ -65,7 +65,9 @@ down. Durations and delays are in microseconds, times in nanoseconds of the mono
   A client can only name its own layers.
 * A transaction collects changes and applies them all at `commit`, in the order they were made. It can be used
   again after that. The engine answers `presented` with the serial when the first frame that contains the
-  changes is on the screen. Serial 0 asks for no answer.
+  changes is on the screen. Serial 0 asks for no answer. `drawn` comes before it, as soon as that frame is
+  drawn, with the time at which it will be shown: who wants to change something in every frame goes on at
+  `drawn`, and has the whole time between two frames for it.
 * A transaction is limited to 16384 changes.
 * `set_size` is the same as setting width and height. A layer without a size takes the size of its buffer
   divided by `scale`.

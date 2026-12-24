@@ -7,6 +7,7 @@
 #include "damage.h"
 #include "keyboard.h"
 #include "input_helpers.h"
+#include "pace.h"
 #include "projector.h"
 #include "server/desktop.h"
 #include "server/input_devices.h"
@@ -88,6 +89,8 @@ private:
         uint64_t pendingLock = 0;
         uint64_t shownLock = 0;
         Nanoseconds aimed = 0;
+        Pace pace;
+        uint64_t start = 0;
         uint64_t retry = 0;
         std::vector<std::shared_ptr<Buffer>> pendingDma;
         std::vector<std::shared_ptr<Buffer>> displayedDma;
@@ -150,9 +153,10 @@ private:
     void refresh();
     void checkLockCoverage();
     void plan(uint32_t id);
+    static void unplan(Loop &loop, Head &head);
     void draw(uint32_t id);
     void retry(Head &head, uint32_t id);
-    bool watchRead(uint32_t id, kdp::UniqueFd &fence, const std::vector<std::shared_ptr<Buffer>> &buffers);
+    bool watchRead(uint32_t id, kdp::UniqueFd &fence, const std::vector<std::shared_ptr<Buffer>> &buffers, Nanoseconds began);
     void pollRead(uint32_t id);
     void finishRead(uint32_t id);
     void shoot(Shot shot);

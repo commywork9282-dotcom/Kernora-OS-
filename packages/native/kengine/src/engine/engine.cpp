@@ -58,6 +58,7 @@ struct Engine::GpuRead {
     GLsync sync = nullptr;
     uint64_t timer = 0;
     std::vector<std::shared_ptr<Buffer>> buffers;
+    Nanoseconds began = 0;
 };
 
 struct Engine::Exposure {
@@ -331,6 +332,8 @@ void Engine::outputReplaced(Output &output)
         return;
     }
     Head &head = at->second;
+    unplan(m_loop, head);
+    head.pace = {};
     head.output = &output;
     head.inFlight = false;
     head.damage = {};
@@ -355,6 +358,7 @@ void Engine::outputRemoved(Output &output)
     if (at->second.retry) {
         m_loop.cancel(at->second.retry);
     }
+    unplan(m_loop, at->second);
     m_heads.erase(at);
     m_server.hideOutput(output.id(), m_options.clock());
     m_desktop.changeScreens([this, &output] {
@@ -836,11 +840,28 @@ void Engine::plan(uint32_t id)
     if (at == m_heads.end() || !m_active || at->second.power || at->second.inFlight || m_reads.contains(id) || at->second.retry || std::exchange(at->second.planned, true)) {
         return;
     }
-    m_loop.later([self = m_self, id] {
+    Head &head = at->second;
+    const auto start = [self = m_self, id] {
         if (Engine *engine = *self) {
             engine->draw(id);
         }
-    });
+    };
+    if (const auto handover = head.output->handover(); handover && m_options.clock) {
+        const Nanoseconds now = m_options.clock();
+        if (const Nanoseconds begin = head.pace.begin(now, head.shown, intervalOf(head.screen.refresh), *handover); begin > now) {
+            head.start = m_loop.at(monotonicNow() + begin - now, start);
+            return;
+        }
+    }
+    m_loop.later(start);
+}
+
+void Engine::unplan(Loop &loop, Head &head)
+{
+    if (head.start) {
+        loop.cancel(std::exchange(head.start, 0));
+        head.planned = false;
+    }
 }
 
 void Engine::draw(uint32_t id)
@@ -851,9 +872,11 @@ void Engine::draw(uint32_t id)
     }
     Head &head = at->second;
     head.planned = false;
+    head.start = 0;
     if (!m_active || head.power || head.inFlight || !head.dirty || !m_renderer) {
         return;
     }
+    const Nanoseconds began = monotonicNow();
     const uint32_t framebuffer = head.output->beginFrame();
     if (!framebuffer) {
         return;
@@ -897,22 +920,26 @@ void Engine::draw(uint32_t id)
     auto fence = !sampled.empty() || head.output->needsFrameFence() ? m_backend.gpu().frameFence() : kdp::UniqueFd{};
     head.pendingLock = epoch;
     head.inFlight = head.output->present(fence.get());
-    if (!sampled.empty() && !watchRead(id, fence, sampled)) {
+    const bool watched = fence && watchRead(id, fence, sampled, began);
+    if (!watched && !sampled.empty()) {
         if (head.inFlight) {
             head.pendingDma = sampled;
         }
         auto read = std::make_unique<GpuRead>();
         read->sync = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
         read->buffers = std::move(sampled);
+        read->began = began;
         m_reads.emplace(id, std::move(read));
         glFlush();
         pollRead(id);
+    } else if (!watched) {
+        head.pace.took(monotonicNow() - began);
     }
     m_server.animationsFinished(frame.finished);
     m_desktop.coverGone(frame.finished);
     m_projector.wake();
     if (head.inFlight) {
-        m_server.frameDrawn(id);
+        m_server.frameDrawn(id, head.aimed);
     } else {
         head.damage.lose();
         head.dirty = true;
@@ -933,9 +960,9 @@ void Engine::retry(Head &head, uint32_t id)
     });
 }
 
-bool Engine::watchRead(uint32_t id, kdp::UniqueFd &fence, const std::vector<std::shared_ptr<Buffer>> &buffers)
+bool Engine::watchRead(uint32_t id, kdp::UniqueFd &fence, const std::vector<std::shared_ptr<Buffer>> &buffers, Nanoseconds began)
 {
-    if (!fence || !m_loop.watch(fence.get(), EPOLLIN, [this, id](uint32_t events) {
+    if (!m_loop.watch(fence.get(), EPOLLIN, [this, id](uint32_t events) {
             if (events & EPOLLIN) {
                 finishRead(id);
             } else {
@@ -949,6 +976,7 @@ bool Engine::watchRead(uint32_t id, kdp::UniqueFd &fence, const std::vector<std:
     auto read = std::make_unique<GpuRead>();
     read->fence = std::move(fence);
     read->buffers = buffers;
+    read->began = began;
     m_reads.emplace(id, std::move(read));
     return true;
 }
@@ -977,8 +1005,11 @@ void Engine::finishRead(uint32_t id)
     if (read.sync) {
         glDeleteSync(read.sync);
     }
-    if (const auto at = m_heads.find(id); at != m_heads.end() && at->second.dirty) {
-        plan(id);
+    if (const auto at = m_heads.find(id); at != m_heads.end()) {
+        at->second.pace.took(monotonicNow() - read.began);
+        if (at->second.dirty) {
+            plan(id);
+        }
     }
 }
 

@@ -42,6 +42,7 @@ namespace
 {
 constexpr uint32_t format = DRM_FORMAT_XRGB8888;
 constexpr Nanoseconds flipDeadline = 5000000000;
+constexpr Nanoseconds commitTime = 1500000;
 constexpr uint64_t largestPointer = 512;
 using Resources = std::unique_ptr<drmModeRes, decltype(&drmModeFreeResources)>;
 using Connector = std::unique_ptr<drmModeConnector, decltype(&drmModeFreeConnector)>;
@@ -477,6 +478,10 @@ public:
             return fenceProperty && card.gpu->hasNativeFence();
         }
         bool present(int fence) override;
+        std::optional<Nanoseconds> handover() const override
+        {
+            return drm::blanking(mode) + commitTime;
+        }
         bool allocate(std::vector<uint64_t> modifiers);
         bool matches(const Connection &connection, uint32_t wantedCrtc, uint32_t wantedPlane) const;
         void failedFlip();

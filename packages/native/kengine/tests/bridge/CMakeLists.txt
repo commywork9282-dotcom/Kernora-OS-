@@ -14,6 +14,7 @@ find_path(PLASMA_PROTOCOLS plasma-shell.xml PATHS /usr/share/plasma-wayland-prot
 set(client_headers)
 foreach(protocol_path
     stable/linux-dmabuf/linux-dmabuf-v1
+    stable/presentation-time/presentation-time
     stable/tablet/tablet-v2
     stable/xdg-shell/xdg-shell
     stable/viewporter/viewporter

@@ -26,6 +26,7 @@ public:
         std::vector<Mode> modes{};
         bool refuses = false;
         int pointer = 64;
+        std::optional<Nanoseconds> handover{};
     };
     enum class Clock {
         Real,

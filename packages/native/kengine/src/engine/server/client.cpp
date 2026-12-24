@@ -3355,13 +3355,18 @@ bool Client::frameAwaited() const
     return !m_waiting.empty();
 }
 
-void Client::frameDrawn(uint32_t output)
+void Client::frameDrawn(uint32_t output, Nanoseconds time)
 {
+    if (m_waiting.empty()) {
+        return;
+    }
     for (Shown &shown : m_waiting) {
         shown.output = output;
+        kdp::transaction_event::drawn(m_channel, shown.transaction, shown.serial, static_cast<uint64_t>(time));
         m_drawn.push_back(shown);
     }
     m_waiting.clear();
+    send();
 }
 
 void Client::framePresented(uint32_t output, Nanoseconds time, uint32_t refresh)

@@ -110,10 +110,16 @@ void windows(World &world)
     pixel(world, static_cast<int>(again.x) - 5, static_cast<int>(again.y) - 3, black);
 
     Frame firstFrame(client, window.surface);
-    wl_surface_commit(window.surface);
+    OnScreen seen(client, window.surface);
     client.sync(false);
-    client.wait([&] { return world.screen.waiting(); }, false);
     CHECK(firstFrame.count == 0);
+    wl_surface_commit(window.surface);
+    client.wait([&] { return firstFrame.count == 1; }, false);
+    CHECK(world.screen.waiting());
+    client.sync(false);
+    CHECK(seen.count == 0);
+    client.wait([&] { return seen.count == 1; });
+    CHECK(seen.milliseconds == firstFrame.time);
     firstFrame.wait(client);
     Frame nextFrame(client, window.surface);
     wl_surface_commit(window.surface);

@@ -65,6 +65,7 @@ private:
     void failed() override;
     void presented(uint32_t serial, uint64_t time, uint32_t refresh) override;
     void finished(uint32_t layer, uint32_t property, float value) override;
+    void drawn(uint32_t, uint64_t) override {}
     void configure(uint32_t serial, float width, float height, uint32_t states, float scale) override;
     void close() override;
     void kill() override {}

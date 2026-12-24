@@ -86,6 +86,13 @@ public:
         }
         return true;
     }
+    std::optional<Nanoseconds> handover() const override
+    {
+        if (!m_shape.handover && m_headless.m_clock == Clock::Real) {
+            return Nanoseconds{1000000};
+        }
+        return m_shape.handover;
+    }
     int pointerRoom() const override
     {
         return m_shape.pointer;

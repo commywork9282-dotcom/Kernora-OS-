@@ -63,7 +63,7 @@ public:
     void showOutput(const Screen &screen);
     void hideOutput(uint32_t name);
     bool frameAwaited() const;
-    void frameDrawn(uint32_t output);
+    void frameDrawn(uint32_t output, Nanoseconds time);
     void framePresented(uint32_t output, Nanoseconds time, uint32_t refresh);
     void animationFinished(const Finished &finished);
     void seatChanged();

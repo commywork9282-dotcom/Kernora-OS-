@@ -89,6 +89,20 @@ Drawn into the picture it is when it is larger than the plane, under the lens an
 The result has to be the same picture bit by bit. `engine-render` draws random frames both ways and compares them,
 `engine-server` compares the screen with a picture taken of it.
 
+## When a frame is drawn
+
+A frame is not drawn as soon as something has changed. `Pace` (`src/engine/pace.h`) remembers what the last 30 frames
+of a screen cost, from the start of drawing until the GPU was done. The next frame begins that long, plus 1 ms, plus
+the `handover` of the screen, before it is due. Everything that changes until then is in it: an animation of the
+engine and the pictures of several programs, one after the other. Began it right after the last one was shown, each
+program would only be in every second frame.
+
+It begins at once when fewer than five frames are known, after a rest of a hundred frames, or when the time is over
+already. A screen without `handover` always draws at once.
+
+As soon as a frame is drawn, the programs that are in it hear `drawn`, and can use the whole time until the next one
+for their next picture. `presented` follows when it is on the screen.
+
 ## Backend
 
 `src/engine/backend.h` is the line between the engine and the hardware.
@@ -105,6 +119,10 @@ The result has to be the same picture bit by bit. `engine-render` draws random f
 * `present` shows what was drawn. Exactly one `framePresented` follows, with the
   time of the vertical blank on the monotonic clock. `present` returning false means
   no `framePresented` will come.
+* `handover` tells how long before the vertical blank the picture must be there: the blanking time of the mode and
+  1.5 ms for the commit. A virtual screen shows a picture at once instead of at its rate. `Beat`
+  (`src/engine/drm/choices.h`) knows it from three pictures in a row beside the beat, and from then on reports them
+  at the rate of the mode.
 * `stop` ends everything: each output is removed, no event comes after it returns and
   `gpu` is gone. It may come twice.
 * When the user switches to another console, `activeChanged(false)` comes first. No

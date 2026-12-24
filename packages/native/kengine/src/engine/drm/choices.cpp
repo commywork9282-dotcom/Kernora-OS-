@@ -31,6 +31,14 @@ uint32_t refreshMillihertz(const drmModeModeInfo &mode)
     return std::min<uint64_t>(rate, UINT32_MAX);
 }
 
+Nanoseconds blanking(const drmModeModeInfo &mode)
+{
+    if (mode.vtotal <= mode.vdisplay) {
+        return 0;
+    }
+    return Nanoseconds{1000000000000} / std::max(refreshMillihertz(mode), 1000u) * (mode.vtotal - mode.vdisplay) / mode.vtotal;
+}
+
 bool usable(const drmModeModeInfo &mode)
 {
     return mode.hdisplay && mode.vdisplay && mode.hdisplay <= mode.htotal && mode.vdisplay <= mode.vtotal && refreshMillihertz(mode);
@@ -202,11 +210,14 @@ std::optional<std::vector<uint64_t>> parseModifiers(std::span<const std::byte> b
 Nanoseconds Beat::shown(Nanoseconds flipped, uint32_t millihertz)
 {
     constexpr int proof = 3;
+    constexpr int rest = 100;
     const Nanoseconds interval = Nanoseconds{1000000000000} / std::max(millihertz, 1000u);
     Nanoseconds time = flipped;
     if (m_last) {
         if (m_early < proof) {
-            m_early = flipped - *m_last < interval * 3 / 4 ? m_early + 1 : 0;
+            const Nanoseconds since = flipped - *m_last;
+            const Nanoseconds beside = std::min(since % interval, interval - since % interval);
+            m_early = since < interval * 3 / 4 || (since < interval * rest && beside > interval / 10) ? m_early + 1 : 0;
         }
         if (m_early == proof) {
             time = std::max(flipped, *m_last + interval);

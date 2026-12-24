@@ -81,6 +81,7 @@ interface transaction {
 
   event presented(serial: u32, time: u64, refresh: u32);
   event finished(layer: u32, property: u32, value: f32);
+  event drawn(serial: u32, time: u64);
 }
 
 interface window {

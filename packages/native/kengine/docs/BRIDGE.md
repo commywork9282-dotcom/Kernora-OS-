@@ -50,8 +50,8 @@ an order below or above 0 as `place_below` and `place_above` say.
   edges between them. The same buffer can be attached to more than one surface.
 * The input region becomes `set_input` of the picture: the box around the region, cut to
   the surface. An empty region becomes an empty rectangle.
-* `wl_surface.frame` is answered when the transaction of its commit is `presented`, with
-  the time in milliseconds. For a minimised window it is held back to once a second.
+* `wl_surface.frame` is answered when the transaction of its commit is `drawn`, with
+  the time in milliseconds, `wp_presentation_feedback` when it is `presented`. For a minimised window it is held back to once a second.
 
 ## Buffers
 

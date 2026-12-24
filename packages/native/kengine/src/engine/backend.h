@@ -37,6 +37,10 @@ public:
         return false;
     }
     virtual bool present(int fence = -1) = 0;
+    virtual std::optional<Nanoseconds> handover() const
+    {
+        return {};
+    }
 };
 
 class PointerPlane

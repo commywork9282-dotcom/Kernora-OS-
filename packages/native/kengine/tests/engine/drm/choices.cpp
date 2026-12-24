@@ -160,6 +160,33 @@ CASE("a screen without a beat of its own is kept at its rate")
     CHECK(loose.shown(second + 4000000 + frame, 60000) == second + 2000000 + 2 * frame);
     CHECK(loose.shown(second + 9 * frame, 60000) == second + 9 * frame);
     CHECK(loose.shown(second + 9 * frame + 5, 60000) == second + 10 * frame);
+
+    Beat late;
+    const kengine::Nanoseconds before = frame - 3000000;
+    CHECK(late.shown(second, 60000) == second);
+    CHECK(late.shown(second + before, 60000) == second + before);
+    CHECK(late.shown(second + 2 * before, 60000) == second + 2 * before);
+    CHECK(late.shown(second + 3 * before, 60000) == second + 2 * before + frame);
+
+    Beat lazy;
+    time = second;
+    for (int turn = 0; turn < 10; ++turn) {
+        CHECK(lazy.shown(time, 60000) == time);
+        time += 4 * frame + 400000;
+    }
+}
+
+CASE("the time without a picture between two frames")
+{
+    drmModeModeInfo info{};
+    info.clock = 148500;
+    info.htotal = 2200;
+    info.vtotal = 1125;
+    info.vdisplay = 1080;
+    CHECK(blanking(info) == 666666);
+    info.vdisplay = 1125;
+    CHECK(blanking(info) == 0);
+    CHECK(blanking({}) == 0);
 }
 
 CASE("wheel steps preserve signed high resolution and finger scroll has no steps")

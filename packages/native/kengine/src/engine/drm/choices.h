@@ -14,6 +14,7 @@
 namespace kengine::drm
 {
 uint32_t refreshMillihertz(const drmModeModeInfo &mode);
+Nanoseconds blanking(const drmModeModeInfo &mode);
 bool usable(const drmModeModeInfo &mode);
 
 struct Route {
