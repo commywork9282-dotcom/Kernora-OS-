@@ -12,7 +12,16 @@ if [[ ! -e "$root/.ready" ]]; then
 fi
 
 workers() {
-  awk '/^MemAvailable/ {n = int($2 / 1000000); print (n < 1 ? 1 : (n > 6 ? 6 : n))}' /proc/meminfo
+  local room most group
+  room=$(awk '/^MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)
+  group=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)
+  most=$(cat "$group/memory.max" 2>/dev/null || echo max)
+  if [[ "$most" != max ]]; then
+    most=$((most / 1048576 - $(awk '/^(anon|shmem) / {used += $2} END {print int(used / 1048576)}' "$group/memory.stat")))
+    room=$((most < room ? most : room))
+  fi
+  room=$((room / 1000))
+  echo $((room < 1 ? 1 : room > 6 ? 6 : room))
 }
 
 run() {
