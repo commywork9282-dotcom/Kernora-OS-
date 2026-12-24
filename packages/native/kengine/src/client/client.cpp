@@ -344,6 +344,27 @@ void Display::monitor_code(uint32_t name, std::string_view code)
     }
 }
 
+void Display::overheard_key(uint32_t serial, uint64_t time, uint32_t key, uint32_t pressed)
+{
+    if (connection_listener_) {
+        connection_listener_->overheard_key(serial, time, key, pressed);
+    }
+}
+
+void Display::overheard_modifiers(uint32_t serial, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group)
+{
+    if (connection_listener_) {
+        connection_listener_->overheard_modifiers(serial, depressed, latched, locked, group);
+    }
+}
+
+void Display::overheard_button(uint32_t serial, uint64_t time, uint32_t button, uint32_t pressed)
+{
+    if (connection_listener_) {
+        connection_listener_->overheard_button(serial, time, button, pressed);
+    }
+}
+
 ShmBuffer::ShmBuffer(UniqueFd fd, std::span<std::byte> data) : fd_(std::move(fd)), data_(data) {}
 
 ShmBuffer::~ShmBuffer()

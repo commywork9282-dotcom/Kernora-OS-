@@ -188,6 +188,58 @@ bool Seat::focused(const Surface &surface) const
     return m_focus && m_focus->surface.get() == &surface;
 }
 
+void Seat::surfaceGone(const Surface &surface)
+{
+    if (m_under && m_under->surface.get() == &surface) {
+        finishFrames();
+        cancelGestures(m_under->serial);
+        for (wl_resource *pointer : m_pointers) {
+            wl_pointer_send_leave(pointer, m_under->serial, surface.resource());
+        }
+        framePointer();
+    }
+    if (focused(surface)) {
+        for (wl_resource *keyboard : m_keyboards) {
+            wl_keyboard_send_leave(keyboard, m_focus->serial, surface.resource());
+        }
+    }
+}
+
+void Seat::overheardKey(uint32_t serial, uint64_t time, uint32_t key, uint32_t pressed)
+{
+    if (focused() || (pressed ? !m_overheard.insert(key).second : !m_overheard.erase(key))) {
+        return;
+    }
+    m_overheardTime = milliseconds(time);
+    for (wl_resource *keyboard : m_keyboards) {
+        wl_keyboard_send_key(keyboard, serial, m_overheardTime, key, pressed);
+    }
+}
+
+void Seat::overheardModifiers(uint32_t serial, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group)
+{
+    const bool same = m_modifiers.depressed == depressed && m_modifiers.latched == latched && m_modifiers.locked == locked && m_modifiers.group == group;
+    if (focused() || same) {
+        return;
+    }
+    m_modifiers = {serial, depressed, latched, locked, group};
+    for (wl_resource *keyboard : m_keyboards) {
+        wl_keyboard_send_modifiers(keyboard, serial, depressed, latched, locked, group);
+    }
+}
+
+void Seat::overheardButton(uint32_t serial, uint64_t time, uint32_t button, uint32_t pressed)
+{
+    if (m_under) {
+        return;
+    }
+    finishFrames();
+    for (wl_resource *pointer : m_pointers) {
+        wl_pointer_send_button(pointer, serial, milliseconds(time), button, pressed);
+    }
+    framePointer();
+}
+
 void Seat::watchSelection()
 {
     if (!std::exchange(m_watchingSelection, true)) {
@@ -434,6 +486,11 @@ void Seat::keyboard_enter(uint32_t serial, uint32_t window, std::span<const std:
 {
     if (auto *xwm = m_client.bridge().xwm(m_client.wayland())) {
         xwm->keyboard(window);
+    }
+    for (const uint32_t key : std::exchange(m_overheard, {})) {
+        for (wl_resource *keyboard : m_keyboards) {
+            wl_keyboard_send_key(keyboard, serial, m_overheardTime, key, WL_KEYBOARD_KEY_STATE_RELEASED);
+        }
     }
     m_focus = Focus{byWindow(window), serial, std::vector<uint32_t>(keys.size() / sizeof(uint32_t))};
     if (!m_focus->keys.empty()) {

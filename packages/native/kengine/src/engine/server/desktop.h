@@ -244,7 +244,12 @@ public:
     virtual void tabletTool(const TabletTool &) {}
     virtual void tabletInput(uint32_t, LayerId, const TabletEvent &) {}
     virtual void showVirtualKeyboard(bool) {}
+    virtual void overheardKey(uint32_t, Nanoseconds, uint32_t, bool) {}
+    virtual void overheardModifiers(uint32_t, const Modifiers &) {}
+    virtual void overheardButton(uint32_t, Nanoseconds, uint32_t, bool) {}
 };
+
+enum class Overhear : uint32_t { Nothing, SpecialKeys, Combinations, Everything };
 
 using WindowId = uint32_t;
 
@@ -495,6 +500,8 @@ public:
     void resetTablets(Nanoseconds time);
     uint32_t virtualKeyboardState() const { return m_virtualKeyboardState; }
     void virtualKeyboardState(WindowOwner &owner, uint32_t mask);
+    void setSpecialKeys(std::function<bool(uint32_t)> special);
+    void overhear(WindowOwner &owner, Overhear mode, bool buttons);
     void showVirtualKeyboard(bool shown);
 
 private:
@@ -647,6 +654,8 @@ private:
     void keep(Window &window, uint32_t where);
     void focus(WindowId id);
     bool shortcutsBlocked() const;
+    bool overhears(uint32_t code) const;
+    void overheard(Nanoseconds time, uint32_t code, bool pressed);
     void deliverKey(Nanoseconds time, uint32_t code, bool pressed);
     void focusNext();
     WindowOwner *keyOwner() const;
@@ -890,6 +899,12 @@ private:
     void tabletPadInput(const TabletEvent &event, const TabletDevice &device);
     std::optional<Hit> tabletPadTarget() const;
     WindowOwner *m_virtualKeyboardOwner = nullptr;
+    WindowOwner *m_listener = nullptr;
+    Overhear m_overhear = Overhear::Nothing;
+    bool m_overhearButtons = false;
+    bool m_overheardKey = false;
+    std::set<uint32_t> m_overheard;
+    std::function<bool(uint32_t)> m_specialKey;
     uint32_t m_virtualKeyboardState = 0;
 };
 }

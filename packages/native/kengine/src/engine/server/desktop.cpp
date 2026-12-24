@@ -20,6 +20,7 @@ constexpr float unlimited = 1 << 18;
 constexpr Nanoseconds longestWait = 250000000;
 constexpr uint32_t leftButton = 0x110;
 constexpr uint32_t rightButton = 0x111;
+constexpr uint32_t middleButton = 0x112;
 constexpr uint32_t metaKey = 1 << 6;
 constexpr uint32_t escapeKey = 1;
 constexpr uint32_t enterKey = 28;
@@ -1137,6 +1138,10 @@ void Desktop::ownerGone(WindowOwner &owner)
     }
     clearPointerConstraints(owner);
     m_drag.disconnect(owner);
+    if (m_listener == &owner) {
+        m_listener = nullptr;
+        m_overheard.clear();
+    }
     withdrawFrames(owner);
     const auto owned = [&](const Hit &hit) {
         return ownerOf(hit) == &owner;
@@ -2141,6 +2146,45 @@ void Desktop::virtualKeyboardState(WindowOwner &owner, uint32_t mask)
             watcher->virtualKeyboardState(mask);
         }
     }
+}
+
+void Desktop::setSpecialKeys(std::function<bool(uint32_t)> special)
+{
+    m_specialKey = std::move(special);
+}
+
+void Desktop::overhear(WindowOwner &owner, Overhear mode, bool buttons)
+{
+    if (!m_listener || m_listener == &owner) {
+        m_listener = &owner;
+        m_overhear = mode;
+        m_overhearButtons = buttons && mode != Overhear::Nothing;
+    }
+}
+
+bool Desktop::overhears(uint32_t code) const
+{
+    constexpr uint32_t combining = controlKey | altKey | metaKey;
+    if (!m_listener || m_keyHolder || locked() || topPopup()) {
+        return false;
+    }
+    switch (m_overhear) {
+    case Overhear::Nothing: return false;
+    case Overhear::Everything: return true;
+    case Overhear::Combinations:
+        if ((m_modifiers.depressed | m_modifiers.latched | m_modifiers.locked) & combining) {
+            return true;
+        }
+        break;
+    case Overhear::SpecialKeys: break;
+    }
+    return m_specialKey && m_specialKey(code);
+}
+
+void Desktop::overheard(Nanoseconds time, uint32_t code, bool pressed)
+{
+    m_listener->overheardKey(serial(), time, code, pressed);
+    m_overheardKey = true;
 }
 
 void Desktop::showVirtualKeyboard(bool shown)
@@ -4680,6 +4724,9 @@ void Desktop::giveKeys(WindowId id)
 
 void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
 {
+    if (!pressed && m_overheard.erase(button)) {
+        m_listener->overheardButton(serial(), time, button, false);
+    }
     if (m_picking && (pressed || m_picking->buttons.contains(button))) {
         noteUse();
         if (pressed) {
@@ -4754,6 +4801,9 @@ void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
         }
         return;
     }
+    if (m_overhearButtons && m_listener && button > middleButton && !locked() && !topPopup() && m_overheard.insert(button).second) {
+        m_listener->overheardButton(number, time, button, true);
+    }
     if (!m_under) {
         return;
     }
@@ -4824,6 +4874,8 @@ void Desktop::key(Nanoseconds time, uint32_t code, bool pressed)
 {
     if (pressed) {
         noteUse();
+    } else if (m_overheard.erase(code)) {
+        overheard(time, code, false);
     }
     if (pressed && m_picking) {
         m_pickingKeys.insert(code);
@@ -4866,6 +4918,9 @@ void Desktop::deliverKey(Nanoseconds time, uint32_t code, bool pressed)
     if ((pressed ? !m_keys.insert(code).second : !m_keys.erase(code)) || (m_keyPopup && !m_keyHolder)) {
         return;
     }
+    if (pressed && overhears(code) && m_overheard.insert(code).second) {
+        overheard(time, code, true);
+    }
     if (WindowOwner *owner = m_keyHolder ? m_keyHolder : ownerOf(m_focused)) {
         if (pressed && !m_keyHolder) {
             find(baseOf(m_focused))->lastInput = activationTimestamp();
@@ -4876,6 +4931,9 @@ void Desktop::deliverKey(Nanoseconds time, uint32_t code, bool pressed)
 
 void Desktop::setModifiers(const Modifiers &modifiers)
 {
+    if (std::exchange(m_overheardKey, false) && m_listener) {
+        m_listener->overheardModifiers(serial(), modifiers);
+    }
     if (modifiers == m_modifiers) {
         return;
     }

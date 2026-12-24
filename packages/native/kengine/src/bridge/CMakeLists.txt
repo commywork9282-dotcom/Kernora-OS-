@@ -141,6 +141,7 @@ add_library(kdp_bridge STATIC
   tablets.cpp
   input_method.cpp
   input_method_program.cpp
+  config_watch.cpp
   helper.cpp
   patience.cpp
   input_panel.cpp

@@ -104,7 +104,8 @@ bool Manager::start()
         m_atoms[i] = reply->atom;
     }
 
-    const uint32_t rootEvents = XCB_EVENT_MASK_STRUCTURE_NOTIFY | XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY | XCB_EVENT_MASK_PROPERTY_CHANGE;
+    const uint32_t rootEvents = XCB_EVENT_MASK_STRUCTURE_NOTIFY | XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY | XCB_EVENT_MASK_PROPERTY_CHANGE
+        | XCB_EVENT_MASK_FOCUS_CHANGE;
     const auto redirect = xcb_change_window_attributes_checked(m_xcb, m_root, XCB_CW_EVENT_MASK, &rootEvents);
     const auto composite = xcb_composite_redirect_subwindows_checked(m_xcb, m_root, XCB_COMPOSITE_REDIRECT_MANUAL);
     for (const auto request : {redirect, composite}) {
@@ -118,6 +119,11 @@ bool Manager::start()
     const uint32_t events = XCB_EVENT_MASK_PROPERTY_CHANGE;
     xcb_create_window(m_xcb, XCB_COPY_FROM_PARENT, m_support, m_root, 0, 0, 1, 1, 0,
                       XCB_WINDOW_CLASS_INPUT_OUTPUT, XCB_COPY_FROM_PARENT, XCB_CW_EVENT_MASK, &events);
+    m_nobody = xcb_generate_id(m_xcb);
+    constexpr uint32_t unmanaged = 1;
+    xcb_create_window(m_xcb, XCB_COPY_FROM_PARENT, m_nobody, m_root, -1, -1, 1, 1, 0, XCB_WINDOW_CLASS_INPUT_ONLY, XCB_COPY_FROM_PARENT, XCB_CW_OVERRIDE_REDIRECT, &unmanaged);
+    xcb_map_window(m_xcb, m_nobody);
+    focusNobody();
     for (Atom role : roles) {
         xcb_set_selection_owner(m_xcb, m_support, atom(role), XCB_CURRENT_TIME);
     }
@@ -312,6 +318,14 @@ void Manager::event(const xcb_generic_event_t &raw)
         }
         break;
     }
+    case XCB_FOCUS_IN: {
+        const auto &notice = as<xcb_focus_in_event_t>(raw);
+        if (notice.event == m_root
+            && (notice.detail == XCB_NOTIFY_DETAIL_NONE || notice.detail == XCB_NOTIFY_DETAIL_POINTER_ROOT || notice.detail == XCB_NOTIFY_DETAIL_INFERIOR)) {
+            focusLost();
+        }
+        break;
+    }
     case XCB_CLIENT_MESSAGE:
         message(as<xcb_client_message_event_t>(raw));
         break;
@@ -343,7 +357,7 @@ void Manager::mapped(xcb_window_t xid, bool unmanaged)
     if (m_drag && m_drag->ownsWindow(xid)) {
         return;
     }
-    if (xid == m_support || !xid || m_windows.size() >= mostWindows || find(xid)) {
+    if (xid == m_support || xid == m_nobody || !xid || m_windows.size() >= mostWindows || find(xid)) {
         return;
     }
     auto made = std::make_unique<Window>(*this, xid, unmanaged, ++m_generation);
@@ -602,8 +616,28 @@ void Manager::resign(xcb_window_t xid)
         return;
     }
     m_focused = XCB_WINDOW_NONE;
-    xcb_set_input_focus(m_xcb, XCB_INPUT_FOCUS_NONE, XCB_WINDOW_NONE, XCB_CURRENT_TIME);
+    focusNobody();
     xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_ACTIVE_WINDOW), XCB_ATOM_WINDOW, 32, 1, &m_focused);
+}
+
+void Manager::focusNobody()
+{
+    xcb_set_input_focus(m_xcb, XCB_INPUT_FOCUS_POINTER_ROOT, m_nobody, XCB_CURRENT_TIME);
+}
+
+void Manager::focusLost()
+{
+    const auto query = xcb_get_input_focus(m_xcb);
+    await(query.sequence, [this](const void *data) {
+        const auto *now = static_cast<const xcb_get_input_focus_reply_t *>(data);
+        if (!now || (now->focus != XCB_WINDOW_NONE && now->focus != XCB_INPUT_FOCUS_POINTER_ROOT && now->focus != m_root)) {
+            return;
+        }
+        focusNobody();
+        if (Window *window = find(m_focused)) {
+            window->focus();
+        }
+    });
 }
 
 void Manager::refreshParents()

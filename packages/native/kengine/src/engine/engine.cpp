@@ -102,6 +102,9 @@ Engine::Engine(Loop &loop, Backend &backend, Options options)
             m_cursorPress.print(wish, std::move(done));
         });
     }
+    m_desktop.setSpecialKeys([this](uint32_t key) {
+        return m_keyboard && m_keyboard->special(key);
+    });
     m_desktop.setReader([this] {
         refresh();
     });

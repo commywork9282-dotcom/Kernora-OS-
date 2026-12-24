@@ -438,6 +438,18 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         codes[name] = code;
     }
+    void overheard_key(uint32_t, uint64_t time, uint32_t key, uint32_t pressed) override
+    {
+        note({.what = pressed ? "hears down" : "hears up", .a = key, .time = time});
+    }
+    void overheard_modifiers(uint32_t, uint32_t depressed, uint32_t, uint32_t locked, uint32_t) override
+    {
+        note({.what = "hears modifiers", .a = depressed, .b = locked});
+    }
+    void overheard_button(uint32_t, uint64_t, uint32_t button, uint32_t pressed) override
+    {
+        note({.what = pressed ? "hears press" : "hears release", .a = button});
+    }
     void dmabuf(uint64_t device, kdp::UniqueFd table, uint32_t entries) override
     {
         note({.what = "dmabuf", .a = entries, .time = device});
@@ -3372,6 +3384,49 @@ CASE("a window that does not respond is marked for the shell and gets no other s
         CHECK(bool(shell.last("states").b & 262144) == bool(silent) && shell.last("states").b & 1);
     }
     CHECK(program.count("configure") == sizes && program.open);
+}
+
+CASE("only a bridge listens in on keys, and it hears the special ones")
+{
+    World world;
+    Trusted bridge(world, 2);
+    kdp::connection::overhear(bridge.peer.channel, home, 1, 1);
+    bridge.peer.talk();
+    auto &input = world.screen.input();
+    const auto hears = [&](uint32_t key) {
+        const size_t before = bridge.peer.count("hears down");
+        const size_t ups = bridge.peer.count("hears up");
+        input.keyChanged(world.now, key, true);
+        input.keyChanged(world.now, key, false);
+        bridge.peer.talk();
+        CHECK(bridge.peer.count("hears down") - before == bridge.peer.count("hears up") - ups);
+        CHECK(bridge.peer.count("hears down") == before || (bridge.peer.last("hears up").a == key && bridge.peer.last("hears up").time == static_cast<uint64_t>(world.now)));
+        return bridge.peer.count("hears down") - before == 1;
+    };
+    for (const uint32_t key : {KEY_ESC, KEY_TAB, KEY_ENTER, KEY_BACKSPACE, KEY_F1, KEY_F12, KEY_LEFTCTRL, KEY_RIGHTALT, KEY_LEFTSHIFT, KEY_LEFTMETA, KEY_CAPSLOCK,
+                               KEY_CAPSLOCK, KEY_HOME, KEY_DELETE, KEY_KPENTER, KEY_VOLUMEUP, KEY_PLAYPAUSE}) {
+        CHECK(hears(key));
+    }
+    for (const uint32_t key : {KEY_A, KEY_1, KEY_SPACE, KEY_MINUS, KEY_KPASTERISK, KEY_KPPLUS}) {
+        CHECK(!hears(key));
+    }
+    CHECK(bridge.peer.last("hears modifiers").a == 0);
+    input.keyChanged(world.now, KEY_LEFTCTRL, true);
+    bridge.peer.talk();
+    CHECK(bridge.peer.last("hears modifiers").a == 1 << 2);
+    CHECK(!hears(KEY_A));
+    kdp::connection::overhear(bridge.peer.channel, home, 2, 0);
+    bridge.peer.talk();
+    CHECK(hears(KEY_A));
+    input.keyChanged(world.now, KEY_LEFTCTRL, false);
+    CHECK(bridge.peer.open);
+
+    for (const auto &[roles, mode, buttons] : {std::array<uint32_t, 3>{1, 2, 0}, {2, 4, 0}, {2, 2, 2}}) {
+        Trusted wrong(world, roles);
+        kdp::connection::overhear(wrong.peer.channel, home, mode, buttons);
+        wrong.peer.talk();
+        CHECK(wrong.peer.last("error").a == 6);
+    }
 }
 
 CASE("wrong requests about manners, icons and launches end the connection")

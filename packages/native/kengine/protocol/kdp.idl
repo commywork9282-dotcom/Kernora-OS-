@@ -25,6 +25,7 @@ interface connection {
   request allow_lock_overlay(layer: object layer);
   request get_input_settings(id: new input_settings);
   request report_input_method(state: u32);
+  request overhear(mode: u32, buttons: u32);
 
   event welcome(version: u32, roles: u32, capabilities: u32);
   event done(serial: u32);
@@ -36,6 +37,9 @@ interface connection {
   event dmabuf(device: u64, table: fd, count: u32);
   event virtual_keyboard_visibility(shown: u32);
   event monitor_code(name: u32, code: string);
+  event overheard_key(serial: u32, time: u64, key: u32, pressed: u32);
+  event overheard_modifiers(serial: u32, depressed: u32, latched: u32, locked: u32, group: u32);
+  event overheard_button(serial: u32, time: u64, button: u32, pressed: u32);
 }
 
 interface activation {

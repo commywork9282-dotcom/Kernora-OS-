@@ -7,7 +7,6 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <spawn.h>
-#include <sys/inotify.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -153,7 +152,7 @@ std::vector<std::string> executable(const std::string &desktop)
 
 InputMethod::~InputMethod()
 {
-    for (auto *source : {m_timer, m_configSource, m_childSource}) {
+    for (auto *source : {m_timer, m_childSource}) {
         if (source) {
             wl_event_source_remove(source);
         }
@@ -172,69 +171,11 @@ void InputMethod::watchProgramConfiguration()
         return 0;
     }, this);
     if (m_timer) {
-        openConfigurationWatch();
+        m_configuration = std::make_unique<ConfigWatch>(m_bridge.loop(), "kwinrc", [this] {
+            programConfigurationChanged();
+        });
         programConfigurationChanged();
         report();
-    }
-}
-
-void InputMethod::openConfigurationWatch()
-{
-    kdp::UniqueFd watch(inotify_init1(IN_CLOEXEC | IN_NONBLOCK));
-    if (!watch) {
-        return;
-    }
-    std::map<int, std::map<std::string, bool>> names;
-    for (const auto &file : kengine::Settings::places("kwinrc")) {
-        const auto config = std::filesystem::path(file).lexically_normal();
-        for (auto path = config; path.has_relative_path(); path = path.parent_path()) {
-            const auto folder = path.parent_path();
-            const int id = inotify_add_watch(watch.get(), folder.c_str(),
-                IN_ONLYDIR | IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_CREATE | IN_DELETE | IN_DELETE_SELF | IN_MOVE_SELF);
-            if (id >= 0) {
-                names[id][path.filename().string()] |= path != config;
-                break;
-            }
-        }
-    }
-    auto *source = wl_event_loop_add_fd(m_bridge.loop(), watch.get(), WL_EVENT_READABLE, [](int fd, uint32_t, void *data) {
-        auto &method = *static_cast<InputMethod *>(data);
-        std::array<char, 8192> events;
-        const ssize_t count = read(fd, events.data(), events.size());
-        for (ssize_t offset = 0; count - offset >= static_cast<ssize_t>(sizeof(inotify_event));) {
-            inotify_event event;
-            std::memcpy(&event, events.data() + offset, sizeof(event));
-            offset += sizeof(event);
-            if (event.mask & (IN_IGNORED | IN_Q_OVERFLOW | IN_MOVE_SELF | IN_DELETE_SELF)) {
-                method.openConfigurationWatch();
-                method.programConfigurationChanged();
-                return 0;
-            }
-            const auto watched = method.m_configNames.find(event.wd);
-            if (event.len && watched != method.m_configNames.end()) {
-                const auto name = watched->second.find(events.data() + offset);
-                if (name != watched->second.end()) {
-                    if (name->second) {
-                        method.openConfigurationWatch();
-                        method.programConfigurationChanged();
-                        return 0;
-                    }
-                    if (!(event.mask & IN_CREATE)) {
-                        method.programConfigurationChanged();
-                    }
-                }
-            }
-            offset += event.len;
-        }
-        return 0;
-    }, this);
-    if (source) {
-        if (m_configSource) {
-            wl_event_source_remove(m_configSource);
-        }
-        m_configSource = source;
-        m_configWatch = std::move(watch);
-        m_configNames = std::move(names);
     }
 }
 

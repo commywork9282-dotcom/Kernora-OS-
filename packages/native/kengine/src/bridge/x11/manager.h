@@ -80,6 +80,8 @@ private:
     void publishSize(uint32_t width, uint32_t height);
     void publishRooms();
     void dressPointer();
+    void focusNobody();
+    void focusLost();
     void verifyStack();
 
     void opened(uint32_t, uint32_t, uint32_t, uint32_t) override {}
@@ -122,6 +124,7 @@ private:
     xcb_connection_t *m_xcb;
     xcb_window_t m_root;
     xcb_window_t m_support = XCB_WINDOW_NONE;
+    xcb_window_t m_nobody = XCB_WINDOW_NONE;
     Atoms m_atoms{};
     uint8_t m_selectionEvent = 0;
     bool m_failed = false;

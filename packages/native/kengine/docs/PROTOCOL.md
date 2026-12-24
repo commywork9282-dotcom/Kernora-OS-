@@ -326,6 +326,12 @@ one size are given at once and all of them are forgotten together when the size 
 * `set_cursor` needs the serial of the last `pointer_enter`. `set_cursor_shape` takes a
   pointer of the theme with the same serial and the shape numbers 1 through 34
   from version 1 of `wp_cursor_shape_device_v1.shape`.
+* `connection.overhear` is for the bridge role only, otherwise it is error 6. The bridge then hears keys that go to
+  the window of somebody else. `mode`: 0 none, 1 keys that write nothing (function keys, arrows, media keys,
+  modifiers), 2 these and every key while Ctrl, Alt or Meta is held, 3 all. `buttons` 1 adds the mouse buttons above
+  the middle one while `mode` is not 0. Only one connection can listen; the first one that asks stays the listener
+  until it is gone. Not heard: keys that a shortcut of the desk, a move, a menu or the lock has taken. The end of a
+  key is told exactly when its beginning was. `overheard_modifiers` follows each `overheard_key`.
 
 ## Clipboard
 

@@ -194,6 +194,8 @@ needs.
   Wayland. An X11 window without one keeps the logo of X.
 * Over the menus of X11 programs that name no pointer of their own (GTK 4) KWin shows the black cross of the X
   server. Here it is the arrow of the pointer theme.
+* An X11 program that hears Ctrl+D typed elsewhere hears the end of D also when Ctrl was let go first. Under KWin D
+  stays pressed for it.
 
 ## How to compare
 

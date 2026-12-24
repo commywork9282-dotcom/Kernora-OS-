@@ -1496,13 +1496,167 @@ void pointers(World &world, X &x)
     for (const auto id : open) {
         desktop.setState(id, kengine::Minimised, true);
     }
-    world.until([&] { return !desktop.focused() && focus() == XCB_INPUT_FOCUS_NONE && active() == XCB_WINDOW_NONE; });
+    const auto parked = [&] {
+        const auto now = focus();
+        return now > XCB_INPUT_FOCUS_POINTER_ROOT && now != x.root && now != first;
+    };
+    world.until([&] { return !desktop.focused() && parked() && active() == XCB_WINDOW_NONE; });
+    for (const xcb_window_t nowhere : {xcb_window_t{XCB_WINDOW_NONE}, xcb_window_t{XCB_INPUT_FOCUS_POINTER_ROOT}, x.root}) {
+        xcb_set_input_focus(x.connection, XCB_INPUT_FOCUS_POINTER_ROOT, nowhere, XCB_CURRENT_TIME);
+        xcb_flush(x.connection);
+        CHECK(focus() == nowhere || parked());
+        world.until(parked);
+    }
     for (const auto id : open) {
         desktop.setState(id, kengine::Minimised, false);
     }
     xcb_destroy_window(x.connection, first);
     xcb_flush(x.connection);
     world.until([&] { return !world.watch.title("Pointed"); });
+}
+
+bool down(X &x, uint32_t key)
+{
+    const Reply<xcb_query_keymap_reply_t> reply(xcb_query_keymap_reply(x.connection, xcb_query_keymap(x.connection), nullptr), free);
+    CHECK(reply);
+    return reply->keys[(key + 8) / 8] >> (key + 8) % 8 & 1;
+}
+
+void overhears(World &world, X &x)
+{
+    auto &desktop = world.engine.desktop();
+    auto &input = world.screen.input();
+    const auto open = [&](const char *title) {
+        const auto id = window(x, title);
+        world.until([&] { return world.watch.title(title) && desktop.focused() == world.watch.title(title); });
+        return id;
+    };
+    std::vector<kengine::WindowId> others;
+    for (const auto &[id, info] : world.watch.windows) {
+        others.push_back(id);
+        desktop.setState(id, kengine::Minimised, true);
+    }
+    world.until([&] { return !desktop.focused(); });
+    const auto closed = open("Closed with a key held");
+    input.keyChanged(world.time, KEY_LEFTALT, true);
+    input.keyChanged(world.time, KEY_F4, true);
+    world.until([&] { return down(x, KEY_LEFTALT) && down(x, KEY_F4); });
+    xcb_destroy_window(x.connection, closed);
+    xcb_flush(x.connection);
+    world.until([&] { return !desktop.focused() && !down(x, KEY_LEFTALT) && !down(x, KEY_F4); });
+    input.keyChanged(world.time, KEY_F4, false);
+    input.keyChanged(world.time, KEY_LEFTALT, false);
+
+    struct Event {
+        bool pressed = false;
+        uint32_t code = 0;
+        uint32_t state = 0;
+        bool operator==(const Event &) const = default;
+    };
+    std::vector<Event> events;
+    const auto listen = [&] {
+        while (auto *raw = xcb_poll_for_event(x.connection)) {
+            const Reply<xcb_generic_event_t> event(raw, free);
+            const uint8_t kind = raw->response_type & 0x7f;
+            if (kind == XCB_KEY_PRESS || kind == XCB_KEY_RELEASE || kind == XCB_BUTTON_PRESS || kind == XCB_BUTTON_RELEASE) {
+                const auto &key = *reinterpret_cast<const xcb_key_press_event_t *>(raw);
+                events.push_back({kind == XCB_KEY_PRESS || kind == XCB_BUTTON_PRESS, key.detail, key.state & 0xffu});
+            }
+        }
+    };
+    const auto tap = [&](uint32_t key) {
+        input.keyChanged(world.time, key, true);
+        input.keyChanged(world.time, key, false);
+    };
+    for (const uint32_t key : {KEY_A, KEY_D, KEY_F9}) {
+        xcb_grab_key(x.connection, 0, x.root, XCB_MOD_MASK_ANY, static_cast<xcb_keycode_t>(key + 8), XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC);
+    }
+    constexpr uint8_t sideButton = 8;
+    xcb_grab_button(x.connection, 0, x.root, XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE, XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC, XCB_NONE,
+                    XCB_NONE, sideButton, XCB_MOD_MASK_ANY);
+    Reply<xcb_get_input_focus_reply_t>(xcb_get_input_focus_reply(x.connection, xcb_get_input_focus(x.connection), nullptr), free);
+    listen();
+    events.clear();
+    tap(KEY_A);
+    input.keyChanged(world.time, KEY_LEFTCTRL, true);
+    tap(KEY_D);
+    input.keyChanged(world.time, KEY_LEFTCTRL, false);
+    tap(KEY_F9);
+    world.until([&] {
+        listen();
+        return events.size() >= 4;
+    });
+    constexpr uint32_t control = XCB_MOD_MASK_CONTROL;
+    CHECK((events == std::vector<Event>{{true, KEY_D + 8, control}, {false, KEY_D + 8, control}, {true, KEY_F9 + 8, 0}, {false, KEY_F9 + 8, 0}}));
+
+    const auto choose = [&](const char *text, const std::vector<Event> &wanted) {
+        std::ofstream(world.directory.path + "/kwinrc") << text;
+        std::vector<Event> last;
+        world.until([&] {
+            events.clear();
+            tap(KEY_A);
+            desktop.pointerButton(world.time, BTN_SIDE, true);
+            desktop.pointerButton(world.time, BTN_SIDE, false);
+            input.keyChanged(world.time, KEY_LEFTCTRL, true);
+            tap(KEY_D);
+            input.keyChanged(world.time, KEY_LEFTCTRL, false);
+            const auto patience = std::chrono::steady_clock::now() + 100ms;
+            while (std::chrono::steady_clock::now() < patience && !(events.size() >= 2 && events.back() == Event{false, KEY_D + 8, control})) {
+                world.turn();
+                listen();
+                std::this_thread::sleep_for(1ms);
+            }
+            last = events;
+            return last == wanted;
+        });
+    };
+    const std::vector<Event> combination{{true, KEY_D + 8, control}, {false, KEY_D + 8, control}};
+    choose("[Xwayland]\nXwaylandEavesdrops=All\nXwaylandEavesdropsMouse=true\n",
+           {{true, KEY_A + 8, 0}, {false, KEY_A + 8, 0}, {true, sideButton, 0}, {false, sideButton, 0}, combination[0], combination[1]});
+    choose("[Xwayland]\nXwaylandEavesdrops=combinations\n", combination);
+    choose("[Xwayland]\nXwaylandEavesdrops=None\nXwaylandEavesdropsMouse=true\n", {});
+    std::filesystem::remove(world.directory.path + "/kwinrc");
+    xcb_ungrab_key(x.connection, XCB_GRAB_ANY, x.root, XCB_MOD_MASK_ANY);
+    xcb_ungrab_button(x.connection, XCB_BUTTON_INDEX_ANY, x.root, XCB_MOD_MASK_ANY);
+    xcb_flush(x.connection);
+
+    world.until([&] {
+        tap(KEY_F9);
+        input.keyChanged(world.time, KEY_F9, true);
+        world.turn();
+        std::this_thread::sleep_for(5ms);
+        const bool heard = down(x, KEY_F9);
+        input.keyChanged(world.time, KEY_F9, false);
+        return heard;
+    });
+    input.keyChanged(world.time, KEY_F9, true);
+    input.keyChanged(world.time, KEY_LEFTSHIFT, true);
+    world.until([&] { return down(x, KEY_F9) && down(x, KEY_LEFTSHIFT); });
+    const auto typed = open("Typed into");
+    input.keyChanged(world.time, KEY_F9, false);
+    input.keyChanged(world.time, KEY_LEFTSHIFT, false);
+    world.until([&] { return !down(x, KEY_F9) && !down(x, KEY_LEFTSHIFT); });
+    listen();
+    tap(KEY_F9);
+    x.wait<xcb_key_press_event_t>(XCB_KEY_PRESS, [&](const auto &event) { return event.detail == KEY_F9 + 8; });
+    events.clear();
+    tap(KEY_F9);
+    tap(KEY_A);
+    world.until([&] {
+        listen();
+        return !events.empty() && events.back().code == KEY_A + 8;
+    });
+    CHECK(std::ranges::count(events, KEY_F9 + 8u, &Event::code) == 1);
+    xcb_destroy_window(x.connection, typed);
+    xcb_flush(x.connection);
+    world.until([&] { return !world.watch.title("Typed into"); });
+    input.keyChanged(world.time, KEY_F9, true);
+    world.until([&] { return down(x, KEY_F9); });
+    input.keyChanged(world.time, KEY_F9, false);
+    world.until([&] { return !down(x, KEY_F9); });
+    for (const auto id : others) {
+        desktop.setState(id, kengine::Minimised, false);
+    }
 }
 
 int main()
@@ -1514,6 +1668,7 @@ int main()
     places(world, x);
     announces(world, x);
     pointers(world, x);
+    overhears(world, x);
     hangs(world, x);
     processes(world, x);
     selections(world, x);

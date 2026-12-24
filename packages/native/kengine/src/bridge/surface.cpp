@@ -523,6 +523,7 @@ Surface::Surface(wl_resource *resource)
 
 Surface::~Surface()
 {
+    m_client.seat().surfaceGone(*this);
     unlink();
     std::erase(m_client.surfaces, this);
     if (m_role) {

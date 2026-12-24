@@ -41,6 +41,10 @@ public:
     uint32_t id() const;
     bool focused() const;
     bool focused(const Surface &surface) const;
+    void surfaceGone(const Surface &surface);
+    void overheardKey(uint32_t serial, uint64_t time, uint32_t key, uint32_t pressed);
+    void overheardModifiers(uint32_t serial, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group);
+    void overheardButton(uint32_t serial, uint64_t time, uint32_t button, uint32_t pressed);
     Drag &drag() { return m_drag; }
     void watchSelection();
     Selection &selection(Selection::Kind kind);
@@ -155,6 +159,8 @@ private:
     std::unique_ptr<Tablets> m_tablets;
     bool m_protectedKeyboard = false;
     std::set<uint32_t> m_skipReleases;
+    std::set<uint32_t> m_overheard;
+    uint32_t m_overheardTime = 0;
     void virtual_keyboard_state(uint32_t) override {}
     void keyboard_protected(uint32_t on) override { m_protectedKeyboard = on != 0; }
     void sendKey(uint32_t serial, uint32_t time, uint32_t key, uint32_t pressed);

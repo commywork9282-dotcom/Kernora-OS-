@@ -9,6 +9,7 @@
 
 #include "activation.h"
 #include "blur.h"
+#include "config_watch.h"
 #include "content_type.h"
 #include "cursor_shape.h"
 #include "data_control.h"
@@ -33,7 +34,9 @@
 #include "x11/server.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
+#include <strings.h>
 #include <settings.h>
 
 namespace bridge
@@ -64,6 +67,7 @@ Bridge::~Bridge()
     m_sandboxes.clear();
     wl_display_destroy_clients(m_wayland);
     m_inputMethod.reset();
+    m_configuration.reset();
     if (m_source) {
         wl_event_source_remove(m_source);
     }
@@ -142,6 +146,11 @@ bool Bridge::start(const std::string &display, kdp::UniqueFd door)
         std::fputs("kdp-bridge: no place for Xwayland\n", stderr);
         return false;
     }
+
+    m_configuration = std::make_unique<ConfigWatch>(loop(), "kwinrc", [this] {
+        overhear();
+    });
+    overhear();
 
     if (door) {
         if (wl_display_add_socket_fd(m_wayland, door.get()) == 0) {
@@ -325,6 +334,46 @@ void Bridge::virtual_keyboard_visibility(uint32_t shown)
 {
     if (m_inputMethod) {
         m_inputMethod->showPanel(shown != 0);
+    }
+}
+
+void Bridge::overhear()
+{
+    constexpr std::array names{"None", "Modifiers", "Combinations", "All"};
+    const auto settings = kengine::Settings::read(kengine::Settings::places("kwinrc"));
+    const std::string wanted = settings.text("Xwayland", "XwaylandEavesdrops", names[2]);
+    uint32_t mode = 2;
+    for (uint32_t index = 0; index < names.size(); ++index) {
+        if (strcasecmp(wanted.c_str(), names[index]) == 0 || wanted == std::to_string(index)) {
+            mode = index;
+        }
+    }
+    kdp::connection::overhear(m_engine->channel(), Client::home, mode, settings.flag("Xwayland", "XwaylandEavesdropsMouse", false));
+}
+
+Seat *Bridge::xseat() const
+{
+    return m_xwayland && m_xwayland->client() ? &Client::of(m_xwayland->client()).seat() : nullptr;
+}
+
+void Bridge::overheard_key(uint32_t serial, uint64_t time, uint32_t key, uint32_t pressed)
+{
+    if (Seat *seat = xseat()) {
+        seat->overheardKey(serial, time, key, pressed);
+    }
+}
+
+void Bridge::overheard_modifiers(uint32_t serial, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group)
+{
+    if (Seat *seat = xseat()) {
+        seat->overheardModifiers(serial, depressed, latched, locked, group);
+    }
+}
+
+void Bridge::overheard_button(uint32_t serial, uint64_t time, uint32_t button, uint32_t pressed)
+{
+    if (Seat *seat = xseat()) {
+        seat->overheardButton(serial, time, button, pressed);
     }
 }
 

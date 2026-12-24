@@ -233,6 +233,7 @@ struct ConnectionRequestsLog : ConnectionRequests {
     void allow_lock_overlay(uint32_t) override { ++calls; }
     void get_input_settings(uint32_t) override { ++calls; }
     void report_input_method(uint32_t) override { ++calls; }
+    void overhear(uint32_t, uint32_t) override { ++calls; }
 };
 
 struct SeatRequestsLog : SeatRequests {
@@ -676,6 +677,9 @@ struct ConnectionEventsLog : ConnectionEvents {
     void output_gone(uint32_t) override {}
     void virtual_keyboard_visibility(uint32_t) override {}
     void monitor_code(uint32_t, std::string_view) override {}
+    void overheard_key(uint32_t, uint64_t, uint32_t, uint32_t) override {}
+    void overheard_modifiers(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) override {}
+    void overheard_button(uint32_t, uint64_t, uint32_t, uint32_t) override {}
     void dmabuf(uint64_t, UniqueFd, uint32_t) override {}
 };
 

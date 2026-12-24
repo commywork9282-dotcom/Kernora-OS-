@@ -84,6 +84,18 @@ public:
     {
         told.push_back({.what = "modifiers", .code = modifiers.depressed});
     }
+    void overheardKey(uint32_t, Nanoseconds, uint32_t code, bool pressed) override
+    {
+        told.push_back({.what = pressed ? "hears down" : "hears up", .code = code});
+    }
+    void overheardModifiers(uint32_t, const Modifiers &modifiers) override
+    {
+        told.push_back({.what = "hears modifiers", .code = modifiers.depressed});
+    }
+    void overheardButton(uint32_t, Nanoseconds, uint32_t button, bool pressed) override
+    {
+        told.push_back({.what = pressed ? "hears press" : "hears release", .code = button});
+    }
     void touchDown(uint32_t serial, Nanoseconds, LayerId layer, int32_t finger, Point at) override
     {
         told.push_back({.what = "touch", .serial = serial, .target = layer, .at = at, .code = static_cast<uint32_t>(finger)});
@@ -1592,6 +1604,122 @@ CASE("a menu of the desk takes the keys and gives them back, and the window stay
     room.desktop.ownerGone(desk);
     CHECK(room.owner.count("focus") == 3 && room.owner.last("focus").keys == std::vector<uint32_t>({31, 32}));
     CHECK(!room.desktop.place(last));
+}
+
+CASE("a listener hears shortcuts typed for others, but no text and nothing meant for a menu or the lock")
+{
+    constexpr uint32_t text = 30;
+    constexpr uint32_t special = 67;
+    constexpr uint32_t control = 29;
+    constexpr uint32_t side = 0x113;
+    Tiles room;
+    Owner bridge;
+    Owner stranger;
+    room.desktop.setSpecialKeys([](uint32_t key) { return key == special || key == control; });
+    const auto tap = [&](uint32_t key, uint32_t held = 0) {
+        room.desktop.setModifiers({.depressed = held});
+        for (const bool pressed : {true, false}) {
+            room.desktop.key(room.now, key, pressed);
+            room.desktop.setModifiers({.depressed = held});
+        }
+    };
+    const auto heard = [&] {
+        const size_t downs = bridge.count("hears down");
+        CHECK(downs == bridge.count("hears up"));
+        std::erase_if(bridge.told, [](const auto &one) { return one.what.starts_with("hears"); });
+        return downs;
+    };
+    tap(special);
+    room.desktop.overhear(bridge, Overhear::Combinations, false);
+    room.desktop.overhear(stranger, Overhear::Everything, true);
+    tap(text);
+    CHECK(heard() == 0);
+    tap(special);
+    CHECK(heard() == 1 && room.owner.count("key down") == 3);
+    for (const uint32_t held : {1u << 2, 1u << 3, 1u << 6}) {
+        tap(text, held);
+        CHECK(heard() == 1);
+    }
+    tap(text, 1);
+    CHECK(heard() == 0);
+    room.desktop.setModifiers({});
+    room.desktop.key(room.now, control, true);
+    CHECK(bridge.count("hears modifiers") == 0);
+    room.desktop.setModifiers({.depressed = 1 << 2});
+    CHECK(bridge.last("hears modifiers").code == 1 << 2);
+    room.desktop.key(room.now, text, true);
+    room.desktop.key(room.now, control, false);
+    room.desktop.setModifiers({});
+    CHECK(bridge.last("hears modifiers").code == 0 && bridge.count("hears up") == 1);
+    room.desktop.key(room.now, text, false);
+    room.desktop.setModifiers({});
+    CHECK(heard() == 2);
+    room.desktop.setModifiers({.depressed = 1 << 4});
+    CHECK(bridge.count("hears modifiers") == 0);
+    room.desktop.setModifiers({});
+
+    room.desktop.overhear(bridge, Overhear::SpecialKeys, false);
+    tap(text, 1 << 2);
+    CHECK(heard() == 0);
+    tap(special);
+    CHECK(heard() == 1);
+    room.desktop.overhear(bridge, Overhear::Everything, false);
+    tap(text);
+    CHECK(heard() == 1);
+
+    room.desktop.key(room.now, special, true);
+    room.desktop.overhear(bridge, Overhear::Nothing, true);
+    room.desktop.key(room.now, special, false);
+    CHECK(heard() == 1);
+    tap(special);
+    CHECK(heard() == 0);
+
+    const auto click = [&](uint32_t button) {
+        room.desktop.pointerButton(room.now, button, true);
+        room.desktop.pointerButton(room.now, button, false);
+    };
+    room.point(500, 400);
+    click(side);
+    CHECK(bridge.count("hears press") == 0);
+    room.desktop.overhear(bridge, Overhear::Combinations, true);
+    const size_t clicks = room.owner.count("press");
+    for (const uint32_t button : {0x110u, 0x111u, 0x112u}) {
+        click(button);
+    }
+    CHECK(bridge.count("hears press") == 0);
+    click(side);
+    CHECK(bridge.count("hears press") == 1 && bridge.count("hears release") == 1 && room.owner.count("press") == clicks + 4);
+
+    Owner lock;
+    room.desktop.key(room.now, special, true);
+    room.desktop.holdKeys(lock, KeyHold::Everything);
+    tap(text, 1 << 2);
+    CHECK(bridge.count("hears down") == 1);
+    room.desktop.key(room.now, special, false);
+    CHECK(heard() == 1);
+    room.desktop.holdKeys(lock, KeyHold::None);
+
+    const LayerId layer = room.layer(0, 0, 100, 80);
+    const WindowId menu = room.desktop.open(room.owner, 9, layer, WindowKind::Popup);
+    Placement placement;
+    placement.beside = {200, 200, 1, 1};
+    placement.size = {100, 80};
+    CHECK(room.desktop.setPopup(menu, room.window, placement, true));
+    room.obey(room.owner, menu);
+    tap(special);
+    CHECK(heard() == 0);
+    room.desktop.closeWindow(menu);
+    tap(special);
+    CHECK(heard() == 1);
+
+    room.desktop.key(room.now, special, true);
+    room.desktop.ownerGone(bridge);
+    room.desktop.key(room.now, special, false);
+    room.desktop.setModifiers({.depressed = 1});
+    CHECK(bridge.count("hears down") == 1 && bridge.count("hears up") == 0);
+    room.desktop.overhear(stranger, Overhear::Everything, false);
+    tap(text);
+    CHECK(stranger.count("hears down") == 1);
 }
 
 CASE("a window loses its bar on demand and gets it back")

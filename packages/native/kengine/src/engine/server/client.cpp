@@ -3072,6 +3072,33 @@ void Client::showVirtualKeyboard(bool shown)
     send();
 }
 
+void Client::overhear(uint32_t mode, uint32_t buttons)
+{
+    if (!(m_roles & bridgeRole) || mode > static_cast<uint32_t>(Overhear::Everything) || buttons > 1) {
+        fail(connectionId, NotAllowed, "this connection cannot listen in");
+        return;
+    }
+    m_desktop.overhear(*this, static_cast<Overhear>(mode), buttons != 0);
+}
+
+void Client::overheardKey(uint32_t serial, Nanoseconds time, uint32_t code, bool pressed)
+{
+    kdp::connection_event::overheard_key(m_channel, connectionId, serial, static_cast<uint64_t>(time), code, pressed);
+    send();
+}
+
+void Client::overheardModifiers(uint32_t serial, const Modifiers &modifiers)
+{
+    kdp::connection_event::overheard_modifiers(m_channel, connectionId, serial, modifiers.depressed, modifiers.latched, modifiers.locked, modifiers.group);
+    send();
+}
+
+void Client::overheardButton(uint32_t serial, Nanoseconds time, uint32_t button, bool pressed)
+{
+    kdp::connection_event::overheard_button(m_channel, connectionId, serial, static_cast<uint64_t>(time), button, pressed);
+    send();
+}
+
 void Client::get_desk(uint32_t id)
 {
     if (!allowed(shellRole | bridgeRole, id)) {

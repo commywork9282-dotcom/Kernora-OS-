@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "config_watch.h"
 #include "connection.h"
 
 #include <chrono>
@@ -63,7 +64,6 @@ private:
 
     using Clock = std::chrono::steady_clock;
     void watchProgramConfiguration();
-    void openConfigurationWatch();
     void programConfigurationChanged();
     void programExited();
     void programDeadline();
@@ -100,11 +100,9 @@ private:
     std::set<uint32_t> m_grabbedDown;
     std::string m_desktop;
     wl_event_source *m_timer = nullptr;
-    wl_event_source *m_configSource = nullptr;
     wl_event_source *m_childSource = nullptr;
-    kdp::UniqueFd m_configWatch;
     kdp::UniqueFd m_childWatch;
-    std::map<int, std::map<std::string, bool>> m_configNames;
+    std::unique_ptr<ConfigWatch> m_configuration;
     pid_t m_child = -1;
     Clock::time_point m_started{};
     unsigned m_crashes = 0;

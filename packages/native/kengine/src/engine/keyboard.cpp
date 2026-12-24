@@ -156,6 +156,21 @@ uint32_t Keyboard::stickyModifier(uint32_t key) const
     return bit < 32 ? 1u << bit : 0;
 }
 
+bool Keyboard::special(uint32_t key) const
+{
+    const xkb_keysym_t meaning = xkb_state_key_get_one_sym(m_state, key + firstKey);
+    const auto within = [meaning](xkb_keysym_t first, xkb_keysym_t last) {
+        return meaning >= first && meaning <= last;
+    };
+    if (within(XKB_KEY_dead_grave, XKB_KEY_dead_longsolidusoverlay) || within(XKB_KEY_Multi_key, 0xff3f) || meaning == XKB_KEY_Mode_switch) {
+        return false;
+    }
+    if (meaning == XKB_KEY_KP_Space || meaning == XKB_KEY_KP_Equal || within(XKB_KEY_KP_Multiply, XKB_KEY_KP_9)) {
+        return false;
+    }
+    return within(0xfe00, 0xfeff) || within(0xff00, 0xffff) || meaning >= 0x10000000;
+}
+
 std::optional<std::array<uint32_t, 5>> Keyboard::chord(std::string_view text) const
 {
     std::array<uint32_t, 5> keys{};

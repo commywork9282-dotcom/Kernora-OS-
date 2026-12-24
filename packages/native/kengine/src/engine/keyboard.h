@@ -40,6 +40,7 @@ public:
     void setNumLock(bool enabled);
     Modifiers change(uint32_t key, bool pressed);
     uint32_t stickyModifier(uint32_t key) const;
+    bool special(uint32_t key) const;
     std::optional<std::array<uint32_t, 5>> chord(std::string_view text) const;
 
 private:

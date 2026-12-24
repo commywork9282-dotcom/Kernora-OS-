@@ -23,6 +23,7 @@
 
 namespace bridge
 {
+class ConfigWatch;
 class Foreign;
 class InputMethod;
 class Screencast;
@@ -82,11 +83,16 @@ private:
     };
     static void clientCreated(wl_listener *listener, void *data);
     static int ready(int fd, uint32_t mask, void *data);
+    void overhear();
+    Seat *xseat() const;
     static bool visible(const wl_client *client, const wl_global *global, void *data);
 
     void welcome(uint32_t version, uint32_t roles, uint32_t capabilities) override;
     void virtual_keyboard_visibility(uint32_t shown) override;
     void monitor_code(uint32_t, std::string_view) override {}
+    void overheard_key(uint32_t serial, uint64_t time, uint32_t key, uint32_t pressed) override;
+    void overheard_modifiers(uint32_t serial, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group) override;
+    void overheard_button(uint32_t serial, uint64_t time, uint32_t button, uint32_t pressed) override;
     void done(uint32_t serial) override;
     void error(uint32_t object, uint32_t code, std::string_view message) override;
     void deleted(uint32_t id) override;
@@ -114,6 +120,7 @@ private:
     std::unique_ptr<x11::Server> m_xwayland;
     std::vector<Client *> m_clients;
     std::unique_ptr<InputMethod> m_inputMethod;
+    std::unique_ptr<ConfigWatch> m_configuration;
     std::unique_ptr<Screencast> m_screencast;
     std::string m_name;
     std::optional<int> m_code;

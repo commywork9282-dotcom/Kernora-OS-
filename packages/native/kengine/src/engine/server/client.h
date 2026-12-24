@@ -102,6 +102,9 @@ public:
     void tabletTool(const TabletTool &tool) override;
     void tabletInput(uint32_t serial, LayerId layer, const TabletEvent &event) override;
     void showVirtualKeyboard(bool shown) override;
+    void overheardKey(uint32_t serial, Nanoseconds time, uint32_t code, bool pressed) override;
+    void overheardModifiers(uint32_t serial, const Modifiers &modifiers) override;
+    void overheardButton(uint32_t serial, Nanoseconds time, uint32_t button, bool pressed) override;
 
 private:
     enum class Kind {
@@ -165,6 +168,7 @@ private:
     void allow_lock_overlay(uint32_t layer) override;
     void get_input_settings(uint32_t id) override;
     void report_input_method(uint32_t state) override;
+    void overhear(uint32_t mode, uint32_t buttons) override;
     void selectionWanted(uint32_t source, std::string_view type, kdp::UniqueFd to) override;
     void selectionCancelled(uint32_t source) override;
 

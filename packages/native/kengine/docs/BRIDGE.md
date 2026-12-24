@@ -174,7 +174,13 @@ for the engine's focus check. The Plasma window list reports and clears
   The engine decides about placement, stacking and focus. The bridge sends X ConfigureNotify
   with content coordinates and uses the ICCCM input and focus protocols. The X11 focus and
   `_NET_ACTIVE_WINDOW` follow the active window, not the keyboard: a menu of the desk takes the
-  keyboard, and the program below still looks active.
+  keyboard, and the program below still looks active. While no X11 window is active, the X11 focus is on a hidden
+  window of 1 pixel, as under KWin: with the focus on nothing Xwayland would ignore `XGrabKey` of every program.
+* X11 programs hear keys while another window has the keyboard, as with KWin's setting `[Xwayland] XwaylandEavesdrops`
+  in `kwinrc`: `None`, `Modifiers` (keys that write nothing), `Combinations` (these and everything with Ctrl, Alt or
+  Meta, the default) or `All`. `XwaylandEavesdropsMouse` adds the side buttons of the mouse. This is how "press to
+  talk" and the shortcuts of X11 programs work. Text typed elsewhere stays unheard unless `All` is chosen. The bridge
+  passes `connection.overheard_*` on to Xwayland, and releases these keys before Xwayland gets the keyboard itself.
 * The root window has the arrow of the pointer theme (`src/bridge/x11/arrow.cpp`). Without it Xwayland
   shows no pointer over programs that name none. The theme is read again when a window is opened.
 * Override-redirect windows use their X positions and sit above normal windows. Menus
