@@ -114,6 +114,8 @@ public Q_SLOTS:
     void slotWindowToPrevScreen();
     void slotToggleShowDesktop();
     void slotWindowMaximize();
+    void slotWindowMaximizeVertical();
+    void slotWindowMaximizeHorizontal();
     void slotWindowMinimize();
     void slotWindowRaise();
     void slotWindowLower();

@@ -216,6 +216,13 @@ const Screen &Desk::screenOf(const QRectF &place) const
     return *best;
 }
 
+void Desk::lower(const KWin::Window &window)
+{
+    constexpr uint32_t lower = 2;
+    kdp::desk::shortcut_window_command(channel(), m_desk, window.number(), lower);
+    flushLater();
+}
+
 void Desk::activate(const KWin::Window &window)
 {
     kdp::desk::activate(channel(), m_desk, window.number());

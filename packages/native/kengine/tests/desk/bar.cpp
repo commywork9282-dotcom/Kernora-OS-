@@ -16,11 +16,11 @@ namespace
 constexpr qreal high = 40;
 constexpr qreal wide = 30;
 
-class Close final : public KDecoration3::DecorationButton
+class Button final : public KDecoration3::DecorationButton
 {
 public:
-    explicit Close(KDecoration3::Decoration *parent)
-        : DecorationButton(KDecoration3::DecorationButtonType::Close, parent, parent)
+    Button(KDecoration3::DecorationButtonType type, KDecoration3::Decoration *parent)
+        : DecorationButton(type, parent, parent)
     {
     }
     void paint(QPainter *painter, const QRectF &) override
@@ -41,7 +41,8 @@ public:
     }
     bool init() override
     {
-        m_close = new Close(this);
+        m_close = new Button(KDecoration3::DecorationButtonType::Close, this);
+        m_maximize = new Button(KDecoration3::DecorationButtonType::Maximize, this);
         setBorders(QMarginsF(0, high, 0, 0));
         setResizeOnlyBorders(QMarginsF(8, 8, 8, 8));
         connect(window(), &KDecoration3::DecoratedWindow::widthChanged, this, &Bar::place);
@@ -73,10 +74,12 @@ private:
     void place()
     {
         m_close->setGeometry(QRectF(window()->width() - wide, 0, wide, high));
+        m_maximize->setGeometry(QRectF(window()->width() - 2 * wide, 0, wide, high));
         update();
     }
 
-    Close *m_close = nullptr;
+    Button *m_close = nullptr;
+    Button *m_maximize = nullptr;
 };
 
 K_PLUGIN_FACTORY_WITH_JSON(BarFactory, "bar.json", registerPlugin<Bar>();)

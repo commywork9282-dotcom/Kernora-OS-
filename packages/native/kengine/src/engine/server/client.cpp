@@ -687,7 +687,7 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
         } else if (state == NotResponding) {
             client.m_desktop.setResponding(window, !on);
             return;
-        } else if (state != Maximised && state != FullScreen && state != Minimised) {
+        } else if (state != Maximised && state != MaximisedAcross && state != MaximisedAlong && state != FullScreen && state != Minimised) {
             client.fail(id, BadValue, "bad state");
             return;
         }
@@ -1298,7 +1298,7 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         if (!client.allowed(shellRole, id)) {
             return;
         }
-        if (state != Maximised && state != FullScreen && state != Minimised && state != KeptAbove && state != KeptBelow) {
+        if (state != Maximised && state != MaximisedAcross && state != MaximisedAlong && state != FullScreen && state != Minimised && state != KeptAbove && state != KeptBelow) {
             client.fail(id, BadValue, "bad state");
             return;
         }

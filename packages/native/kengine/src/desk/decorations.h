@@ -29,7 +29,8 @@ public:
     ~Decorations() override;
 
     bool start();
-    bool maximisesOnDoubleClick() const;
+    void titleBarPressedTwice(KWin::Window &window) const;
+    void maximiseButtonClicked(KWin::Window &window, Qt::MouseButtons buttons) const;
     std::shared_ptr<KDecoration3::Decoration> make(KWin::Window &window);
 
     std::unique_ptr<KDecoration3::DecoratedWindowPrivate> createClient(KDecoration3::DecoratedWindow *client, KDecoration3::Decoration *decoration) override;
@@ -40,6 +41,7 @@ Q_SIGNALS:
 
 private:
     bool offer(const KDecoration3::Decoration *example);
+    void operate(KWin::Window &window, const char *key, const QString &otherwise) const;
     void refresh(KWin::Window &window);
 
     Desk &m_desk;

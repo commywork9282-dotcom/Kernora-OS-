@@ -25,7 +25,7 @@ namespace desk
 {
 namespace
 {
-constexpr uint32_t maximised = 2, fullscreen = 4, minimised = 16, demandsAttention = 8192;
+constexpr uint32_t fullscreen = 4, minimised = 16, demandsAttention = 8192;
 constexpr uint32_t wheelUp = 1, wheelDown = 2, control = 2, meta = 8;
 constexpr uint32_t crosshairCursor = 8, pirateCursor = 35;
 constexpr uint32_t raise = 1, lower = 2, above = 3, below = 4, nextScreen = 5, previousScreen = 6, focusPointer = 7, centerPointer = 8;
@@ -241,6 +241,17 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
             m_desk.setState(window, flag, !(window.states() & flag));
         });
     };
+    const auto filled = [this, &active](int part) {
+        return active([this, part](KWin::Window &window) {
+            constexpr int along = 1, across = 2, whole = along | across;
+            if (window.isMaximizable()) {
+                const int now = window.maximizeMode();
+                const int next = part != whole ? now ^ part : now == whole ? 0 : whole;
+                window.setMaximize(next & along, next & across);
+            }
+            m_desk.activate(window);
+        });
+    };
     const auto packed = [this, active](QRectF (*place)(const QRectF &, const Surroundings &), bool (KWin::Window::*allowed)() const) {
         return active([this, place, allowed](KWin::Window &window) {
             const KWin::Output *output = window.output();
@@ -266,7 +277,9 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
     };
     m_runs = {
         {"Window Close", active([this](KWin::Window &window) { m_desk.close(window); })},
-        {"Window Maximize", state(maximised)},
+        {"Window Maximize", filled(3)},
+        {"Window Maximize Vertical", filled(1)},
+        {"Window Maximize Horizontal", filled(2)},
         {"Window Minimize", state(minimised)},
         {"Increase Opacity", active([](KWin::Window &window) { window.setOpacity(std::min(window.opacity() + 0.05, 1.0)); })},
         {"Decrease Opacity", active([](KWin::Window &window) { window.setOpacity(std::max(window.opacity() - 0.05, 0.05)); })},

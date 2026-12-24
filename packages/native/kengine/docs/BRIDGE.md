@@ -188,8 +188,9 @@ for the engine's focus check. The Plasma window list reports and clears
   underneath. An outside press dismisses menus and can focus the clicked window.
 * An X11 window may choose its place. `WM_NORMAL_HINTS` with a position, `ConfigureRequest` and
   `_NET_MOVERESIZE_WINDOW` become `window.ask_place` with the gravity of the window. The border width is always 0.
-  A window that covers the whole room when it opens is maximised, one that is too long in one direction gets the
-  length of the room. The program always gets a `ConfigureNotify`, a real one or a synthetic one.
+  A window that covers the whole room when it opens is maximised, one that is too long in one direction is
+  maximised in this direction. The bridge tells the size of a new window even without a position: a window that opens
+  maximised gets it back later. The program always gets a `ConfigureNotify`, a real one or a synthetic one.
 * The bridge answers a `configure` with a new size when Xwayland has drawn it, or after 200 ms. So the edge that must
   stand still does so during a resize.
 * `_GTK_FRAME_EXTENTS` is the shadow that a program draws around its content. The bridge keeps it out of the size and

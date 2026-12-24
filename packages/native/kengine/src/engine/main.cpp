@@ -129,18 +129,29 @@ pid_t launch(char **program, const std::string &display, int socket)
     _exit(127);
 }
 
-kengine::Snapping readSnapping(const kengine::Settings &settings)
+kengine::Snapping readSnapping(const kengine::Settings &settings, const kengine::Settings &habits)
 {
     const kengine::Snapping usual;
     const auto number = [&](const char *key, float otherwise, float most) {
         const double value = settings.number("Windows", key, otherwise);
         return value >= 0 && value <= most ? static_cast<float>(value) : otherwise;
     };
+    const auto habit = [&](const char *key, double otherwise) {
+        const double value = habits.number("KDE", key, otherwise);
+        return value >= 0 && value <= 10000 ? value : otherwise;
+    };
+    const auto milliseconds = [&](const char *key, kengine::Nanoseconds otherwise) {
+        return static_cast<kengine::Nanoseconds>(habit(key, static_cast<double>(otherwise) / 1e6) * 1e6);
+    };
     return {settings.flag("Windows", "ElectricBorderTiling", usual.tiles),
             settings.flag("Windows", "ElectricBorderMaximize", usual.maximises),
             number("ElectricBorderCornerRatio", usual.corner, 1),
             number("BorderSnapZone", usual.screenZone, 1000),
-            number("WindowSnapZone", usual.windowZone, 1000)};
+            number("WindowSnapZone", usual.windowZone, 1000),
+            settings.flag("Windows", "DoubleClickBorderToMaximize", usual.fillsFromEdge),
+            static_cast<float>(habit("StartDragDist", usual.pullDistance)),
+            milliseconds("StartDragTime", usual.pullTime),
+            milliseconds("DoubleClickInterval", usual.doubleClick)};
 }
 
 void refresh(kengine::Engine::Options &options)
@@ -149,7 +160,7 @@ void refresh(kengine::Engine::Options &options)
     options.cursorTheme = pointer.theme;
     options.cursorSize = pointer.size;
     const auto windows = kengine::Settings::read(kengine::Settings::places("kwinrc"));
-    options.snapping = readSnapping(windows);
+    options.snapping = readSnapping(windows, kengine::Settings::read(kengine::Settings::places("kdeglobals")));
     options.ornament = kengine::Ornament::read(windows);
 }
 

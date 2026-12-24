@@ -365,6 +365,16 @@ void Workspace::slotToggleShowDesktop()
     run("Show Desktop");
 }
 
+void Workspace::slotWindowMaximizeVertical()
+{
+    run("Window Maximize Vertical");
+}
+
+void Workspace::slotWindowMaximizeHorizontal()
+{
+    run("Window Maximize Horizontal");
+}
+
 void Workspace::slotWindowMaximize()
 {
     run("Window Maximize");

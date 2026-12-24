@@ -28,6 +28,9 @@ namespace
 constexpr uint32_t longestIcon = 1 << 21;
 constexpr uint32_t focused = 1;
 constexpr uint32_t maximised = 2;
+constexpr uint32_t maximisedAcross = 524288;
+constexpr uint32_t maximisedAlong = 1048576;
+constexpr uint32_t partlyMaximised = maximisedAcross | maximisedAlong;
 constexpr uint32_t fullscreen = 4;
 constexpr uint32_t minimised = 16;
 constexpr uint32_t above = 16384;
@@ -411,10 +414,10 @@ void Window::open()
     activateStartup();
     if (m_unmanaged || popupHint()) {
         kdp::window::set_place(client.channel(), m_window, m_x / m_manager.scale(), m_y / m_manager.scale());
-    } else if (m_positioned) {
-        askPlace(askedX | askedY, m_x, m_y, m_width, m_height, m_gravity);
+    } else {
+        askPlace(m_positioned ? askedX | askedY : askedWidth | askedHeight, m_x, m_y, m_width, m_height, m_gravity);
     }
-    for (uint32_t state : {maximised, fullscreen, minimised, above, below}) {
+    for (uint32_t state : {maximised, maximisedAcross, maximisedAlong, fullscreen, minimised, above, below}) {
         if (m_wanted & state) {
             kdp::window::set_state(client.channel(), m_window, state, 1);
         }
@@ -880,6 +883,19 @@ void Window::setState(uint32_t state, bool on)
     }
 }
 
+void Window::maximise(uint32_t parts)
+{
+    constexpr uint32_t any = maximised | partlyMaximised;
+    const uint32_t state = parts == partlyMaximised ? maximised : parts;
+    if ((m_wanted & any) == state) {
+        return;
+    }
+    m_wanted = (m_wanted & ~any) | state;
+    if (m_window) {
+        kdp::window::set_state(m_manager.client().channel(), m_window, state ? state : maximised, state ? 1 : 0);
+    }
+}
+
 void Window::state(uint32_t action, xcb_atom_t first, xcb_atom_t second)
 {
     if (action > 2) {
@@ -889,9 +905,13 @@ void Window::state(uint32_t action, xcb_atom_t first, xcb_atom_t second)
         return first == m_manager.atom(name) || second == m_manager.atom(name);
     };
     const auto value = [&](bool on) { return action == 2 ? !on : action == 1; };
-    if (has(Atom::_NET_WM_STATE_MAXIMIZED_VERT) || has(Atom::_NET_WM_STATE_MAXIMIZED_HORZ)) {
-        setState(maximised, value(m_wanted & maximised));
+    uint32_t parts = m_wanted & maximised ? partlyMaximised : m_wanted & partlyMaximised;
+    for (const auto &[name, part] : {std::pair{Atom::_NET_WM_STATE_MAXIMIZED_VERT, maximisedAlong}, std::pair{Atom::_NET_WM_STATE_MAXIMIZED_HORZ, maximisedAcross}}) {
+        if (has(name)) {
+            parts = value(parts & part) ? parts | part : parts & ~part;
+        }
     }
+    maximise(parts);
     if (has(Atom::_NET_WM_STATE_FULLSCREEN)) {
         setState(fullscreen, value(m_wanted & fullscreen));
     }
@@ -938,8 +958,8 @@ void Window::publishState()
             values.push_back(m_manager.atom(atom));
         }
     };
-    add(maximised, Atom::_NET_WM_STATE_MAXIMIZED_VERT);
-    add(maximised, Atom::_NET_WM_STATE_MAXIMIZED_HORZ);
+    add(maximised | maximisedAlong, Atom::_NET_WM_STATE_MAXIMIZED_VERT);
+    add(maximised | maximisedAcross, Atom::_NET_WM_STATE_MAXIMIZED_HORZ);
     add(fullscreen, Atom::_NET_WM_STATE_FULLSCREEN);
     add(minimised, Atom::_NET_WM_STATE_HIDDEN);
     add(above, Atom::_NET_WM_STATE_ABOVE);

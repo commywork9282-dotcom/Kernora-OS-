@@ -76,6 +76,7 @@ public:
     QString screenCode(uint32_t output) const;
 
     void activate(const KWin::Window &window);
+    void lower(const KWin::Window &window);
     void close(const KWin::Window &window);
     void setState(const KWin::Window &window, uint32_t state, bool on);
     void setTile(const KWin::Window &window, uint32_t edges);

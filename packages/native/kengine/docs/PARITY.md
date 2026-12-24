@@ -58,7 +58,7 @@ from the eye. The engine runs them.
 
 | What | Who asks | Here | Done |
 | --- | --- | --- | --- |
-| `org.kde.kglobalaccel` with all actions of `[kwin]` in `kglobalshortcutsrc` | every shortcut | desk (libKGlobalAccelD) + key grabs of the engine | works; missing: maximise in one direction, "Setup Window Shortcut" |
+| `org.kde.kglobalaccel` with all actions of `[kwin]` in `kglobalshortcutsrc` | every shortcut | desk (libKGlobalAccelD) + key grabs of the engine | works; missing: "Setup Window Shortcut" |
 | Actions of corners and edges, also by touch: `[ElectricBorders]`, `[TouchEdges]`, `[ScreenEdges]`, `[TabBox] BorderActivate` | Settings | engine tells the border, desk acts | works |
 | "Present Windows" (`windowview`): Ctrl+F9, Ctrl+F10, Ctrl+F7, a group of the task bar | the user | desk | works: KWin's own scene runs unchanged on our `ExpoLayout`/`ExpoCell`, the layout equals KWin's in 400,000 random sets; missing: a touch swipe from the edge does not drag the scene along with the finger, dragging a window to another screen |
 | Meta alone opens the launcher | the launcher | engine tells, desk asks plasmashell | works |
@@ -115,6 +115,12 @@ needs.
   than a sixteenth of the room (never less than the snap zone and 2 px), and does not snap
   to its neighbours until then. Tiled windows let go after the usual 10 px. Escape brings
   back the large place and the old normal place.
+* **Maximised in one direction.** The right and the middle button on the maximise button, a double click on an edge,
+  the shortcuts, X11 programs and scripts fill only the width or the height. Each direction remembers its own old
+  place. Pulling the free direction keeps the state, pulling the filled one ends it; stretching an edge of a maximised
+  window gives up only that direction. A window that opens too long in one direction is maximised in it.
+* **An edge has to be pulled 10 px or held for half a second** (`StartDragDist`, `StartDragTime` in `kdeglobals`)
+  before the size changes, so a click on it does nothing (`Desktop::holdGrip`).
 * **Rooms end where the pixels end.** With a scale of 1.05 a screen of 1920x1080 is
   1828.571x1028.571: maximised, tiled and full screen windows use the exact size, the
   size told to programs is rounded to whole pixels of the screen. Scripts get the exact

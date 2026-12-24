@@ -30,7 +30,10 @@ enum State : uint32_t {
     KeptAbove = 16384,
     KeptBelow = 32768,
     NotResponding = 262144,
+    MaximisedAcross = 524288,
+    MaximisedAlong = 1048576,
 };
+inline constexpr uint32_t anyMaximised = Maximised | MaximisedAcross | MaximisedAlong;
 inline constexpr uint32_t tileShift = 8;
 inline constexpr uint32_t allEdges = 15;
 

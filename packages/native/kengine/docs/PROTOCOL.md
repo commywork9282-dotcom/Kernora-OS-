@@ -85,8 +85,11 @@ in nanoseconds of the monotonic clock.
 * With `grab` a click outside closes the popup and does not go through, and the popup
   gets the keys.
 * States are bits: 1 focused, 2 maximised, 4 full screen, 8 being resized,
-  16 minimised. `set_state` asks for 2, 4 or 16, the bridge also for 16384 (kept above)
-  and 32768 (kept below); the answer is a `configure`.
+  16 minimised, 524288 maximised in width only, 1048576 in height only. `set_state` asks for
+  2, 4, 16 or one of the last two, the bridge also for 16384 (kept above) and 32768 (kept
+  below); the answer is a `configure`. A window has at most one of the three maximised states:
+  asking for one ends the others, taking back any of them gives the window its own size again.
+  The direction that is not filled stays free: the window can be moved and resized in it.
 * `begin_move` and `begin_resize` need the serial of a button press or touch that is
   still down. Edges are bits: 1 left, 2 top, 4 right, 8 bottom.
 * `show_menu` asks for the window menu at a point relative to the content of the window;

@@ -56,7 +56,11 @@ enum WindowState : uint32_t {
     Undressed = 65536,
     TiledFree = 131072,
     NotResponding = 262144,
+    MaximisedAcross = 524288,
+    MaximisedAlong = 1048576,
 };
+inline constexpr uint32_t partlyMaximised = MaximisedAcross | MaximisedAlong;
+inline constexpr uint32_t anyMaximised = Maximised | partlyMaximised;
 inline constexpr uint32_t anyKeeping = KeptAbove | KeptBelow;
 enum Behind : uint32_t { BlurBehind = 1, ContrastBehind = 2 };
 inline constexpr uint32_t anyBehind = BlurBehind | ContrastBehind;
@@ -146,6 +150,10 @@ struct Snapping {
     float corner = 0.25f;
     float screenZone = 10;
     float windowZone = 10;
+    bool fillsFromEdge = true;
+    float pullDistance = 10;
+    Nanoseconds pullTime = 500'000'000;
+    Nanoseconds doubleClick = 400'000'000;
     bool operator==(const Snapping &) const = default;
 };
 
@@ -531,6 +539,13 @@ private:
         uint32_t edges = 0;
         bool operator==(const Grip &) const = default;
     };
+    struct HeldGrip {
+        WindowId window = 0;
+        uint32_t edges = 0;
+        Point from;
+        Nanoseconds time = 0;
+        std::optional<int32_t> finger;
+    };
     struct Target {
         uint32_t states = 0;
         uint32_t tile = 0;
@@ -547,6 +562,7 @@ private:
         Point to;
         Point hold;
         Rect start;
+        Rect own;
         uint32_t before = 0;
         std::optional<int32_t> finger;
         uint32_t tile = 0;
@@ -587,7 +603,8 @@ private:
     Size limited(const Window &window, Size size) const;
     Rect keptIn(const Window &window, Rect place, const Rect &area, uint32_t gravity) const;
     Rect soughtPlace(const Window &window, const AskedPlace &asked) const;
-    std::optional<Rect> soughtFirst(const Window &window) const;
+    std::optional<Rect> soughtFirst(const Window &window, Size size) const;
+    Size naturalSize(const Window &window) const;
     void tellPlace(Window &window);
     bool sameApplication(const Window &one, const Window &other) const;
     void putBeside(const Window &window, WindowId sibling, bool above);
@@ -608,6 +625,8 @@ private:
     bool coversDocks(const Window &window) const;
     bool takesKeys(const Window &window, Keys least) const;
     Point firstPlace(const Window &window) const;
+    Point firstPlace(const Window &window, Size size) const;
+    void recallPlace(Window &window);
     Point cascaded(const Rect &wanted, const Rect &space) const;
     WindowInfo infoOf(const Window &window) const;
     void arrangeDocks();
@@ -625,8 +644,10 @@ private:
     void move(Window &window, Point to);
     void configure(Window &window, Size size);
     void settle(Window &window);
-    void change(Window &window, uint32_t states, const Screen *screen = nullptr);
+    void change(Window &window, uint32_t states, const Screen *screen = nullptr, const std::optional<Rect> &own = std::nullopt);
+    Rect ownPlace(const Window &window) const;
     std::optional<Rect> largePlace(const Window &window, const Screen *screen = nullptr) const;
+    std::optional<Rect> largeWith(const Window &window, const Rect &own, const Screen *screen) const;
     Rect tilePlace(const Screen &screen, uint32_t edges) const;
     void arrangeTiles(uint32_t screen);
     Rect tilePlace(const TileOnScreen &at) const;
@@ -703,6 +724,9 @@ private:
     std::optional<PanelSegment> panelSegment(WindowId id, uint32_t edge) const;
     Point pulledTo(Size size) const;
     void drag(Point to);
+    void holdGrip(const Grip &grip, Point at, Nanoseconds time, std::optional<int32_t> finger);
+    void pullGrip(Nanoseconds time, Point to);
+    void fill(Window &window, uint32_t edges);
     void endGrab();
     void makeCursor();
     void askForCursors();
@@ -775,6 +799,8 @@ private:
     WindowOwner *m_framer = nullptr;
     std::optional<FrameOffer> m_offer;
     std::optional<Grip> m_grip;
+    std::optional<HeldGrip> m_heldGrip;
+    std::optional<std::pair<WindowId, Nanoseconds>> m_gripClick;
     WindowId m_lastWindow = 0;
     uint32_t m_lastSerial = 0;
     uint32_t m_lastLayer = 0;

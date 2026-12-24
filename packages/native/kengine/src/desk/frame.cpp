@@ -210,9 +210,7 @@ void Frame::press(uint32_t serial, Qt::MouseButton button, Qt::MouseButtons butt
     }
     if (m_lastClick.isValid() && !m_lastClick.hasExpired(QGuiApplication::styleHints()->mouseDoubleClickInterval())) {
         m_lastClick.invalidate();
-        if (m_decorations.maximisesOnDoubleClick() && m_window.isMaximizable()) {
-            m_window.setMaximize(!m_window.isMaximized(), !m_window.isMaximized());
-        }
+        m_decorations.titleBarPressedTwice(m_window);
         return;
     }
     m_lastClick.start();

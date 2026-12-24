@@ -1304,9 +1304,9 @@ CASE("the strip around a framed window pulls its edges")
     room.point(295, 400);
     CHECK(owner.count("enter") == 0 && room.framer.count("enter") == 0);
     room.press();
-    CHECK(owner.last("configure").states & Resizing);
+    CHECK(!(owner.last("configure").states & Resizing));
     room.point(275, 420);
-    CHECK(owner.last("configure").size.width == 400);
+    CHECK(owner.last("configure").states & Resizing && owner.last("configure").size.width == 400);
     room.obey(owner, window);
     CHECK(owner.last("configure").size.width == 420 && owner.last("configure").size.height == 300);
     room.size(root, 420, 300);
@@ -1426,6 +1426,261 @@ struct Tiles : FramedRoom {
     LayerId root = 0;
     WindowId window = 0;
 };
+}
+
+namespace
+{
+struct Filled : Tiles {
+    void pull(float x, float y)
+    {
+        point(x, y);
+        press();
+        CHECK(desktop.beginMove(framer, window, framer.last("press").serial));
+    }
+    uint32_t filling() const
+    {
+        return owner.last("configure").states & anyMaximised;
+    }
+    Rect stands()
+    {
+        const auto content = desktop.place(window);
+        const auto size = desktop.scene().bounds(root, 0);
+        return size ? Rect{content->x, content->y - 48, size->width, size->height + 48} : Rect{};
+    }
+    void edge(float x, float y)
+    {
+        point(x, y);
+        press();
+        release();
+        press();
+        release();
+    }
+};
+}
+
+CASE("a window fills only the width or only the height, and each side remembers its own place")
+{
+    Filled room;
+    CHECK((room.stands() == Rect{300, 226, 400, 348}));
+    room.desktop.setState(room.window, MaximisedAcross, true);
+    CHECK(room.filling() == MaximisedAcross);
+    CHECK(room.owner.last("configure").size.width == 1000 && room.owner.last("configure").size.height == 300);
+    room.follow();
+    CHECK((room.stands() == Rect{0, 226, 1000, 348}));
+    room.desktop.setState(room.window, MaximisedAlong, true);
+    room.follow();
+    CHECK(room.filling() == MaximisedAlong && (room.stands() == Rect{300, 0, 400, 800}));
+    room.desktop.setState(room.window, Maximised, true);
+    room.follow();
+    CHECK(room.filling() == Maximised && (room.stands() == Rect{0, 0, 1000, 800}));
+    room.desktop.setState(room.window, MaximisedAcross, true);
+    room.follow();
+    CHECK(room.filling() == MaximisedAcross && (room.stands() == Rect{0, 226, 1000, 348}));
+    room.desktop.setState(room.window, FullScreen, true);
+    room.follow();
+    room.desktop.setState(room.window, FullScreen, false);
+    room.follow();
+    CHECK(room.filling() == MaximisedAcross && (room.stands() == Rect{0, 226, 1000, 348}));
+    room.desktop.setState(room.window, Maximised, false);
+    room.follow();
+    CHECK(room.filling() == 0 && (room.stands() == Rect{300, 226, 400, 348}));
+}
+
+CASE("a window asked twice before it answers still knows its own size")
+{
+    Filled room;
+    room.desktop.setState(room.window, Maximised, true);
+    room.follow();
+    room.desktop.setState(room.window, MaximisedAlong, true);
+    room.desktop.setState(room.window, Maximised, false);
+    room.desktop.setState(room.window, Maximised, true);
+    room.desktop.setState(room.window, Maximised, false);
+    room.follow();
+    CHECK((room.stands() == Rect{300, 226, 400, 348}));
+}
+
+CASE("a window that fills the width moves up and down, and comes off when it is pulled aside")
+{
+    Filled room;
+    room.desktop.setState(room.window, MaximisedAcross, true);
+    room.follow();
+    room.pull(500, 240);
+    room.point(540, 300);
+    CHECK((room.stands() == Rect{0, 286, 1000, 348}) && room.filling() == MaximisedAcross);
+    room.desktop.key(room.now, 1, true);
+    room.desktop.key(room.now, 1, false);
+    room.follow();
+    CHECK((room.stands() == Rect{0, 226, 1000, 348}) && room.filling() == MaximisedAcross);
+    room.release();
+
+    room.pull(500, 240);
+    room.point(500, 300);
+    room.release();
+    CHECK((room.stands() == Rect{0, 286, 1000, 348}));
+    room.pull(500, 300);
+    room.point(500 + 63, 300);
+    CHECK(room.filling() == 0 && room.owner.last("configure").size.width == 400 && room.owner.last("configure").size.height == 300);
+    room.follow();
+    CHECK((room.stands() == Rect{363, 286, 400, 348}));
+    room.release();
+
+    room.desktop.setState(room.window, MaximisedAlong, true);
+    room.follow();
+    CHECK((room.stands() == Rect{363, 0, 400, 800}));
+    room.pull(500, 20);
+    room.point(560, 69);
+    CHECK((room.stands() == Rect{423, 0, 400, 800}));
+    room.point(560, 71);
+    CHECK(room.filling() == 0);
+    room.follow();
+    room.release();
+    CHECK(room.stands().height == 348 && room.stands().x == 423);
+}
+
+CASE("pulling an edge of a maximised window gives up only that direction")
+{
+    Filled room;
+    room.desktop.setState(room.window, Maximised, true);
+    room.follow();
+    room.desktop.setModifiers({.depressed = 1 << 6});
+    const auto stretch = [&](Point from, Point to) {
+        room.point(from.x, from.y);
+        room.desktop.pointerButton(room.now, 0x111, true);
+        room.obey(room.owner, room.window);
+        room.point(to.x, to.y);
+        room.follow();
+    };
+    stretch({900, 400}, {800, 400});
+    CHECK(room.filling() == MaximisedAlong && (room.stands() == Rect{0, 0, 900, 800}));
+    room.desktop.key(room.now, 1, true);
+    room.desktop.key(room.now, 1, false);
+    room.follow();
+    CHECK(room.filling() == Maximised && !(room.owner.last("configure").states & Resizing) && (room.stands() == Rect{0, 0, 1000, 800}));
+    room.desktop.pointerButton(room.now, 0x111, false);
+
+    stretch({500, 700}, {500, 600});
+    room.desktop.pointerButton(room.now, 0x111, false);
+    room.follow();
+    CHECK(room.filling() == MaximisedAcross && (room.stands() == Rect{0, 0, 1000, 700}));
+    stretch({500, 600}, {500, 550});
+    room.desktop.pointerButton(room.now, 0x111, false);
+    room.follow();
+    CHECK(room.filling() == MaximisedAcross && (room.stands() == Rect{0, 0, 1000, 650}));
+    room.desktop.setState(room.window, Maximised, false);
+    room.follow();
+    CHECK((room.stands() == Rect{300, 0, 400, 650}));
+
+    room.desktop.setState(room.window, Maximised, true);
+    room.follow();
+    stretch({950, 750}, {850, 700});
+    CHECK(room.filling() == 0 && (room.stands() == Rect{0, 0, 900, 750}));
+    room.desktop.pointerButton(room.now, 0x111, false);
+}
+
+CASE("a click on the edge resizes nothing, two clicks let the window fill that direction")
+{
+    Filled room;
+    const auto count = room.owner.count("configure");
+    room.point(296, 400);
+    room.press();
+    room.point(290, 403);
+    room.release();
+    CHECK(room.owner.count("configure") == count);
+    room.now += 1'000'000'000;
+
+    room.edge(296, 400);
+    room.follow();
+    CHECK(room.filling() == MaximisedAcross && (room.stands() == Rect{0, 226, 1000, 348}));
+    room.now += 1'000'000'000;
+    room.edge(500, 578);
+    room.follow();
+    CHECK(room.filling() == Maximised);
+    room.desktop.setState(room.window, Maximised, false);
+    room.follow();
+    room.now += 1'000'000'000;
+    room.edge(500, 222);
+    room.follow();
+    CHECK(room.filling() == MaximisedAlong && (room.stands() == Rect{300, 0, 400, 800}));
+    room.now += 1'000'000'000;
+    room.edge(704, 400);
+    room.follow();
+    room.desktop.setState(room.window, Maximised, false);
+    room.follow();
+    room.now += 1'000'000'000;
+    room.edge(297, 224);
+    room.follow();
+    CHECK(room.filling() == Maximised);
+    room.desktop.setState(room.window, Maximised, false);
+    room.follow();
+
+    room.now += 1'000'000'000;
+    room.point(296, 400);
+    room.press();
+    room.release();
+    room.now += 401'000'000;
+    room.press();
+    room.release();
+    CHECK(room.filling() == 0);
+    room.now += 1'000'000'000;
+    room.press();
+    room.now += 501'000'000;
+    room.point(293, 400);
+    room.follow();
+    room.follow();
+    CHECK(room.owner.last("configure").states & Resizing && room.stands().width == 403);
+    room.release();
+    room.press();
+    room.release();
+    room.follow();
+    CHECK(room.filling() == 0);
+
+    Snapping quiet;
+    quiet.fillsFromEdge = false;
+    room.desktop.setSnapping(quiet);
+    room.now += 1'000'000'000;
+    room.edge(293, 400);
+    CHECK(room.filling() == 0);
+}
+
+CASE("a window that opens maximised goes back to its own size below the panel")
+{
+    FramedRoom room;
+    Owner shell;
+    const WindowId panel = room.desktop.open(shell, 1, room.layer(0, 0, 1000, 60), WindowKind::Docked);
+    room.desktop.setDock(panel, {.edges = LeftEdge | RightEdge | TopEdge, .size = {0, 60}, .reserve = 60});
+    room.obey(shell, panel);
+    Owner owner;
+    const LayerId root = room.layer(0, 0, 0, 0);
+    const WindowId window = room.desktop.open(owner, 1, root, WindowKind::Normal);
+    room.desktop.setFramed(window, true);
+    room.desktop.setState(window, Maximised, true);
+    room.size(root, 1000, 692);
+    room.obey(owner, window);
+    room.bar(window);
+    room.obey(owner, window);
+    CHECK(owner.last("configure").size.height == 692 && room.at(window, 0, 108, 1000, 692));
+    room.desktop.setState(window, Maximised, false);
+    CHECK(owner.last("configure").size.width == 0 && owner.last("configure").size.height == 0);
+    room.size(root, 320, 200);
+    room.obey(owner, window);
+    CHECK(room.at(window, 0, 108, 320, 200));
+}
+
+CASE("a window that fills one direction follows the panel and never leaves the screen")
+{
+    Filled room;
+    room.desktop.setState(room.window, MaximisedAlong, true);
+    room.follow();
+    Owner shell;
+    const LayerId strip = room.layer(0, 0, 1000, 60);
+    const WindowId panel = room.desktop.open(shell, 1, strip, WindowKind::Docked);
+    room.desktop.setDock(panel, {.edges = LeftEdge | RightEdge | BottomEdge, .size = {0, 60}, .reserve = 60});
+    room.obey(shell, panel);
+    room.follow();
+    CHECK((room.stands() == Rect{300, 0, 400, 740}));
+    room.desktop.setState(room.window, MaximisedAcross, true);
+    room.follow();
+    CHECK((room.stands() == Rect{0, 226, 1000, 348}));
 }
 
 CASE("half and quarter of the screen, and the way back")

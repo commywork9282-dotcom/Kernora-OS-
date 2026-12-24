@@ -801,6 +801,7 @@ struct Wish {
     int border = 0;
     std::array<uint32_t, 4> margins{};
     Pixels limits{};
+    const char *state = nullptr;
 };
 
 void setLimits(X &x, xcb_window_t id, const Wish &wish)
@@ -830,6 +831,10 @@ xcb_window_t wishing(X &x, std::string_view title, const Wish &wish)
     }
     if (std::ranges::any_of(wish.margins, [](uint32_t margin) { return margin != 0; })) {
         xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, x.atom("_GTK_FRAME_EXTENTS"), XCB_ATOM_CARDINAL, 32, 4, wish.margins.data());
+    }
+    if (wish.state) {
+        const auto state = x.atom(wish.state);
+        xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, x.atom("_NET_WM_STATE"), XCB_ATOM_ATOM, 32, 1, &state);
     }
     setLimits(x, id, wish);
     x.map(id);
@@ -994,8 +999,18 @@ void places(World &world, X &x)
         const auto tall = wishing(x, "Tall", {.at = {30, 30, 90, 240}, .flags = 1});
         const auto column = shown("Tall");
         stands(tall, {30, 0, 90, 210});
-        CHECK(!(world.watch.windows.at(column).states & kengine::Maximised));
+        CHECK((world.watch.windows.at(column).states & kengine::anyMaximised) == kengine::MaximisedAlong);
+        desktop.setState(column, kengine::Maximised, false);
+        stands(tall, {30, 0, 90, 140});
         gone(tall, "Tall");
+        const auto fresh = wishing(x, "Fresh", {.at = {30, 45, 90, 60}, .flags = 1, .state = "_NET_WM_STATE_MAXIMIZED_HORZ"});
+        const auto opened = shown("Fresh");
+        stands(fresh, {0, 45, 300, 60});
+        desktop.setState(opened, kengine::Maximised, true);
+        stands(fresh, {0, 0, 300, 210});
+        desktop.setState(opened, kengine::Maximised, false);
+        stands(fresh, {30, 45, 90, 60});
+        gone(fresh, "Fresh");
     }
 
     {
@@ -1045,6 +1060,46 @@ void places(World &world, X &x)
 
     Framer framer;
     CHECK(desktop.offerFrames(framer, {{2, 20, 4, 6}, 4, 8}));
+    {
+        const auto id = wishing(x, "One way", {.at = {60, 60, 90, 60}, .flags = 1, .framed = true});
+        shown("One way");
+        stands(id, {63, 90, 90, 60});
+        const auto along = x.atom("_NET_WM_STATE_MAXIMIZED_VERT");
+        const auto across = x.atom("_NET_WM_STATE_MAXIMIZED_HORZ");
+        const auto filled = [&](bool wide, bool high, const std::source_location &location = std::source_location::current()) {
+            world.until([&] {
+                const auto reply = x.property(id, x.atom("_NET_WM_STATE"));
+                const std::span names(static_cast<const xcb_atom_t *>(xcb_get_property_value(reply.get())), reply->value_len);
+                return std::ranges::count(names, across) == wide && std::ranges::count(names, along) == high;
+            }, location);
+        };
+        const auto state = x.atom("_NET_WM_STATE");
+        x.message(id, state, 1, along);
+        stands(id, {63, 30, 90, 171});
+        filled(false, true);
+        request(id, XCB_CONFIG_WINDOW_Y | XCB_CONFIG_WINDOW_HEIGHT, {30, 60});
+        request(id, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y | XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, {30, 30, 120, 60});
+        stands(id, {33, 30, 120, 171});
+        x.message(id, state, 2, along, across);
+        stands(id, {3, 90, 291, 60});
+        filled(true, false);
+        x.message(id, state, 1, along);
+        stands(id, {3, 30, 291, 171});
+        filled(true, true);
+        x.message(id, state, 0, across);
+        stands(id, {33, 30, 120, 171});
+        filled(false, true);
+        x.message(id, state, 0, along, across);
+        stands(id, {33, 90, 120, 60});
+        filled(false, false);
+        gone(id, "One way");
+        const auto wide = wishing(x, "Wide", {.at = {60, 60, 90, 60}, .flags = 1, .framed = true, .state = "_NET_WM_STATE_MAXIMIZED_HORZ"});
+        shown("Wide");
+        stands(wide, {3, 90, 291, 60});
+        x.message(wide, state, 0, across);
+        stands(wide, {63, 90, 90, 60});
+        gone(wide, "Wide");
+    }
     {
         const auto id = wishing(x, "Framed", {.at = {60, 60, 90, 60}, .flags = 1, .framed = true});
         const auto window = shown("Framed");

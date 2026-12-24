@@ -72,6 +72,7 @@ private:
     void sendIcon();
     void sendColours();
     void setState(uint32_t state, bool on);
+    void maximise(uint32_t parts);
     void publishState();
     void publishActions();
     void sendProtocol(Atom protocol, uint32_t about = 0);

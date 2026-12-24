@@ -271,6 +271,18 @@ int main(int argc, char **argv)
     CHECK(session.until([&] { return info().states & kengine::Maximised; }));
     runs(QStringLiteral("slotWindowMaximize"));
     CHECK(session.until([&] { return !(info().states & kengine::Maximised); }));
+    const auto filled = [&](uint32_t state, const kengine::Rect &place) {
+        return session.until([&] { return (info().states & kengine::anyMaximised) == state && info().place == place; });
+    };
+    const kengine::Rect before = info().place;
+    runs(QStringLiteral("slotWindowMaximizeVertical"));
+    CHECK(filled(kengine::MaximisedAlong, {before.x, 0, before.width, 300}));
+    runs(QStringLiteral("slotWindowMaximizeHorizontal"));
+    CHECK(filled(kengine::Maximised, {0, 0, 400, 300}));
+    runs(QStringLiteral("slotWindowMaximizeVertical"));
+    CHECK(filled(kengine::MaximisedAcross, {0, before.y, 400, before.height}));
+    runs(QStringLiteral("slotWindowMaximizeHorizontal"));
+    CHECK(filled(0, before));
     runs(QStringLiteral("slotWindowOnAllDesktops"));
     CHECK(session.until([&] { return info().desktops.empty(); }));
     runs(QStringLiteral("slotWindowOnAllDesktops"));
@@ -332,6 +344,18 @@ int main(int argc, char **argv)
     CHECK(about.value(QStringLiteral("width")).toDouble() == 250 && about.value(QStringLiteral("skipTaskbar")).toBool());
     const auto same = QDBusReply<QVariantMap>(call(QStringLiteral("/KWin"), kwin, QStringLiteral("getWindowInfo"), {about.value(QStringLiteral("uuid"))})).value();
     CHECK(same == about);
+
+    const auto pressed = [&](uint32_t button, uint32_t state, const kengine::Rect &place) {
+        aim(info().place.right() - 45, info().place.y + 20);
+        click(button);
+        return filled(state, place);
+    };
+    const kengine::Rect own = info().place;
+    CHECK(pressed(BTN_RIGHT, kengine::MaximisedAcross, {0, own.y, 400, own.height}));
+    CHECK(pressed(BTN_MIDDLE, kengine::Maximised, {0, 0, 400, 300}));
+    CHECK(pressed(BTN_RIGHT, kengine::MaximisedAlong, {own.x, 0, own.width, 300}));
+    CHECK(pressed(BTN_LEFT, kengine::Maximised, {0, 0, 400, 300}));
+    CHECK(pressed(BTN_LEFT, 0, own));
 
     call(QStringLiteral("/KWin"), kwin, QStringLiteral("killWindow"));
     CHECK(session.until(told));

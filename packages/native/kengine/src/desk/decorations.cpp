@@ -107,9 +107,16 @@ public:
             Q_EMIT client->iconChanged(icon());
         });
         connect(&m_window, &KWin::Window::maximizedChanged, client, [client, this] {
-            Q_EMIT client->maximizedHorizontallyChanged(isMaximized());
-            Q_EMIT client->maximizedVerticallyChanged(isMaximized());
-            Q_EMIT client->maximizedChanged(isMaximized());
+            const int before = std::exchange(m_filled, m_window.maximizeMode());
+            if ((before ^ m_filled) & 1) {
+                Q_EMIT client->maximizedVerticallyChanged(isMaximizedVertically());
+            }
+            if ((before ^ m_filled) & 2) {
+                Q_EMIT client->maximizedHorizontallyChanged(isMaximizedHorizontally());
+            }
+            if ((before == 3) != isMaximized()) {
+                Q_EMIT client->maximizedChanged(isMaximized());
+            }
         });
         connect(&m_window, &KWin::Window::keepAboveChanged, client, [client, this] {
             Q_EMIT client->keepAboveChanged(isKeepAbove());
@@ -170,11 +177,11 @@ public:
     }
     bool isMaximizedHorizontally() const override
     {
-        return m_window.isMaximized();
+        return m_window.maximizeMode() & 2;
     }
     bool isMaximizedVertically() const override
     {
-        return m_window.isMaximized();
+        return m_window.maximizeMode() & 1;
     }
     bool isKeepAbove() const override
     {
@@ -285,15 +292,11 @@ public:
     {
         later(&KWin::Window::closeWindow);
     }
-    void requestToggleMaximization(Qt::MouseButtons) override
+    void requestToggleMaximization(Qt::MouseButtons buttons) override
     {
-        const bool on = !m_window.isMaximized();
-        QMetaObject::invokeMethod(
-            &m_window,
-            [window = &m_window, on] {
-                window->setMaximize(on, on);
-            },
-            Qt::QueuedConnection);
+        later([decorations = &m_decorations, buttons](KWin::Window &window) {
+            decorations->maximiseButtonClicked(window, buttons);
+        });
     }
     void requestMinimize() override
     {
@@ -375,6 +378,7 @@ private:
     std::shared_ptr<Colours> m_colours;
     KWin::Window &m_window;
     qreal m_scale;
+    int m_filled = m_window.maximizeMode();
 };
 }
 
@@ -461,9 +465,48 @@ void Decorations::refresh(KWin::Window &window)
     }
 }
 
-bool Decorations::maximisesOnDoubleClick() const
+void Decorations::titleBarPressedTwice(KWin::Window &window) const
 {
-    return m_config->group(QStringLiteral("Windows")).readEntry("TitlebarDoubleClickCommand", QStringLiteral("Maximize")) == QLatin1String("Maximize");
+    operate(window, "TitlebarDoubleClickCommand", QStringLiteral("Maximize"));
+}
+
+void Decorations::maximiseButtonClicked(KWin::Window &window, Qt::MouseButtons buttons) const
+{
+    if (buttons == Qt::RightButton) {
+        operate(window, "MaximizeButtonRightClickCommand", QStringLiteral("Maximize (horizontal only)"));
+    } else if (buttons == Qt::MiddleButton) {
+        operate(window, "MaximizeButtonMiddleClickCommand", QStringLiteral("Maximize (vertical only)"));
+    } else {
+        operate(window, "MaximizeButtonLeftClickCommand", QStringLiteral("Maximize"));
+    }
+}
+
+void Decorations::operate(KWin::Window &window, const char *key, const QString &otherwise) const
+{
+    constexpr int along = 1, across = 2, whole = 3;
+    const QString command = m_config->group(QStringLiteral("Windows")).readEntry(key, otherwise);
+    const auto maximise = [&](int mode) {
+        if (window.isMaximizable()) {
+            window.setMaximize(mode & along, mode & across);
+        }
+        m_desk.activate(window);
+    };
+    const int now = window.maximizeMode();
+    if (command == QLatin1String("Maximize")) {
+        maximise(now == whole ? 0 : whole);
+    } else if (command == QLatin1String("Maximize (vertical only)")) {
+        maximise(now ^ along);
+    } else if (command == QLatin1String("Maximize (horizontal only)")) {
+        maximise(now ^ across);
+    } else if (command == QLatin1String("Minimize")) {
+        window.setMinimized(true);
+    } else if (command == QLatin1String("Close")) {
+        window.closeWindow();
+    } else if (command == QLatin1String("OnAllDesktops")) {
+        window.setOnAllDesktops(!window.isOnAllDesktops());
+    } else if (command == QLatin1String("Lower")) {
+        m_desk.lower(window);
+    }
 }
 
 std::shared_ptr<KDecoration3::Decoration> Decorations::make(KWin::Window &window)

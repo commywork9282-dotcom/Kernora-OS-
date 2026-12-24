@@ -32,7 +32,7 @@ constexpr uint32_t resizing = 8;
 constexpr int aboveLayer = 3;
 constexpr int belowLayer = 1;
 constexpr int activeLayer = 5;
-constexpr int fullyMaximised = 3;
+constexpr int filledAlong = 1, filledAcross = 2, filled = filledAlong | filledAcross;
 constexpr std::array<int, 17> publicTypes{0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18};
 }
 
@@ -369,7 +369,7 @@ int Window::layer() const
 
 int Window::maximizeMode() const
 {
-    return isMaximized() ? fullyMaximised : 0;
+    return isMaximized() ? filled : (m_states & desk::MaximisedAlong ? filledAlong : 0) | (m_states & desk::MaximisedAcross ? filledAcross : 0);
 }
 
 bool Window::noBorder() const
@@ -657,7 +657,10 @@ void Window::closeWindow()
 
 void Window::setMaximize(bool vertically, bool horizontally)
 {
-    ask(desk::Maximised, vertically && horizontally);
+    const int mode = (vertically ? filledAlong : 0) | (horizontally ? filledAcross : 0);
+    if (m_desk && !m_deleted && mode != maximizeMode()) {
+        m_desk->setState(*this, mode == filledAlong ? desk::MaximisedAlong : mode == filledAcross ? desk::MaximisedAcross : desk::Maximised, mode != 0);
+    }
 }
 
 void Window::ask(uint32_t state, bool on)
@@ -787,7 +790,7 @@ void Window::setStates(uint32_t states)
     if (changed & desk::Minimised) {
         Q_EMIT minimizedChanged();
     }
-    if (changed & desk::Maximised) {
+    if (changed & desk::anyMaximised) {
         Q_EMIT maximizedChanged();
     }
     if (changed & desk::FullScreen) {
