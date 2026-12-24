@@ -21,6 +21,7 @@ struct PanelChange {
     std::optional<uint32_t> mode;
     std::optional<std::pair<int32_t, int32_t>> place;
     std::optional<double> scale;
+    std::optional<uint32_t> turn;
     std::optional<double> brightness;
     std::optional<double> dimming;
 };
@@ -54,6 +55,5 @@ private:
     std::vector<std::pair<uint32_t, uint32_t>> m_order;
     bool m_applied = false;
     bool m_lost = false;
-    bool m_turned = false;
 };
 }

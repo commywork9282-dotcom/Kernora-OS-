@@ -6,9 +6,10 @@ struct Screen {
     {
         static constexpr auto ignored = [](void *, auto...) {};
         static const kde_output_device_v2_listener deviceListener{
-            .geometry = [](void *data, auto *, int32_t left, int32_t top, auto...) {
+            .geometry = [](void *data, auto *, int32_t left, int32_t top, int32_t, int32_t, int32_t, const char *, const char *, int32_t turn) {
                 self(data).x = left;
                 self(data).y = top;
+                self(data).deviceTurn = turn;
             },
             .current_mode = [](void *data, auto *, kde_output_device_mode_v2 *mode) { self(data).current = mode; },
             .mode = [](void *data, auto *, kde_output_device_mode_v2 *mode) {
@@ -49,7 +50,7 @@ struct Screen {
             kde_output_device_v2_add_listener(bound, &deviceListener, this);
         });
         static const wl_output_listener outputListener{
-            .geometry = ignored,
+            .geometry = [](void *data, auto *, int32_t, int32_t, int32_t, int32_t, int32_t, const char *, const char *, int32_t turn) { self(data).outputTurn = turn; },
             .mode = [](void *data, auto *, uint32_t, int32_t w, int32_t h, int32_t) { self(data).pixels = {w, h}; },
             .done = [](void *data, auto *) { ++self(data).outputDone; },
             .scale = ignored,
@@ -120,6 +121,8 @@ struct Screen {
     std::string outputName;
     std::pair<int, int> pixels;
     std::pair<int, int> room;
+    int deviceTurn = -1;
+    int outputTurn = -1;
     int deviceDone = 0;
     int outputDone = 0;
 };
@@ -154,4 +157,40 @@ void screenSettings()
     CHECK(screen.scale == 1.5 && screen.enabled == 1);
     CHECK(scaleTo(1));
     client.wait([&] { return screen.scale == 1 && screen.room == std::pair(width, height); });
+}
+
+void turnedScreen()
+{
+    World world(false, "default", {}, std::nullopt);
+    Client client(&world);
+    Screen screen(client);
+    int preferred = -1;
+    wl_surface *surface = client.keep(wl_compositor_create_surface(client.compositor));
+    static constexpr auto ignored = [](void *, auto...) {};
+    static const wl_surface_listener listener{
+        .enter = ignored,
+        .leave = ignored,
+        .preferred_buffer_scale = ignored,
+        .preferred_buffer_transform = [](void *data, auto *, uint32_t turn) { *static_cast<int *>(data) = static_cast<int>(turn); },
+    };
+    wl_surface_add_listener(surface, &listener, &preferred);
+    client.wait([&] { return preferred == 0; });
+    CHECK(screen.deviceTurn == 0 && screen.outputTurn == 0);
+
+    const auto turnTo = [&](int32_t turn) {
+        const int before = screen.outputDone;
+        CHECK(screen.change(client, [&](auto *wanted) { kde_output_configuration_v2_transform(wanted, screen.device, turn); }));
+        client.wait([&] { return screen.deviceTurn == turn && screen.outputTurn == turn && preferred == turn && screen.outputDone > before; });
+        CHECK(screen.pixels == std::pair(width, height));
+        CHECK(screen.room == (turn % 2 ? std::pair(height, width) : std::pair(width, height)));
+    };
+    for (const int32_t turn : {1, 2, 3, 4, 5, 0}) {
+        turnTo(turn);
+    }
+    turnTo(3);
+    CHECK(screen.change(client, [&](auto *wanted) { kde_output_configuration_v2_scale(wanted, screen.device, wl_fixed_from_double(2)); }));
+    client.wait([&] { return screen.scale == 2 && screen.room == std::pair(height / 2, width / 2); });
+    CHECK(screen.deviceTurn == 3 && screen.outputTurn == 3 && screen.pixels == std::pair(width, height));
+    CHECK(screen.change(client, [&](auto *wanted) { kde_output_configuration_v2_transform(wanted, screen.device, 77); }));
+    client.wait([&] { return screen.deviceTurn == 0; });
 }

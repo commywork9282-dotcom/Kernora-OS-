@@ -2247,6 +2247,18 @@ struct Client::ScreensObject final : Object, PanelWatcher, kdp::ScreensRequests 
         }
         wishes.push_back({screen, {enabled == 1, mode, x, y, scale, priority, brightness}});
     }
+    void turn(uint32_t screen, uint32_t turn) override
+    {
+        if (turn >= turns) {
+            client.fail(id, BadValue, "bad turn");
+            return;
+        }
+        if (turnWishes.size() >= mostPanels && !turnWishes.contains(screen)) {
+            client.fail(id, TooMuch, "too many screens");
+            return;
+        }
+        turnWishes.insert_or_assign(screen, static_cast<Turn>(turn));
+    }
     void apply(uint32_t serial) override
     {
         auto answer = [owner = std::weak_ptr(client.m_self), number = id, serial](bool good) {
@@ -2258,6 +2270,14 @@ struct Client::ScreensObject final : Object, PanelWatcher, kdp::ScreensRequests 
             }
         };
         std::vector<PanelWish> all = std::exchange(wishes, {});
+        for (const auto &[screen, turn] : std::exchange(turnWishes, {})) {
+            auto wish = std::ranges::find(all, screen, &PanelWish::name);
+            if (wish == all.end()) {
+                const Panel *panel = client.m_panels.find(screen);
+                wish = all.insert(wish, {screen, panel ? panel->state : PanelState{}});
+            }
+            wish->turn = turn;
+        }
         if (PanelKeeper *keeper = client.m_panels.keeper()) {
             keeper->applyPanels(std::move(all), std::move(answer));
         } else {
@@ -2336,10 +2356,11 @@ struct Client::ScreensObject final : Object, PanelWatcher, kdp::ScreensRequests 
                                              static_cast<uint32_t>(mode.height), mode.refresh, mode.preferred);
                 }
             }
-            if (fresh || old->state != panel.state || old->soft != panel.soft) {
+            if (fresh || old->state != panel.state || old->soft != panel.soft || old->turn != panel.turn) {
                 const PanelState &state = panel.state;
                 kdp::screens_event::state(client.m_channel, id, panel.name, state.enabled, state.mode, state.x, state.y, state.scale, state.priority, state.brightness,
                                           panel.soft);
+                kdp::screens_event::turned(client.m_channel, id, panel.name, static_cast<uint32_t>(panel.turn));
             }
             if (fresh || old->power != panel.power || old->powerSupported != panel.powerSupported) {
                 kdp::screens_event::power(client.m_channel, id, panel.name, panel.power, panel.powerSupported);
@@ -2357,6 +2378,7 @@ struct Client::ScreensObject final : Object, PanelWatcher, kdp::ScreensRequests 
 
     std::vector<Panel> shown;
     std::vector<PanelWish> wishes;
+    std::map<uint32_t, Turn> turnWishes;
     std::set<uint32_t> lit;
 };
 
@@ -3350,6 +3372,7 @@ void Client::showOutput(const Screen &screen)
         kdp::connection_event::monitor(m_channel, connectionId, screen.name, screen.connector, screen.maker, screen.model, static_cast<uint32_t>(screen.millimetresWide),
                                        static_cast<uint32_t>(screen.millimetresHigh), screen.rank);
         kdp::connection_event::monitor_code(m_channel, connectionId, screen.name, screen.code);
+        kdp::connection_event::output_turn(m_channel, connectionId, screen.name, static_cast<uint32_t>(screen.turn));
         const Rect area = screen.exact();
         kdp::connection_event::output(m_channel, connectionId, screen.name, area.x, area.y, area.width, area.height, screen.scale, screen.refresh);
         send();

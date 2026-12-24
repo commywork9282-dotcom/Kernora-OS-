@@ -9,10 +9,12 @@
 #include "input_helpers.h"
 #include "pace.h"
 #include "projector.h"
+#include "render/renderer.h"
 #include "server/desktop.h"
 #include "server/input_devices.h"
 #include "server/server.h"
 
+#include <deque>
 #include <functional>
 #include <list>
 #include <map>
@@ -96,6 +98,8 @@ private:
         uint64_t retry = 0;
         std::vector<std::shared_ptr<Buffer>> pendingDma;
         std::vector<std::shared_ptr<Buffer>> displayedDma;
+        Texture easel;
+        std::deque<Region> easelPast;
     };
 
     std::vector<std::optional<size_t>> chooseModes(std::span<const Offer> offers) override;
@@ -145,6 +149,9 @@ private:
     void dropPointer(Head &head);
     void movePointers();
     static std::optional<std::pair<int, int>> pointerCorner(const Frame &frame, int room);
+    bool prepareEasel(Head &head, const Sheet &sheet);
+    void showEasel(Head &head, const Region &region, uint32_t framebuffer);
+    static Extent pixelsOf(const Head &head);
     void prove(const Head &head, const Frame &frame, const Sheet &sheet, uint32_t framebuffer);
     float scaleFor(const Output &output) const;
     void arrange();

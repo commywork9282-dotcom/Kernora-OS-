@@ -163,6 +163,14 @@ std::vector<std::optional<unsigned>> assignCrtcs(std::span<const Route> routes, 
     return result;
 }
 
+Turn standingTurn(std::string_view orientation)
+{
+    return orientation == "Left Side Up" ? Turn::Quarter
+        : orientation == "Upside Down"  ? Turn::Half
+        : orientation == "Right Side Up" ? Turn::ThreeQuarters
+                                         : Turn::None;
+}
+
 std::optional<std::vector<uint64_t>> parseModifiers(std::span<const std::byte> blob, uint32_t format)
 {
     drm_format_modifier_blob header{};

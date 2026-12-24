@@ -218,4 +218,10 @@ CASE("only Ctrl Alt F1 through F12 switch and Shift reserves the rescue chord")
     CHECK(consoleNumber(KEY_ESC, true, true, false) == 0);
 }
 
+CASE("a panel that is built in on its side is turned upright")
+{
+    CHECK(standingTurn("Normal") == Turn::None && standingTurn("") == Turn::None && standingTurn("Unknown") == Turn::None);
+    CHECK(standingTurn("Left Side Up") == Turn::Quarter && standingTurn("Right Side Up") == Turn::ThreeQuarters && standingTurn("Upside Down") == Turn::Half);
+}
+
 CHECK_MAIN

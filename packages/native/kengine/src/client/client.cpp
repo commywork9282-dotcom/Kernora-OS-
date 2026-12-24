@@ -344,6 +344,13 @@ void Display::monitor_code(uint32_t name, std::string_view code)
     }
 }
 
+void Display::output_turn(uint32_t name, uint32_t turn)
+{
+    if (connection_listener_) {
+        connection_listener_->output_turn(name, turn);
+    }
+}
+
 void Display::overheard_key(uint32_t serial, uint64_t time, uint32_t key, uint32_t pressed)
 {
     if (connection_listener_) {

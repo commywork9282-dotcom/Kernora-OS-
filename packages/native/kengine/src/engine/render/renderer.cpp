@@ -275,6 +275,21 @@ void main()
 }
 )";
 
+constexpr char turnFragment[] = R"(
+precision highp int;
+uniform sampler2D picture;
+uniform ivec2 start;
+uniform ivec2 across;
+uniform ivec2 along;
+out vec4 result;
+
+void main()
+{
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    result = texelFetch(picture, start + p.x * across + p.y * along, 0);
+}
+)";
+
 constexpr char lensFragment[] = R"(
 uniform sampler2D picture;
 uniform vec2 extent;
@@ -434,6 +449,7 @@ Renderer::Renderer(const Gpu &gpu, Loop *loop)
     m_pose = build(areaVertex, shapes + poseFragment);
     m_wave = build(areaVertex, shaders::wave);
     m_lens = build(areaVertex, head + turning + lensFragment);
+    m_turn = build(areaVertex, head + turnFragment);
     m_shrink = build(wholeVertex, std::string(shaders::filterHead) + shaders::shrink);
     m_down = build(wholeVertex, std::string(shaders::filterHead) + shaders::down);
     m_up = build(wholeVertex, std::string(shaders::filterHead) + shaders::up);
@@ -468,6 +484,7 @@ Renderer::Renderer(const Gpu &gpu, Loop *loop)
                     wave("fadeFill"), wave("fadeRing"), wave("blurring"), wave("density"), wave("tint"),   wave("strength")};
         m_lensAt = {m_lens.place("area"), m_lens.place("extent"),   m_lens.place("place"), m_lens.place("bent"),
                     m_lens.place("grid"), m_lens.place("filtered"), m_lens.place("tone"),  m_lens.place("negative")};
+        m_turnAt = {m_turn.place("area"), m_turn.place("start"), m_turn.place("across"), m_turn.place("along")};
     }
 }
 
@@ -485,7 +502,7 @@ Renderer::~Renderer()
     for (const auto &[buffer, icon] : m_icons) {
         glDeleteTextures(1, &icon.name);
     }
-    for (const Program &program : {m_fill, m_shrink, m_down, m_up, m_glass, m_pose, m_wave, m_lens}) {
+    for (const Program &program : {m_fill, m_shrink, m_down, m_up, m_glass, m_pose, m_wave, m_lens, m_turn}) {
         glDeleteProgram(program.id);
     }
     glDeleteSamplers(1, &m_hard);
@@ -1229,6 +1246,34 @@ void Renderer::tint(GLuint framebuffer, int width, int height, const Gains &gain
     glBlendFunc(GL_ZERO, GL_CONSTANT_COLOR);
     fill(all, clips, {0, 0, 0, 1}, 0, nullptr);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glUseProgram(0);
+    m_region = nullptr;
+}
+
+void Renderer::turn(const Texture &picture, GLuint framebuffer, Turn turn, const Region *region)
+{
+    const Extent size{picture.width(), picture.height()};
+    const Extent panel = turned(size, turn);
+    const auto from = [&](int x, int y) {
+        return turned(Box{x, y, x + 1, y + 1}, panel, undone(turn));
+    };
+    const Box start = from(0, 0);
+    const Box across = from(1, 0);
+    const Box along = from(0, 1);
+    m_region = region;
+    glBindVertexArray(m_vertices);
+    glActiveTexture(GL_TEXTURE0);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glViewport(0, 0, panel.width, panel.height);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);
+    glUseProgram(m_turn.id);
+    glUniform2i(m_turnAt.start, start.left, start.top);
+    glUniform2i(m_turnAt.across, across.left - start.left, across.top - start.top);
+    glUniform2i(m_turnAt.along, along.left - start.left, along.top - start.top);
+    glBindTexture(GL_TEXTURE_2D, picture.texture());
+    cover(m_turnAt.area, {0, 0, static_cast<float>(panel.width), static_cast<float>(panel.height)}, panel.width, panel.height);
+    glEnable(GL_BLEND);
     glUseProgram(0);
     m_region = nullptr;
 }

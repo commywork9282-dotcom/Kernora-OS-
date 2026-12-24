@@ -6,7 +6,7 @@ pkg_check_modules(XKB REQUIRED IMPORTED_TARGET xkbcommon)
 pkg_check_modules(DRM REQUIRED IMPORTED_TARGET libdrm)
 pkg_check_modules(PCRE2 REQUIRED IMPORTED_TARGET libpcre2-8)
 
-add_library(kengine_core STATIC buffer.cpp cover.cpp damage.cpp displays.cpp edid.cpp effects/act.cpp effects/easing.cpp effects/frames.cpp effects/magnifier.cpp effects/taste.cpp effects/ripple.cpp effects/shaker.cpp effects/theatre.cpp habits.cpp json.cpp lights.cpp loop.cpp motion.cpp night.cpp pace.cpp region.cpp scene.cpp settings.cpp shot.cpp vision.cpp xcursor.cpp)
+add_library(kengine_core STATIC buffer.cpp cover.cpp damage.cpp displays.cpp edid.cpp effects/act.cpp effects/easing.cpp effects/frames.cpp effects/magnifier.cpp effects/taste.cpp effects/ripple.cpp effects/shaker.cpp effects/theatre.cpp habits.cpp json.cpp lights.cpp loop.cpp motion.cpp night.cpp pace.cpp region.cpp scene.cpp settings.cpp shot.cpp turn.cpp vision.cpp xcursor.cpp)
 target_include_directories(kengine_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 target_link_libraries(kengine_core PUBLIC kdp_wire)

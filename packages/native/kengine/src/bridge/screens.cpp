@@ -165,9 +165,13 @@ void Output::describe(wl_resource *resource, bool first) const
     const float coordinateScale = bridge.xscale(client);
     const float pixelScale = xwayland ? coordinateScale : m_screen.scale;
     wl_output_send_geometry(resource, whole(m_screen.x * coordinateScale), whole(m_screen.y * coordinateScale), m_monitor.millimetresWide, m_monitor.millimetresHigh,
-                            WL_OUTPUT_SUBPIXEL_UNKNOWN, m_monitor.maker.c_str(), m_monitor.model.c_str(), WL_OUTPUT_TRANSFORM_NORMAL);
-    wl_output_send_mode(resource, WL_OUTPUT_MODE_CURRENT | WL_OUTPUT_MODE_PREFERRED, whole(m_screen.width * pixelScale),
-                        whole(m_screen.height * pixelScale), static_cast<int32_t>(m_screen.refresh));
+                            WL_OUTPUT_SUBPIXEL_UNKNOWN, m_monitor.maker.c_str(), m_monitor.model.c_str(), static_cast<int32_t>(m_monitor.turn));
+    int width = whole(m_screen.width * pixelScale);
+    int height = whole(m_screen.height * pixelScale);
+    if (m_monitor.turn & WL_OUTPUT_TRANSFORM_90) {
+        std::swap(width, height);
+    }
+    wl_output_send_mode(resource, WL_OUTPUT_MODE_CURRENT | WL_OUTPUT_MODE_PREFERRED, width, height, static_cast<int32_t>(m_screen.refresh));
     if (version >= WL_OUTPUT_SCALE_SINCE_VERSION) {
         wl_output_send_scale(resource, xwayland ? 1 : static_cast<int32_t>(std::ceil(m_screen.scale)));
     }
@@ -223,6 +227,11 @@ Screens::~Screens() = default;
 void Screens::describe(uint32_t name, Monitor monitor)
 {
     m_monitors[name] = std::move(monitor);
+}
+
+void Screens::turn(uint32_t name, uint32_t turn)
+{
+    m_monitors[name].turn = turn;
 }
 
 void Screens::set(const Screen &screen)
@@ -287,6 +296,12 @@ float Screens::scale() const
 {
     const Output *output = main();
     return output ? output->screen().scale : 1;
+}
+
+uint32_t Screens::turn() const
+{
+    const Output *output = main();
+    return output ? output->monitor().turn : 0;
 }
 
 void Screens::sendSyncOutput(wl_client *client, wl_resource *feedback) const

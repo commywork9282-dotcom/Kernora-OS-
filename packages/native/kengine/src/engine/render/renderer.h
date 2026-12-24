@@ -5,6 +5,7 @@
 #include "../lights.h"
 #include "../region.h"
 #include "../scene.h"
+#include "../turn.h"
 #include "dmabuf.h"
 #include "shares.h"
 
@@ -71,6 +72,7 @@ public:
     uint64_t uploadedBytes() const;
     std::vector<std::shared_ptr<Buffer>> draw(const Frame &frame, GLuint framebuffer, int width, int height, const Color &background, const Region *region = nullptr);
     void tint(GLuint framebuffer, int width, int height, const Gains &gains, const Region *region = nullptr);
+    void turn(const Texture &picture, GLuint framebuffer, Turn turn, const Region *region = nullptr);
 
 private:
     static constexpr int maxClips = 4;
@@ -98,6 +100,9 @@ private:
     };
     struct LensPlaces {
         int area, extent, place, bent, grid, filtered, tone, negative;
+    };
+    struct TurnPlaces {
+        int area, start, across, along;
     };
     struct Icon {
         std::weak_ptr<Buffer> buffer;
@@ -173,6 +178,8 @@ private:
     WavePlaces m_waveAt{};
     Program m_lens;
     LensPlaces m_lensAt{};
+    Program m_turn;
+    TurnPlaces m_turnAt{};
     Canvas m_stage;
     Canvas m_picture;
     std::unordered_map<const Buffer *, Icon> m_icons;

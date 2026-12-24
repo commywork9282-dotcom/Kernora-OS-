@@ -81,6 +81,22 @@ CASE("places on the desk")
     CHECK(!displays.spots(std::vector{virtualOne}, true));
 }
 
+CASE("the turn is the one that was chosen, else the way the panel is built in")
+{
+    const auto chosen = [](const char *turn) {
+        return Displays::parse(std::string(R"([{"name":"outputs","data":[{"connectorName":"DSI-1")") + turn + "}]}]");
+    };
+    Monitor built{.connector = "DSI-1"};
+    CHECK(Displays().turn(built) == Turn::None);
+    built.standing = Turn::ThreeQuarters;
+    CHECK(Displays().turn(built) == Turn::ThreeQuarters);
+    CHECK(chosen("").turn(built) == Turn::ThreeQuarters);
+    CHECK(chosen(R"(,"transform":"sideways")").turn(built) == Turn::ThreeQuarters);
+    CHECK(chosen(R"(,"transform":"Normal")").turn(built) == Turn::None);
+    CHECK(chosen(R"(,"transform":"Rotated90")").turn(built) == Turn::Quarter);
+    CHECK(chosen(R"(,"transform":"Flipped180")").turn(built) == Turn::MirroredHalf);
+}
+
 CASE("the best mode")
 {
     using Modes = std::vector<Mode>;

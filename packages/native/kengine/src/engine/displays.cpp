@@ -80,6 +80,7 @@ Displays Displays::parse(std::string_view text)
         }
         known.brightness = static_cast<float>(std::clamp(entry["brightness"].number().value_or(1), 0.0, 1.0));
         known.softBrightness = entry["allowSdrSoftwareBrightness"].flag().value_or(true);
+        known.turn = turnNamed(entry["transform"].text());
         displays.m_known.push_back(std::move(known));
     }
     for (const Json &entry : part(*whole, "setups").list()) {
@@ -210,6 +211,12 @@ bool Displays::softBrightness(const Monitor &monitor) const
 {
     const auto known = find(monitor);
     return !known || m_known[*known].softBrightness;
+}
+
+Turn Displays::turn(const Monitor &monitor) const
+{
+    const auto known = find(monitor);
+    return known ? m_known[*known].turn.value_or(monitor.standing) : monitor.standing;
 }
 
 std::string Displays::changed(std::string_view text, std::span<const Wish> wishes, bool closed)

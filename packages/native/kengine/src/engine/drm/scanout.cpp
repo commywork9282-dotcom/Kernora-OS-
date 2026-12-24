@@ -444,6 +444,20 @@ std::vector<uint8_t> blobOf(int fd, const drmModeConnector &connector, std::stri
     return {};
 }
 
+std::string chosenOf(int fd, const drmModeConnector &connector, std::string_view name)
+{
+    for (int i = 0; i < connector.count_props; ++i) {
+        const std::unique_ptr<drmModePropertyRes, decltype(&drmModeFreeProperty)> property(drmModeGetProperty(fd, connector.props[i]), drmModeFreeProperty);
+        if (!property || name != property->name || !(property->flags & DRM_MODE_PROP_ENUM)) {
+            continue;
+        }
+        const std::span<const drm_mode_property_enum> choices(property->enums, static_cast<size_t>(property->count_enums));
+        const auto at = std::ranges::find(choices, connector.prop_values[i], &drm_mode_property_enum::value);
+        return at == choices.end() ? std::string() : std::string(at->name, strnlen(at->name, sizeof(at->name)));
+    }
+    return {};
+}
+
 Monitor monitorOf(int fd, const drmModeConnector &connector)
 {
     Monitor monitor;
@@ -455,6 +469,7 @@ Monitor monitorOf(int fd, const drmModeConnector &connector)
     if (connector.connection != DRM_MODE_CONNECTED) {
         return monitor;
     }
+    monitor.standing = standingTurn(chosenOf(fd, connector, "panel orientation"));
     const std::vector<uint8_t> path = blobOf(fd, connector, "PATH");
     const std::string_view place(reinterpret_cast<const char *>(path.data()), strnlen(reinterpret_cast<const char *>(path.data()), path.size()));
     if (const size_t from = place.find('-'); place.starts_with("mst:") && from != std::string_view::npos) {

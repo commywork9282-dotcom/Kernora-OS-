@@ -90,6 +90,7 @@ private:
     void welcome(uint32_t version, uint32_t roles, uint32_t capabilities) override;
     void virtual_keyboard_visibility(uint32_t shown) override;
     void monitor_code(uint32_t, std::string_view) override {}
+    void output_turn(uint32_t name, uint32_t turn) override;
     void overheard_key(uint32_t serial, uint64_t time, uint32_t key, uint32_t pressed) override;
     void overheard_modifiers(uint32_t serial, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group) override;
     void overheard_button(uint32_t serial, uint64_t time, uint32_t button, uint32_t pressed) override;

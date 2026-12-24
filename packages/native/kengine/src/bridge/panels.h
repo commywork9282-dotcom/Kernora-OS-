@@ -41,6 +41,7 @@ private:
     void light(uint32_t screen, float level) override;
     void applied(uint32_t serial, uint32_t good) override;
     void power(uint32_t, uint32_t, uint32_t) override {}
+    void turned(uint32_t screen, uint32_t turn) override;
 
     wl_display *m_display;
     kdp::Display &m_engine;

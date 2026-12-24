@@ -18,6 +18,7 @@
 #include "../scene.h"
 #include "../shot.h"
 #include "../stream.h"
+#include "../turn.h"
 #include "art.h"
 #include "dock.h"
 #include "ornament.h"
@@ -207,6 +208,7 @@ struct Screen {
     Size whole{};
     std::string code{};
     bool internal = false;
+    Turn turn = Turn::None;
 
     bool operator==(const Screen &) const = default;
     Rect exact() const
@@ -617,6 +619,8 @@ private:
     const Screen *screenAt(Point point) const;
     const Screen *screenNear(Point point) const;
     const Screen &screenOfPanel(Size millimetres) const;
+    static Point placeOn(const Screen &screen, Point share);
+    static Point middleOf(const Screen &screen);
     const Screen *screenOf(const Window &window) const;
     void setTile(WindowId window, uint32_t edges, const Screen *screen);
     const Screen *beside(const Screen &screen, uint32_t side) const;

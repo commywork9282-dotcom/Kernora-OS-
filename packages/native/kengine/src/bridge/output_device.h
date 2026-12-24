@@ -27,6 +27,7 @@ struct PanelState {
     uint32_t priority = 0;
     double brightness = 1;
     bool soft = true;
+    uint32_t turn = 0;
     bool operator==(const PanelState &) const = default;
 };
 

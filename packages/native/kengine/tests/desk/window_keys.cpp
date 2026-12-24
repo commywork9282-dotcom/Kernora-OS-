@@ -121,10 +121,10 @@ int main(int argc, char **argv)
     rest(200);
     ask();
     rest(1000);
-    withMeta(KEY_F8);
+    withMeta(KEY_F9);
     rest(1500);
     tap(KEY_ENTER);
-    CHECK(session.until([&] { return windows.rows[first] == "Test {Meta+F8}"; }));
+    CHECK(session.until([&] { return windows.rows[first] == "Test {Meta+F9}"; }));
     CHECK(windows.rows[second].empty());
     desktop.unwatch(windows);
     return check::failures ? 1 : 0;

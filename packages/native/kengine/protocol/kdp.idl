@@ -40,6 +40,7 @@ interface connection {
   event overheard_key(serial: u32, time: u64, key: u32, pressed: u32);
   event overheard_modifiers(serial: u32, depressed: u32, latched: u32, locked: u32, group: u32);
   event overheard_button(serial: u32, time: u64, button: u32, pressed: u32);
+  event output_turn(name: u32, turn: u32);
 }
 
 interface activation {
@@ -331,6 +332,7 @@ interface screens {
   request set_backlight(screen: u32, on: u32, level: f32);
   request set_warmth(kelvin: u32, duration: u32);
   request set_power(screen: u32, mode: u32);
+  request turn(screen: u32, turn: u32);
 
   event screen(screen: u32, connector: string, maker: string, model: string, edid: bytes, wide: u32, high: u32, internal: u32);
   event mode(screen: u32, mode: u32, width: u32, height: u32, refresh: u32, preferred: u32);
@@ -340,6 +342,7 @@ interface screens {
   event light(screen: u32, level: f32);
   event applied(serial: u32, good: u32);
   event power(screen: u32, mode: u32, supported: u32);
+  event turned(screen: u32, turn: u32);
 }
 
 interface idle {

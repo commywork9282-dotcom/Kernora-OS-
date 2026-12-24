@@ -24,7 +24,7 @@ CASE("a window appears after its first answer and its first commit")
     CHECK(owner.last("focus").target == 5);
     CHECK(owner.last("configure").states == Focused);
     CHECK(owner.last("enter").target == root);
-    NEAR(owner.last("enter").at.x, 200, 0.01);
+    NEAR(owner.last("enter").at.x, 199, 0.01);
 }
 
 CASE("a click raises and focuses the window below it")
@@ -37,7 +37,7 @@ CASE("a click raises and focuses the window below it")
     CHECK(room.desktop.focused() == second);
     one.told.clear();
     two.told.clear();
-    room.point(500, 400);
+    room.point(499, 399);
     CHECK(two.last("enter").what == "enter" || two.told.empty());
     room.point(250, 150);
     CHECK(one.count("enter") == 1 && two.count("leave") == 1);
@@ -407,7 +407,7 @@ CASE("windows of a lost screen move to the one that is left")
     Room room;
     Owner owner;
     room.desktop.addScreen({2, {1000, 0, 500, 500}, 2, 60000});
-    room.desktop.pointerMoved(room.now, 800, 0);
+    room.desktop.pointerMoved(room.now, 801, 0);
     CHECK(room.desktop.pointer().x == 1300);
     const WindowId window = room.window(owner, room.layer(0, 0, 200, 200));
     CHECK(room.at(window, 1150, 150, 200, 200));
@@ -3331,6 +3331,62 @@ CASE("a touch panel belongs to the screen of its size, else to the built-in one"
     CHECK(room.desktop.activeScreen() == 3);
     room.desktop.touchMoved(room.now, 4, 0.55f, 0.5f);
     CHECK(owner.last("slide").at.x == 150 && owner.last("slide").at.y == 100);
+}
+
+CASE("fingers and pens land where they touch a turned screen")
+{
+    Room room;
+    Owner owner;
+    const WindowId window = room.window(owner, room.layer(0, 0, 800, 1000));
+    room.desktop.tabletDevice({.id = 8, .kind = TabletPenDevice});
+    room.desktop.tabletTool({.id = 3, .device = 8});
+    struct Turned {
+        Turn turn;
+        Point at;
+    };
+    for (const auto &[turn, at] : {Turned{Turn::Quarter, {600, 100}}, {Turn::ThreeQuarters, {200, 900}}, {Turn::MirroredQuarter, {200, 100}}}) {
+        room.desktop.addScreen({.name = 1, .area = {0, 0, 800, 1000}, .turn = turn});
+        room.desktop.setPlace(window, {0, 0});
+        room.desktop.touchDown(room.now, 1, 0.1f, 0.25f);
+        CHECK(std::abs(owner.last("touch").at.x - at.x) < 0.01f && std::abs(owner.last("touch").at.y - at.y) < 0.01f);
+        room.desktop.touchMoved(room.now, 1, 0.9f, 0.75f);
+        CHECK(std::abs(owner.last("slide").at.x - (800 - at.x)) < 0.01f && std::abs(owner.last("slide").at.y - (1000 - at.y)) < 0.01f);
+        room.desktop.touchUp(room.now, 1);
+        room.desktop.tabletInput({.device = 8, .tool = 3, .phase = TabletPhase::Motion, .point = {0.1f, 0.25f}});
+        CHECK(std::abs(room.desktop.pointer().x - at.x) < 0.01f && std::abs(room.desktop.pointer().y - at.y) < 0.01f);
+        room.desktop.tabletInput({.device = 8, .tool = 3, .phase = TabletPhase::ProximityOut});
+    }
+    room.desktop.addScreen({.name = 1, .area = {0, 0, 1000, 800}, .turn = Turn::Half});
+    room.desktop.setPlace(window, {0, 0});
+    room.desktop.touchDown(room.now, 1, 0.9f, 0.25f);
+    CHECK(std::abs(owner.last("touch").at.x - 100) < 0.01f && std::abs(owner.last("touch").at.y - 600) < 0.01f);
+}
+
+CASE("the pointer keeps its share of a screen that changes, and goes to the middle of the next one when it is gone")
+{
+    Room room;
+    const auto near = [&](Point at) {
+        const Point now = room.desktop.pointer();
+        return std::abs(now.x - at.x) < 0.01f && std::abs(now.y - at.y) < 0.01f;
+    };
+    room.desktop.pointerPlaced(room.now, 0.75f, 0.5f);
+    CHECK(near({750, 400}));
+    room.desktop.addScreen({.name = 1, .area = {0, 0, 800, 640}, .scale = 1.25f});
+    CHECK(near({600, 320}));
+    room.desktop.addScreen({.name = 1, .area = {0, 0, 640, 800}, .scale = 1.25f, .turn = Turn::Quarter});
+    CHECK(near({480, 400}));
+    room.desktop.addScreen({.name = 2, .area = {640, 0, 500, 500}});
+    room.desktop.changeScreens([&] {
+        room.desktop.addScreen({.name = 1, .area = {500, 0, 640, 800}, .scale = 1.25f});
+        room.desktop.addScreen({.name = 2, .area = {0, 0, 500, 500}});
+    });
+    CHECK(near({980, 400}));
+    room.desktop.addScreen({.name = 1, .area = {0, 0, 640, 800}, .scale = 1.25f});
+    room.desktop.addScreen({.name = 2, .area = {640, 0, 1829, 1029}});
+    room.desktop.pointerPlaced(room.now, 0.9f, 0.5f);
+    CHECK(room.desktop.activeScreen() == 2);
+    room.desktop.removeScreen(2);
+    CHECK(room.desktop.pointer() == (Point{319, 399}) && room.desktop.activeScreen() == 1);
 }
 
 CASE("a pointer with places of its own reaches every screen")

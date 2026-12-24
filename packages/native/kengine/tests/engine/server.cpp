@@ -455,6 +455,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "output gone", .a = name});
     }
+    void output_turn(uint32_t name, uint32_t turn) override
+    {
+        outputTurns[name] = turn;
+    }
     void virtual_keyboard_visibility(uint32_t) override {}
     void monitor_code(uint32_t name, std::string_view code) override
     {
@@ -530,6 +534,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     void light(uint32_t name, float level) override
     {
         note({.what = "light", .a = name, .x = level});
+    }
+    void turned(uint32_t screen, uint32_t turn) override
+    {
+        note({.what = "turned", .a = screen, .b = turn});
     }
     void power(uint32_t screen, uint32_t mode, uint32_t supported) override
     {
@@ -754,6 +762,7 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     std::string layoutNames;
     std::map<uint32_t, std::string> monitors;
     std::map<uint32_t, std::string> codes;
+    std::map<uint32_t, uint32_t> outputTurns;
     std::map<uint32_t, uint32_t> hints;
     std::map<uint32_t, uint32_t> processes;
     uint32_t ids = 1;
@@ -2139,6 +2148,174 @@ CASE("the screens are told, and a mode changes in place")
     CHECK(next.peer.last("state").b == 1 && next.peer.last("state").x == 1.25f && next.peer.spot.x == 30);
 }
 
+namespace
+{
+WindowId newest(World &world)
+{
+    struct Listener final : DeskWatcher {
+        void windowChanged(WindowId id, const WindowInfo *, const WindowInfo &) override { last = std::max(last, id); }
+        void windowClosed(WindowId) override {}
+        void stackChanged(const std::vector<WindowId> &) override {}
+        void desktopShown(bool) override {}
+        void roomChanged(uint32_t, const Rect &) override {}
+        void outlineChanged(WindowId, const Rect &) override {}
+        WindowId last = 0;
+    } listener;
+    world.engine.desktop().watch(listener);
+    world.engine.desktop().unwatch(listener);
+    return listener.last;
+}
+
+constexpr Extent tall{300, 400};
+
+std::vector<uint32_t> seen(World &world, Turn turn)
+{
+    const std::string path = world.directory.path + "/seen.pam";
+    CHECK(world.screen.save(path));
+    std::ifstream file(path, std::ios::binary);
+    std::string line;
+    while (std::getline(file, line) && line != "ENDHDR") { }
+    const Extent panel = turned(tall, turn);
+    const auto pixels = static_cast<size_t>(tall.width * tall.height);
+    std::vector<uint32_t> shown(pixels);
+    file.read(reinterpret_cast<char *>(shown.data()), static_cast<std::streamsize>(pixels * 4));
+    CHECK(file.gcount() == static_cast<std::streamsize>(pixels * 4));
+    std::vector<uint32_t> upright(pixels);
+    for (int y = 0; y < tall.height; ++y) {
+        for (int x = 0; x < tall.width; ++x) {
+            const Box there = turned(Box{x, y, x + 1, y + 1}, tall, turn);
+            upright[static_cast<size_t>(y * tall.width + x)] = shown[static_cast<size_t>(there.top * panel.width + there.left)];
+        }
+    }
+    return upright;
+}
+
+std::string storedTurn(Turn turn)
+{
+    return R"([{"name":"outputs","data":[{"connectorName":"HEADLESS-1","transform":")" + std::string(nameOf(turn)) + "\"}]}]";
+}
+
+std::vector<std::vector<uint32_t>> play(Turn turn, int room)
+{
+    const Extent panel = turned(tall, turn);
+    World world({panel.width, panel.height, 60000, {}, {}, false, room}, 1.25f, storedTurn(turn));
+    std::vector<std::vector<uint32_t>> pictures;
+    const auto keep = [&] {
+        for (int i = 0; i < 80 && world.step(); ++i) { }
+        pictures.push_back(seen(world, turn));
+    };
+    Shown shown(world, 150, 100, {1, 0.5f, 0, 1});
+    auto &input = world.screen.input();
+    input.pointerPlaced(world.now, 0.4f, 0.3f);
+    keep();
+    CHECK(world.screen.pointerApart() == (room > 0));
+    for (const float along : {0.45f, 0.5f, 0.55f, 0.99f}) {
+        input.pointerPlaced(world.now, along, along);
+        world.step();
+        pictures.push_back(seen(world, turn));
+    }
+    shown.peer.colored(shown.change, shown.root, 100, 160, {0, 0.5f, 1, 1});
+    kdp::transaction::commit(shown.peer.channel, shown.change, 9);
+    shown.peer.talk();
+    world.step();
+    pictures.push_back(seen(world, turn));
+    const WindowId window = newest(world);
+    const Rect place = *world.engine.desktop().place(window);
+    for (const float shift : {1.0f, 7.0f, 30.0f}) {
+        world.engine.desktop().setPlace(window, {place.x + shift, place.y + 2 * shift});
+        world.step();
+        pictures.push_back(seen(world, turn));
+    }
+    keep();
+    return pictures;
+}
+}
+
+CASE("a turned screen shows the same picture, only turned, whatever moves on it")
+{
+    for (const int room : {64, 0}) {
+        const auto straight = play(Turn::None, room);
+        CHECK(std::set(straight.front().begin(), straight.front().end()).size() > 2);
+        for (uint32_t kind = 1; kind < turns; ++kind) {
+            const auto now = play(Turn{kind}, room);
+            CHECK(now.size() == straight.size());
+            for (size_t i = 0; i < now.size(); ++i) {
+                size_t wrong = 0;
+                for (size_t at = 0; at < now[i].size(); ++at) {
+                    wrong += now[i][at] != straight[i][at];
+                }
+                if (wrong) {
+                    std::cerr << "turn " << kind << ", picture " << i << ": " << wrong << " wrong pixels\n";
+                }
+                CHECK(wrong == 0);
+            }
+        }
+    }
+}
+
+CASE("a screen turns while it runs, and the turn is kept")
+{
+    World world(severalModes, std::nullopt);
+    Trusted trusted(world);
+    Peer &peer = trusted.peer;
+    const uint32_t screens = peer.screens();
+    peer.talk();
+    const uint32_t name = peer.last("screen").a;
+    CHECK(peer.last("turned").a == name && peer.last("turned").b == 0 && peer.outputTurns[peer.last("output").a] == 0);
+    const auto turn = [&](uint32_t to, uint32_t serial) {
+        kdp::screens::turn(peer.channel, screens, name, to);
+        kdp::screens::apply(peer.channel, screens, serial);
+        peer.talk();
+        CHECK(peer.last("applied").a == serial && peer.last("applied").b == 1);
+        CHECK(peer.last("turned").b == to && peer.outputTurns[peer.last("output").a] == to);
+        world.rest();
+    };
+    world.rest();
+    Shown shown(world, 300, 200, {1, 0, 0, 1});
+    turn(1, 1);
+    CHECK(peer.last("output").x == 300 && peer.last("output").y == 400);
+    CHECK(world.engine.desktop().screens().begin()->second.area == (Rect{0, 0, 300, 400}));
+    CHECK(peer.last("state").b == 0 && peer.last("state").x == 1);
+    CHECK(Displays::parse(world.kept).turn(severalModes.monitor) == Turn::Quarter);
+    CHECK(world.kept.find("\"transform\": \"Rotated90\"") != std::string::npos);
+
+    kdp::screens::set(peer.channel, screens, name, 1, 1, 0, 0, 1, 0, 1);
+    kdp::screens::turn(peer.channel, screens, name, 3);
+    kdp::screens::apply(peer.channel, screens, 2);
+    peer.talk();
+    CHECK(peer.last("applied").b == 1 && peer.last("state").b == 1 && peer.last("turned").b == 3);
+    CHECK(peer.last("output").x == 150 && peer.last("output").y == 200);
+    kdp::screens::set(peer.channel, screens, name, 1, 0, 0, 0, 1, 0, 1);
+    kdp::screens::apply(peer.channel, screens, 3);
+    peer.talk();
+    CHECK(peer.last("state").b == 0 && peer.last("turned").b == 3);
+
+    turn(2, 4);
+    turn(0, 5);
+    CHECK(peer.count("error") == 0);
+    kdp::screens::turn(peer.channel, screens, name, 8);
+    peer.talk();
+    CHECK(peer.last("error").a == 5);
+}
+
+CASE("a picture that fills the screen is not shown directly while the screen is turned")
+{
+    Headless::Shape shape{400, 300, 60000};
+    shape.direct = true;
+    for (const Turn turn : {Turn::None, Turn::Half, Turn::Mirrored}) {
+        World world(shape, 1.0f, storedTurn(turn), "us", false);
+        Desktop &desktop = world.engine.desktop();
+        constexpr LayerId layer = 1u << 30;
+        CHECK(desktop.scene().create(layer));
+        desktop.scene().showAtTop(layer);
+        desktop.scene().apply({SetBuffer{layer, std::make_shared<Film>(), 1}}, world.now);
+        desktop.changed();
+        world.rest();
+        CHECK(bool(world.screen.directPicture()) == (turn == Turn::None));
+        desktop.scene().destroy(layer);
+    }
+}
+
 CASE("settings that cannot be used leave everything as it was")
 {
     Headless::Shape stubborn = severalModes;
@@ -2196,22 +2373,6 @@ struct Watching {
     World &world;
     Peer &peer;
 };
-
-WindowId newest(World &world)
-{
-    struct Listener final : DeskWatcher {
-        void windowChanged(WindowId id, const WindowInfo *, const WindowInfo &) override { last = std::max(last, id); }
-        void windowClosed(WindowId) override {}
-        void stackChanged(const std::vector<WindowId> &) override {}
-        void desktopShown(bool) override {}
-        void roomChanged(uint32_t, const Rect &) override {}
-        void outlineChanged(WindowId, const Rect &) override {}
-        WindowId last = 0;
-    } listener;
-    world.engine.desktop().watch(listener);
-    world.engine.desktop().unwatch(listener);
-    return listener.last;
-}
 
 CASE("a stream shows a window by itself, only when it changes, and never without a free picture")
 {

@@ -104,6 +104,7 @@ private:
     void state(uint32_t, uint32_t, uint32_t, int32_t, int32_t, float, uint32_t, float, uint32_t) override {}
     void gone(uint32_t id) override { m_panels.erase(id); }
     void light(uint32_t, float) override {}
+    void turned(uint32_t, uint32_t) override {}
     void applied(uint32_t, uint32_t) override {}
     void power(uint32_t id, uint32_t mode, uint32_t supported) override
     {

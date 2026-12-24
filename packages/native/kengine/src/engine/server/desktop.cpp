@@ -633,6 +633,8 @@ void Desktop::changeScreens(const std::function<void()> &change)
     }
     m_changingScreens = true;
     const std::string before = screenSet();
+    const Screen *under = screenAt(m_pointer);
+    const std::optional<Screen> old = under ? std::optional(*under) : std::nullopt;
     std::map<WindowId, Kept> &places = m_places[before];
     for (const auto &[id, window] : m_windows) {
         if (keepsPlace(*window)) {
@@ -644,6 +646,15 @@ void Desktop::changeScreens(const std::function<void()> &change)
     arrangeDocks();
     if (const std::string now = screenSet(); now != before && !m_screens.empty()) {
         recall(before, now);
+    }
+    if (const auto now = old ? m_screens.find(old->name) : m_screens.end(); now != m_screens.end()) {
+        const Rect &from = old->area;
+        const Rect &to = now->second.area;
+        if (from != to) {
+            movePointer(frameTime(), {to.x + (m_pointer.x - from.x) * to.width / from.width, to.y + (m_pointer.y - from.y) * to.height / from.height});
+        }
+    } else if (const Screen *near = screenAt(m_pointer) ? nullptr : screenNear(m_pointer)) {
+        movePointer(frameTime(), middleOf(*near));
     }
     refreshPointer(frameTime());
 }
@@ -750,19 +761,13 @@ void Desktop::addScreen(const Screen &screen)
     }
     stopSlide();
     const bool first = m_screens.empty();
-    const auto old = m_screens.find(screen.name);
-    const std::optional<Rect> before = old == m_screens.end() ? std::nullopt : std::optional(old->second.area);
     m_screens.insert_or_assign(screen.name, screen);
     arrangeScreenEdges();
     fitCovers();
     askForCursors();
-    if (before && before->contains(m_pointer) && *before != screen.area) {
-        movePointer(frameTime(), {screen.area.x + (m_pointer.x - before->x) * screen.area.width / before->width,
-                                  screen.area.y + (m_pointer.y - before->y) * screen.area.height / before->height});
-    }
     if (first) {
         m_activeScreen = screen.name;
-        m_pointer = {screen.area.x + screen.area.width / 2, screen.area.y + screen.area.height / 2};
+        m_pointer = middleOf(screen);
         placeCursor();
     }
     changed();
@@ -808,7 +813,6 @@ void Desktop::removeScreen(uint32_t name)
             window->owner->close(window->object);
         }
     }
-    movePointer(frameTime(), m_pointer);
 }
 
 const std::map<uint32_t, Screen> &Desktop::screens() const
@@ -838,6 +842,18 @@ const Screen *Desktop::screenNear(Point point) const
         }
     }
     return best;
+}
+
+Point Desktop::placeOn(const Screen &screen, Point share)
+{
+    const Point at = turned(share, Size{1, 1}, undone(screen.turn));
+    const Rect whole = screen.exact();
+    return {whole.x + at.x * whole.width, whole.y + at.y * whole.height};
+}
+
+Point Desktop::middleOf(const Screen &screen)
+{
+    return {screen.area.x + std::floor((screen.area.width - 1) / 2), screen.area.y + std::floor((screen.area.height - 1) / 2)};
 }
 
 const Screen &Desktop::screenOfPanel(Size millimetres) const
@@ -5362,9 +5378,8 @@ void Desktop::touchDown(Nanoseconds time, int32_t finger, float across, float al
         return;
     }
     const Screen &screen = screenOfPanel(panel);
-    const Rect &area = screen.area;
     m_fingerScreens.insert_or_assign(finger, screen.name);
-    const Point point{area.x + across * area.width, area.y + along * area.height};
+    const Point point = placeOn(screen, {across, along});
     if (m_fingerPlaces.empty()) {
         useScreen(screen.name);
     }
@@ -5411,8 +5426,7 @@ void Desktop::touchMoved(Nanoseconds time, int32_t finger, float across, float a
         return;
     }
     const auto screen = m_screens.find(m_fingerScreens[finger]);
-    const Rect area = (screen == m_screens.end() ? m_screens.begin() : screen)->second.area;
-    place->second = {area.x + across * area.width, area.y + along * area.height};
+    place->second = placeOn((screen == m_screens.end() ? m_screens.begin() : screen)->second, {across, along});
     if (m_panelSwipe && m_panelSwipe->finger == finger) {
         return;
     }

@@ -98,8 +98,8 @@ void OutputConfiguration::mode(wl_resource *device, wl_resource *mode)
 
 void OutputConfiguration::transform(wl_resource *device, int32_t transform)
 {
-    if (OutputDevice::of(device)) {
-        m_turned = m_turned || transform != WL_OUTPUT_TRANSFORM_NORMAL;
+    if (PanelChange *change = changeOf(device)) {
+        change->turn = transform >= WL_OUTPUT_TRANSFORM_NORMAL && transform <= WL_OUTPUT_TRANSFORM_FLIPPED_270 ? static_cast<uint32_t>(transform) : 0;
     }
 }
 
@@ -177,10 +177,6 @@ void OutputConfiguration::apply()
     const auto &devices = m_panels.devices();
     if (std::ranges::none_of(devices, [&](const auto &entry) { return lit(entry.second->panel()); })) {
         refuse("Disabling all outputs through configuration changes is not allowed");
-        return;
-    }
-    if (m_turned) {
-        answer(false);
         return;
     }
     std::vector<uint32_t> order;

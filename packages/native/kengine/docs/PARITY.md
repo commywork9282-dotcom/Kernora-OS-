@@ -135,6 +135,8 @@ needs.
 * **A panel without a wish** opens on the active screen and stays on that one. When its screen goes, it is closed.
 * **A touch panel** belongs to the screen with the same size in millimetres, else to the built-in one, else to the first.
   A pointer with places of its own, as in a virtual machine, reaches all screens together.
+* **A turned screen.** All four sides are the same as in KWin to the pixel, also the panels, the windows and their
+  places after turning back (`_build/kdp-vm/turned`). The pointer keeps its share of the screen.
 * **An edge has to be pulled 10 px or held for half a second** (`StartDragDist`, `StartDragTime` in `kdeglobals`)
   before the size changes, so a click on it does nothing (`Desktop::holdGrip`).
 * **Rooms end where the pixels end.** With a scale of 1.05 a screen of 1920x1080 is
@@ -269,6 +271,7 @@ needs.
   server. Here it is the arrow of the pointer theme.
 * An X11 program that hears Ctrl+D typed elsewhere hears the end of D also when Ctrl was let go first. Under KWin D
   stays pressed for it.
+* When the screen turns, the pointer gets the shape for what is now below it at once, in KWin only when it moves.
 * The colour filter "Greyscale" of the settings is grey. KWin 6.3.6 does not know this number and shows the filter for
   protanopia.
 

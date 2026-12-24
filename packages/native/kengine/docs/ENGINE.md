@@ -83,8 +83,20 @@ screen. `aloneOn` (`src/engine/render/alone.h`) decides it from the finished fra
 over. The card is asked once for each picture whether it can (`DRM_MODE_ATOMIC_TEST_ONLY`); if not, the frame is drawn
 as always. The program gets its buffer back when the next picture is on the screen.
 
-A pointer that is not on its own plane, brightness, warmth, a colour filter or anything above the window end it with
-the next frame. `KENGINE_SCANOUT=drawn` switches it off.
+A pointer that is not on its own plane, brightness, warmth, a colour filter, a turned screen or anything above the
+window end it with the next frame. `KENGINE_SCANOUT=drawn` switches it off.
+
+## A turned screen
+
+`Screen::turn` says how the picture lies on the panel (`src/engine/turn.h`). Everything before the panel, the scene,
+the damage, blur, brightness, recordings, knows only the upright picture. A turned screen has an easel, a texture of
+the size of the upright picture that keeps the last frame, so it is always one frame old. The changed parts are drawn
+on it and then copied to the framebuffer turned (`Renderer::turn`), together with the parts of the frames which that
+framebuffer has missed. The square of the pointer, its corner and its tip are turned in the same way. Nothing is shown
+directly. Fingers and pens tell places on the panel, `Desktop::placeOn` turns them back; a pointer with places of its
+own, as in a virtual machine, is not turned.
+
+Without a stored choice a screen stands the way the panel is built in (`panel orientation` of the connector).
 
 ## The pointer apart from the picture
 

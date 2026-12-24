@@ -192,6 +192,7 @@ public:
     void setColours(std::string colours);
     const std::string &colours() const;
     void prefer(float scale);
+    void preferTurn(uint32_t turn);
     float preferred() const;
     void applyCached();
     void rescale();
@@ -249,6 +250,7 @@ private:
     int64_t m_originX = 0;
     int64_t m_originY = 0;
     float m_preferred;
+    std::optional<uint32_t> m_preferredTurn;
 
     std::vector<Surface *> m_stack;
     std::optional<std::vector<Surface *>> m_stackPending;

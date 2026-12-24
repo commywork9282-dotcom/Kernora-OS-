@@ -141,6 +141,50 @@ CASE("row zero is the top and edges on whole pixels are sharp")
     }
 }
 
+CASE("a turned picture has every pixel at its place, and only the parts that are asked for")
+{
+    Renderer renderer(gpu());
+    const Extent size{5, 3};
+    const Texture easel(size.width, size.height, GL_RGBA8);
+    std::vector<Item> items;
+    const auto shade = [](int x, int y) {
+        return Color{static_cast<float>(x * 50) / 255, static_cast<float>(y * 100) / 255, 0.2f, 1};
+    };
+    for (int y = 0; y < size.height; ++y) {
+        for (int x = 0; x < size.width; ++x) {
+            items.push_back(box({static_cast<float>(x), static_cast<float>(y), 1, 1}, shade(x, y)));
+        }
+    }
+    renderer.draw(of(items), easel.framebuffer(), size.width, size.height, {0, 0, 0, 1});
+    for (uint32_t kind = 0; kind < turns; ++kind) {
+        const Turn turn{kind};
+        const Extent panel = turned(size, turn);
+        const Texture target(panel.width, panel.height, GL_RGBA8);
+        const auto read = [&] {
+            Shot shot{panel.width, panel.height, std::vector<uint8_t>(size_t(panel.width * panel.height) * 4)};
+            glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer());
+            glReadPixels(0, 0, panel.width, panel.height, GL_RGBA, GL_UNSIGNED_BYTE, shot.data.data());
+            return shot;
+        };
+        const Box only{1, 0, 2, 2};
+        for (const bool whole : {false, true}) {
+            glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer());
+            glClearColor(1, 1, 1, 1);
+            glClear(GL_COLOR_BUFFER_BIT);
+            const Region part = turned(only, size, turn);
+            renderer.turn(easel, target.framebuffer(), turn, whole ? nullptr : &part);
+            const Shot shot = read();
+            for (int y = 0; y < size.height; ++y) {
+                for (int x = 0; x < size.width; ++x) {
+                    const Box there = turned(Box{x, y, x + 1, y + 1}, size, turn);
+                    const bool drawn = whole || (x == 1 && y < 2);
+                    CHECK((shot.at(there.left, there.top) == (drawn ? std::array{x * 50, y * 100, 51, 255} : std::array{255, 255, 255, 255})));
+                }
+            }
+        }
+    }
+}
+
 CASE("opacity is blended once")
 {
     Renderer renderer(gpu());

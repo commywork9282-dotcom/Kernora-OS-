@@ -523,6 +523,7 @@ Surface::Surface(wl_resource *resource)
     kdp::transaction::set_parent(m_client.change(), m_client.transaction(), m_picture, m_node);
     m_client.surfaces.push_back(this);
     prefer(m_client.bridge().screens().scale());
+    preferTurn(m_client.bridge().screens().turn());
 }
 
 Surface::~Surface()
@@ -1094,6 +1095,17 @@ void Surface::prefer(float scale)
         if (other != this) {
             other->prefer(scale);
         }
+    }
+}
+
+void Surface::preferTurn(uint32_t turn)
+{
+    if (turn == m_preferredTurn) {
+        return;
+    }
+    m_preferredTurn = turn;
+    if (wl_resource_get_version(m_resource) >= WL_SURFACE_PREFERRED_BUFFER_TRANSFORM_SINCE_VERSION) {
+        wl_surface_send_preferred_buffer_transform(m_resource, turn);
     }
 }
 

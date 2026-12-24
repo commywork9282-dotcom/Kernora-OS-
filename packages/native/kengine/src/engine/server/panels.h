@@ -37,6 +37,7 @@ struct Panel {
     Monitor monitor;
     std::vector<Mode> modes;
     PanelState state;
+    Turn turn = Turn::None;
     bool soft = true;
     bool powerSupported = false;
     uint32_t power = 0;
@@ -48,6 +49,7 @@ struct PanelWish {
     uint32_t name = 0;
     PanelState state;
     std::optional<bool> soft{};
+    std::optional<Turn> turn{};
 };
 
 class PanelKeeper

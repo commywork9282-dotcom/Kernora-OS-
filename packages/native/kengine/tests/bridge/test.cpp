@@ -946,6 +946,8 @@ int main(int argc, char **argv)
         contrasts();
     } else if (mode == "screen-settings") {
         screenSettings();
+    } else if (mode == "screen-turned") {
+        turnedScreen();
     } else if (mode == "screen-edges") {
         screenEdges();
     } else if (mode == "screencast") {

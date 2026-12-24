@@ -29,6 +29,7 @@ namespace
 constexpr uint32_t colourMask = 0x00ffffff;
 constexpr Nanoseconds developInterval = 1000000;
 constexpr Nanoseconds longestCover = 10000000000;
+constexpr size_t longestPast = 4;
 
 double plain(float value)
 {
@@ -143,6 +144,9 @@ Engine::~Engine()
         glDeleteSync(exposure.sync);
     }
     m_exposures.clear();
+    for (auto &[id, head] : m_heads) {
+        head.easel = {};
+    }
     m_projector.use(nullptr);
     m_renderer.reset();
     m_backend.stop();
@@ -290,7 +294,9 @@ void Engine::arrange()
             const Monitor &monitor = head.output->monitor();
             const float scale = scaleFor(*head.output);
             uint32_t place = rank++;
-            const Size whole{static_cast<float>(head.output->width()) / scale, static_cast<float>(head.output->height()) / scale};
+            const Turn turn = m_displays.turn(monitor);
+            const Extent size = turned(pixelsOf(head), undone(turn));
+            const Size whole{static_cast<float>(size.width) / scale, static_cast<float>(size.height) / scale};
             Rect area{right, 0, std::round(whole.width), std::round(whole.height)};
             for (size_t i = 0; spots && i < m_offers.size(); ++i) {
                 if (m_offers[i].monitor.connector == monitor.connector) {
@@ -301,14 +307,19 @@ void Engine::arrange()
             }
             right = area.right();
             const Screen screen{id, area, scale, head.output->refreshMillihertz(), monitor.connector, monitor.maker, monitor.model, monitor.millimetresWide, monitor.millimetresHigh, place, whole,
-                                screenCode(monitor.connector, monitor.model, Edid::read(monitor.edid)), monitor.internal};
+                                screenCode(monitor.connector, monitor.model, Edid::read(monitor.edid)), monitor.internal, turn};
             if (head.screen == screen) {
                 continue;
             }
+            if (head.screen.turn != turn) {
+                head.damage = {};
+                head.pointer.lose();
+                head.easel = {};
+            }
             head.screen = screen;
-            std::fprintf(stderr, "kengine: screen %s (%s %s) %dx%d at %.0f,%.0f scale %.2f, %.3f Hz\n", monitor.connector.c_str(), monitor.maker.c_str(), monitor.model.c_str(),
+            std::fprintf(stderr, "kengine: screen %s (%s %s) %dx%d at %.0f,%.0f scale %.2f, %.3f Hz, %s\n", monitor.connector.c_str(), monitor.maker.c_str(), monitor.model.c_str(),
                          head.output->width(), head.output->height(), static_cast<double>(area.x), static_cast<double>(area.y), static_cast<double>(scale),
-                         head.output->refreshMillihertz() / 1000.0);
+                         head.output->refreshMillihertz() / 1000.0, std::string(nameOf(turn)).c_str());
             m_desktop.addScreen(head.screen);
             m_server.showOutput(head.screen);
         }
@@ -321,7 +332,7 @@ void Engine::outputAdded(Output &output)
     Head head;
     head.output = &output;
     head.panel = panelOf(output.monitor().connector);
-    m_heads.insert_or_assign(output.id(), head);
+    m_heads.insert_or_assign(output.id(), std::move(head));
     arrange();
 }
 
@@ -342,6 +353,7 @@ void Engine::outputReplaced(Output &output)
     head.pointerLeaves = false;
     head.pointerRefused = false;
     head.pointer.lose();
+    head.easel = {};
     head.dirty = true;
     head.shown = 0;
     head.shownLock = 0;
@@ -392,6 +404,7 @@ std::vector<Panel> Engine::panels()
         panel.modes = offer.modes;
         panel.state.brightness = m_displays.brightness(offer.monitor);
         panel.soft = m_displays.softBrightness(offer.monitor);
+        panel.turn = m_displays.turn(offer.monitor);
         int width = 0;
         int height = 0;
         uint32_t refresh = 0;
@@ -454,6 +467,7 @@ void Engine::applyPanels(std::vector<PanelWish> wishes, std::function<void(bool)
         }
         at->state = wish.state;
         at->soft = wish.soft.value_or(at->soft);
+        at->turn = wish.turn.value_or(at->turn);
     }
     if (!good || std::ranges::none_of(all, [](const Panel &panel) { return panel.state.enabled; })) {
         done(false);
@@ -477,7 +491,8 @@ void Engine::applyPanels(std::vector<PanelWish> wishes, std::function<void(bool)
         size["refreshRate"] = Json(static_cast<double>(mode.refresh));
         wanted.push_back({panel.monitor,
                           {state.x, state.y, rank, state.enabled},
-                          {{"mode", std::move(size)}, {"scale", Json(plain(state.scale))}, {"brightness", Json(plain(state.brightness))}, {"allowSdrSoftwareBrightness", Json(panel.soft)}}});
+                          {{"mode", std::move(size)}, {"scale", Json(plain(state.scale))}, {"brightness", Json(plain(state.brightness))}, {"allowSdrSoftwareBrightness", Json(panel.soft)},
+                           {"transform", Json(std::string(nameOf(panel.turn)))}}});
         const PanelState &old = before[i].state;
         rebuild = rebuild || old.enabled != state.enabled || (state.enabled && old.mode != state.mode);
     }
@@ -651,7 +666,9 @@ void Engine::liftPointer(Head &head, Frame &frame, const Gains &gains)
     if (room <= 0) {
         return;
     }
-    const Rect screen{0, 0, static_cast<float>(head.output->width()), static_cast<float>(head.output->height())};
+    const Turn turn = head.screen.turn;
+    const Extent size = turned(pixelsOf(head), undone(turn));
+    const Rect screen{0, 0, static_cast<float>(size.width), static_cast<float>(size.height)};
     if (std::ranges::all_of(frame.items.begin() + static_cast<ptrdiff_t>(first), frame.items.end(), [&screen](const Item &item) { return item.rect.intersected(screen).empty(); })) {
         dropPointer(head);
         frame.items.resize(first);
@@ -665,14 +682,20 @@ void Engine::liftPointer(Head &head, Frame &frame, const Gains &gains)
     const auto [x, y] = *corner;
     const Frame pointer = frame.part(first, frame.items.size() - first, {static_cast<float>(-x), static_cast<float>(-y)});
     const Sheet sheet{room, room, {0, 0, 0, 0}, gains};
+    const Box spot = turned(Box{x, y, x + room, y + room}, size, turn);
     if (!head.pointer.next(pointer, sheet, 1).empty() || !head.pointerApart) {
         const Texture canvas(room, room, GL_RGBA8);
         m_renderer->draw(pointer, canvas.framebuffer(), room, room, sheet.background);
         if (gains != Gains{1, 1, 1}) {
             m_renderer->tint(canvas.framebuffer(), room, room, gains);
         }
+        Texture panel;
+        if (turn != Turn::None) {
+            panel = Texture(room, room, GL_RGBA8);
+            m_renderer->turn(canvas, panel.framebuffer(), turn);
+        }
         std::vector<uint32_t> pixels(size_t(room) * static_cast<size_t>(room));
-        glBindFramebuffer(GL_FRAMEBUFFER, canvas.framebuffer());
+        glBindFramebuffer(GL_FRAMEBUFFER, panel.valid() ? panel.framebuffer() : canvas.framebuffer());
         glReadPixels(0, 0, room, room, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         for (uint32_t &pixel : pixels) {
             pixel = (pixel & 0xff00ff00) | (pixel & 0xff) << 16 | (pixel >> 16 & 0xff);
@@ -681,13 +704,16 @@ void Engine::liftPointer(Head &head, Frame &frame, const Gains &gains)
         const auto hot = [room](float place, float origin, float scale, int start) {
             return std::clamp(static_cast<int>(std::lround((place - origin) * scale)) - start, 0, room - 1);
         };
-        if (!plane->showPointer(pixels, x, y, hot(point.x, head.screen.area.x, head.screen.scale, x), hot(point.y, head.screen.area.y, head.screen.scale, y))) {
+        const int hotX = hot(point.x, head.screen.area.x, head.screen.scale, x);
+        const int hotY = hot(point.y, head.screen.area.y, head.screen.scale, y);
+        const Box tip = turned(Box{hotX, hotY, hotX + 1, hotY + 1}, {room, room}, turn);
+        if (!plane->showPointer(pixels, spot.left, spot.top, tip.left, tip.top)) {
             dropPointer(head);
             head.pointerRefused = true;
             return;
         }
     } else if (head.pointerAt != *corner) {
-        plane->movePointer(x, y);
+        plane->movePointer(spot.left, spot.top);
     }
     head.pointerApart = true;
     head.pointerLeaves = false;
@@ -711,7 +737,8 @@ void Engine::movePointers()
         }
         const auto [x, y] = *corner;
         if (head.pointer.still(frame.part(0, frame.items.size(), {static_cast<float>(-x), static_cast<float>(-y)}), {room, room, {0, 0, 0, 0}, head.pointerGains})) {
-            plane.movePointer(x, y);
+            const Box spot = turned(Box{x, y, x + room, y + room}, turned(pixelsOf(head), undone(head.screen.turn)), head.screen.turn);
+            plane.movePointer(spot.left, spot.top);
             head.pointerAt = *corner;
         }
     }
@@ -722,6 +749,40 @@ long long Engine::oldPixels() const
     return m_oldPixels;
 }
 
+Extent Engine::pixelsOf(const Head &head)
+{
+    return {head.output->width(), head.output->height()};
+}
+
+bool Engine::prepareEasel(Head &head, const Sheet &sheet)
+{
+    if (head.easel.valid()) {
+        return true;
+    }
+    head.easel = Texture(sheet.width, sheet.height, GL_RGBA8);
+    head.easelPast.clear();
+    return false;
+}
+
+void Engine::showEasel(Head &head, const Region &region, uint32_t framebuffer)
+{
+    const Turn turn = head.screen.turn;
+    const Extent size{head.easel.width(), head.easel.height()};
+    head.easelPast.push_front(turned(region, size, turn));
+    const int age = m_options.drawing == Drawing::Whole ? 0 : head.output->age();
+    Region part;
+    if (age < 1 || static_cast<size_t>(age) > head.easelPast.size()) {
+        const Extent panel = pixelsOf(head);
+        part = Box{0, 0, panel.width, panel.height};
+    } else {
+        std::ranges::for_each(head.easelPast | std::views::take(age), [&part](const Region &each) { part.add(each); });
+    }
+    if (head.easelPast.size() > longestPast) {
+        head.easelPast.pop_back();
+    }
+    m_renderer->turn(head.easel, framebuffer, turn, &part);
+}
+
 void Engine::prove(const Head &head, const Frame &frame, const Sheet &sheet, uint32_t framebuffer)
 {
     const Texture whole(sheet.width, sheet.height, GL_RGBA8);
@@ -729,23 +790,26 @@ void Engine::prove(const Head &head, const Frame &frame, const Sheet &sheet, uin
     if (sheet.gains != Gains{1, 1, 1}) {
         m_renderer->tint(whole.framebuffer(), sheet.width, sheet.height, sheet.gains);
     }
-    const auto read = [&sheet](uint32_t from) {
-        std::vector<uint32_t> pixels(size_t(sheet.width) * static_cast<size_t>(sheet.height));
+    const Extent panel = pixelsOf(head);
+    const Texture expected(panel.width, panel.height, GL_RGBA8);
+    m_renderer->turn(whole, expected.framebuffer(), head.screen.turn);
+    const auto read = [&panel](uint32_t from) {
+        std::vector<uint32_t> pixels(size_t(panel.width) * static_cast<size_t>(panel.height));
         glBindFramebuffer(GL_FRAMEBUFFER, from);
-        glReadPixels(0, 0, sheet.width, sheet.height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        glReadPixels(0, 0, panel.width, panel.height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         return pixels;
     };
     const auto shown = read(framebuffer);
-    const auto wanted = read(whole.framebuffer());
+    const auto wanted = read(expected.framebuffer());
     long long count = 0;
-    Box area{sheet.width, sheet.height, 0, 0};
+    Box area{panel.width, panel.height, 0, 0};
     const uint32_t *mine = shown.data();
     const uint32_t *right = wanted.data();
     const size_t total = shown.size();
     for (size_t at = 0; at < total; ++at) {
         if ((mine[at] ^ right[at]) & colourMask) {
-            const int x = static_cast<int>(at % static_cast<size_t>(sheet.width));
-            const int y = static_cast<int>(at / static_cast<size_t>(sheet.width));
+            const int x = static_cast<int>(at % static_cast<size_t>(panel.width));
+            const int y = static_cast<int>(at / static_cast<size_t>(panel.width));
             ++count;
             area = {std::min(area.left, x), std::min(area.top, y), std::max(area.right, x + 1), std::max(area.bottom, y + 1)};
         }
@@ -901,9 +965,12 @@ void Engine::draw(uint32_t id)
     if (m_desktop.theatre().sweep()) {
         changed();
     }
-    const Sheet sheet{head.output->width(), head.output->height(), epoch ? Color{0, 0, 0, 1} : m_options.background, light(head)};
+    const Extent size = turned(pixelsOf(head), undone(head.screen.turn));
+    const Sheet sheet{size.width, size.height, epoch ? Color{0, 0, 0, 1} : m_options.background, light(head)};
     liftPointer(head, frame, sheet.gains);
-    const Region region = head.damage.next(frame, sheet, m_options.drawing == Drawing::Whole ? 0 : head.output->age());
+    const bool straight = head.screen.turn == Turn::None;
+    const int age = straight ? head.output->age() : prepareEasel(head, sheet);
+    const Region region = head.damage.next(frame, sheet, m_options.drawing == Drawing::Whole ? 0 : age);
     if (head.damage.quiet() && !head.dirty && !head.pointerLeaves && head.shown && head.pendingLock == epoch && !m_server.frameAwaited()) {
         head.damage.skip();
         m_server.animationsFinished(frame.finished);
@@ -919,9 +986,13 @@ void Engine::draw(uint32_t id)
         m_server.frameDrawn(id, head.aimed);
         return;
     }
-    auto sampled = m_renderer->draw(frame, framebuffer, sheet.width, sheet.height, sheet.background, &region);
+    const uint32_t canvas = straight ? framebuffer : head.easel.framebuffer();
+    auto sampled = m_renderer->draw(frame, canvas, sheet.width, sheet.height, sheet.background, &region);
     if (sheet.gains != Gains{1, 1, 1}) {
-        m_renderer->tint(framebuffer, sheet.width, sheet.height, sheet.gains, &region);
+        m_renderer->tint(canvas, sheet.width, sheet.height, sheet.gains, &region);
+    }
+    if (!straight) {
+        showEasel(head, region, framebuffer);
     }
     if (m_options.drawing == Drawing::Checked) {
         prove(head, frame, sheet, framebuffer);
@@ -958,7 +1029,7 @@ void Engine::draw(uint32_t id)
 
 bool Engine::presentAlone(Head &head, const Frame &frame, const Sheet &sheet)
 {
-    if (!m_options.direct || sheet.gains != Gains{1, 1, 1}) {
+    if (!m_options.direct || sheet.gains != Gains{1, 1, 1} || head.screen.turn != Turn::None) {
         return false;
     }
     const std::shared_ptr<Buffer> picture = aloneOn(frame, sheet.width, sheet.height);

@@ -87,6 +87,10 @@ void Panels::apply(const std::map<uint32_t, PanelChange> &changes, const std::ve
             kdp::screens::dim(channel, m_screens, name, static_cast<float>(*change.dimming));
             device->set(old, *change.dimming, device->panel().backlight);
         }
+        if (change.turn.value_or(old.turn) != old.turn) {
+            asks = true;
+            kdp::screens::turn(channel, m_screens, name, *change.turn);
+        }
         if (state != old) {
             asks = true;
             kdp::screens::set(channel, m_screens, name, state.enabled, state.mode, state.x, state.y, static_cast<float>(state.scale), state.priority,
@@ -176,6 +180,13 @@ void Panels::mode(uint32_t screen, uint32_t, uint32_t width, uint32_t height, ui
 void Panels::state(uint32_t screen, uint32_t enabled, uint32_t mode, int32_t x, int32_t y, float scale, uint32_t priority, float brightness, uint32_t soft)
 {
     m_states[screen] = {enabled != 0, mode, x, y, plain(scale), priority, plain(brightness), soft != 0};
+}
+
+void Panels::turned(uint32_t screen, uint32_t turn)
+{
+    if (const auto at = m_states.find(screen); at != m_states.end()) {
+        at->second.turn = turn;
+    }
 }
 
 void Panels::gone(uint32_t screen)

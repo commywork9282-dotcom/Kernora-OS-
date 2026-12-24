@@ -206,8 +206,7 @@ void Desktop::tabletInput(const TabletEvent &event)
         return;
     }
     const Screen &screen = m_screens.at(m_activeScreen);
-    const Point point{screen.area.x + std::clamp(event.point.x, 0.0f, 1.0f) * screen.area.width,
-                      screen.area.y + std::clamp(event.point.y, 0.0f, 1.0f) * screen.area.height};
+    const Point point = placeOn(screen, {std::clamp(event.point.x, 0.0f, 1.0f), std::clamp(event.point.y, 0.0f, 1.0f)});
     if (m_picking) {
         m_picking->pen = point;
         m_picking->moved = true;

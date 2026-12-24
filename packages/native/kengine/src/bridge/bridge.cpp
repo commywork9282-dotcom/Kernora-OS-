@@ -461,9 +461,19 @@ void Bridge::monitor(uint32_t name, std::string_view connector, std::string_view
     m_screens.describe(name, {std::string(connector), std::string(maker), std::string(model), static_cast<int32_t>(wide), static_cast<int32_t>(high), rank});
 }
 
+void Bridge::output_turn(uint32_t name, uint32_t turn)
+{
+    m_screens.turn(name, turn);
+}
+
 void Bridge::output(uint32_t name, float x, float y, float width, float height, float scale, uint32_t refresh)
 {
     m_screens.set({name, x, y, width, height, scale, refresh});
+    for (const Client *client : m_clients) {
+        for (Surface *surface : client->surfaces) {
+            surface->preferTurn(m_screens.turn());
+        }
+    }
     if (m_xwayland) {
         m_xwayland->outputsChanged();
     }

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "turn.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -34,6 +36,7 @@ struct Monitor {
     int millimetresHigh = 0;
     bool internal = false;
     std::vector<uint8_t> edid{};
+    Turn standing = Turn::None;
 
     bool operator==(const Monitor &) const = default;
 };
@@ -63,6 +66,7 @@ public:
     float scale(const Monitor &monitor, const Mode &mode, bool laptop) const;
     float brightness(const Monitor &monitor) const;
     bool softBrightness(const Monitor &monitor) const;
+    Turn turn(const Monitor &monitor) const;
     std::optional<std::vector<Spot>> spots(std::span<const Monitor> monitors, bool closed) const;
 
 private:
@@ -75,6 +79,7 @@ private:
         std::optional<float> scale{};
         float brightness = 1;
         bool softBrightness = true;
+        std::optional<Turn> turn{};
     };
     struct Member {
         size_t known = 0;

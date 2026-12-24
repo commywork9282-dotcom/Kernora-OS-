@@ -229,7 +229,7 @@ void OutputDevice::introduce(Seen &seen) const
 void OutputDevice::sendGeometry(wl_resource *resource) const
 {
     kde_output_device_v2_send_geometry(resource, m_panel.state.x, m_panel.state.y, m_panel.millimetresWide, m_panel.millimetresHigh, KDE_OUTPUT_DEVICE_V2_SUBPIXEL_UNKNOWN,
-                                       m_panel.maker.c_str(), m_panel.model.c_str(), KDE_OUTPUT_DEVICE_V2_TRANSFORM_NORMAL);
+                                       m_panel.maker.c_str(), m_panel.model.c_str(), static_cast<int32_t>(m_panel.state.turn));
 }
 
 void OutputDevice::sendCurrentMode(const Seen &seen) const
@@ -257,7 +257,7 @@ void OutputDevice::set(const PanelState &state, double dimming, bool backlight)
     for (const Seen *seen : m_seen) {
         wl_resource *resource = seen->resource;
         const int version = wl_resource_get_version(resource);
-        if (old.x != state.x || old.y != state.y) {
+        if (old.x != state.x || old.y != state.y || old.turn != state.turn) {
             sendGeometry(resource);
         }
         if (old.scale != state.scale) {

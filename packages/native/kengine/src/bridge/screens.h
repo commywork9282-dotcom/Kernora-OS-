@@ -20,6 +20,7 @@ struct Monitor {
     int32_t millimetresWide = 0;
     int32_t millimetresHigh = 0;
     uint32_t rank = 0;
+    uint32_t turn = 0;
 };
 
 struct Screen {
@@ -67,12 +68,14 @@ public:
     explicit Screens(wl_display *display);
     ~Screens();
     void describe(uint32_t name, Monitor monitor);
+    void turn(uint32_t name, uint32_t turn);
     void set(const Screen &screen);
     void remove(uint32_t name);
     void clear();
     const Output *main() const;
     const std::vector<std::unique_ptr<Output>> &outputs() const;
     float scale() const;
+    uint32_t turn() const;
     void sendSyncOutput(wl_client *client, wl_resource *feedback) const;
     void sendEnter(wl_resource *surface) const;
 

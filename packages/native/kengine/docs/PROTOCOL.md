@@ -9,9 +9,13 @@ down. Durations and delays are in microseconds, times in nanoseconds of the mono
   `hello` is error 8, and a name longer than 4096 bytes is error 5. The answer is `welcome` with the version
   of the protocol, the roles of the connection and capability bits 0. `dmabuf` follows when the graphics
   driver can use dma-bufs. Then come `monitor` for each screen, with the size in millimetres and the rank,
-  `monitor_code` with the name under which settings are kept, and `output` with the rectangle of the screen
-  and its refresh in mHz. A connection that has sent `hello` hears `monitor`, `monitor_code` and `output`
-  again for a new screen, or when the screen changes; `output_gone` names a screen that is gone.
+  `monitor_code` with the name under which settings are kept, `output_turn` with the way the screen is turned,
+  and `output` with the rectangle of the screen and its refresh in mHz. The rectangle is that of the turned
+  screen, the size in millimetres that of the panel. A connection that has sent `hello` hears `monitor`,
+  `monitor_code`, `output_turn` and `output` again for a new screen, or when the screen changes; `output_gone`
+  names a screen that is gone.
+* A turn is a number from 0 to 7, the same as `wl_output.transform`: the picture of the screen is turned that
+  many quarters to the left on the panel, 4 and more after a mirror from left to right.
 * `sync` is answered with `done` with the same serial at once.
 * `deleted` gives the id of an object that the engine has removed. Its id may be used again afterwards.
 * `error` is the last event of a connection: the engine closes the connection after it. Code 1 is a bad
@@ -598,12 +602,15 @@ pictures of one size are given at once and all of them are forgotten together wh
   internal screen. `mode` gives a mode index from 0, width, height, refresh in mHz and whether it is
   preferred. `state` gives whether the screen is enabled, its mode index, place in dp, scale, priority and
   brightness 0 to 1, and `soft` 1 when brightness can be done in software. `gone` names a removed screen.
-  `power` gives the power mode (0 on, 1 standby, 2 suspend, 3 off) and whether it is supported.
+  `power` gives the power mode (0 on, 1 standby, 2 suspend, 3 off) and whether it is supported. `turned`
+  comes after each `state` and gives the turn. Modes are sizes of the panel and do not turn.
 * The screens object sends a snapshot when it is made and when panels change: `gone` for removed screens,
   `screen`, `mode` for each mode, `state` and `power` for a new screen, then `state` and `power` for changed
   screens, and `done` to end the snapshot. `done` comes before the next snapshot.
 * `set` stages a wish for a screen: enabled 0 or 1, mode index, x and y from -2^20 to 2^20, scale 0.5 to 5,
   priority and brightness 0 to 1; anything else is error 5. At most 64 wishes may be staged (error 7).
+* `turn` stages a turn from 0 to 7 for a screen, else error 5. It goes together with a `set` for the same
+  screen, in any order; without one everything else stays as it is.
 * `apply` applies all staged wishes together and clears them, then sends `applied` with the serial and 1 or 0.
   It answers 0 when a screen name is unknown, a mode index is out of range, the result has no enabled screen,
   another apply is running, or no panel keeper exists. A changed enabled state or mode rebuilds the outputs in
