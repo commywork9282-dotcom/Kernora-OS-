@@ -380,6 +380,7 @@ void Window::pair(XSurface &surface)
     m_hung = false;
     surface.paired(this);
     if (m_window) {
+        surface.surface().setScreens(m_screens);
         activateStartup();
         surface.surface().applyCached();
         m_manager.client().seat().surfaceBack(m_window);
@@ -1463,6 +1464,14 @@ void Window::configure(uint32_t serial, float width, float height, uint32_t stat
     }
     client.change();
     client.commit({}, hidden());
+}
+
+void Window::screens(uint32_t home, uint32_t main, std::span<const std::byte> all)
+{
+    m_screens = Whereabouts::of(home, main, all);
+    if (m_surface) {
+        m_surface->surface().setScreens(m_screens);
+    }
 }
 
 void Window::place(float x, float y)

@@ -1135,6 +1135,9 @@ void Engine::shoot(Shot shot)
     const View room = m_desktop.roomFor(shot.view, shot.screen);
     Frame frame = m_desktop.scene().picture(shot.layers, room, time);
     m_desktop.lookThrough(frame, shot.view, room, shot.screen);
+    if (shot.screen) {
+        frame.beyond = m_desktop.beyondScreens(shot.view);
+    }
     exposure.buffers = m_renderer->draw(frame, target.framebuffer(), width, height, {});
     glGenBuffers(1, &exposure.pixels);
     glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer());

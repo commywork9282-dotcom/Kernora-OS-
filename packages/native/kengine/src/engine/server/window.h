@@ -89,6 +89,7 @@ struct Desktop::Window {
     uint32_t usedAt = 0;
     std::optional<bool> suits;
     float scale = 1;
+    float grid = 1;
     std::optional<bool> lit;
     std::optional<Looks> looks;
     Size covers;
@@ -101,6 +102,7 @@ struct Desktop::Window {
     std::string shortcut;
     Remembered remembered;
     std::optional<Point> contentPlace;
+    WindowScreens screens;
     WindowType type = WindowType::Normal;
     uint32_t traits = 0;
     mutable std::optional<std::string> program;

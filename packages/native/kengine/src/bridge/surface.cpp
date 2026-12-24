@@ -266,8 +266,9 @@ const struct wp_presentation_interface presentationCalls = {
     .destroy = letGo,
     .feedback =
         [](wl_client *client, wl_resource *presentation, wl_resource *target, uint32_t id) {
-            if (FrameAnswer *answer = FrameAnswer::feedback(client, wl_resource_get_version(presentation), id)) {
-                from<Surface>(target)->pending().answers.push_back(answer->link());
+            auto &surface = *from<Surface>(target);
+            if (FrameAnswer *answer = FrameAnswer::feedback(client, wl_resource_get_version(presentation), id, surface)) {
+                surface.pending().answers.push_back(answer->link());
             }
         },
 };
@@ -351,6 +352,7 @@ Child::Child(wl_resource *resource, Surface &surface, Surface &parent)
 {
     surface.setRole(this);
     surface.prefer(parent.preferred());
+    surface.setScreens(parent.screens());
     parent.addChild(surface);
 }
 
@@ -523,7 +525,7 @@ Surface::Surface(wl_resource *resource)
     kdp::transaction::set_parent(m_client.change(), m_client.transaction(), m_picture, m_node);
     m_client.surfaces.push_back(this);
     prefer(m_client.bridge().screens().scale());
-    preferTurn(m_client.bridge().screens().turn());
+    preferTurn(m_client.bridge().screens().turn(0));
 }
 
 Surface::~Surface()
@@ -758,7 +760,6 @@ bool Surface::applyState(std::vector<Link<FrameAnswer>> &answers)
     if (constraint) {
         constraint->apply(newInput || before != m_size);
     }
-    setVisible(m_content && m_kind != RoleKind::None);
     return true;
 }
 
@@ -903,17 +904,6 @@ void Surface::rescale()
     }
 }
 
-void Surface::setVisible(bool visible)
-{
-    if (visible == m_visible) {
-        return;
-    }
-    m_visible = visible;
-    if (visible) {
-        m_client.bridge().screens().sendEnter(m_resource);
-    }
-}
-
 wl_resource *Surface::resource() const
 {
     return m_resource;
@@ -1027,11 +1017,6 @@ bool Surface::everUsed() const
     return m_used;
 }
 
-bool Surface::visible() const
-{
-    return m_visible;
-}
-
 bool Surface::hidden() const
 {
     return m_role && m_role->hidden();
@@ -1119,6 +1104,52 @@ void Surface::preferTurn(uint32_t turn)
     m_preferredTurn = turn;
     if (wl_resource_get_version(m_resource) >= WL_SURFACE_PREFERRED_BUFFER_TRANSFORM_SINCE_VERSION) {
         wl_surface_send_preferred_buffer_transform(m_resource, turn);
+    }
+}
+
+void Surface::setScreens(const Whereabouts &screens)
+{
+    const Whereabouts before = std::exchange(m_screens, screens);
+    const Screens &known = m_client.bridge().screens();
+    for (const uint32_t name : before.all) {
+        if (!screens.on(name)) {
+            known.sendLeave(m_resource, name);
+        }
+    }
+    for (const uint32_t name : screens.all) {
+        if (!before.on(name)) {
+            known.sendEnter(m_resource, name);
+        }
+    }
+    if (screens.home) {
+        preferTurn(known.turn(screens.home));
+    }
+    for (Surface *other : m_stack) {
+        if (other != this) {
+            other->setScreens(screens);
+        }
+    }
+}
+
+void Surface::leaveScreen(uint32_t name)
+{
+    if (std::erase(m_screens.all, name)) {
+        m_client.bridge().screens().sendLeave(m_resource, name);
+    }
+}
+
+const Whereabouts &Surface::screens() const
+{
+    return m_screens;
+}
+
+void Surface::followPointer()
+{
+    if (const Surface *under = m_client.seat().under()) {
+        prefer(under->preferred());
+        setScreens(under->screens());
+    } else if (const Output *output = m_client.bridge().screens().main()) {
+        setScreens({output->screen().name, output->screen().name, {output->screen().name}});
     }
 }
 

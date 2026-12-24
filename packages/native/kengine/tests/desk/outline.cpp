@@ -32,8 +32,9 @@ int main(int argc, char **argv)
     CHECK(session.until([&] { return pixel(200, 90) != black; }));
 
     auto &input = session.backend.input();
+    float wide = 400, high = 300;
     const auto aim = [&](float x, float y) {
-        input.pointerPlaced(kengine::monotonicNow(), x / 400, y / 300);
+        input.pointerPlaced(kengine::monotonicNow(), x / wide, y / high);
         session.until([] { return false; }, 30);
     };
     aim(200, 90);
@@ -52,5 +53,24 @@ int main(int argc, char **argv)
     input.pointerButton(kengine::monotonicNow(), BTN_LEFT, false);
     CHECK(session.until([&] { return pixel(150, 250) == green && pixel(20, 100) == green; }));
     CHECK(pixel(300, 100) == black);
+
+    session.backend.plugBeside({500, 400, 60000});
+    wide = 900;
+    high = 400;
+    session.until([] { return false; }, 300);
+    aim(120, 10);
+    input.pointerButton(kengine::monotonicNow(), BTN_LEFT, true);
+    for (const float x : {260.0f, 500.0f, 860.0f, 899.0f}) {
+        aim(x, 200);
+    }
+    CHECK(becomes(150, 150, black));
+    session.until([] { return false; }, 300);
+    CHECK(pixel(300, 20) == black);
+    aim(0, 150);
+    aim(0, 150);
+    CHECK(becomes(150, 20, blue));
+    CHECK(pixel(300, 20) == black);
+    input.pointerButton(kengine::monotonicNow(), BTN_LEFT, false);
+    CHECK(becomes(150, 250, green));
     return check::failures != 0;
 }

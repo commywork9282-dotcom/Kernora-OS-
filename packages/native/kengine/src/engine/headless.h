@@ -48,6 +48,8 @@ public:
     void show(Nanoseconds time);
     void plug(const Shape &shape);
     void unplug();
+    void plugBeside(const Shape &shape);
+    void unplugBeside();
     std::array<uint8_t, 4> pixel(int x, int y);
     std::array<uint8_t, 4> picturePixel(int x, int y);
     bool pointerApart() const;
@@ -56,7 +58,9 @@ public:
 private:
     class Panel;
 
-    std::optional<Shape> chosen(const Shape &shape);
+    std::optional<Shape> chosen(const Shape &shape, const Panel *other);
+    std::unique_ptr<Panel> made(const Shape &shape, const Panel *other);
+    bool renew(std::unique_ptr<Panel> &panel, const Panel *other);
 
     Clock m_clock;
     Shape m_shape;
@@ -64,6 +68,7 @@ private:
     BackendEvents *m_events = nullptr;
     std::unique_ptr<Gpu> m_gpu;
     std::unique_ptr<Panel> m_panel;
+    std::unique_ptr<Panel> m_beside;
     uint32_t m_lastPanel = 0;
 };
 }

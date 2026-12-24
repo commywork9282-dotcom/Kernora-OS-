@@ -40,9 +40,13 @@ FrameAnswer *FrameAnswer::callback(wl_client *client, uint32_t id)
     return make<FrameAnswer>(client, wl_callback_interface, nullptr, 1, id, Kind::Callback);
 }
 
-FrameAnswer *FrameAnswer::feedback(wl_client *client, int version, uint32_t id)
+FrameAnswer *FrameAnswer::feedback(wl_client *client, int version, uint32_t id, Surface &surface)
 {
-    return make<FrameAnswer>(client, wp_presentation_feedback_interface, nullptr, version, id, Kind::Feedback);
+    FrameAnswer *made = make<FrameAnswer>(client, wp_presentation_feedback_interface, nullptr, version, id, Kind::Feedback);
+    if (made) {
+        made->m_surface = surface.link();
+    }
+    return made;
 }
 
 void FrameAnswer::shown(Client &client, uint64_t time, uint32_t refresh)
@@ -50,7 +54,7 @@ void FrameAnswer::shown(Client &client, uint64_t time, uint32_t refresh)
     if (m_kind == Kind::Callback) {
         wl_callback_send_done(m_resource, milliseconds(time));
     } else {
-        client.bridge().screens().sendSyncOutput(client.wayland(), m_resource);
+        client.bridge().screens().sendSyncOutput(client.wayland(), m_resource, m_surface ? m_surface->screens().main : 0);
         const uint64_t seconds = time / 1000000000;
         const uint32_t interval = refresh ? static_cast<uint32_t>(1000000000000 / refresh) : 0;
         wp_presentation_feedback_send_presented(m_resource, static_cast<uint32_t>(seconds >> 32), static_cast<uint32_t>(seconds),

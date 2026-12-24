@@ -80,6 +80,7 @@ private:
         std::vector<std::pair<std::weak_ptr<Buffer>, uint64_t>> buffers;
         std::vector<Clip> clips;
         std::vector<Body> bodies;
+        std::vector<Box> beyond;
         bool posed = false;
 
         bool same(const Print &other) const;

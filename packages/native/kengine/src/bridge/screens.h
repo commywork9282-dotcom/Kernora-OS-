@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 #include <wayland-server.h>
@@ -21,6 +22,14 @@ struct Monitor {
     int32_t millimetresHigh = 0;
     uint32_t rank = 0;
     uint32_t turn = 0;
+};
+
+struct Whereabouts {
+    uint32_t home = 0;
+    uint32_t main = 0;
+    std::vector<uint32_t> all;
+    static Whereabouts of(uint32_t home, uint32_t main, std::span<const std::byte> all);
+    bool on(uint32_t screen) const;
 };
 
 struct Screen {
@@ -73,14 +82,16 @@ public:
     void remove(uint32_t name);
     void clear();
     const Output *main() const;
+    const Output *find(uint32_t name) const;
     const std::vector<std::unique_ptr<Output>> &outputs() const;
     float scale() const;
-    uint32_t turn() const;
-    void sendSyncOutput(wl_client *client, wl_resource *feedback) const;
-    void sendEnter(wl_resource *surface) const;
+    uint32_t turn(uint32_t name) const;
+    void sendSyncOutput(wl_client *client, wl_resource *feedback, uint32_t name) const;
+    void sendEnter(wl_resource *surface, uint32_t name) const;
+    void sendLeave(wl_resource *surface, uint32_t name) const;
 
 private:
-    void sendLeave(const Output &output) const;
+    void each(wl_resource *surface, uint32_t name, void (*send)(wl_resource *, wl_resource *)) const;
 
     wl_display *m_display;
     wl_global *m_logical;

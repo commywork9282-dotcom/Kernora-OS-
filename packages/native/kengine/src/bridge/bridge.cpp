@@ -476,7 +476,7 @@ void Bridge::output(uint32_t name, float x, float y, float width, float height, 
     m_screens.set({name, x, y, width, height, scale, refresh});
     for (const Client *client : m_clients) {
         for (Surface *surface : client->surfaces) {
-            surface->preferTurn(m_screens.turn());
+            surface->preferTurn(m_screens.turn(surface->screens().home));
         }
     }
     if (m_xwayland) {

@@ -129,6 +129,12 @@ private:
     void close() override { shut(); }
     void kill() override { m_client.kill(); }
     void placed(float, float) override {}
+    void screens(uint32_t home, uint32_t main, std::span<const std::byte> all) override
+    {
+        if (m_surface) {
+            m_surface->setScreens(Whereabouts::of(home, main, all));
+        }
+    }
     void bounds(float, float) override {}
     void place(float, float) override {}
     void borders(float, float, float, float) override {}

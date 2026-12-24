@@ -358,6 +358,27 @@ CASE("a menu near the edge of the screen turns to the other side")
     CHECK(owner.last("placed").at.y == 134);
 }
 
+CASE("a menu keeps to the screen where the middle of its window is")
+{
+    Room room;
+    Owner owner;
+    room.desktop.addScreen({2, {1000, 0, 1200, 900}, 1, 60000});
+    const WindowId window = room.window(owner, room.layer(0, 0, 600, 400));
+    room.desktop.setPlace(window, {800, 100});
+    const WindowId menu = room.desktop.open(owner, 2, room.layer(0, 0, 200, 300), WindowKind::Popup);
+    const Placement right{{50, 20, 10, 10}, RightEdge | BottomEdge, RightEdge | BottomEdge, {0, 0}, SlideX | SlideY, {200, 300}};
+    CHECK(room.desktop.setPopup(menu, window, right, true));
+    room.obey(owner, menu);
+    CHECK(room.at(menu, 1000, 130, 200, 300));
+    room.desktop.setPlace(window, {600, 100});
+    CHECK(room.desktop.setPopup(menu, window, right, true));
+    CHECK(room.at(menu, 660, 130, 200, 300));
+    Placement far = right;
+    far.beside = {500, 20, 10, 10};
+    CHECK(room.desktop.setPopup(menu, window, far, true));
+    CHECK(room.at(menu, 800, 130, 200, 300));
+}
+
 CASE("popups are placed like the rules say")
 {
     const Rect room{0, 0, 1000, 800};
@@ -495,15 +516,15 @@ CASE("windows keep to their edge when the screen or the room around the panels c
     room.desktop.setDock(panel, {.edges = LeftEdge | RightEdge | BottomEdge, .size = {0, 56}, .reserve = 56});
     room.obey(shell, panel);
     CHECK(room.at(free, 300, 200, 200, 100));
-    CHECK(room.at(low, 100, 444, 200, 300));
+    CHECK(room.at(low, 100, 445, 200, 300));
     CHECK(room.at(corner, 800, 0, 200, 200));
-    CHECK(owner.last("configure").size.height == 744);
+    CHECK(owner.last("configure").size.height == 745);
     CHECK(big);
 
     room.point(500, 400);
     room.desktop.addScreen({1, {100, 50, 800, 600}, 1, 60000});
     CHECK(room.at(free, 400, 250, 200, 100));
-    CHECK(room.at(low, 200, 294, 200, 300));
+    CHECK(room.at(low, 200, 495, 200, 300));
     CHECK(room.at(corner, 700, 50, 200, 200));
     CHECK(room.desktop.pointer().x == 500 && room.desktop.pointer().y == 350);
 }
@@ -1737,6 +1758,52 @@ CASE("a window taken from the menu follows the pointer and the arrow keys until 
     room.desktop.take(999, false);
 }
 
+CASE("a window that fills one screen is pulled onto another and fills it when it is let go")
+{
+    Tiles room;
+    room.desktop.setPlace(room.window, {300, 226});
+    room.desktop.setState(room.window, FullScreen, true);
+    room.follow();
+    CHECK(room.at(room.window, 0, 0, 1000, 800));
+    room.desktop.take(room.window, false);
+    room.point(600, 300);
+    room.press();
+    room.release();
+    CHECK(room.owner.count("press") == 1 && room.at(room.window, 0, 0, 1000, 800));
+
+    room.desktop.addScreen({2, {1000, 0, 1200, 900}, 1, 60000});
+    const size_t asked = room.owner.count("configure");
+    room.desktop.take(room.window, false);
+    room.point(700, 300);
+    CHECK(room.at(room.window, 0, 0, 1000, 800));
+    room.point(1500, 300);
+    CHECK(room.at(room.window, 1000, 0, 1000, 800));
+    room.desktop.key(room.now, 1, true);
+    CHECK(room.at(room.window, 0, 0, 1000, 800) && room.owner.count("configure") == asked);
+
+    room.desktop.take(room.window, false);
+    room.point(1500, 300);
+    room.press();
+    room.release();
+    CHECK(room.owner.count("press") == 1);
+    CHECK(room.owner.last("configure").size.width == 1200 && room.owner.last("configure").size.height == 900);
+    room.follow();
+    CHECK(room.at(room.window, 1000, 0, 1200, 900));
+    room.desktop.addScreen({3, {2200, 0, 600, 400}, 2, 60000});
+    room.desktop.take(room.window, false);
+    room.point(2500, 300);
+    room.desktop.publish();
+    room.follow();
+    CHECK(room.at(room.window, 2200, 0, 1200, 900));
+    room.press();
+    room.release();
+    room.follow();
+    CHECK(room.at(room.window, 2200, 0, 600, 400));
+    room.desktop.setState(room.window, FullScreen, false);
+    room.follow();
+    CHECK(room.at(room.window, 300, 274, 400, 300));
+}
+
 CASE("a window moved without a button hears that the pointer is over it, and nothing more until the end")
 {
     Tiles room;
@@ -2523,6 +2590,133 @@ CASE("the light of a window follows the focus in a quarter of a second")
     NEAR(room.light(second), 0.1, 1e-4);
 }
 
+struct Locked : Room {
+    Locked()
+    {
+        desktop.addScreen({2, {1000, 0, 800, 600}, 1, 60000});
+        desktop.watchLock([](uint32_t) { });
+        first = window(owner, layer(0, 0, 300, 200), 1);
+        older = window(owner, layer(0, 0, 310, 210), 2);
+        second = window(owner, layer(0, 0, 320, 220), 3);
+        desktop.setPlace(first, {100, 100});
+        desktop.setPlace(older, {1100, 100});
+        desktop.setPlace(second, {1200, 200});
+    }
+    void lock(bool both = true)
+    {
+        desktop.beginLock();
+        desktop.setGreeter(9);
+        greeter.told.clear();
+        cover(1, {0, 0, 1000, 800});
+        if (both) {
+            cover(2, {1000, 0, 800, 600});
+        }
+    }
+    void cover(uint32_t object, const Rect &area)
+    {
+        const LayerId id = LayerId{9} << 32 | ++layers;
+        desktop.scene().create(id);
+        desktop.scene().apply({SetProperty{id, Property::Width, area.width}, SetProperty{id, Property::Height, area.height}, SetColor{id, {1, 1, 1, 1}}}, now);
+        covers.push_back(desktop.open(greeter, object, id, WindowKind::Docked));
+        desktop.setLevel(covers.back(), OverlayLevel);
+        desktop.setKeys(covers.back(), Keys::Always);
+        desktop.setDock(covers.back(), {.output = object, .edges = allEdges, .reserve = -1});
+        obey(greeter, covers.back());
+        CHECK(at(covers.back(), area.x, area.y, area.width, area.height));
+    }
+    uint32_t unlock()
+    {
+        owner.told.clear();
+        desktop.endLock();
+        for (const WindowId id : covers) {
+            desktop.closeWindow(id);
+        }
+        covers.clear();
+        return static_cast<uint32_t>(owner.last("focus").target);
+    }
+
+    Owner owner;
+    Owner greeter;
+    WindowId first = 0;
+    WindowId older = 0;
+    WindowId second = 0;
+    std::vector<WindowId> covers;
+};
+
+CASE("after the lock the keys go to the screen whose lock window had them last")
+{
+    Locked room;
+    room.point(500, 500);
+    room.desktop.activate(room.first);
+    room.lock();
+    CHECK(room.greeter.last("focus").target == 2);
+    CHECK(room.unlock() == 3);
+    room.desktop.activate(room.first);
+    room.lock();
+    room.point(505, 505);
+    CHECK(room.greeter.last("focus").target == 1 && room.greeter.count("focus") == 3);
+    room.point(510, 510);
+    CHECK(room.greeter.count("focus") == 3);
+    CHECK(room.unlock() == 1);
+    room.desktop.activate(room.first);
+    room.lock();
+    room.point(505, 505);
+    room.point(1500, 300);
+    CHECK(room.greeter.last("focus").target == 2);
+    CHECK(room.unlock() == 3);
+    room.desktop.activate(room.older);
+    room.desktop.activate(room.first);
+    room.lock();
+    CHECK(room.unlock() == 2);
+}
+
+CASE("after the lock the last window gets the keys back when the screens share them or only one was covered")
+{
+    Locked room;
+    room.point(1500, 300);
+    room.desktop.activate(room.first);
+    room.lock(false);
+    CHECK(room.unlock() == 1);
+    Manners manners;
+    manners.screensApart = false;
+    room.desktop.setManners(manners);
+    room.desktop.activate(room.first);
+    room.lock();
+    CHECK(room.greeter.last("focus").target == 2);
+    CHECK(room.unlock() == 1);
+}
+
+CASE("the lock ends showing the desktop")
+{
+    Locked room;
+    room.point(500, 500);
+    room.desktop.activate(room.first);
+    Watched watched;
+    room.desktop.watch(watched);
+    room.desktop.showDesktop(true);
+    room.desktop.publish();
+    CHECK(watched.desktop);
+    room.lock();
+    room.desktop.publish();
+    CHECK(!watched.desktop && room.greeter.last("focus").target == 2);
+    CHECK(room.unlock() == 3);
+    room.desktop.unwatch(watched);
+}
+
+CASE("the pointer over a panel above the lock screen takes no keys from it")
+{
+    Locked room;
+    room.point(500, 500);
+    const LayerId panel = room.layer(0, 0, 200, 40);
+    CHECK(room.desktop.allowLockOverlay(panel));
+    room.lock();
+    room.desktop.setPlace(room.window(room.owner, panel, 4), {1100, 500});
+    room.point(1500, 300);
+    room.owner.told.clear();
+    room.point(1150, 520);
+    CHECK(room.owner.count("enter") == 1 && room.owner.count("focus") == 0);
+}
+
 CASE("the lock screen reaches into the corners of the screen")
 {
     Dressed room;
@@ -2762,7 +2956,7 @@ CASE("screen edge reservations leave a corner offset and exclude shared sides")
     CHECK(watcher.edges.at(0) == std::pair(7u, false));
     CHECK(watcher.edges.at(1) == std::pair(0u, false));
     CHECK(watcher.edges.at(2) == std::pair(0u, false));
-    room.desktop.pointerMoved(room.now, 99, 0);
+    room.desktop.pointerMoved(room.now, 98, 0);
     CHECK(watcher.edges.size() == 3);
     room.desktop.pointerMoved(room.now, 1, 0);
     CHECK(watcher.edges.back() == std::pair(1u, false));
@@ -3575,6 +3769,40 @@ CASE("new windows open on the active screen: under the pointer, the finger, the 
     CHECK(room.desktop.activeScreen() == 1 && shell.count("close") == 1);
 }
 
+CASE("a window that reaches onto the active screen gets the keys without making another screen active")
+{
+    Wall room;
+    Owner owner;
+    const WindowId across = room.window(owner, room.layer(0, 0, 100, 100), 1);
+    const WindowId beside = room.window(owner, room.layer(0, 0, 100, 100), 2);
+    room.desktop.setPlace(across, {980, 100});
+    room.desktop.setPlace(beside, {1100, 100});
+    room.to(100, 100);
+    room.desktop.activate(beside, true);
+    CHECK(room.desktop.activeScreen() == 2);
+    room.to(110, 100);
+    room.desktop.activate(across, true);
+    CHECK(room.desktop.focused() == across && room.desktop.activeScreen() == 1);
+}
+
+CASE("a window of the desk that is laid over another screen is drawn in the scale of that screen")
+{
+    Room room;
+    Owner owner;
+    room.desktop.addScreen({2, {1000, 0, 500, 400}, 2, 60000});
+    const WindowId outline = room.desktop.open(owner, 1, room.layer(0, 0, 200, 100), WindowKind::Docked);
+    Dock dock{.output = 1, .edges = LeftEdge | TopEdge, .size = {200, 100}, .reserve = -1};
+    room.desktop.setDock(outline, dock);
+    room.obey(owner, outline);
+    room.desktop.publish();
+    CHECK(owner.last("configure").scale == 1);
+    dock.margins.left = 1100;
+    room.desktop.setDock(outline, dock);
+    room.desktop.publish();
+    CHECK(room.at(outline, 1100, 0, 200, 100) && owner.last("configure").scale == 2);
+    CHECK(owner.last("configure").size.width == 200 && owner.last("configure").size.height == 100);
+}
+
 CASE("windows come back to the screen that was gone, unless they were moved meanwhile")
 {
     Wall room;
@@ -4013,4 +4241,343 @@ CASE("the side a window was pulled by holds only while the pointer stays on it")
         settle(10);
         CHECK(room.at(window, 100, stays ? 138 : 148, 400, 310));
     }
+}
+
+namespace
+{
+struct TwoScales : FramedRoom {
+    TwoScales()
+    {
+        desktop.addScreen({.name = 1, .area = {0, 0, 1829, 1029}, .scale = 1.05f, .whole = {1920 / 1.05f, 1080 / 1.05f}});
+        desktop.addScreen({.name = 2, .area = {1829, 0, 1024, 768}, .scale = 1, .whole = {1024, 768}});
+        desktop.setManners({.crossing = 0, .cornersHold = false});
+    }
+    void answer(Owner &owner, WindowId window, LayerId root)
+    {
+        const Told &asked = owner.last("configure");
+        if (asked.size.width > 0) {
+            size(root, std::round(asked.size.width), std::round(asked.size.height));
+        }
+        obey(owner, window);
+        desktop.publish();
+    }
+};
+
+class ScaledOwner : public Owner
+{
+public:
+    void configure(uint32_t window, uint32_t serial, Size size, uint32_t states, float factor) override
+    {
+        Owner::configure(window, serial, size, states, factor);
+        scale = factor;
+    }
+    void screens(uint32_t window, const WindowScreens &screens) override
+    {
+        told.push_back({.what = "screens", .target = window});
+        on = screens;
+    }
+    float scale = 0;
+    WindowScreens on;
+};
+
+bool same(const WindowScreens &one, uint32_t own, uint32_t main, const std::vector<uint32_t> &all)
+{
+    if (one == WindowScreens{own, main, all}) {
+        return true;
+    }
+    std::cerr << "home " << one.home << " main " << one.main << " of " << one.all.size() << '\n';
+    return false;
+}
+}
+
+CASE("a window takes the scale and the pixels of the screen it is sent to")
+{
+    for (const uint32_t state : {uint32_t{Maximised}, uint32_t{FullScreen}, uint32_t{0}}) {
+        TwoScales room;
+        ScaledOwner owner;
+        const LayerId root = room.layer(0, 0, 400, 300);
+        const WindowId window = room.window(owner, root);
+        room.desktop.publish();
+        CHECK(owner.scale == 1.05f);
+        if (state) {
+            room.desktop.setState(window, state, true);
+            room.answer(owner, window, root);
+        }
+        const auto send = [&](uint32_t screen) {
+            room.desktop.shortcutWindowCommand(window, 32 + screen);
+            CHECK(std::abs(owner.scale - (screen ? 1.0f : 1.05f)) < 0.001f || !state);
+            if (state) {
+                room.answer(owner, window, root);
+            }
+            room.desktop.publish();
+            CHECK(std::abs(owner.scale - (screen ? 1.0f : 1.05f)) < 0.001f);
+            room.answer(owner, window, root);
+        };
+        send(1);
+        CHECK(same(owner.on, 2, 2, {2}));
+        if (state) {
+            CHECK(room.at(window, 1829, 0, 1024, 768));
+        }
+        send(0);
+        CHECK(same(owner.on, 1, 1, {1}));
+        if (state) {
+            CHECK(room.at(window, 0, 0, 1920 / 1.05f, 1080 / 1.05f));
+        }
+    }
+}
+
+CASE("a window that counts in pixels keeps them on every screen")
+{
+    TwoScales room;
+    ScaledOwner owner;
+    Watched watcher;
+    room.desktop.watch(watcher);
+    const auto pixels = [](float length) { return length / 1.05f; };
+    const LayerId root = room.layer(0, 0, pixels(420), pixels(260));
+    const WindowId window = room.desktop.open(owner, 1, root, WindowKind::Normal);
+    room.desktop.setManner(window, WindowType::Normal, Exact);
+    room.desktop.setFramed(window, true);
+    room.bar(window);
+    room.obey(owner, window);
+    room.desktop.publish();
+    const auto stands = [&](float x, float y, float width, float height) {
+        const Rect got = watcher.known.at(window).place;
+        const bool good = std::abs(got.x - pixels(x)) < 0.002f && std::abs(got.y - pixels(y)) < 0.002f && std::abs(got.width - pixels(width)) < 0.002f && std::abs(got.height - pixels(height)) < 0.002f;
+        if (!good) {
+            std::cerr << got.x * 1.05f << ' ' << got.y * 1.05f << ' ' << got.width * 1.05f << ' ' << got.height * 1.05f << '\n';
+        }
+        return good;
+    };
+    const auto answer = [&] {
+        const Size asked = owner.last("configure").size;
+        CHECK(std::abs(asked.width * 1.05f - std::round(asked.width * 1.05f)) < 0.002f && std::abs(asked.height * 1.05f - std::round(asked.height * 1.05f)) < 0.002f);
+        if (asked.width > 0) {
+            room.size(root, asked.width, asked.height);
+        }
+        room.obey(owner, window);
+        room.desktop.publish();
+    };
+    answer();
+    room.desktop.setPlace(window, {2141, 236});
+    room.desktop.publish();
+    CHECK(owner.scale == 1);
+    CHECK(stands(2248, 248, 420, 310));
+    for (int i = 0; i < 3; ++i) {
+        room.desktop.shortcutWindowCommand(window, 32);
+        answer();
+        CHECK(stands(750, 385, 420, 310));
+        room.desktop.shortcutWindowCommand(window, 33);
+        answer();
+        CHECK(stands(2248, 248, 420, 310));
+    }
+    for (const uint32_t state : {uint32_t{FullScreen}, uint32_t{Maximised}}) {
+        room.desktop.setState(window, state, true);
+        answer();
+        CHECK(stands(1920, 0, 1075, 806));
+        room.desktop.setState(window, state, false);
+        answer();
+        CHECK(stands(2248, 248, 420, 310));
+    }
+    room.desktop.addScreen({.name = 2, .area = {1829, 0, 1024, 768}, .scale = 2, .whole = {1024, 768}});
+    room.desktop.publish();
+    room.desktop.shortcutWindowCommand(window, 32);
+    room.desktop.publish();
+    CHECK(owner.scale == 1.05f);
+    room.size(root, 210, 130);
+    room.obey(owner, window);
+    room.desktop.publish();
+    const Rect last = watcher.known.at(window).place;
+    CHECK(last.width == 210 && last.height == 178 && last.x * 2 == std::round(last.x * 2) && last.y * 2 == std::round(last.y * 2));
+    room.desktop.unwatch(watcher);
+}
+
+CASE("a window on its way to another screen is not called back by a change of the focus")
+{
+    TwoScales room;
+    ScaledOwner owner;
+    Owner another;
+    const LayerId root = room.layer(0, 0, 400, 300);
+    const WindowId window = room.window(owner, root);
+    room.desktop.setState(window, Maximised, true);
+    room.answer(owner, window, root);
+    room.desktop.shortcutWindowCommand(window, 33);
+    room.window(another, room.layer(0, 0, 200, 100));
+    room.desktop.publish();
+    CHECK(owner.last("configure").size.width == 1024 && owner.last("configure").size.height == 768);
+    room.answer(owner, window, root);
+    CHECK(room.at(window, 1829, 0, 1024, 768));
+}
+
+CASE("a window that is carried over takes the scale of the screen under its middle")
+{
+    TwoScales room;
+    ScaledOwner owner;
+    const LayerId root = room.layer(0, 0, 400, 300);
+    const WindowId window = room.window(owner, root);
+    room.desktop.setRect(window, {1600, 100, 420, 420});
+    room.answer(owner, window, root);
+    CHECK(owner.scale == 1.05f);
+    CHECK(same(owner.on, 1, 1, {1, 2}));
+    const size_t before = owner.count("configure");
+    room.desktop.setRect(window, {1640, 100, 420, 420});
+    room.desktop.publish();
+    CHECK(owner.scale == 1 && owner.count("configure") == before + 1);
+    CHECK(same(owner.on, 2, 2, {1, 2}));
+    room.answer(owner, window, root);
+    room.desktop.publish();
+    CHECK(owner.count("configure") == before + 1);
+    const size_t told = owner.count("screens");
+    room.desktop.setRect(window, {1650, 100, 420, 420});
+    room.desktop.publish();
+    CHECK(owner.count("screens") == told);
+    room.desktop.setRect(window, {1829, 100, 420, 420});
+    room.desktop.publish();
+    CHECK(same(owner.on, 2, 2, {2}));
+    room.desktop.setRect(window, {1828.5f, 100, 420, 420});
+    room.desktop.publish();
+    CHECK(same(owner.on, 2, 2, {1, 2}));
+}
+
+CASE("a window that hangs over the gap below a small screen belongs to the screen nearest to its middle")
+{
+    TwoScales room;
+    ScaledOwner owner;
+    const LayerId root = room.layer(0, 0, 400, 300);
+    const WindowId window = room.window(owner, root);
+    room.desktop.setRect(window, {1680, 600, 420, 420});
+    room.answer(owner, window, root);
+    CHECK(same(owner.on, 2, 1, {1, 2}));
+}
+
+CASE("a window that opens maximised is asked for the size of the active screen at once")
+{
+    TwoScales room;
+    ScaledOwner owner;
+    room.point(2300, 300);
+    room.desktop.publish();
+    const LayerId root = room.layer(0, 0, 0, 0);
+    const WindowId window = room.desktop.open(owner, 1, root, WindowKind::Normal);
+    room.desktop.setState(window, Maximised, true);
+    CHECK(owner.scale == 1 && owner.last("configure").size.width == 1024 && owner.last("configure").size.height == 768);
+    room.answer(owner, window, root);
+    CHECK(room.at(window, 1829, 0, 1024, 768));
+    CHECK(same(owner.on, 2, 2, {2}));
+}
+
+CASE("a menu that closes while the desktop is shown gives the keys back to the desktop")
+{
+    Room room;
+    Owner owner;
+    const auto open = [&](uint32_t object, uint32_t level) {
+        const WindowId id = room.desktop.open(owner, object, room.layer(0, 0, 100, 100), WindowKind::Docked);
+        room.desktop.setLevel(id, level);
+        room.desktop.setKeys(id, level == DesktopLevel ? Keys::OnClick : Keys::Always);
+        room.desktop.setDock(id, {.edges = allEdges, .reserve = -1});
+        room.obey(owner, id);
+        return id;
+    };
+    const WindowId wall = open(10, DesktopLevel);
+    const WindowId window = room.window(owner, room.layer(0, 0, 300, 200), 1);
+    room.desktop.activate(window);
+    room.desktop.showDesktop(true);
+    CHECK(room.desktop.focused() == wall);
+    const WindowId menu = open(11, OverlayLevel);
+    CHECK(room.desktop.focused() == menu);
+    room.desktop.closeWindow(menu);
+    CHECK(room.desktop.focused() == wall);
+    room.desktop.showDesktop(false);
+    CHECK(room.desktop.focused() == window);
+    const WindowId again = open(12, OverlayLevel);
+    CHECK(room.desktop.focused() == again);
+    room.desktop.closeWindow(again);
+    CHECK(room.desktop.focused() == window);
+}
+
+CASE("anything but a panel or a window of the desktop itself ends showing the desktop")
+{
+    Room room;
+    Owner owner;
+    uint32_t object = 1;
+    const auto open = [&](uint32_t client, WindowType type, uint32_t level, WindowKind kind = WindowKind::Docked) {
+        const LayerId id = LayerId{client} << 32 | ++room.layers;
+        room.desktop.scene().create(id);
+        room.desktop.scene().apply({SetProperty{id, Property::Width, 100}, SetProperty{id, Property::Height, 100}, SetColor{id, {1, 1, 1, 1}}}, room.now);
+        const WindowId window = room.desktop.open(owner, ++object, id, kind);
+        room.desktop.setManner(window, type, 0);
+        room.desktop.setLevel(window, level);
+        if (kind == WindowKind::Docked) {
+            room.desktop.setDock(window, {.edges = TopEdge, .size = {100, 100}});
+        }
+        room.obey(owner, window);
+        return window;
+    };
+    open(5, WindowType::Desktop, DesktopLevel);
+    const WindowId window = open(6, WindowType::Normal, NormalLevel, WindowKind::Normal);
+    Watched watched;
+    room.desktop.watch(watched);
+    const auto shown = [&] {
+        room.desktop.publish();
+        return watched.desktop;
+    };
+    room.desktop.activate(window);
+    room.desktop.showDesktop(true);
+    open(5, WindowType::OnScreenDisplay, OnScreenLevel);
+    CHECK(shown());
+    open(6, WindowType::Dock, AboveLevel);
+    CHECK(shown());
+    open(6, WindowType::InputMethod, OnScreenLevel);
+    CHECK(shown());
+    owner.told.clear();
+    open(6, WindowType::OnScreenDisplay, OnScreenLevel);
+    CHECK(!shown());
+    CHECK(room.desktop.focused() == window);
+    room.desktop.showDesktop(true);
+    open(7, WindowType::Normal, OverlayLevel);
+    CHECK(!shown());
+    room.desktop.showDesktop(true);
+    open(7, WindowType::Normal, NormalLevel, WindowKind::Normal);
+    CHECK(!shown());
+    room.desktop.unwatch(watched);
+}
+
+CASE("showing the desktop gives the keys to the desktop of the active screen and takes them back with the last window on top")
+{
+    TwoScales room;
+    Owner owner;
+    std::map<uint32_t, WindowId> desktops;
+    for (const uint32_t screen : {1u, 2u}) {
+        const WindowId id = room.desktop.open(owner, 10 + screen, room.layer(0, 0, 100, 100), WindowKind::Docked);
+        room.desktop.setLevel(id, DesktopLevel);
+        room.desktop.setKeys(id, Keys::OnClick);
+        room.desktop.setDock(id, {.output = screen, .edges = LeftEdge | TopEdge | RightEdge | BottomEdge});
+        room.obey(owner, id);
+        desktops[screen] = id;
+    }
+    const WindowId one = room.window(owner, room.layer(0, 0, 300, 200), 1);
+    const LayerId root = room.layer(0, 0, 300, 200);
+    const WindowId two = room.window(owner, root, 2);
+    Watched watched;
+    room.desktop.watch(watched);
+    room.desktop.setRect(two, {2000, 100, 420, 420});
+    room.answer(owner, two, root);
+    room.desktop.activate(one);
+    room.desktop.showDesktop(true);
+    CHECK(owner.last("focus").target == 11);
+    room.desktop.showDesktop(false);
+    CHECK(owner.last("focus").target == 1);
+    room.desktop.activate(two);
+    room.desktop.shortcutWindowCommand(two, 2);
+    room.desktop.publish();
+    CHECK(watched.stack.back() == one);
+    room.desktop.showDesktop(true);
+    CHECK(owner.last("focus").target == 12);
+    room.desktop.showDesktop(false);
+    room.desktop.publish();
+    CHECK(owner.last("focus").target == 2);
+    CHECK(watched.stack.back() == two);
+    room.desktop.showDesktop(true);
+    room.point(500, 500);
+    room.desktop.showDesktop(false);
+    CHECK(owner.last("focus").target == 1);
+    room.desktop.unwatch(watched);
 }

@@ -13,6 +13,7 @@
 #include <poll.h>
 #include <string_view>
 #include <unistd.h>
+#include <utility>
 
 namespace
 {
@@ -30,6 +31,7 @@ public:
             handle(session_lock::receive(m_socket.get()).type);
         });
         connect(&m_locker, &ScreenLocker::KSldApp::aboutToLock, this, [this] {
+            m_held = true;
             if (!m_state) {
                 send('+');
             }
@@ -38,7 +40,9 @@ public:
             prepareGreeter();
         });
         connect(&m_locker, &ScreenLocker::KSldApp::unlocked, this, [this] {
-            send('-');
+            if (std::exchange(m_held, false)) {
+                send('-');
+            }
         });
         m_locker.initialize();
     }
@@ -95,6 +99,7 @@ private:
     QSocketNotifier m_reader;
     ScreenLocker::KSldApp &m_locker;
     int m_state = 0;
+    bool m_held = false;
 };
 }
 

@@ -28,6 +28,7 @@ struct Screen {
     QRectF area;
     qreal scale = 1;
     QRectF exact;
+    uint32_t rank = 0;
 };
 
 class PointerTarget
@@ -92,6 +93,8 @@ public:
     void setFrame(const QMarginsF &frame);
     bool desktopShown() const;
     uint32_t activeScreen() const { return m_activeScreen; }
+    void followPointer();
+    QPointF pointer() const { return m_pointer; }
     void setDesktopShown(bool on);
     QRectF roomOf(uint32_t output) const;
 
@@ -122,6 +125,7 @@ Q_SIGNALS:
     void windowPicked(KWin::Window *window, const QPointF &at);
     void menuWanted(KWin::Window *window, const QPointF &at);
     void pointerMoved(const QPointF &at);
+    void pointerFollowed();
     void desktopShownChanged(bool on);
     void tileGiven(KWin::Window *window, uint32_t tile);
     void tilePulled(uint32_t tile, uint32_t edges, const QPointF &to);
@@ -194,6 +198,7 @@ private:
     void class_of(uint32_t window, std::string_view name, std::string_view class_name, std::string_view role, std::string_view machine) override;
     void rule_changed(std::string_view rule, std::string_view key, std::string_view value) override;
     void window_keys(uint32_t window, std::string_view keys, uint32_t fixed) override;
+    void pointer_at(float x, float y) override;
     void removeScreenEdgeCallbacks(QObject *owner);
     void publishScreenEdges();
 
@@ -257,6 +262,9 @@ private:
     std::map<uint32_t, Entry> m_windows;
     QList<uint32_t> m_stack;
     std::map<uint32_t, Screen> m_screens;
+    std::map<uint32_t, uint32_t> m_ranks;
+    QPointF m_pointer;
+    bool m_followsPointer = false;
     std::map<uint32_t, QRectF> m_rooms;
     std::map<uint32_t, QString> m_connectors;
     std::map<uint32_t, QString> m_codes;

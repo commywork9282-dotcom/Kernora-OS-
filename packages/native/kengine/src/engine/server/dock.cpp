@@ -3,6 +3,7 @@
 #include "dock.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace kengine
 {
@@ -90,7 +91,7 @@ Rect roomBeside(const Dock &dock, const Rect &room)
     return left;
 }
 
-Rect strutOf(const Dock &dock, const Rect &room, const Rect &place)
+Strut strutOf(const Dock &dock, const Rect &room, const Rect &place)
 {
     const Rect left = roomBeside(dock, room);
     const bool upright = left.width == room.width;
@@ -101,6 +102,91 @@ Rect strutOf(const Dock &dock, const Rect &room, const Rect &place)
     } else if (edge == BottomEdge) {
         strut.y = left.bottom();
     }
-    return strut;
+    return {strut, edge};
+}
+
+namespace
+{
+struct Sides {
+    float left;
+    float top;
+    float right;
+    float bottom;
+};
+
+Sides sidesFor(const Rect &window, const Rect &screen, const std::vector<Strut> &struts)
+{
+    Sides free{screen.x, screen.y, screen.right(), screen.bottom()};
+    const Rect tall{std::trunc(window.x), screen.y, std::trunc(window.width), screen.height};
+    const Rect wide{screen.x, std::trunc(window.y), screen.width, std::trunc(window.height)};
+    for (const Strut &strut : struts) {
+        const float left = std::round(strut.place.x);
+        const float top = std::round(strut.place.y);
+        const Rect whole{left, top, std::round(strut.place.right()) - left, std::round(strut.place.bottom()) - top};
+        const Rect cut = whole.intersected(strut.edge & (LeftEdge | RightEdge) ? wide : tall);
+        if (cut.empty()) {
+            continue;
+        }
+        switch (strut.edge) {
+        case LeftEdge: free.left = std::max(free.left, cut.right()); break;
+        case TopEdge: free.top = std::max(free.top, cut.bottom()); break;
+        case RightEdge: free.right = std::min(free.right, cut.x); break;
+        case BottomEdge: free.bottom = std::min(free.bottom, cut.y); break;
+        default: break;
+        }
+    }
+    return free;
+}
+
+struct Span {
+    float low;
+    float length;
+    float high() const { return low + length; }
+};
+
+Span held(const Span &old, float shift, const Span &before, const Span &now, const Span &screen)
+{
+    Span span{old.low + shift, old.length};
+    const bool inLow = old.low >= before.low;
+    const bool inHigh = old.high() <= before.high();
+    bool onLow = old.low == before.low && span.low != now.low;
+    bool onHigh = old.high() == before.high() && span.high() != now.high();
+    if (onLow && onHigh) {
+        onLow = onHigh = false;
+    }
+    const bool toLow = (inLow && span.low < now.low) || onLow;
+    const bool toHigh = (inHigh && span.high() > now.high()) || onHigh;
+    if (toLow) {
+        span.low = now.low;
+    }
+    if (toHigh) {
+        span.low = std::min(now.high(), screen.high() - 1) + 1 - span.length;
+    }
+    if (inLow && span.low < now.low) {
+        span = {now.low, span.high() - now.low};
+    }
+    return span;
+}
+}
+
+Rect refitted(const Rect &window, const Rect &before, const std::vector<Strut> &strutsBefore, const Rect &now, const std::vector<Strut> &struts)
+{
+    const Point shift{now.x - before.x, now.y - before.y};
+    const Rect moved{window.x + shift.x, window.y + shift.y, window.width, window.height};
+    const Sides old = sidesFor(window, before, strutsBefore);
+    const Sides free = sidesFor(moved, now, struts);
+    Span across = held({window.x, window.width}, shift.x, {old.left, old.right - old.left}, {free.left, free.right - free.left}, {now.x, now.width});
+    Span along = held({window.y, window.height}, shift.y, {old.top, old.bottom - old.top}, {free.top, free.bottom - free.top}, {now.y, now.height});
+    if (across.low > now.right()) {
+        across.low = now.right() - now.width / 4;
+    } else if (across.high() < now.x) {
+        across.low = now.x + now.width / 4 - across.length;
+    }
+    if (along.low > now.bottom()) {
+        along.low = now.bottom() - now.height / 4;
+    } else if (along.high() < now.y) {
+        along.low = now.y + now.width / 4 - along.length;
+    }
+    return {across.low, along.low, across.length, along.length};
 }
 }

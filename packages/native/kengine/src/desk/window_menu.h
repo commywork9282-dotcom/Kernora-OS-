@@ -4,6 +4,7 @@
 
 #include "window.h"
 
+#include <QActionGroup>
 #include <QMenu>
 #include <QPointer>
 
@@ -35,6 +36,7 @@ private:
     void build();
     void prepare();
     void listDesktops();
+    void listScreens(QActionGroup &group);
     QAction *add(QMenu &menu, const QString &text, const char *icon, const char *shortcut, const Run &run, bool checkable = false);
     void remind(bool fullScreen);
     void toggleLevel(KWin::Window &window, bool above);
@@ -48,6 +50,7 @@ private:
     std::unique_ptr<QMenu> m_menu;
     QMenu *m_more = nullptr;
     QMenu *m_places = nullptr;
+    QMenu *m_screens = nullptr;
     QAction *m_maximise = nullptr;
     QAction *m_minimise = nullptr;
     QAction *m_close = nullptr;

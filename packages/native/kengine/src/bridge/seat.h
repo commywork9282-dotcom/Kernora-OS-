@@ -47,6 +47,7 @@ public:
     void overheardModifiers(uint32_t serial, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group);
     void overheardButton(uint32_t serial, uint64_t time, uint32_t button, uint32_t pressed);
     Drag &drag() { return m_drag; }
+    const Surface *under() const;
     void watchSelection();
     Selection &selection(Selection::Kind kind);
     static void announceGestures(wl_display *display);

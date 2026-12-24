@@ -221,6 +221,7 @@ Gpu &Headless::gpu()
 
 void Headless::stop()
 {
+    unplugBeside();
     unplug();
     m_gpu.reset();
 }
@@ -232,7 +233,7 @@ BackendEvents &Headless::input()
 
 bool Headless::waiting() const
 {
-    return m_panel && m_panel->waiting();
+    return (m_panel && m_panel->waiting()) || (m_beside && m_beside->waiting());
 }
 
 const Buffer *Headless::directPicture() const
@@ -242,59 +243,94 @@ const Buffer *Headless::directPicture() const
 
 void Headless::show(Nanoseconds time)
 {
-    if (waiting()) {
-        m_panel->shown(time);
+    for (const std::unique_ptr<Panel> *panel : {&m_panel, &m_beside}) {
+        if (*panel && (*panel)->waiting()) {
+            (*panel)->shown(time);
+        }
     }
 }
 
-std::optional<Headless::Shape> Headless::chosen(const Shape &shape)
+std::optional<Headless::Shape> Headless::chosen(const Shape &shape, const Panel *other)
 {
-    Offer offer{shape.monitor, shape.modes};
-    if (offer.modes.empty()) {
-        offer.modes.push_back({shape.width, shape.height, shape.refresh, true});
+    std::vector<Offer> offers;
+    const bool second = other && other == m_panel.get();
+    for (const Shape *each : {second ? &other->shape() : &shape, second ? &shape : other ? &other->shape() : nullptr}) {
+        if (each) {
+            Offer &offer = offers.emplace_back(Offer{each->monitor, each->modes});
+            if (offer.modes.empty()) {
+                offer.modes.push_back({each->width, each->height, each->refresh, true});
+            }
+        }
     }
-    const std::optional<size_t> mode = m_events->chooseModes({&offer, 1}).front();
+    const std::optional<size_t> mode = m_events->chooseModes(offers)[second];
     if (!mode) {
         return {};
     }
+    const Mode &wanted = offers[second].modes[*mode];
     Shape made = shape;
-    made.width = offer.modes[*mode].width;
-    made.height = offer.modes[*mode].height;
-    made.refresh = offer.modes[*mode].refresh;
+    made.width = wanted.width;
+    made.height = wanted.height;
+    made.refresh = wanted.refresh;
     return made;
 }
 
-void Headless::plug(const Shape &shape)
+std::unique_ptr<Headless::Panel> Headless::made(const Shape &shape, const Panel *other)
 {
-    unplug();
     Shape named = shape;
     const uint32_t id = ++m_lastPanel;
     if (named.monitor.connector.empty()) {
         named.monitor.connector = "HEADLESS-" + std::to_string(id);
     }
-    if (const auto made = chosen(named)) {
-        m_panel = std::make_unique<Panel>(*this, id, *made);
+    const auto found = chosen(named, other);
+    return found ? std::make_unique<Panel>(*this, id, *found) : nullptr;
+}
+
+void Headless::plug(const Shape &shape)
+{
+    unplug();
+    m_panel = made(shape, m_beside.get());
+    if (m_panel) {
         m_events->outputAdded(*m_panel);
     }
+}
+
+void Headless::plugBeside(const Shape &shape)
+{
+    unplugBeside();
+    m_beside = made(shape, m_panel.get());
+    if (m_beside) {
+        m_events->outputAdded(*m_beside);
+    }
+}
+
+void Headless::unplugBeside()
+{
+    if (m_beside) {
+        m_events->outputRemoved(*m_beside);
+        m_beside.reset();
+    }
+}
+
+bool Headless::renew(std::unique_ptr<Panel> &panel, const Panel *other)
+{
+    if (!panel) {
+        return false;
+    }
+    const auto made = chosen(panel->shape(), other);
+    if (!made || made->refuses) {
+        return false;
+    }
+    if (made->width != panel->width() || made->height != panel->height() || made->refresh != panel->refreshMillihertz()) {
+        panel = std::make_unique<Panel>(*this, panel->id(), *made);
+        m_events->outputReplaced(*panel);
+    }
+    return true;
 }
 
 void Headless::refresh(std::function<void(bool)> done)
 {
     m_loop->later([this, done = std::move(done)] {
-        if (!m_panel) {
-            done(false);
-            return;
-        }
-        const auto made = chosen(m_panel->shape());
-        if (!made || made->refuses) {
-            done(false);
-            return;
-        }
-        if (made->width != m_panel->width() || made->height != m_panel->height() || made->refresh != m_panel->refreshMillihertz()) {
-            m_panel = std::make_unique<Panel>(*this, m_panel->id(), *made);
-            m_events->outputReplaced(*m_panel);
-        }
-        done(true);
+        done(renew(m_panel, m_beside.get()) && (!m_beside || renew(m_beside, m_panel.get())));
     });
 }
 

@@ -185,6 +185,9 @@ void Tablets::setCursor(ToolResource &tool, uint32_t serial, Resource *target, i
         wl_resource_post_error(tool.handle.resource, ZWP_TABLET_TOOL_V2_ERROR_ROLE, "the surface has another role");
         return;
     }
+    if (surface) {
+        surface->followPointer();
+    }
     constexpr int32_t limit = 1024;
     const Cursor cursor{surface ? surface->link() : Link<Surface>{}, serial, std::clamp(x, -limit, limit), std::clamp(y, -limit, limit)};
     m_cursors.insert_or_assign(tool.id, cursor);

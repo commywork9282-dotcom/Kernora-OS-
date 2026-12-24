@@ -29,7 +29,7 @@ public:
     };
     FrameAnswer(wl_resource *resource, Kind kind);
     static FrameAnswer *callback(wl_client *client, uint32_t id);
-    static FrameAnswer *feedback(wl_client *client, int version, uint32_t id);
+    static FrameAnswer *feedback(wl_client *client, int version, uint32_t id, Surface &surface);
     void shown(Client &client, uint64_t time, uint32_t refresh);
     void replaced();
     Kind kind() const;
@@ -37,6 +37,7 @@ public:
 private:
     wl_resource *m_resource;
     Kind m_kind;
+    Link<Surface> m_surface;
 };
 
 class Client final : private kdp::ConnectionEvents, private kdp::TransactionEvents

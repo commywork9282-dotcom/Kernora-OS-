@@ -305,7 +305,11 @@ bool PlainScript::start(const QString &name)
         report(ready);
         return false;
     }
-    const QJSValue result = m_engine->evaluate(QString::fromUtf8(file.readAll()), name);
+    const QString text = QString::fromUtf8(file.readAll());
+    if (text.contains(QLatin1String("cursorPos"))) {
+        KWin::Stage::get()->desk().followPointer();
+    }
+    const QJSValue result = m_engine->evaluate(text, name);
     if (result.isError()) {
         report(result);
         return false;

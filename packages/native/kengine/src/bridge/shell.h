@@ -109,6 +109,7 @@ private:
     void close() override;
     void kill() override;
     void placed(float x, float y) override;
+    void screens(uint32_t home, uint32_t main, std::span<const std::byte> all) override;
     void place(float, float) override {}
     void borders(float, float, float, float) override {}
     void number(uint32_t window) override;

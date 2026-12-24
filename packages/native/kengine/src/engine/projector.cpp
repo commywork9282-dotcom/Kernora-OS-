@@ -46,7 +46,7 @@ Projector::Canvas::~Canvas()
 bool Projector::Print::same(const Print &other) const
 {
     if (posed || other.posed || width != other.width || height != other.height || shown != other.shown || room != other.room || items != other.items || clips != other.clips
-        || bodies != other.bodies || buffers.size() != other.buffers.size()) {
+        || bodies != other.bodies || beyond != other.beyond || buffers.size() != other.buffers.size()) {
         return false;
     }
     return std::ranges::equal(buffers, other.buffers, [](const auto &a, const auto &b) {
@@ -177,6 +177,7 @@ Projector::Print Projector::printOf(const Portrait &portrait, int width, int hei
     print.clips = portrait.frame.clips;
     print.bodies = portrait.frame.bodies;
     print.posed = !portrait.frame.groups.empty();
+    print.beyond = portrait.frame.beyond.boxes();
     return print;
 }
 

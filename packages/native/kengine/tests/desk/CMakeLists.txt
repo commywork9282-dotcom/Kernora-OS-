@@ -102,8 +102,9 @@ set_tests_properties(desk-input-settings PROPERTIES TIMEOUT 10 ENVIRONMENT "UBSA
 
 add_executable(test-desk-scripting scripting.cpp)
 set_target_properties(test-desk-scripting PROPERTIES AUTOMOC ON)
-target_include_directories(test-desk-scripting PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../support)
+target_include_directories(test-desk-scripting PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../support ${CMAKE_CURRENT_SOURCE_DIR}/../engine)
 target_link_libraries(test-desk-scripting PRIVATE kengine_engine Qt6::Core Qt6::DBus Qt6::Gui)
+target_compile_options(test-desk-scripting PRIVATE -Wno-missing-field-initializers)
 add_test(NAME desk-scripting COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-scripting>
          $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins $<TARGET_FILE:test-window>)
 set_tests_properties(desk-scripting PROPERTIES TIMEOUT 40 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=halt_on_error=1" PROCESSORS 2)
@@ -121,6 +122,13 @@ target_link_libraries(test-desk-keys PRIVATE kengine_engine Qt6::Core Qt6::DBus 
 add_test(NAME desk-keys COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-keys>
          $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins $<TARGET_FILE:test-window>)
 set_tests_properties(desk-keys PROPERTIES TIMEOUT 40 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=halt_on_error=1" PROCESSORS 2)
+
+add_executable(test-desk-menu window_menu.cpp)
+target_include_directories(test-desk-menu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../support)
+target_link_libraries(test-desk-menu PRIVATE kengine_engine Qt6::Core Qt6::DBus Qt6::Gui)
+add_test(NAME desk-menu COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-menu>
+         $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins $<TARGET_FILE:test-window>)
+set_tests_properties(desk-menu PROPERTIES TIMEOUT 40 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=halt_on_error=1" PROCESSORS 2)
 
 add_executable(test-desk-rules rules.cpp)
 target_include_directories(test-desk-rules PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../support)

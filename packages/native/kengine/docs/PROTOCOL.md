@@ -228,6 +228,7 @@ down. Durations and delays are in microseconds, times in nanoseconds of the mono
   1 for a program that tells the time of its input and 2 for a tool. A program in the background rises only
   above its own windows and asks for attention.
 * `borders` tells the bridge how wide the frame of an X11 window is on each side.
+* `screens` tells which screens the window touches (`all`, names of outputs, four bytes each), on which most of it lies (`main`) and which one it belongs to or is heading for (`home`, the one nearest to the middle of the place asked for). The scale of `configure` is that of `home`. The bridge turns it into `wl_surface.enter`, `leave`, `preferred_buffer_transform` and the `sync_output` of presentation times. It is told once the window has a picture and again whenever one of the three changes, also for windows on another desktop and minimised ones.
 * `set_process` names the process a window belongs to, if it is not the one of the connection. Only for the
   role bridge (error 6).
 * `set_opacity` makes a window with its frame and shadow see through, 0 to 1. Its menus stay as they are.
@@ -385,6 +386,9 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
 * `active_screen` names the screen where new windows open: the one the pointer was moved to last, a finger has
   touched, a window has been focused on, or that a command has chosen. It comes with the first news and on
   every change.
+* `follow_pointer` 1 asks where the pointer is. `pointer_at` answers at once and then whenever it has moved, once
+  for everything that came in together. Without the request nothing is sent, so a desk nobody asks sleeps. It
+  needs the shell role; more than 1 is error 5.
 * `room` gives the part of a screen that docked windows leave free, for every screen and again when it
   changes. `outline` gives the window that is being dragged and the place it would tile into; window 0 says
   that there is none.

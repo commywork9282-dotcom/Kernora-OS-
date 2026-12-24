@@ -1851,6 +1851,17 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
             client.m_desktop.carry(window, desktop);
         }
     }
+    void follow_pointer(uint32_t on) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (on > 1) {
+            client.fail(id, BadValue, "neither on nor off");
+            return;
+        }
+        client.m_desktop.followPointer(*this, on);
+    }
     void set_task_pictures(uint32_t window, kdp::UniqueFd memory, std::span<const std::byte> sizes) override
     {
         if (!client.allowed(shellRole, id)) {
@@ -2038,6 +2049,11 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     void activeScreenChanged(uint32_t screen) override
     {
         kdp::desk_event::active_screen(client.m_channel, id, screen);
+        client.send();
+    }
+    void pointerAt(Point point) override
+    {
+        kdp::desk_event::pointer_at(client.m_channel, id, point.x, point.y);
         client.send();
     }
     void launching(std::string_view app) override
@@ -3505,6 +3521,12 @@ void Client::borders(uint32_t window, const Borders &borders)
         kdp::window_event::borders(m_channel, window, borders.left, borders.top, borders.right, borders.bottom);
         send();
     }
+}
+
+void Client::screens(uint32_t window, const WindowScreens &screens)
+{
+    kdp::window_event::screens(m_channel, window, screens.home, screens.main, std::as_bytes(std::span(screens.all)));
+    send();
 }
 
 void Client::placed(uint32_t window, Point at)

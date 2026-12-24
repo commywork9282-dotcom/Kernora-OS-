@@ -12,6 +12,7 @@
 #include <QGuiApplication>
 #include <QPainter>
 #include <QPlatformSurfaceEvent>
+#include <QPointer>
 #include <QRasterWindow>
 #include <QScreen>
 
@@ -89,13 +90,21 @@ void Places::lay(QWindow &window)
     layer->setKeyboardInteractivity(Window::KeyboardInteractivityNone);
     const QString scope = window.property("kdpScope").toString();
     layer->setScope(window.property("__kwin_outline").toBool() ? QStringLiteral("kwin-outline") : scope.isEmpty() ? QStringLiteral("kwin") : scope);
-    const auto follow = [&window, layer] {
-        const QPoint corner = window.position() - window.screen()->geometry().topLeft();
+    const auto home = std::make_shared<QPointer<QScreen>>(screen);
+    const auto follow = [&window, layer, home] {
+        const QPoint corner = window.position() - (*home ? home->data() : window.screen())->geometry().topLeft();
         layer->setMargins(QMargins(corner.x(), corner.y(), 0, 0));
     };
     follow();
     connect(&window, &QWindow::xChanged, layer, follow);
     connect(&window, &QWindow::yChanged, layer, follow);
+    connect(&window, &QWindow::visibleChanged, layer, [&window, home, follow](bool visible) {
+        if (visible) {
+            *home = screenOf(window);
+            window.setScreen(*home);
+            follow();
+        }
+    });
 }
 
 void Places::hang(QWindow &window)

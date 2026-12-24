@@ -20,6 +20,11 @@ Point edgeDirection(uint32_t sides)
     return {sides & LeftEdge ? 1.f : sides & RightEdge ? -1.f : 0.f,
             sides & TopEdge ? 1.f : sides & BottomEdge ? -1.f : 0.f};
 }
+
+Point whole(Point at)
+{
+    return {std::round(at.x), std::round(at.y)};
+}
 }
 
 void Desktop::setDesktopEdges(uint32_t mode, bool wrap, Nanoseconds delay, Nanoseconds cooldown, uint32_t pushback)
@@ -106,15 +111,14 @@ void Desktop::arrangeScreenEdges()
             }
         }
 
-        const float pixel = 1 / screen.scale;
-        const float right = area.right() - pixel;
-        const float bottom = area.bottom() - pixel;
+        const float right = area.right() - 1;
+        const float bottom = area.bottom() - 1;
         for (uint32_t border = 0; border < std::size(borderSides); ++border) {
             const uint32_t edge = borderSides[border];
             if ((sides & edge) != edge) {
                 continue;
             }
-            Rect pointer{edge & RightEdge ? right : area.x, edge & BottomEdge ? bottom : area.y, pixel, pixel};
+            Rect pointer{edge & RightEdge ? right : area.x, edge & BottomEdge ? bottom : area.y, 1, 1};
             Rect touch;
             if (border % 2 == 0) {
                 if (edge == TopEdge || edge == BottomEdge) {
@@ -170,7 +174,7 @@ Point Desktop::holdBack(Point to)
         return to;
     }
     const Rect &area = here->area;
-    const Point kept{std::clamp(to.x, area.x, area.right() - 1 / here->scale), std::clamp(to.y, area.y, area.bottom() - 1 / here->scale)};
+    const Point kept = area.confined(to);
     const float needed = crossingAt(kept, area);
     if (std::exchange(m_crossing, needed) != needed) {
         m_crossed = {};
@@ -194,12 +198,13 @@ Point Desktop::screenEdge(Nanoseconds time, Point at)
         || (!moving && !m_drag.active() && !m_buttons.empty())) {
         return at;
     }
+    const Point spot = whole(at);
     ScreenEdge *hit = nullptr;
     for (auto &edge : m_screenEdges) {
-        if (edge.pointer.contains(at) && !hit) {
+        if (edge.pointer.contains(spot) && !hit) {
             hit = &edge;
         } else {
-            edge.pressure.leave(at);
+            edge.pressure.leave(spot);
         }
     }
     const Point shown = panelEdge(time, at);
@@ -217,7 +222,7 @@ Point Desktop::screenEdge(Nanoseconds time, Point at)
         return shown;
     }
 
-    const auto contact = hit->pressure.press(time, at, m_edgeDelay, m_edgeCooldown, m_edgePushback == 0);
+    const auto contact = hit->pressure.press(time, spot, m_edgeDelay, m_edgeCooldown, m_edgePushback == 0);
     if (contact == EdgePressure::Wait) {
         return shown;
     }
@@ -232,8 +237,7 @@ Point Desktop::screenEdge(Nanoseconds time, Point at)
     }
     const Screen &screen = m_screens.at(hit->output);
     const auto direction = edgeDirection(sides);
-    return {std::clamp(at.x + direction.x * m_edgePushback, screen.area.x, screen.area.right() - 1 / screen.scale),
-            std::clamp(at.y + direction.y * m_edgePushback, screen.area.y, screen.area.bottom() - 1 / screen.scale)};
+    return screen.area.confined({spot.x + direction.x * m_edgePushback, spot.y + direction.y * m_edgePushback});
 }
 
 std::optional<size_t> Desktop::desktopAcross(uint32_t sides) const
@@ -272,8 +276,7 @@ Point Desktop::crossDesktop(Point at, uint32_t sides, size_t target, bool moving
     const Point opposite{!horizontal ? at.x : sides & LeftEdge ? all.right() - 3 : all.x + 2,
                          !vertical ? at.y : sides & TopEdge ? all.bottom() - 3 : all.y + 2};
     const Screen *landing = screenNear(opposite);
-    return {std::clamp(opposite.x, landing->area.x, landing->area.right() - 1 / landing->scale),
-            std::clamp(opposite.y, landing->area.y, landing->area.bottom() - 1 / landing->scale)};
+    return landing->area.confined(opposite);
 }
 
 Point Desktop::panelEdge(Nanoseconds time, Point at)
@@ -281,25 +284,23 @@ Point Desktop::panelEdge(Nanoseconds time, Point at)
     if (locked() || m_picking || m_grab || m_constrainedPointer || (!m_drag.active() && !m_buttons.empty())) {
         return at;
     }
+    const Point spot = whole(at);
     for (auto &[id, panel] : m_panelEdges) {
         const auto segment = panelSegment(id, panel.edge);
-        if (!segment || edgeBlocked(segment->border) || !segment->border.contains(at)) {
-            panel.pressure.leave(at);
+        if (!segment || edgeBlocked(segment->border) || !segment->border.contains(spot)) {
+            panel.pressure.leave(spot);
             continue;
         }
         if (m_panelEdgeTriggered && time - *m_panelEdgeTriggered < m_edgeCooldown - m_edgeDelay) {
             m_panelEdgeTriggered = time;
             return at;
         }
-        const auto contact = panel.pressure.press(time, at, m_edgeDelay, m_edgeCooldown, m_edgePushback == 0);
+        const auto contact = panel.pressure.press(time, spot, m_edgeDelay, m_edgeCooldown, m_edgePushback == 0);
         if (contact == EdgePressure::Wait) {
             return at;
         }
         const auto direction = edgeDirection(panel.edge);
-        const auto &area = segment->screen->area;
-        const float pixel = 1 / segment->screen->scale;
-        const Point pushed{std::clamp(at.x + direction.x * m_edgePushback, area.x, area.right() - pixel),
-                           std::clamp(at.y + direction.y * m_edgePushback, area.y, area.bottom() - pixel)};
+        const Point pushed = segment->screen->area.confined({spot.x + direction.x * m_edgePushback, spot.y + direction.y * m_edgePushback});
         if (contact == EdgePressure::Trigger) {
             m_panelEdgeTriggered = time;
             for (auto &[other, edge] : m_panelEdges) {
@@ -323,9 +324,7 @@ bool Desktop::panelTouchDown(int32_t finger, Point point)
         return false;
     }
     const Screen &screen = *screenNear(point);
-    const Rect &area = screen.area;
-    const float pixel = 1 / screen.scale;
-    point = {std::clamp(point.x, area.x, area.right() - pixel), std::clamp(point.y, area.y, area.bottom() - pixel)};
+    point = screen.area.confined(point);
     for (size_t index = 0; index < m_screenEdges.size(); ++index) {
         const auto &edge = m_screenEdges[index];
         if (edge.output == screen.name && (m_touchEdges & (1u << edge.border)) && edge.touch.contains(point)

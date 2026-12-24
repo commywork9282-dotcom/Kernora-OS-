@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
-pkg_check_modules(TEST_XCB REQUIRED IMPORTED_TARGET xcb)
+pkg_check_modules(TEST_XCB REQUIRED IMPORTED_TARGET xcb xcb-randr)
 add_executable(test-x11 test.cpp)
 target_link_libraries(test-x11 PRIVATE kdp_bridge kengine_engine PkgConfig::TEST_XCB Threads::Threads)
 add_test(NAME x11 COMMAND test-x11)

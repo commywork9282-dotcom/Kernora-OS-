@@ -7,6 +7,7 @@
 #include "virtualdesktop.h"
 
 #include <QElapsedTimer>
+#include <QMetaMethod>
 #include <QQmlEngine>
 
 #include <functional>
@@ -25,7 +26,8 @@ class Workspace final : public QObject
     Q_PROPERTY(KWin::VirtualDesktop *currentDesktop READ currentDesktop WRITE setCurrentDesktop NOTIFY currentDesktopChanged)
     Q_PROPERTY(QStringList activities READ activities CONSTANT)
     Q_PROPERTY(QString currentActivity READ currentActivity CONSTANT)
-    Q_PROPERTY(QList<KWin::Output *> screenOrder READ screens NOTIFY screensChanged)
+    Q_PROPERTY(QList<KWin::Output *> screenOrder READ screenOrder NOTIFY screenOrderChanged)
+    Q_PROPERTY(QPoint cursorPos READ cursorPos NOTIFY cursorPosChanged)
     Q_PROPERTY(QSize desktopGridSize READ desktopGridSize NOTIFY desktopsChanged)
     Q_PROPERTY(int desktopGridWidth READ desktopGridWidth NOTIFY desktopsChanged)
     Q_PROPERTY(int desktopGridHeight READ desktopGridHeight NOTIFY desktopsChanged)
@@ -69,7 +71,9 @@ public:
     KWin::Window *activeWindow() const;
     void setActiveWindow(KWin::Window *window);
     QList<KWin::Output *> screens() const;
+    QList<KWin::Output *> screenOrder() const;
     KWin::Output *activeScreen() const;
+    QPoint cursorPos() const;
     QList<KWin::VirtualDesktop *> desktops() const;
     KWin::VirtualDesktop *currentDesktop() const;
     void setCurrentDesktop(KWin::VirtualDesktop *desktop);
@@ -171,6 +175,11 @@ Q_SIGNALS:
     void windowRemoved(KWin::Window *window);
     void windowActivated(KWin::Window *window);
     void screensChanged();
+    void screenOrderChanged();
+    void cursorPosChanged();
+
+protected:
+    void connectNotify(const QMetaMethod &signal) override;
 
 private:
     void run(const char *action);
@@ -181,6 +190,7 @@ private:
     QPointer<KWin::VirtualDesktop> m_currentDesktop;
     QElapsedTimer m_lastTile;
     uint32_t m_lastSide = 0;
+    QList<KWin::Output *> m_screenOrder;
 };
 
 void registerModule(Stage &stage);

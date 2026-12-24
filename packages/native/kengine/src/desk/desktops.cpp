@@ -397,7 +397,7 @@ void Desktops::action(uint32_t action, uint32_t window, const QString &id, uint3
     default: break;
     }
     const auto *target = m_desk.window(window);
-    if (!target || target->isSpecialWindow()) {
+    if (!target || target->isLayer() || target->isSpecialWindow()) {
         return;
     }
     auto ids = m_desk.windowDesktops(window);

@@ -133,7 +133,7 @@ class Window : public QObject
     Q_PROPERTY(int maximizeMode READ maximizeMode NOTIFY maximizedChanged)
     Q_PROPERTY(bool noBorder READ noBorder WRITE setNoBorder NOTIFY statesChanged)
     Q_PROPERTY(bool fullScreenable READ isFullScreenable CONSTANT)
-    Q_PROPERTY(bool moveableAcrossScreens READ isMovable NOTIFY fullScreenChanged)
+    Q_PROPERTY(bool moveableAcrossScreens READ isMovableAcrossScreens NOTIFY fullScreenChanged)
     Q_PROPERTY(bool resize READ isResizing NOTIFY moveResizedChanged)
     Q_PROPERTY(QString captionNormal READ captionNormal NOTIFY captionNormalChanged)
     Q_PROPERTY(bool unresponsive READ unresponsive NOTIFY unresponsiveChanged)
@@ -199,10 +199,12 @@ public:
     bool isMaximizable() const;
     bool isResizable() const;
     bool isMovable() const;
+    bool isMovableAcrossScreens() const;
     bool isNormalWindow() const;
     bool isDock() const;
     bool isDesktop() const;
     bool isSpecialWindow() const;
+    bool isLayer() const;
     bool isToolbar() const;
     bool isMenu() const;
     bool isUtility() const;

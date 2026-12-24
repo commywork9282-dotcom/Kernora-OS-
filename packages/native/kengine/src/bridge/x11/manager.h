@@ -58,6 +58,7 @@ public:
     float scale() const;
     void rescale();
     void outputsChanged();
+    void choosePrimary();
     bool alive() const;
     Window *find(xcb_window_t xid) const;
     xcb_timestamp_t timestamp() const;
@@ -128,6 +129,7 @@ private:
     void class_of(uint32_t, std::string_view, std::string_view, std::string_view, std::string_view) override {}
     void rule_changed(std::string_view, std::string_view, std::string_view) override {}
     void window_keys(uint32_t, std::string_view, uint32_t) override {}
+    void pointer_at(float, float) override {}
 
     Server &m_server;
     Client &m_client;
@@ -137,6 +139,7 @@ private:
     xcb_window_t m_nobody = XCB_WINDOW_NONE;
     Atoms m_atoms{};
     uint8_t m_selectionEvent = 0;
+    uint8_t m_screenEvent = 0;
     bool m_failed = false;
     wl_event_source *m_source = nullptr;
     wl_event_source *m_rest = nullptr;

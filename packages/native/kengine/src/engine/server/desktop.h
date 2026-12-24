@@ -206,6 +206,13 @@ struct WindowIcon {
 
 enum class IconUse { Window, Task };
 
+struct WindowScreens {
+    uint32_t home = 0;
+    uint32_t main = 0;
+    std::vector<uint32_t> all;
+    bool operator==(const WindowScreens &) const = default;
+};
+
 class WindowOwner
 {
 public:
@@ -215,6 +222,7 @@ public:
     virtual void kill(uint32_t) {}
     virtual void contentPlace(uint32_t, Point) {}
     virtual void borders(uint32_t, const Borders &) {}
+    virtual void screens(uint32_t, const WindowScreens &) {}
     virtual void placed(uint32_t window, Point at) = 0;
     virtual void bounds(uint32_t window, Size room) = 0;
     virtual uint32_t process() const = 0;
@@ -300,6 +308,7 @@ public:
     virtual void stackChanged(const std::vector<WindowId> &stack) = 0;
     virtual void desktopShown(bool on) = 0;
     virtual void activeScreenChanged(uint32_t) {}
+    virtual void pointerAt(Point) {}
     virtual void roomChanged(uint32_t screen, const Rect &room) = 0;
     virtual void outlineChanged(WindowId window, const Rect &place) = 0;
     virtual void launching(std::string_view) {}
@@ -472,6 +481,7 @@ public:
     void shortcutWindowCommand(WindowId window, uint32_t command);
     void watch(DeskWatcher &watcher);
     void unwatch(DeskWatcher &watcher);
+    void followPointer(DeskWatcher &watcher, bool on);
     void publish();
     bool waiting() const;
     effects::Theatre &theatre() { return m_theatre; }
@@ -487,6 +497,7 @@ public:
     uint32_t behind() const { return m_behind; }
     bool blurs() const { return m_behind & BlurBehind; }
     View roomFor(const View &view, bool lens) const;
+    Region beyondScreens(const View &view) const;
     void lookThrough(Frame &frame, const View &view, const View &room, bool lens) const;
     bool advanceCursor(Nanoseconds time);
     void setCursorShape(const WindowOwner &owner, uint32_t serial, uint32_t shape);
@@ -608,9 +619,16 @@ private:
     static Point placeOn(const Screen &screen, Point share);
     static Point middleOf(const Screen &screen);
     const Screen *screenOf(const Window &window) const;
+    const Screen *screenUnder(const Rect &place) const;
+    const Screen *goalOf(const Window &window) const;
+    WindowScreens screensOf(const Window &window) const;
+    bool pulled(const Window &window) const;
     void setTile(WindowId window, uint32_t edges, const Screen *screen);
     const Screen *beside(const Screen &screen, uint32_t side) const;
     Size contentOf(const Window &window) const;
+    float gridOf(const Window &window) const;
+    Size onGrid(const Window &window, Size size) const;
+    void measureGrid();
     Size sizeOf(const Window &window) const;
     Borders paintedBorders(const Window &window) const;
     Borders bordersOf(const Window &window) const;
@@ -647,6 +665,8 @@ private:
     std::optional<Rect> soughtFirst(const Window &window, Size size) const;
     Size naturalSize(const Window &window) const;
     void tellPlace(Window &window);
+    void tellScreens(Window &window);
+    void followScale();
     bool sameApplication(const Window &one, const Window &other) const;
     int guardOf(const Window &window) const;
     uint32_t openingTime(const Window &window) const;
@@ -708,8 +728,9 @@ private:
     void recall(const std::string &before, const std::string &now);
     const Screen *otherScreen(const Screen &own, uint32_t command) const;
     void send(Window &window, const Screen &to);
+    void useScreenOf(const Window &window);
     void switchScreen(const Screen &to);
-    void refit(Window &window, const std::map<uint32_t, Rect> &areas, const std::map<uint32_t, Rect> &rooms);
+    void refit(Window &window, const std::map<uint32_t, Rect> &areas, const std::vector<Strut> &struts);
     void arrangeStack();
     void dismissX11Popups(WindowId under);
     Rect roomFor(const Window &parent) const;
@@ -720,9 +741,11 @@ private:
     void unhide(Window &window);
     void leave(Window &window);
     void dropKept(Window &window);
+    bool hidesForDesktop(const Window &window) const;
     void setDesktopShown(bool on);
     void move(Window &window, Point to);
     void configure(Window &window, Size size);
+    void configure(Window &window, const Rect &place, uint32_t edges);
     void settle(Window &window);
     void change(Window &window, uint32_t states, const Screen *screen = nullptr, const std::optional<Rect> &own = std::nullopt);
     Rect ownPlace(const Window &window) const;
@@ -759,7 +782,7 @@ private:
     bool pastGreeter(const Window &window) const;
     void overheard(Nanoseconds time, uint32_t code, bool pressed);
     void deliverKey(Nanoseconds time, uint32_t code, bool pressed);
-    void focusNext();
+    void focusNext(std::optional<uint32_t> from = {});
     bool reaches(const Window &window, const Screen *screen, bool wholly) const;
     WindowOwner *keyOwner() const;
     void noteUse();
@@ -832,7 +855,6 @@ private:
     std::set<uint32_t> m_greeters;
     std::set<LayerId> m_lockOverlays;
     uint64_t m_lockEpoch = 0;
-    WindowId m_unlockedFocus = 0;
     std::map<uint32_t, Screen> m_screens;
     std::map<WindowId, std::unique_ptr<Window>> m_windows;
     std::vector<WindowId> m_stack;
@@ -840,12 +862,13 @@ private:
     std::vector<WindowId> m_order;
     std::vector<WindowId> m_used;
     std::map<uint32_t, Rect> m_rooms;
-    std::vector<Rect> m_struts;
+    std::vector<Strut> m_struts;
     std::map<uint32_t, Rect> m_areas;
     std::map<std::string, std::map<WindowId, Kept>> m_places;
     std::map<WindowId, Kept> m_recalled;
     bool m_changingScreens = false;
     uint32_t m_activeScreen = 0;
+    float m_finest = 1;
     std::map<int32_t, uint32_t> m_fingerScreens;
     uint32_t m_publishedActive = 0;
     std::map<uint32_t, Rect> m_publishedRooms;
@@ -894,6 +917,7 @@ private:
     std::function<void()> m_reader;
     bool m_desktopShown = false;
     std::vector<DeskWatcher *> m_watchers;
+    std::map<DeskWatcher *, Point> m_pointerFollowers;
     bool m_waiting = false;
     std::map<WindowId, WindowInfo> m_published;
     std::vector<WindowId> m_publishedStack;

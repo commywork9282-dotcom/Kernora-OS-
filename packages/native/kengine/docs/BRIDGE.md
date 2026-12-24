@@ -126,7 +126,7 @@ With the shell role, the bridge also offers `zwlr_layer_shell_v1` 5,
 `org_kde_plasma_shell` 8, `zwlr_data_control_manager_v1` 2 and
 `ext_data_control_manager_v1` 1.
 
-Output order uses the `wl_output.name` values with the bridge's main output first.
+Output order uses the `wl_output.name` values with the bridge's main output first. RandR's primary output is the same one.
 The dialog extension stores the modal hint. The foreign extensions track handles and
 revoke their imports when the export or its toplevel is destroyed. A dialog of another
 program gets its parent with `window.share` and `window.join`; `xdg_toplevel.set_parent` counts

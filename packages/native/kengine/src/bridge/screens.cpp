@@ -90,11 +90,9 @@ void Output::bind(wl_client *client, void *data, uint32_t version, uint32_t id)
     output->m_resources.push_back(resource);
     output->describe(resource, true);
     Client &owner = Client::of(client);
-    if (owner.bridge().screens().main() == output) {
-        for (const Surface *surface : owner.surfaces) {
-            if (surface->visible()) {
-                wl_surface_send_enter(surface->resource(), resource);
-            }
+    for (const Surface *surface : owner.surfaces) {
+        if (surface->screens().on(output->m_screen.name)) {
+            wl_surface_send_enter(surface->resource(), resource);
         }
     }
 }
@@ -257,23 +255,14 @@ void Screens::remove(uint32_t name)
     if (at == m_outputs.end()) {
         return;
     }
-    const bool wasMain = at == m_outputs.begin();
+    for (wl_resource *resource : (*at)->resources()) {
+        for (Surface *surface : Client::of(resource).surfaces) {
+            surface->leaveScreen(name);
+        }
+    }
     const std::unique_ptr<Output> gone = std::move(*at);
     m_outputs.erase(at);
     m_retired.add(gone->retire());
-    if (!wasMain) {
-        return;
-    }
-    sendLeave(*gone);
-    if (const Output *next = main()) {
-        for (wl_resource *resource : next->resources()) {
-            for (const Surface *surface : Client::of(resource).surfaces) {
-                if (surface->visible()) {
-                    wl_surface_send_enter(surface->resource(), resource);
-                }
-            }
-        }
-    }
 }
 
 void Screens::clear()
@@ -287,6 +276,12 @@ const Output *Screens::main() const
     return m_outputs.empty() ? nullptr : m_outputs.front().get();
 }
 
+const Output *Screens::find(uint32_t name) const
+{
+    const auto at = std::ranges::find_if(m_outputs, [name](const std::unique_ptr<Output> &output) { return output->screen().name == name; });
+    return at == m_outputs.end() ? main() : at->get();
+}
+
 const std::vector<std::unique_ptr<Output>> &Screens::outputs() const
 {
     return m_outputs;
@@ -298,40 +293,53 @@ float Screens::scale() const
     return output ? output->screen().scale : 1;
 }
 
-uint32_t Screens::turn() const
+uint32_t Screens::turn(uint32_t name) const
 {
-    const Output *output = main();
+    const Output *output = find(name);
     return output ? output->monitor().turn : 0;
 }
 
-void Screens::sendSyncOutput(wl_client *client, wl_resource *feedback) const
+void Screens::sendSyncOutput(wl_client *client, wl_resource *feedback, uint32_t name) const
 {
-    if (const Output *output = main()) {
+    if (const Output *output = find(name)) {
         if (wl_resource *seen = output->seenBy(client)) {
             wp_presentation_feedback_send_sync_output(feedback, seen);
         }
     }
 }
 
-void Screens::sendEnter(wl_resource *surface) const
+void Screens::sendEnter(wl_resource *surface, uint32_t name) const
 {
-    if (const Output *output = main()) {
-        for (wl_resource *resource : output->resources()) {
-            if (wl_resource_get_client(resource) == wl_resource_get_client(surface)) {
-                wl_surface_send_enter(surface, resource);
+    each(surface, name, wl_surface_send_enter);
+}
+
+void Screens::sendLeave(wl_resource *surface, uint32_t name) const
+{
+    each(surface, name, wl_surface_send_leave);
+}
+
+void Screens::each(wl_resource *surface, uint32_t name, void (*send)(wl_resource *, wl_resource *)) const
+{
+    for (const std::unique_ptr<Output> &output : m_outputs) {
+        if (output->screen().name == name) {
+            for (wl_resource *resource : output->resources()) {
+                if (wl_resource_get_client(resource) == wl_resource_get_client(surface)) {
+                    send(surface, resource);
+                }
             }
         }
     }
 }
 
-void Screens::sendLeave(const Output &output) const
+Whereabouts Whereabouts::of(uint32_t home, uint32_t main, std::span<const std::byte> all)
 {
-    for (wl_resource *resource : output.resources()) {
-        for (const Surface *surface : Client::of(resource).surfaces) {
-            if (surface->visible()) {
-                wl_surface_send_leave(surface->resource(), resource);
-            }
-        }
-    }
+    Whereabouts found{home, main, std::vector<uint32_t>(all.size() / sizeof(uint32_t))};
+    std::ranges::copy(all.first(found.all.size() * sizeof(uint32_t)), std::as_writable_bytes(std::span(found.all)).begin());
+    return found;
+}
+
+bool Whereabouts::on(uint32_t screen) const
+{
+    return std::ranges::find(all, screen) != all.end();
 }
 }

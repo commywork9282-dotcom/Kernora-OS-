@@ -119,6 +119,21 @@ void Desk::flush()
     m_writable->setEnabled(m_display->prepare() & POLLOUT);
 }
 
+void Desk::followPointer()
+{
+    if (!std::exchange(m_followsPointer, true)) {
+        kdp::desk::follow_pointer(channel(), m_desk, 1);
+        flushLater();
+        m_display->roundtrip(patience);
+    }
+}
+
+void Desk::pointer_at(float x, float y)
+{
+    m_pointer = {x, y};
+    Q_EMIT pointerFollowed();
+}
+
 void Desk::flushLater()
 {
     if (!m_flushPlanned) {
@@ -278,8 +293,9 @@ void Desk::deleted(uint32_t)
 {
 }
 
-void Desk::monitor(uint32_t name, std::string_view connector, std::string_view, std::string_view, uint32_t, uint32_t, uint32_t)
+void Desk::monitor(uint32_t name, std::string_view connector, std::string_view, std::string_view, uint32_t, uint32_t, uint32_t rank)
 {
+    m_ranks[name] = rank;
     m_connectors[name] = QString::fromUtf8(connector.data(), static_cast<qsizetype>(connector.size()));
 }
 
@@ -294,7 +310,7 @@ void Desk::output(uint32_t name, float x, float y, float width, float height, fl
     const auto whole = [times](float length) {
         return std::round(length * times) / times;
     };
-    m_screens.insert_or_assign(name, Screen{QRectF(x, y, std::round(width), std::round(height)), times, QRectF(whole(x), whole(y), whole(width), whole(height))});
+    m_screens.insert_or_assign(name, Screen{QRectF(x, y, std::round(width), std::round(height)), times, QRectF(whole(x), whole(y), whole(width), whole(height)), m_ranks[name]});
     Q_EMIT screensChanged();
 }
 

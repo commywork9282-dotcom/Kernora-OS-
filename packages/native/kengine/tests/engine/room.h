@@ -24,14 +24,15 @@ struct Told {
     uint32_t states = 0;
     uint32_t code = 0;
     std::vector<uint32_t> keys;
+    float scale = 0;
 };
 
-class Owner final : public WindowOwner
+class Owner : public WindowOwner
 {
 public:
-    void configure(uint32_t window, uint32_t serial, Size size, uint32_t states, float) override
+    void configure(uint32_t window, uint32_t serial, Size size, uint32_t states, float scale) override
     {
-        told.push_back({.what = "configure", .serial = serial, .target = window, .size = size, .states = states});
+        told.push_back({.what = "configure", .serial = serial, .target = window, .size = size, .states = states, .scale = scale});
     }
     void close(uint32_t window) override
     {

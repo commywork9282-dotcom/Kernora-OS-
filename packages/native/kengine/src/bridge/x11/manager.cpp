@@ -20,6 +20,7 @@
 #include <cstring>
 #include <set>
 #include <xcb/composite.h>
+#include <xcb/randr.h>
 #include <xcb/xcbext.h>
 #include <xcb/xfixes.h>
 
@@ -30,6 +31,7 @@ namespace
 constexpr size_t mostWindows = 768;
 constexpr size_t mostBorn = 16384;
 constexpr size_t mostReplies = 16384;
+constexpr size_t mostOutputs = 64;
 constexpr size_t mostAtOnce = 256;
 constexpr uint32_t allDesktops = UINT32_MAX;
 constexpr uint32_t maxDesktops = 20;
@@ -180,6 +182,12 @@ bool Manager::start()
         m_drag = std::make_unique<Xdnd>(*this, *m_selections);
     });
 
+    if (const xcb_query_extension_reply_t *screens = xcb_get_extension_data(m_xcb, &xcb_randr_id); screens && screens->present) {
+        m_screenEvent = screens->first_event + XCB_RANDR_SCREEN_CHANGE_NOTIFY;
+        xcb_randr_select_input(m_xcb, m_root, XCB_RANDR_NOTIFY_MASK_SCREEN_CHANGE);
+        choosePrimary();
+    }
+
     const auto formats = xcb_render_query_pict_formats(m_xcb);
     await(formats.sequence, [this](const void *data) {
         const auto *known = static_cast<const xcb_render_query_pict_formats_reply_t *>(data);
@@ -270,6 +278,10 @@ void Manager::event(const xcb_generic_event_t &raw)
         return;
     }
     if (m_selections && m_selections->event(type, raw, m_selectionEvent)) {
+        return;
+    }
+    if (m_screenEvent && type == m_screenEvent) {
+        choosePrimary();
         return;
     }
     switch (type) {
@@ -728,6 +740,36 @@ void Manager::outputsChanged()
         return std::ranges::none_of(outputs, [&](const auto &output) { return output->screen().name == room.first; });
     });
     publishRooms();
+    choosePrimary();
+}
+
+void Manager::choosePrimary()
+{
+    if (!m_screenEvent) {
+        return;
+    }
+    const auto resources = xcb_randr_get_screen_resources_current(m_xcb, m_root);
+    await(resources.sequence, [this](const void *data) {
+        const auto *known = static_cast<const xcb_randr_get_screen_resources_current_reply_t *>(data);
+        if (!known) {
+            return;
+        }
+        const xcb_randr_output_t *outputs = xcb_randr_get_screen_resources_current_outputs(known);
+        for (size_t i = 0; i < std::min<size_t>(known->num_outputs, mostOutputs); ++i) {
+            const auto info = xcb_randr_get_output_info(m_xcb, outputs[i], known->config_timestamp);
+            await(info.sequence, [this, output = outputs[i]](const void *about) {
+                const auto *told = static_cast<const xcb_randr_get_output_info_reply_t *>(about);
+                const Output *main = m_client.bridge().screens().main();
+                if (!told || !main) {
+                    return;
+                }
+                const std::string_view name(reinterpret_cast<const char *>(xcb_randr_get_output_info_name(told)), told->name_len);
+                if (name == main->title()) {
+                    xcb_randr_set_output_primary(m_xcb, m_root, output);
+                }
+            });
+        }
+    });
 }
 
 void Manager::publishRoot(Atom name, std::span<const uint32_t> values)

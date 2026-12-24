@@ -124,8 +124,26 @@ needs.
   place. Pulling the free direction keeps the state, pulling the filled one ends it; stretching an edge of a maximised
   window gives up only that direction. A window that opens too long in one direction is maximised in it.
 * **The active screen** follows the pointer, the first finger and the window that gets the focus. New windows, messages
-  and surfaces without a screen of their own open there. "Switch to Screen" only chooses it, the focus stays
-  (`SeparateScreenFocus` is off in Plasma).
+  and surfaces without a screen of their own open there. A window that reaches onto the active screen gets the focus
+  without changing it (`Desktop::useScreenOf`). "Switch to Screen" gives the keys to the last used window there.
+* **Each screen has its own row of windows** (`SeparateScreenFocus`, on in KWin when nothing is stored). When a window goes, the next one on the
+  same screen gets the keys. After unlocking they go to the last used window on the screen of the lock window that had
+  them.
+* **The screen of a window is the one nearest to its middle** (`Desktop::screenUnder`). Its scale, its room when it is
+  maximised, its menus and its row in scripts follow from that, also while it is pulled across the edge. It is the same
+  for panels and for the windows of the desk.
+* **Menus stay on the screen of their window**, not on the one where the corner of the window is. The menu of a menu takes
+  the screen of that menu, and keeps off the panel also over a full screen window (`Desktop::roomFor`).
+* **"Move to Screen"** is in the menu of a window when there are several screens and the window may be moved.
+* **A full screen window can be pulled to another screen.** It jumps as soon as the pointer is there, keeps its size until it is let go, and
+  then fills the new screen. Out of full screen it goes back to its place on the old one, as in KWin.
+* **X11 programs live in one grid**, that of the largest scale. A window keeps its size in these pixels wherever it is;
+  on a screen with a smaller scale it is drawn smaller. The first screen of the desktop is the main one of RandR.
+* **The pointer has one picture for all screens**, drawn for the largest scale and never for less than 1.
+* **Pictures and recordings of the whole desktop** are empty where no screen is (`Desktop::beyondScreens`).
+* **Showing the desktop ends** when a window opens that does not belong to the panels: a program, a dialog, the lock, the
+  question before logging out. Then the last window of the active screen gets the keys. The menu, the shade, the volume
+  and notifications do not end it, and a window that closes meanwhile leaves the keys with the desktop.
 * **Next and previous screen** go from left to right and row by row. Left, right, up and down take only screens that share
   a part of the row or the column, sorted by their middle, and start again at the other end (`Desktop::otherScreen`).
 * **A window sent to another screen** keeps its share of the way from the middle, and is kept inside only if it was
@@ -321,6 +339,13 @@ needs.
 * A window that is stretched catches at the edges of the screen where its own middle would be if the desktop began
   at the corner of the window, which is mostly the first screen. Here it is the screen of the window.
 * The pointer that goes along with a window moved by the keyboard is held at the edge between two screens. Here not.
+* A window that is pulled to a screen with another scale is out of all limits and lines in KWin from its next picture
+  until the pointer moves again. A quick stop under the panel leaves the title bar there. Here the limits always count.
+* Half pixels where two scales meet: the title of an X11 window on a screen that is not its own, the row between its
+  title bar and its content, and texts of the smaller scale in a picture of the whole desktop, which shows every screen
+  in the largest scale. On the screens themselves the pixels are equal.
+* After the desktop is shown KWin keeps the old shape of the pointer until it moves.
+* Touching the lock window of another screen moves the keys there. In KWin only the mouse does.
 * Times of X11 windows and Wayland windows are compared wrongly after 24.8 days without a restart.
 * A GTK window that hides and comes back with a place of its own walks by the width of its shadow. Here it stays.
 
@@ -355,6 +380,12 @@ needs.
   protanopia.
 
 ## How to compare
+
+Two screens: `OUTPUTS=2` for `_build/kdp-vm/run`; `screens NAME < steps` does the same clicks and shortcuts in either
+session and writes down where all windows are, `grab2` films both screens on one clock. Compared this way on 2026-12-24
+with a screen of 1920x1080 at 1.05 and one of 1024x768 at 1: sending, tiling, pulling, menus, switcher, Recents, lock,
+showing the desktop, unplugging and plugging in, X11 programs, both pointer planes.
+
 
 `_build/kdp-vm`: `./kwin; ./scenario kwin; ./session; ./scenario kdp; ./pairs kwin kdp`. The
 packages in the VM must be those of the same branch: on 2026-12-22 the blur differed only

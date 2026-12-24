@@ -5,6 +5,7 @@
 #include "actions.h"
 #include "colours.h"
 #include "desktops.h"
+#include "stage.h"
 #include "window_keys.h"
 
 #include <KAuthorized>
@@ -159,14 +160,25 @@ void WindowMenu::prepare()
         action->setText(said("&Desktops"));
         action->setIcon(QIcon::fromTheme(QStringLiteral("virtual-desktops")));
     }
+    if (KWin::Stage::get()->outputs().size() < 2 || !window.isMovableAcrossScreens()) {
+        delete m_screens;
+        m_screens = nullptr;
+    } else if (!m_screens) {
+        m_screens = new QMenu(m_menu.get());
+        connect(m_screens, &QMenu::aboutToShow, this, [this, group = new QActionGroup(m_screens)] { listScreens(*group); });
+        QAction *action = m_screens->menuAction();
+        m_menu->insertAction(m_minimise, action);
+        action->setText(said("Move to &Screen"));
+        action->setIcon(QIcon::fromTheme(QStringLiteral("computer")));
+    }
     m_colours = Colours::of(window.colours());
-    for (QMenu *menu : {m_menu.get(), m_more, m_places}) {
+    for (QMenu *menu : {m_menu.get(), m_more, m_places, m_screens}) {
         if (menu) {
             menu->setPalette(m_colours->palette());
         }
     }
     m_resize->setEnabled(window.isResizable());
-    m_move->setEnabled(window.isMovable());
+    m_move->setEnabled(window.isMovableAcrossScreens());
     m_maximise->setEnabled(window.isMaximizable());
     m_maximise->setChecked(window.isMaximized());
     m_shade->setEnabled(false);
@@ -221,6 +233,28 @@ void WindowMenu::listDesktops()
     const bool room = m_desktops.count() < mostDesktops;
     add(*m_places, ki18ndc("kwin", "Create a new desktop and add the window to that desktop", "Add to &New Desktop").toString(), nullptr, nullptr, create(on))->setEnabled(room);
     add(*m_places, ki18ndc("kwin", "Create a new desktop and move the window to that desktop", "Move to New Desktop").toString(), nullptr, nullptr, create({}))->setEnabled(room);
+}
+
+void WindowMenu::listScreens(QActionGroup &group)
+{
+    m_screens->clear();
+    if (!m_window) {
+        return;
+    }
+    int number = 0;
+    for (KWin::Output *output : KWin::Stage::get()->outputs()) {
+        const QString name = ki18ndc("kwin", "@item:inmenu List of all Screens to send a window to. First argument is a number, second the output identifier. E.g. Screen 1 (HDMI1)", "Screen &%1 (%2)")
+                                 .subs(++number)
+                                 .subs(output->connector())
+                                 .toString();
+        QAction *action = add(*m_screens, name, nullptr, nullptr, [output = QPointer(output)](KWin::Window &window) {
+            if (output) {
+                KWin::Stage::get()->send(window, *output);
+            }
+        }, true);
+        action->setChecked(output == m_window->output());
+        group.addAction(action);
+    }
 }
 
 void WindowMenu::toggleLevel(KWin::Window &window, bool above)

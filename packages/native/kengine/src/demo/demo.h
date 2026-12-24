@@ -75,6 +75,7 @@ private:
     void place(float, float) override {}
     void borders(float, float, float, float) override {}
     void number(uint32_t) override {}
+    void screens(uint32_t, uint32_t, std::span<const std::byte>) override {}
     void capabilities(uint32_t mask) override;
     void keymap(uint32_t format, kdp::UniqueFd memory, uint32_t size) override;
     void repeat(uint32_t delay, uint32_t interval) override;

@@ -1138,6 +1138,13 @@ void ShellSurface::bounds(float width, float height)
     }
 }
 
+void ShellSurface::screens(uint32_t home, uint32_t main, std::span<const std::byte> all)
+{
+    if (m_surface) {
+        m_surface->setScreens(Whereabouts::of(home, main, all));
+    }
+}
+
 void ShellSurface::placed(float x, float y)
 {
     m_screenPosition = std::pair{x, y};

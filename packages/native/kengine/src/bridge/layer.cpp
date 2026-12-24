@@ -308,7 +308,7 @@ void LayerSurface::open()
     kdp::connection::create_window(m_client.channel(), Client::home, m_window, m_surface->node(), dockedWindow);
     m_client.display().listen(m_window, static_cast<kdp::WindowEvents *>(this));
     const Scope *known = scopeOf(m_scope);
-    kdp::window::set_hints(m_client.channel(), m_window, (known && known->kind != DialogKind ? 19u : 3u) | (known && known->kind == DragIconKind ? outlineHint : 0u));
+    kdp::window::set_hints(m_client.channel(), m_window, (known && known->kind == DesktopKind ? 17u : known && known->kind != DialogKind ? 19u : 3u) | (known && known->kind == DragIconKind ? outlineHint : 0u));
     kdp::window::set_manner(m_client.channel(), m_window, known ? known->kind : NormalKind, m_scope == "kwin-base" ? asideTrait : 0);
     m_dock.reset();
     tell();
@@ -445,6 +445,13 @@ void LayerSurface::close()
 void LayerSurface::kill()
 {
     m_client.kill();
+}
+
+void LayerSurface::screens(uint32_t home, uint32_t main, std::span<const std::byte> all)
+{
+    if (m_surface) {
+        m_surface->setScreens(Whereabouts::of(home, main, all));
+    }
 }
 
 void LayerSurface::placed(float, float)

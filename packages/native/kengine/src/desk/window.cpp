@@ -21,7 +21,6 @@
 
 namespace
 {
-constexpr uint32_t desktopLevel = 0;
 constexpr uint32_t normalLevel = 2;
 constexpr uint32_t typeShift = 16;
 constexpr uint32_t modalHint = 1u << 24;
@@ -405,7 +404,7 @@ void Window::setNoBorder(bool on)
 
 bool Window::isFullScreenable() const
 {
-    return !isSpecialWindow() && !(m_states & desk::NotFullScreenable);
+    return !isLayer() && !isSpecialWindow() && !(m_states & desk::NotFullScreenable);
 }
 
 bool Window::isResizing() const
@@ -467,47 +466,57 @@ bool Window::isCriticalNotification() const
 
 bool Window::isCloseable() const
 {
-    return !isSpecialWindow() && !(m_states & desk::NotClosable);
+    return isLayer() || (!isDesktop() && !isDock() && !(m_states & desk::NotClosable));
 }
 
 bool Window::isMinimizable() const
 {
-    return !isSpecialWindow() && !(m_states & desk::NotMinimisable);
+    return !isLayer() && !isAppletPopup() && (!isSpecialWindow() || isTransient()) && !(m_states & desk::NotMinimisable);
 }
 
 bool Window::isMaximizable() const
 {
-    return isResizable() && !(m_states & desk::NotMaximisable);
+    return isResizable() && !isAppletPopup() && !(m_states & desk::NotMaximisable);
 }
 
 bool Window::isResizable() const
 {
-    return m_states & desk::Resizable;
+    return !isSpecialWindow() && m_states & desk::Resizable;
 }
 
 bool Window::isMovable() const
 {
-    return !isSpecialWindow() && !isFullScreen() && !(m_states & desk::NotMovable);
+    return !isFullScreen() && isMovableAcrossScreens();
+}
+
+bool Window::isMovableAcrossScreens() const
+{
+    return !isLayer() && !isAppletPopup() && (!isSpecialWindow() || isSplash() || isToolbar()) && !(m_states & desk::NotMovable);
 }
 
 bool Window::isNormalWindow() const
 {
-    return kind() == bridge::NormalKind && !isSpecialWindow();
+    return kind() == bridge::NormalKind;
 }
 
 bool Window::isDock() const
 {
-    return m_hints & desk::IsDocked && m_level != desktopLevel;
+    return kind() == bridge::DockKind;
 }
 
 bool Window::isDesktop() const
 {
-    return m_level == desktopLevel;
+    return kind() == bridge::DesktopKind;
 }
 
 bool Window::isSpecialWindow() const
 {
-    return m_hints & desk::IsDocked || m_level != normalLevel;
+    return isDesktop() || isDock() || isSplash() || isToolbar() || isNotification() || isOnScreenDisplay() || isCriticalNotification();
+}
+
+bool Window::isLayer() const
+{
+    return m_hints & desk::IsDocked;
 }
 
 bool Window::skipTaskbar() const
@@ -550,7 +559,7 @@ void Window::setFrameGeometry(const QRectF &place)
         return;
     }
     m_desk->setPlace(*this, place);
-    if (place.size() == m_place.size() && !isSpecialWindow()) {
+    if (place.size() == m_place.size() && !isLayer() && !isSpecialWindow()) {
         setPlace(place);
     }
 }

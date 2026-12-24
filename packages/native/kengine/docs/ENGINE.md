@@ -165,7 +165,9 @@ The bridge starts `kdp-lock` as a Qt Wayland client. It hosts
 `kscreenlockerrc`. Before starting the packaged greeter, it asks the bridge
 for a private Wayland connection. The bridge attaches the matching KDP
 connection through the role-8 lock object. A normal Wayland connection
-cannot become a greeter.
+cannot become a greeter. With several screens the greeter says "unlocked"
+once for each of them; `kdp-lock` and the bridge count it once per lock,
+because a second `end` would cost the bridge its connection.
 
 KEngine owns the lock epoch and filters drawing and input before either
 leaves the engine. It cancels existing grabs and drag state, suppresses

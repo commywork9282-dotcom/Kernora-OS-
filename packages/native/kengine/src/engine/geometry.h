@@ -63,6 +63,11 @@ struct Rect {
         return point.x >= x && point.y >= y && point.x < right() && point.y < bottom();
     }
 
+    Point confined(Point point) const
+    {
+        return {std::clamp(point.x, x, std::max(x, right() - 1)), std::clamp(point.y, y, std::max(y, bottom() - 1))};
+    }
+
     Rect intersected(const Rect &other) const
     {
         const float left = std::max(x, other.x);

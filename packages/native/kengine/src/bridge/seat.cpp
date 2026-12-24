@@ -140,11 +140,19 @@ void Seat::setCursor(wl_resource *pointer, uint32_t serial, wl_resource *target,
         return;
     }
     m_cursor = surface ? surface->link() : Link<Surface>();
+    if (surface) {
+        surface->followPointer();
+    }
     m_cursorSerial = serial;
     m_hotX = std::clamp(x, -farthestHot, farthestHot);
     m_hotY = std::clamp(y, -farthestHot, farthestHot);
     m_client.commit({}, false);
     sendCursor(surface);
+}
+
+const Surface *Seat::under() const
+{
+    return m_under ? m_under->surface.get() : nullptr;
 }
 
 void Seat::sendCursor(const Surface *surface)
@@ -389,6 +397,9 @@ void Seat::pointer_enter(uint32_t serial, uint32_t layer, float x, float y)
     finishFrames();
     m_lastEnter = serial;
     m_under = Under{byPicture(layer), serial, x, y};
+    if (m_cursor && m_under->surface) {
+        m_cursor->followPointer();
+    }
     for (wl_resource *pointer : m_pointers) {
         enter(pointer);
     }

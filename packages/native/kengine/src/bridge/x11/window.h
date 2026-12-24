@@ -109,6 +109,7 @@ private:
 
     void configure(uint32_t serial, float width, float height, uint32_t states, float scale) override;
     void placed(float, float) override {}
+    void screens(uint32_t home, uint32_t main, std::span<const std::byte> all) override;
     void bounds(float, float) override {}
     void place(float x, float y) override;
     void borders(float left, float top, float right, float bottom) override;
@@ -182,6 +183,7 @@ private:
     std::shared_ptr<const Pictures> m_sentIcon;
     uint32_t m_pixmapToken = 0;
     std::optional<std::array<float, 2>> m_contentPlace;
+    Whereabouts m_screens;
     std::optional<uint32_t> m_requestedDesktop;
     std::optional<std::string> m_desktop;
 };

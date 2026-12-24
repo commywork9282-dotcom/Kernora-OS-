@@ -5,6 +5,7 @@
 #include "connection.h"
 #include "image.h"
 #include "region.h"
+#include "screens.h"
 
 #include <memory>
 #include <optional>
@@ -190,7 +191,6 @@ public:
 
     bool content() const;
     bool everUsed() const;
-    bool visible() const;
     bool hidden() const;
     Box bounds() const;
     Extent size() const;
@@ -203,6 +203,10 @@ public:
     const std::string &colours() const;
     void prefer(float scale);
     void preferTurn(uint32_t turn);
+    void setScreens(const Whereabouts &screens);
+    void followPointer();
+    void leaveScreen(uint32_t name);
+    const Whereabouts &screens() const;
     float preferred() const;
     void applyCached();
     void rescale();
@@ -219,7 +223,6 @@ public:
 private:
     bool applyState(std::vector<Link<FrameAnswer>> &answers);
     bool measure();
-    void setVisible(bool visible);
     const std::vector<Surface *> &nextOrCurrent() const;
     void sendInput();
     void sendOrigin();
@@ -238,7 +241,6 @@ private:
     bool m_waiting = false;
     bool m_content = false;
     bool m_used = false;
-    bool m_visible = false;
     Copies m_copies;
     std::unique_ptr<SurfaceShadow> m_shadow;
     std::unique_ptr<SurfaceBlur> m_blur;
@@ -261,6 +263,7 @@ private:
     int64_t m_originY = 0;
     float m_preferred;
     std::optional<uint32_t> m_preferredTurn;
+    Whereabouts m_screens;
 
     std::vector<Surface *> m_stack;
     std::optional<std::vector<Surface *>> m_stackPending;

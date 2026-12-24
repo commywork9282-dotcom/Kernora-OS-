@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "check.h"
 #include "cursor_press.h"
+#include "server/desktop.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -203,6 +204,38 @@ CASE("drawn frames follow their delays")
     NEAR(pixel(*theme.at(6, 1, 30000000), 5, 5), green, 0);
     NEAR(theme.at(6, 1, 99999999)->buffer->width(), 16u, 0);
     NEAR(pixel(*theme.at(6, 1, 100000000), 5, 5), red, 0);
+}
+
+CASE("the pointer is drawn for the finest screen, wherever it is")
+{
+    Shelf shelf;
+    shelf.drawing("t/cursors_scalable/default", "#ff0000");
+    std::vector<float> asked;
+    Desktop desktop([] { }, [] { return Nanoseconds{1}; });
+    desktop.setCursorTheme("t", 24);
+    desktop.setCursorPainter([&](const CursorWish &wish, const std::function<void(CursorPictures)> &done) {
+        asked.push_back(wish.scale);
+        auto pictures = printed(press, wish, longWait);
+        CHECK(pictures);
+        done(std::move(*pictures));
+    });
+    const auto side = [&] {
+        const Frame frame = desktop.pointerPicture({{0, 0, 1000, 800}, 1});
+        CHECK(!frame.items.empty() && frame.items.front().buffer);
+        return frame.items.empty() ? 0 : frame.items.front().buffer->width();
+    };
+    desktop.addScreen({1, {0, 0, 1000, 800}, 1, 60000});
+    desktop.pointerPlaced(1, 0.2f, 0.2f);
+    CHECK((asked == std::vector<float>{1}) && side() == 32);
+    desktop.addScreen({2, {1000, 0, 1000, 800}, 2, 60000});
+    CHECK((asked == std::vector<float>{1, 2}));
+    desktop.pointerPlaced(1, 0.1f, 0.2f);
+    CHECK(side() == 64);
+    desktop.removeScreen(2);
+    desktop.pointerPlaced(1, 0.2f, 0.2f);
+    CHECK(side() == 32);
+    desktop.addScreen({1, {0, 0, 1000, 800}, 0.5f, 60000});
+    CHECK((asked == std::vector<float>{1, 2}) && side() == 32);
 }
 
 CASE("bad drawings leave the pictures of the theme")

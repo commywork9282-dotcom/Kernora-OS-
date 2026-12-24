@@ -18,8 +18,6 @@ namespace
 {
 constexpr int combineTime = 1000;
 constexpr uint32_t raiseCommand = 1;
-constexpr uint32_t firstScreen = 32;
-constexpr qsizetype namedScreens = 8;
 constexpr uint32_t leftEdge = 1;
 constexpr uint32_t topEdge = 2;
 constexpr uint32_t rightEdge = 4;
@@ -55,6 +53,13 @@ Workspace::Workspace(Stage &stage)
         Q_EMIT windowActivated(activeWindow());
     });
     connect(&stage, &Stage::outputsChanged, this, &Workspace::screensChanged);
+    m_screenOrder = screenOrder();
+    connect(&stage, &Stage::outputsChanged, this, [this] {
+        if (std::exchange(m_screenOrder, screenOrder()) != m_screenOrder) {
+            Q_EMIT screenOrderChanged();
+        }
+    });
+    connect(&desk, &desk::Desk::pointerFollowed, this, &Workspace::cursorPosChanged);
 }
 
 QList<Window *> Workspace::stackingOrder() const
@@ -87,6 +92,26 @@ void Workspace::setActiveWindow(Window *window)
 QList<Output *> Workspace::screens() const
 {
     return m_stage.outputs();
+}
+
+QList<Output *> Workspace::screenOrder() const
+{
+    QList<Output *> order = m_stage.outputs();
+    std::ranges::stable_sort(order, {}, &Output::rank);
+    return order;
+}
+
+void Workspace::connectNotify(const QMetaMethod &signal)
+{
+    if (signal == QMetaMethod::fromSignal(&Workspace::cursorPosChanged)) {
+        m_stage.desk().followPointer();
+    }
+}
+
+QPoint Workspace::cursorPos() const
+{
+    m_stage.desk().followPointer();
+    return m_stage.desk().pointer().toPoint();
 }
 
 Output *Workspace::activeScreen() const
@@ -415,10 +440,8 @@ void Workspace::slotSwitchToBelowScreen()
 
 void Workspace::sendClientToScreen(Window *window, Output *output)
 {
-    const qsizetype number = std::ranges::count_if(m_stage.outputs(), [output](const Output *other) { return output && other->number() < output->number(); });
-    if (window && output && number < namedScreens) {
-        kdp::desk::shortcut_window_command(m_stage.desk().channel(), m_stage.desk().id(), window->number(), firstScreen + static_cast<uint32_t>(number));
-        m_stage.desk().flushLater();
+    if (window && output) {
+        m_stage.send(*window, *output);
     }
 }
 

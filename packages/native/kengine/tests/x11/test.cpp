@@ -29,6 +29,7 @@
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
+#include <xcb/randr.h>
 #include <xcb/xcb.h>
 
 namespace
@@ -2022,6 +2023,41 @@ void politely(World &world, X &x)
     world.until([&] { return !world.watch.title("Used") && !world.watch.title("Silent") && !world.watch.title("Late") && !world.watch.title("Plain"); });
 }
 
+void mainScreen(World &world, X &x)
+{
+    const auto primary = [&] {
+        const Reply<xcb_randr_get_output_primary_reply_t> chosen(xcb_randr_get_output_primary_reply(x.connection, xcb_randr_get_output_primary(x.connection, x.root), nullptr), free);
+        if (!chosen || !chosen->output) {
+            return std::string();
+        }
+        const Reply<xcb_randr_get_output_info_reply_t> info(xcb_randr_get_output_info_reply(x.connection, xcb_randr_get_output_info(x.connection, chosen->output, 0), nullptr), free);
+        return info ? std::string(reinterpret_cast<const char *>(xcb_randr_get_output_info_name(info.get())), info->name_len) : std::string();
+    };
+    std::vector<std::string> names;
+    for (const auto &[name, screen] : world.engine.desktop().screens()) {
+        names.push_back(screen.connector);
+    }
+    CHECK(names.size() == 1);
+    world.until([&] { return primary() == names.at(0); });
+    world.screen.plugBeside({200, 100, 60000});
+    world.until([&] { return world.engine.desktop().screens().size() == 2; });
+    names.push_back(world.engine.desktop().screens().rbegin()->second.connector);
+    const auto order = [&](uint32_t first, uint32_t second) {
+        bool done = false;
+        world.engine.server().panels().keeper()->applyPanels({{.name = 1, .state = {.enabled = true, .x = 0, .y = 0, .priority = first}}, {.name = 2, .state = {.enabled = true, .x = 300, .y = 0, .priority = second}}},
+                                 [&](bool good) { done = good; });
+        world.until([&] { return done; });
+    };
+    order(1, 0);
+    world.until([&] { return primary() == names.at(1); });
+    order(0, 1);
+    world.until([&] { return primary() == names.at(0); });
+    order(1, 0);
+    world.until([&] { return primary() == names.at(1); });
+    world.screen.unplugBeside();
+    world.until([&] { return primary() == names.at(0); });
+}
+
 int main()
 {
     std::signal(SIGPIPE, SIG_IGN);
@@ -2042,5 +2078,6 @@ int main()
     restart(world, x);
     X desktopClient(world);
     desktops(world, desktopClient);
+    mainScreen(world, desktopClient);
     return check::failures ? 1 : 0;
 }

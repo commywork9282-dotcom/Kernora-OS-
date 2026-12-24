@@ -4,6 +4,8 @@
 
 #include "popup.h"
 
+#include <vector>
+
 namespace kengine
 {
 struct Margins {
@@ -24,5 +26,12 @@ struct Dock {
 Size dockSize(const Dock &dock, const Rect &room);
 Point dockPlace(const Dock &dock, const Rect &room, Size size);
 Rect roomBeside(const Dock &dock, const Rect &room);
-Rect strutOf(const Dock &dock, const Rect &room, const Rect &place);
+struct Strut {
+    Rect place;
+    uint32_t edge = 0;
+    bool operator==(const Strut &) const = default;
+};
+
+Strut strutOf(const Dock &dock, const Rect &room, const Rect &place);
+Rect refitted(const Rect &window, const Rect &before, const std::vector<Strut> &strutsBefore, const Rect &now, const std::vector<Strut> &struts);
 }

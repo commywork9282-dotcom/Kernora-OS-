@@ -783,6 +783,38 @@ void lockedBeforeGreeter(const char *locker)
     CHECK(waitpid(child, nullptr, 0) == child);
 }
 
+void hastyLocker(int number)
+{
+    const kdp::UniqueFd socket(number);
+    kdp::UniqueFd greeter;
+    bool asked = false;
+    for (;;) {
+        auto told = session_lock::receive(socket.get());
+        if (!told.type) {
+            _exit(0);
+        }
+        if (told.type == '0' && !std::exchange(asked, true)) {
+            CHECK(session_lock::send(socket.get(), '+') && session_lock::send(socket.get(), 'g'));
+        } else if (told.type == 'g') {
+            greeter = std::move(told.descriptor);
+        } else if (told.type == '2') {
+            CHECK(session_lock::send(socket.get(), '-') && session_lock::send(socket.get(), '-'));
+        }
+    }
+}
+
+void unlockedTwice(const char *self)
+{
+    World world(false, "default", self);
+    world.until([&] { return world.engine.desktop().lockSequence() == 1 && !world.engine.desktop().locked(); }, true, 5s);
+    Client client(&world);
+    for (int i = 0; i < 100; ++i) {
+        world.turn();
+        std::this_thread::sleep_for(1ms);
+    }
+    CHECK(!world.engine.desktop().locked());
+}
+
 void supervisedLocker(const std::string &first)
 {
     auto engine = kdp::Display::connect("test-supervised-bridge");
@@ -900,6 +932,10 @@ int main(int argc, char **argv)
     } else if (mode == "screen-saver") {
         CHECK(argc == 3);
         screenSaverLocks(argv[2]);
+    } else if (mode == "unlocked-twice") {
+        unlockedTwice(argv[0]);
+    } else if (argc == 2 && mode.find_first_not_of("0123456789") == std::string_view::npos) {
+        hastyLocker(std::atoi(argv[1]));
     } else if (mode == "locked-before-greeter") {
         CHECK(argc == 3);
         lockedBeforeGreeter(argv[2]);
@@ -952,6 +988,8 @@ int main(int argc, char **argv)
         screenSettings();
     } else if (mode == "screen-turned") {
         turnedScreen();
+    } else if (mode == "two-screens") {
+        twoScreens();
     } else if (mode == "screen-edges") {
         screenEdges();
     } else if (mode == "screencast") {

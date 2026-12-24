@@ -194,3 +194,153 @@ void turnedScreen()
     CHECK(screen.change(client, [&](auto *wanted) { kde_output_configuration_v2_transform(wanted, screen.device, 77); }));
     client.wait([&] { return screen.deviceTurn == 0; });
 }
+
+void twoScreens()
+{
+    World world(false, "default", {}, std::nullopt);
+    world.screen.plugBeside({.width = 200, .height = 100, .refresh = 50000});
+    Client client(&world);
+    struct Monitors {
+        std::map<std::string, wl_output *> named;
+        std::vector<std::pair<uint32_t, uint32_t>> globals;
+        std::string last;
+    } monitors;
+    static constexpr auto ignored = [](void *, auto...) {};
+    static const wl_output_listener outputListener{
+        .geometry = ignored,
+        .mode = ignored,
+        .done = ignored,
+        .scale = ignored,
+        .name = [](void *data, wl_output *output, const char *text) { static_cast<Monitors *>(data)->named[text] = output; },
+        .description = ignored,
+    };
+    static const wl_registry_listener registryListener{
+        .global = [](void *data, wl_registry *, uint32_t name, const char *type, uint32_t version) {
+            if (std::string_view(type) == wl_output_interface.name) {
+                static_cast<Monitors *>(data)->globals.emplace_back(name, version);
+            }
+        },
+        .global_remove = ignored,
+    };
+    auto *registry = client.keep(wl_display_get_registry(client.display));
+    wl_registry_add_listener(registry, &registryListener, &monitors);
+    client.sync();
+    CHECK(monitors.globals.size() == 2);
+    const auto bindOutput = [&](size_t which) {
+        const auto [name, version] = monitors.globals[which];
+        auto *output = client.keep(static_cast<wl_output *>(wl_registry_bind(registry, name, &wl_output_interface, version)));
+        wl_output_add_listener(output, &outputListener, &monitors);
+        return output;
+    };
+    wl_output *const left = bindOutput(0);
+    wl_output *const right = bindOutput(1);
+    client.sync();
+    CHECK(monitors.named.size() == 2 && monitors.named.at("HEADLESS-1") == left && monitors.named.at("HEADLESS-2") == right);
+
+    struct Seen {
+        std::vector<wl_output *> on;
+        int turn = -1;
+        int scale = 0;
+    };
+    static const wl_surface_listener surfaceListener{
+        .enter = [](void *data, auto *, wl_output *output) {
+            auto &on = static_cast<Seen *>(data)->on;
+            CHECK(std::ranges::find(on, output) == on.end());
+            on.push_back(output);
+        },
+        .leave = [](void *data, auto *, wl_output *output) { CHECK(std::erase(static_cast<Seen *>(data)->on, output) == 1); },
+        .preferred_buffer_scale = [](void *data, auto *, int32_t scale) { static_cast<Seen *>(data)->scale = scale; },
+        .preferred_buffer_transform = [](void *data, auto *, uint32_t turn) { static_cast<Seen *>(data)->turn = static_cast<int>(turn); },
+    };
+    using Outputs = std::vector<wl_output *>;
+    Window window(client);
+    Seen seen;
+    Seen inner;
+    Seen late;
+    wl_surface_add_listener(window.surface, &surfaceListener, &seen);
+    auto *child = client.surface();
+    wl_surface_add_listener(child, &surfaceListener, &inner);
+    client.keep(wl_subcompositor_get_subsurface(client.subcompositor, child, window.surface));
+    window.configure(client);
+    CHECK(seen.on.empty());
+    Buffer picture(client, 40, 30, redWord);
+    picture.commit(window.surface);
+    client.wait([&] { return seen.on == Outputs{left} && inner.on == Outputs{left}; });
+
+    auto &desktop = world.engine.desktop();
+    const kengine::WindowId id = desktop.focused();
+    desktop.setRect(id, {width + 20, 10, 40, 30});
+    client.wait([&] { return seen.on == Outputs{right} && inner.on == Outputs{right}; });
+    auto *young = client.surface();
+    wl_surface_add_listener(young, &surfaceListener, &late);
+    client.keep(wl_subcompositor_get_subsurface(client.subcompositor, young, window.surface));
+    client.wait([&] { return late.on == Outputs{right}; });
+
+    auto *presentation = global<wp_presentation>(client, wp_presentation_interface);
+    const auto shownOn = [&] {
+        wl_output *on = nullptr;
+        bool done = false;
+        std::pair<wl_output *&, bool &> answer{on, done};
+        auto *feedback = wp_presentation_feedback(presentation, window.surface);
+        static const wp_presentation_feedback_listener listener{
+            .sync_output = [](void *data, auto *, wl_output *output) { static_cast<decltype(answer) *>(data)->first = output; },
+            .presented = [](void *data, auto *, auto...) { static_cast<decltype(answer) *>(data)->second = true; },
+            .discarded = [](void *data, auto *) { static_cast<decltype(answer) *>(data)->second = true; },
+        };
+        wp_presentation_feedback_add_listener(feedback, &listener, &answer);
+        picture.commit(window.surface);
+        client.wait([&] { return done; });
+        wp_presentation_feedback_destroy(feedback);
+        return on;
+    };
+    CHECK(shownOn() == right);
+    desktop.setRect(id, {width - 25, 10, 40, 30});
+    client.wait([&] { return seen.on == Outputs{right, left} && inner.on == seen.on; });
+    CHECK(shownOn() == left);
+    wl_output *const again = bindOutput(1);
+    client.wait([&] { return seen.on == Outputs{right, left, again}; });
+    client.forget(again);
+    wl_output_release(again);
+    std::erase(seen.on, again);
+    std::erase(inner.on, again);
+    std::erase(late.on, again);
+
+    desktop.setRect(id, {width + 20, 10, 40, 30});
+    client.wait([&] { return seen.on == Outputs{right}; });
+    Screen screen(client);
+    CHECK(screen.name == "HEADLESS-2");
+    const auto only = [&](const Seen &surface, wl_output *output) {
+        return std::ranges::count(surface.on, left) + std::ranges::count(surface.on, right) == 1 && std::ranges::count(surface.on, output) == 1;
+    };
+    CHECK(seen.turn == 0 && seen.scale == 1);
+    CHECK(screen.change(client, [&](auto *wanted) {
+        kde_output_configuration_v2_transform(wanted, screen.device, 1);
+        kde_output_configuration_v2_scale(wanted, screen.device, wl_fixed_from_double(1.5));
+    }));
+    client.wait([&] { return seen.turn == 1 && seen.scale == 2 && inner.turn == 1 && inner.scale == 2; });
+    desktop.setRect(id, {10, 10, 40, 30});
+    client.wait([&] { return only(seen, left) && seen.turn == 0 && seen.scale == 1 && inner.turn == 0 && inner.scale == 1; });
+    desktop.setRect(id, {width + 5, 10, 40, 30});
+    client.wait([&] { return only(seen, right) && seen.turn == 1 && seen.scale == 2; });
+
+    Seen pointer;
+    auto *cursor = client.surface();
+    wl_surface_add_listener(cursor, &surfaceListener, &pointer);
+    Input input(client);
+    const auto place = desktop.place(id);
+    kengine::Rect all;
+    for (const auto &[name, each] : desktop.screens()) {
+        all = all.united(each.area);
+    }
+    kengine::Manners manners;
+    manners.crossing = 0;
+    manners.cornersHold = false;
+    desktop.setManners(manners);
+    world.screen.input().pointerPlaced(world.now, (place->x + 10) / all.width, (place->y + 10) / all.height);
+    client.wait([&] { return input.under == window.surface; });
+    wl_pointer_set_cursor(input.pointer, input.enterSerial, cursor, 0, 0);
+    client.wait([&] { return only(pointer, right) && pointer.scale == 2; });
+
+    world.screen.unplugBeside();
+    client.wait([&] { return only(seen, left) && only(inner, left) && seen.turn == 0 && seen.scale == 1; });
+}

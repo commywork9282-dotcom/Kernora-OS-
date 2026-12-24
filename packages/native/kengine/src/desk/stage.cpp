@@ -14,6 +14,8 @@ namespace KWin
 namespace
 {
 constexpr int answerTime = 500;
+constexpr uint32_t firstScreen = 32;
+constexpr qsizetype namedScreens = 8;
 Stage *theStage = nullptr;
 }
 
@@ -58,6 +60,11 @@ QRectF Output::geometry() const
 qreal Output::devicePixelRatio() const
 {
     return m_screen.scale;
+}
+
+uint32_t Output::rank() const
+{
+    return m_screen.rank;
 }
 
 void Output::change(const desk::Screen &screen)
@@ -161,6 +168,15 @@ void Stage::activate(Window &window)
     m_desk.activate(window);
 }
 
+void Stage::send(const Window &window, const Output &output)
+{
+    const qsizetype number = std::ranges::count_if(m_outputs, [&](const Output *other) { return other->number() < output.number(); });
+    if (number < namedScreens) {
+        kdp::desk::shortcut_window_command(m_desk.channel(), m_desk.id(), window.number(), firstScreen + static_cast<uint32_t>(number));
+        m_desk.flushLater();
+    }
+}
+
 Window *Stage::activeWindow() const
 {
     if (m_expected && !m_expected->isDeleted() && !m_expecting.hasExpired()) {
@@ -192,6 +208,7 @@ void Stage::readOutputs()
             m_outputs.append(made.last());
         }
     }
+    std::ranges::sort(m_outputs, {}, &Output::number);
     for (Output *output : gone) {
         Q_EMIT outputRemoved(output);
         output->deleteLater();

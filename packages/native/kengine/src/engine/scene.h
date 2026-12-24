@@ -7,6 +7,7 @@
 #include "motion.h"
 #include "optics.h"
 #include "pose.h"
+#include "region.h"
 #include "wave.h"
 
 #include <cstdint>
@@ -215,6 +216,7 @@ struct Frame {
     size_t cursorAt = std::numeric_limits<size_t>::max();
     Tone tone;
     Lens lens;
+    Region beyond;
     Size room;
     float scale = 1;
     bool moving = false;

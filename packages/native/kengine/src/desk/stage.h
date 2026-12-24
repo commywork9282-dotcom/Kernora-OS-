@@ -31,6 +31,7 @@ public:
     QRectF geometry() const;
     QRectF exact() const;
     qreal devicePixelRatio() const;
+    uint32_t rank() const;
     void change(const desk::Screen &screen);
 
     Q_INVOKABLE QPointF mapToGlobal(const QPointF &point) const;
@@ -67,6 +68,7 @@ public:
     Output *activeOutput() const;
     Window *activeWindow() const;
     void activate(Window &window);
+    void send(const Window &window, const Output &output);
 
 Q_SIGNALS:
     void outputsChanged();

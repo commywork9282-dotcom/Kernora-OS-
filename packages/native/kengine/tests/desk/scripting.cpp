@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "desk_session.h"
+#include "room.h"
 
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
@@ -451,6 +452,82 @@ int main(int argc, char **argv)
     CHECK(session.until([&] { return session.engine.desktop().activeScreen() == beside.name; }) && watch.windows.at(second).place.x < 381);
     walks(QStringLiteral("slotSwitchToNextScreen"));
     CHECK(noted(QStringLiteral("slotSwitchToNextScreen TEST-2")) && stands(false));
+    const auto lists = [&](const QString &title, const QString &spots) {
+        put(places, "callDBus('org.kernora.Test', '/notes', 'org.kernora.Test', 'note', '" + title.toUtf8() + " ' + workspace.screens.map(screen => screen.geometry.x).join(' '));");
+        session.until([] { return false; }, 200);
+        CHECK(script(QStringLiteral("loadScript"), {places, title}).toInt() >= 0);
+        script(QStringLiteral("start"));
+        CHECK(noted(title + QLatin1Char(' ') + spots));
+    };
+    lists(QStringLiteral("both"), QStringLiteral("0 381"));
+    const auto point = [&](float x, float y) {
+        input.pointerPlaced(kengine::monotonicNow(), x / 681, y / 300);
+    };
+    point(120, 90);
+    put(places, "const tell = text => callDBus('org.kernora.Test', '/notes', 'org.kernora.Test', 'note', text);\n"
+                "const spot = () => workspace.cursorPos.x + ' ' + workspace.cursorPos.y;\n"
+                "tell('pointer ' + spot());\n"
+                "workspace.cursorPosChanged.connect(() => tell('pointer now ' + spot()));\n"
+                "tell('order ' + workspace.screenOrder.map(screen => screen.geometry.x).join(' '));\n"
+                "workspace.screenOrderChanged.connect(() => tell('order now ' + workspace.screenOrder.map(screen => screen.geometry.x).join(' ')));");
+    session.until([] { return false; }, 200);
+    CHECK(script(QStringLiteral("loadScript"), {places, QStringLiteral("follows")}).toInt() >= 0);
+    script(QStringLiteral("start"));
+    CHECK(noted(QStringLiteral("pointer 120 90")) && noted(QStringLiteral("order 0 381")));
+    point(130, 70);
+    CHECK(noted(QStringLiteral("pointer now 130 70")));
+    const uint32_t ranks[] = {std::exchange(beside.rank, 0), std::exchange(screen.rank, 1)};
+    for (const kengine::Screen &each : {screen, beside}) {
+        session.engine.desktop().addScreen(each);
+        session.engine.server().showOutput(each);
+    }
+    CHECK(noted(QStringLiteral("order now 381 0")));
+    beside.rank = ranks[0];
+    screen.rank = ranks[1];
+    script(QStringLiteral("unloadScript"), {QStringLiteral("follows")});
+    session.engine.desktop().removeScreen(screen.name);
+    session.engine.server().hideOutput(screen.name, {});
+    lists(QStringLiteral("one"), QStringLiteral("381"));
+    session.engine.desktop().addScreen(screen);
+    session.engine.server().showOutput(screen);
+    lists(QStringLiteral("again"), QStringLiteral("0 381"));
+
+    Owner shell;
+    kengine::Desktop &desktop = session.engine.desktop();
+    const auto lay = [&](kengine::WindowType type, uint32_t level, uint32_t hints, kengine::WindowKind kind) {
+        static uint32_t count = 0;
+        const kengine::LayerId layer = kengine::LayerId{900} << 32 | ++count;
+        desktop.scene().create(layer);
+        desktop.scene().apply({kengine::SetProperty{layer, kengine::Property::Width, 50}, kengine::SetProperty{layer, kengine::Property::Height, 50}}, kengine::monotonicNow());
+        const kengine::WindowId id = desktop.open(shell, count, layer, kind);
+        desktop.setTitle(id, "shell" + std::to_string(count));
+        desktop.setManner(id, type, 0);
+        desktop.setHints(id, hints);
+        desktop.setLevel(id, level);
+        desktop.setKeys(id, kengine::Keys::Never);
+        if (kind == kengine::WindowKind::Docked) {
+            desktop.setDock(id, {.edges = kengine::TopEdge, .size = {50, 50}});
+        }
+        desktop.acknowledge(id, shell.last("configure").serial);
+        desktop.committed(shell);
+        return id;
+    };
+    const std::vector<kengine::WindowId> parts{lay(kengine::WindowType::Desktop, kengine::DesktopLevel, 17, kengine::WindowKind::Docked), lay(kengine::WindowType::Dock, kengine::AboveLevel, 19, kengine::WindowKind::Docked),
+                                               lay(kengine::WindowType::Normal, kengine::OverlayLevel, 3, kengine::WindowKind::Docked), lay(kengine::WindowType::AppletPopup, kengine::AboveLevel, 3, kengine::WindowKind::Normal),
+                                               lay(kengine::WindowType::CriticalNotification, kengine::CriticalLevel, 3, kengine::WindowKind::Normal)};
+    put(places, "const names = ['desktopWindow', 'dock', 'normalWindow', 'specialWindow', 'appletPopup', 'criticalNotification', 'closeable', 'minimizable', 'maximizable', 'moveable', 'resizeable', 'fullScreenable', 'skipSwitcher'];\n"
+                "for (const window of workspace.windowList()) if (window.caption.startsWith('shell')) callDBus('org.kernora.Test', '/notes', 'org.kernora.Test', 'note', [window.caption].concat(names.filter(name => window[name])).join(' '));");
+    session.until([] { return false; }, 200);
+    CHECK(script(QStringLiteral("loadScript"), {places, QStringLiteral("parts")}).toInt() >= 0);
+    script(QStringLiteral("start"));
+    CHECK(noted(QStringLiteral("shell1 desktopWindow specialWindow closeable")));
+    CHECK(noted(QStringLiteral("shell2 dock specialWindow closeable skipSwitcher")));
+    CHECK(noted(QStringLiteral("shell3 normalWindow closeable skipSwitcher")));
+    CHECK(noted(QStringLiteral("shell4 appletPopup closeable resizeable fullScreenable skipSwitcher")));
+    CHECK(noted(QStringLiteral("shell5 specialWindow criticalNotification closeable skipSwitcher")));
+    for (const kengine::WindowId part : parts) {
+        desktop.closeWindow(part);
+    }
     session.engine.desktop().unwatch(watch);
     return check::failures != 0;
 }

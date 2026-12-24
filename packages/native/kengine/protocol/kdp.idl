@@ -127,6 +127,7 @@ interface window {
   event number(window: u32);
   event kill();
   event borders(left: f32, top: f32, right: f32, bottom: f32);
+  event screens(home: u32, main: u32, all: bytes);
 }
 
 interface seat {
@@ -261,6 +262,7 @@ interface desk {
   request set_window_keys(window: u32, keys: string);
   request press_bar(window: u32, button: u32, serial: u32, x: f32, y: f32);
   request carry(window: u32, desktop: string);
+  request follow_pointer(on: u32);
 
   event opened(window: u32, process: u32, level: u32, hints: u32);
   event title(window: u32, title: string);
@@ -300,6 +302,7 @@ interface desk {
   event class_of(window: u32, name: string, class_name: string, role: string, machine: string);
   event rule_changed(rule: string, key: string, value: string);
   event window_keys(window: u32, keys: string, fixed: u32);
+  event pointer_at(x: f32, y: f32);
 }
 
 interface capture {

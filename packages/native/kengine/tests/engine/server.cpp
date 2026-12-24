@@ -382,6 +382,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "active screen", .a = output});
     }
+    void pointer_at(float x, float y) override
+    {
+        note({.what = "pointer at", .x = x, .y = y});
+    }
     void class_of(uint32_t window_id, std::string_view name, std::string_view class_name, std::string_view role, std::string_view machine) override
     {
         note({.what = "class", .text = std::string(name) + '|' + std::string(class_name) + '|' + std::string(role) + '|' + std::string(machine), .a = window_id});
@@ -661,6 +665,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     void configure(uint32_t serial, float width, float height, uint32_t states, float) override
     {
         note({.what = "configure", .a = serial, .b = states, .x = width, .y = height});
+    }
+    void screens(uint32_t own, uint32_t main, std::span<const std::byte> all) override
+    {
+        note({.what = "screens", .a = own, .b = main, .x = static_cast<float>(all.size() / sizeof(uint32_t))});
     }
     void close() override
     {
@@ -2511,6 +2519,50 @@ CASE("a stream of a part of the desktop follows the windows and stops while the 
     CHECK(watching.quiet("frame"));
 }
 
+CASE("pictures and streams of the desktop are empty where no screen is")
+{
+    World world;
+    world.screen.plugBeside({200, 100, 60000});
+    world.rest();
+    Trusted trusted(world);
+    Peer &peer = trusted.peer;
+    Shown shown(world, 100, 60, {1, 0, 0, 1});
+    world.engine.desktop().setPlace(static_cast<WindowId>(newest(world)), {350, 60});
+    world.rest();
+    const uint32_t camera = peer.capture();
+    const auto red = [](std::array<int, 4> pixel) { return pixel == std::array{255, 0, 0, 255}; };
+    const auto clear = [](std::array<int, 4> pixel) { return pixel == std::array{0, 0, 0, 0}; };
+    Watching watching{world, peer};
+    peer.stream(camera, 2, 0, {300, 50, 200, 100});
+    CHECK(watching.until("frame", 1));
+    const uint32_t index = peer.last("frame").a;
+    CHECK(red(peer.seen(index, 60, 20)) && red(peer.seen(index, 60, 65)) && red(peer.seen(index, 120, 20)));
+    CHECK(clear(peer.seen(index, 120, 55)) && clear(peer.seen(index, 180, 90)));
+
+    const auto taken = [&](float scale) {
+        const auto width = static_cast<uint32_t>(200 * scale), height = static_cast<uint32_t>(100 * scale);
+        kdp::UniqueFd memory(memfd_create("shot", MFD_CLOEXEC | MFD_ALLOW_SEALING));
+        CHECK(ftruncate(memory.get(), off_t{4} * width * height) == 0);
+        fcntl(memory.get(), F_ADD_SEALS, F_SEAL_SHRINK);
+        kdp::capture::area(peer.channel, camera, 1, kdp::UniqueFd(fcntl(memory.get(), F_DUPFD_CLOEXEC, 0)), width, height, width * 4, 300, 50, scale, 0);
+        peer.channel.flush();
+        const auto pixel = [&](float x, float y) {
+            std::array<uint8_t, 4> found{};
+            const auto at = off_t{4} * (static_cast<uint32_t>(y * scale) * width + static_cast<uint32_t>(x * scale));
+            CHECK(pread(memory.get(), found.data(), 4, at) == 4);
+            return std::array<int, 4>{found[0], found[1], found[2], found[3]};
+        };
+        for (int i = 0; i < 200 && !pixel(60, 20)[3]; ++i) {
+            world.loop.turn(5);
+        }
+        CHECK(pixel(60, 20)[3] == 255 && pixel(60, 65) == pixel(60, 20) && pixel(120, 49) == pixel(60, 20));
+        CHECK(clear(pixel(120, 51)) && clear(pixel(180, 90)));
+    };
+    taken(1);
+    taken(2);
+    CHECK(peer.count("error") == 0);
+}
+
 CASE("a stream can show only the content of a window, and the cursor while it is over it")
 {
     World world;
@@ -2921,6 +2973,47 @@ CASE("only the bridge names processes, and only the desk has windows killed")
     kdp::window::set_process(plain.peer.channel, plain.window, 1);
     plain.peer.talk();
     CHECK(plain.peer.count("error") == 1);
+}
+
+CASE("a desk that asks for it hears where the pointer is, once for all that came together")
+{
+    World world;
+    Trusted shell(world);
+    Trusted another(world);
+    const uint32_t desk = shell.peer.desk();
+    another.peer.desk();
+    auto &desktop = world.engine.desktop();
+    desktop.pointerPlaced(world.now, 0.5f, 0.5f);
+    world.step();
+    shell.peer.talk();
+    CHECK(shell.peer.count("pointer at") == 0);
+    kdp::desk::follow_pointer(shell.peer.channel, desk, 1);
+    shell.peer.talk();
+    CHECK(shell.peer.count("pointer at") == 1);
+    const Point first = desktop.pointer();
+    CHECK(shell.peer.last("pointer at").x == first.x && shell.peer.last("pointer at").y == first.y);
+    for (int i = 0; i < 5; ++i) {
+        desktop.pointerMoved(world.now, -3, 2);
+    }
+    world.step();
+    shell.peer.talk();
+    CHECK(shell.peer.count("pointer at") == 2);
+    CHECK(shell.peer.last("pointer at").x == first.x - 15 && shell.peer.last("pointer at").y == first.y + 10);
+    world.step();
+    kdp::desk::follow_pointer(shell.peer.channel, desk, 1);
+    shell.peer.talk();
+    CHECK(shell.peer.count("pointer at") == 2);
+    kdp::desk::follow_pointer(shell.peer.channel, desk, 0);
+    shell.peer.talk();
+    desktop.pointerMoved(world.now, 7, 7);
+    world.step();
+    shell.peer.talk();
+    another.peer.talk();
+    CHECK(shell.peer.count("pointer at") == 2 && shell.peer.open);
+    CHECK(another.peer.count("pointer at") == 0);
+    kdp::desk::follow_pointer(shell.peer.channel, desk, 2);
+    shell.peer.talk();
+    CHECK(shell.peer.last("error").a == 5);
 }
 
 CASE("the desk hears which screen is the active one and chooses another")

@@ -168,7 +168,7 @@ private:
             }
             break;
         case '-':
-            if (lock.m_state == 2 && lock.m_greeterAttached) {
+            if (lock.m_state == 2 && lock.m_greeterAttached && !lock.m_unlockPending) {
                 lock.m_unlockPending = true;
                 kdp::lock::end(lock.m_engine.channel(), lock.m_id);
             }

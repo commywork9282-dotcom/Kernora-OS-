@@ -1225,6 +1225,16 @@ std::vector<std::shared_ptr<Buffer>> Renderer::draw(const Frame &frame, GLuint f
     } else {
         paint(frame, next, frame.items.size() - next, framebuffer, width, height, now, sampled);
     }
+    if (!frame.beyond.empty()) {
+        glBindFramebuffer(GL_FRAMEBUFFER, screen);
+        glClearColor(0, 0, 0, 0);
+        glEnable(GL_SCISSOR_TEST);
+        for (const Box &box : frame.beyond.boxes()) {
+            glScissor(box.left, box.top, box.right - box.left, box.bottom - box.top);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
+        glDisable(GL_SCISSOR_TEST);
+    }
     glBindTexture(GL_TEXTURE_2D, 0);
     glUseProgram(0);
     m_region = nullptr;

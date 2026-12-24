@@ -111,6 +111,7 @@ set_tests_properties(bridge-blur PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS
 add_test(NAME bridge-extensions COMMAND test-bridge extensions)
 add_test(NAME bridge-screen-settings COMMAND test-bridge screen-settings)
 add_test(NAME bridge-screen-turned COMMAND test-bridge screen-turned)
+add_test(NAME bridge-two-screens COMMAND test-bridge two-screens)
 set_tests_properties(bridge-extensions bridge-screen-settings bridge-screen-turned PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 
 foreach(case cross same null escape source-gone target-gone touch icon modifiers toplevel toplevel-duplicate toplevel-attached toplevel-ongoing ask ask-invalid no-match finish finished-offer target-unmapped actions preferred source-mask source-repeat source-selection reused icon-role clipboard-finish clipboard-actions)
@@ -131,7 +132,8 @@ set_tests_properties(bridge-xdnd-to-x bridge-xdnd-from-x bridge-xdnd-inline brid
                      PROPERTIES TIMEOUT 18 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 
 add_test(NAME bridge-shortcut-inhibitor COMMAND test-bridge shortcut-inhibitor)
-set_tests_properties(bridge-shortcut-inhibitor PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+add_test(NAME bridge-unlocked-twice COMMAND test-bridge unlocked-twice)
+set_tests_properties(bridge-shortcut-inhibitor bridge-unlocked-twice PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 
 find_program(BRIDGE_TEST_DBUS dbus-run-session REQUIRED)
 add_dependencies(test-bridge kdp-lock)

@@ -237,6 +237,9 @@ const struct wl_data_device_interface deviceCalls = {
             auto *data = from<Source>(source);
             auto *picture = from<Surface>(icon);
             auto &surface = *from<Surface>(origin);
+            if (picture) {
+                picture->followPointer();
+            }
             if (data && data->used()) {
                 wl_resource_post_error(device, WL_DATA_DEVICE_ERROR_USED_SOURCE, "the source was used already");
             } else if (picture && (picture->role() || !picture->take(RoleKind::DragIcon))) {

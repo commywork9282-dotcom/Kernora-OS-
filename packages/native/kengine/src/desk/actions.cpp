@@ -233,7 +233,7 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
     });
     const auto active = [this](auto run) {
         return [this, run] {
-            if (auto *window = m_workspace.activeWindow(); window && !window->isSpecialWindow()) {
+            if (auto *window = m_workspace.activeWindow(); window && !window->isLayer() && !window->isSpecialWindow()) {
                 run(*window);
             }
         };
@@ -615,7 +615,7 @@ void Actions::switchWindow(int x, int y)
     const auto windows = m_desk.stack();
     for (auto it = windows.crbegin(); it != windows.crend(); ++it) {
         auto *window = *it;
-        if (window == active || !window->seen() || window->isSpecialWindow() || window->isMinimized()) {
+        if (window == active || !window->seen() || window->isLayer() || window->isSpecialWindow() || window->isMinimized()) {
             continue;
         }
         const auto ids = m_desk.windowDesktops(window->number());
