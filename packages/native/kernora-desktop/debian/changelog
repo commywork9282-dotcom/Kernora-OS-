@@ -4,6 +4,8 @@ kernora-desktop (1.4.97) UNRELEASED; urgency=medium
     off until it is turned on in Settings.
   * A second screen shows the wallpaper of the first one. It used to stay
     black, because Plasma looked for a wallpaper that Kernora does not have.
+  * Recents no longer shows an empty window when a notification pops up while
+    it opens, and Clear all leaves the notification alone.
 
  -- Kernora Developers <developers@kernora.invalid>  Thu, 24 Dec 2026 14:00:00 -0800
 

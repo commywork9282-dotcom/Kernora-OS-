@@ -22,6 +22,10 @@ KWinComponents.SceneEffect {
 
     signal backRequested()
 
+    function unlisted(window): bool {
+        return window.skipTaskbar && window.skipSwitcher && window.skipPager;
+    }
+
     function toggle(): void {
         if (effect.visible) {
             effect.backRequested();
@@ -795,7 +799,10 @@ KWinComponents.SceneEffect {
                 closeMenu();
                 const windows = [];
                 for (let i = 0; i < visual.items.count; ++i) {
-                    windows.push(visual.items.get(i).model.window);
+                    const window = visual.items.get(i).model.window;
+                    if (!effect.unlisted(window)) {
+                        windows.push(window);
+                    }
                 }
                 const group = { count: 0, end: null };
                 group.end = () => {
@@ -1746,6 +1753,16 @@ KWinComponents.SceneEffect {
                     includeByDefault: true
                 }
                 filterOnGroup: "shown"
+                items.onChanged: (removed, inserted) => {
+                    for (let k = 0; k < inserted.length; ++k) {
+                        for (let i = inserted[k].index; i < inserted[k].index + inserted[k].count; ++i) {
+                            const entry = visual.items.get(i);
+                            if (entry.inShown && entry.model.window && effect.unlisted(entry.model.window)) {
+                                entry.inShown = false;
+                            }
+                        }
+                    }
+                }
 
                 delegate: Item {
                     id: card

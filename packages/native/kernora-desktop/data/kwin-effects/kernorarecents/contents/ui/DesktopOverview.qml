@@ -47,7 +47,7 @@ Item {
         const list = [];
         for (let i = 0; i < thumbs.count; ++i) {
             const item = thumbs.itemAt(i);
-            if (item && item.window && !item.window.deleted) {
+            if (item && item.window && !item.window.deleted && !overview.recents.unlisted(item.window)) {
                 list.push(item.window);
             }
         }

@@ -3295,4 +3295,10 @@ grep -Fq 'return shape("panelShape", "square")' "$package_root/data/panel/kernor
 grep -Fxq 'startupfeedbackEnabled=false' "$package_root/data/xdg-kwinrc/kwinrc" \
   && grep -Fxq 'BusyCursor=false' "$package_root/data/xdg-klaunchrc/klaunchrc" \
   || fail "a starting app still puts its icon next to the pointer"
+recents="$package_root/data/kwin-effects/kernorarecents/contents/ui"
+grep -Fq 'return window.skipTaskbar && window.skipSwitcher && window.skipPager;' "$recents/main.qml" \
+  && grep -Fq 'effect.unlisted(entry.model.window)' "$recents/main.qml" \
+  && grep -Fq '!overview.recents.unlisted(item.window)' "$recents/DesktopOverview.qml" \
+  || fail "Recents shows a notification that pops up as an empty window"
+
 printf 'kernora-desktop source test: OK\n'
