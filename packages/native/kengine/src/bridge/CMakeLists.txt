@@ -27,6 +27,7 @@ set(protocols
   staging/tearing-control/tearing-control-v1
   staging/xdg-activation/xdg-activation-v1
   staging/xdg-dialog/xdg-dialog-v1
+  staging/xdg-system-bell/xdg-system-bell-v1
   staging/xdg-toplevel-drag/xdg-toplevel-drag-v1
   staging/xdg-toplevel-icon/xdg-toplevel-icon-v1
   staging/xwayland-shell/xwayland-shell-v1
@@ -82,6 +83,7 @@ endforeach()
 
 add_library(kdp_bridge STATIC
   activation.cpp
+  bell.cpp
   blur.cpp
   bridge.cpp
   connection.cpp

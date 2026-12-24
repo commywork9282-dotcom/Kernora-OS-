@@ -101,7 +101,7 @@ constexpr Known known[] = {
     {"slidingpopups", true},
     {"snaphelper", false},
     {"startupfeedback", true},
-    {"systembell", true},
+    {"systembell", true, true},
     {"thumbnailaside", false},
     {"tileseditor", true, true},
     {"touchpoints", false},

@@ -127,6 +127,7 @@ Q_SIGNALS:
     void menuWanted(KWin::Window *window, const QPointF &at);
     void pointerMoved(const QPointF &at);
     void pointerFollowed();
+    void bellRung(KWin::Window *window);
     void desktopShownChanged(bool on);
     void tileGiven(KWin::Window *window, uint32_t tile);
     void tilePulled(uint32_t tile, uint32_t edges, const QPointF &to);
@@ -201,6 +202,7 @@ private:
     void rule_changed(std::string_view rule, std::string_view key, std::string_view value) override;
     void window_keys(uint32_t window, std::string_view keys, uint32_t fixed) override;
     void pointer_at(float x, float y) override;
+    void rung(uint32_t window) override;
     void removeScreenEdgeCallbacks(QObject *owner);
     void publishScreenEdges();
 

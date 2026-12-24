@@ -65,6 +65,7 @@ public Q_SLOTS:
     void toggleEffect(const QString &name);
     void unloadEffect(const QString &name);
     bool isEffectLoaded(const QString &name) const;
+    bool turns(uint32_t window) const { return m_turned.contains(window); }
     bool isEffectSupported(const QString &name) const;
     QList<bool> areEffectsSupported(const QStringList &names) const;
     QString supportInformation(const QString &name) const;

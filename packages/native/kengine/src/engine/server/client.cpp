@@ -1863,6 +1863,18 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         }
         client.m_desktop.followPointer(*this, on);
     }
+    void flood_window(uint32_t window, uint32_t on, float red, float green, float blue) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        const auto share = [](float part) { return part >= 0 && part <= 1; };
+        if (on > 1 || !share(red) || !share(green) || !share(blue)) {
+            client.fail(id, BadValue, "bad colour");
+            return;
+        }
+        client.m_desktop.flood(window, {red, green, blue, static_cast<float>(on)});
+    }
     void blend(uint32_t delay) override
     {
         if (!client.allowed(shellRole, id)) {
@@ -2067,6 +2079,13 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     {
         kdp::desk_event::pointer_at(client.m_channel, id, point.x, point.y);
         client.send();
+    }
+    void rung(WindowId window) override
+    {
+        if (client.m_roles & shellRole) {
+            kdp::desk_event::rung(client.m_channel, id, window);
+            client.send();
+        }
     }
     void launching(std::string_view app) override
     {
@@ -3204,6 +3223,13 @@ void Client::activate_layer(uint32_t id, std::string_view token)
         } else {
             layer->activation = authorized;
         }
+    }
+}
+
+void Client::ring(uint32_t id)
+{
+    if (!id || find<LayerObject>(id)) {
+        m_desktop.ring(*this, id ? std::optional(global(id)) : std::nullopt);
     }
 }
 

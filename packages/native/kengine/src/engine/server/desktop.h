@@ -326,6 +326,7 @@ public:
     virtual void desktopsChanged(const std::vector<VirtualDesktopInfo> &, uint32_t, std::string_view) {}
     virtual void currentDesktopChanged(std::string_view) {}
     virtual void desktopAction(uint32_t, WindowId, std::string_view, uint32_t, std::string_view) {}
+    virtual void rung(WindowId) {}
     virtual void screenEdge(uint32_t, bool) {}
     virtual void tilePulled(uint32_t, uint32_t, Point) {}
     virtual void ruleChanged(const RuleChange &) {}
@@ -452,6 +453,8 @@ public:
     void stopPicking(const DeskWatcher &asker);
     void setRect(WindowId window, Rect place);
     void setSkipping(WindowId window, bool bar, bool switcher);
+    void flood(WindowId window, const Color &color);
+    void ring(const WindowOwner &owner, std::optional<LayerId> layer);
     bool beginResize(WindowId window, uint32_t serial, uint32_t edges);
     void activate(WindowId window);
     void activate(WindowId window, bool authorized);

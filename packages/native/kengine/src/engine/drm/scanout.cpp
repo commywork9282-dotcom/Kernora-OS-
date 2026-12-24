@@ -27,6 +27,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <libintl.h>
 #include <iterator>
 #include <map>
 #include <set>
@@ -463,7 +464,6 @@ Monitor monitorOf(int fd, const drmModeConnector &connector)
     Monitor monitor;
     const char *type = drmModeGetConnectorTypeName(connector.connector_type);
     monitor.connector = std::string(type ? type : "Unknown") + "-" + std::to_string(connector.connector_type_id);
-    monitor.model = monitor.connector + "-";
     monitor.internal = connector.connector_type == DRM_MODE_CONNECTOR_LVDS || connector.connector_type == DRM_MODE_CONNECTOR_eDP ||
         connector.connector_type == DRM_MODE_CONNECTOR_DSI;
     if (connector.connection != DRM_MODE_CONNECTED) {
@@ -480,10 +480,12 @@ Monitor monitorOf(int fd, const drmModeConnector &connector)
         monitor.hash = md5(bytes);
         monitor.edid = bytes;
     }
-    if (const std::optional<Edid> edid = Edid::read(bytes)) {
+    const std::optional<Edid> edid = Edid::read(bytes);
+    bind_textdomain_codeset("kwin", "UTF-8");
+    monitor.model = modelOf(monitor.connector, edid, dgettext("kwin", "unknown"));
+    if (edid) {
         std::ifstream vendors("/usr/share/hwdata/pnp.ids");
         monitor.maker = edid->vendor(vendors);
-        monitor.model = edid->serial.empty() ? monitor.model + edid->model : edid->model;
         monitor.identifier = edid->identifier();
         monitor.millimetresWide = edid->millimetresWide;
         monitor.millimetresHigh = edid->millimetresHigh;

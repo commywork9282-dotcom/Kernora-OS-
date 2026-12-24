@@ -171,6 +171,7 @@ private:
     void get_input_settings(uint32_t id) override;
     void report_input_method(uint32_t state) override;
     void overhear(uint32_t mode, uint32_t buttons) override;
+    void ring(uint32_t layer) override;
     void selectionWanted(uint32_t source, std::string_view type, kdp::UniqueFd to) override;
     void selectionCancelled(uint32_t source) override;
 

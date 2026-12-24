@@ -3,6 +3,7 @@
 #include "virtual_keyboard.h"
 #include "accelerator.h"
 #include "actions.h"
+#include "bell.h"
 #include "blend.h"
 #include "camera.h"
 #include "charging.h"
@@ -172,6 +173,8 @@ int main(int count, char **words)
     bus.registerObject(desk::Charging::path(), &charging, QDBusConnection::ExportScriptableSlots);
     desk::Blend blend(desk, effects);
     bus.registerObject(desk::Blend::path(), &blend, QDBusConnection::ExportAllSlots);
+    desk::Bell bell(desk, effects);
+    bus.registerObject(desk::Bell::path(), &bell, QDBusConnection::ExportAllSlots);
     desk::Locator locator(desk, effects, engine);
     bus.registerObject(desk::Locator::path(), &locator, QDBusConnection::ExportAllSlots);
     desk::Compositing compositing;

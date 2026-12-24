@@ -116,6 +116,7 @@ uniform float reach;
 uniform vec4 shade;
 uniform float light;
 uniform bool negative;
+uniform vec4 flood;
 
 vec4 settled(vec4 color, float whole)
 {
@@ -190,6 +191,9 @@ void main()
     }
     if (negative && color.a > 0.0) {
         color.rgb = turned(clamp(color.rgb / color.a, 0.0, 1.0)) * color.a;
+    }
+    if (flood.a > 0.0) {
+        color.rgb = flood.rgb * color.a;
     }
     result = dimmed(color, light) * share * covered(p);
 }
@@ -484,7 +488,7 @@ Renderer::Renderer(const Gpu &gpu, Loop *loop)
                     m_fill.place("opacity"), m_fill.place("clipCount"), m_fill.place("clipBox"), m_fill.place("clipCorners"),
                     m_fill.place("paint"),   m_fill.place("body"),      m_fill.place("radius"),  m_fill.place("line"),       m_fill.place("lineColor"),
                     m_fill.place("reach"),   m_fill.place("shade"),     m_fill.place("light"),
-                    m_fill.place("negative"), m_fill.place("core"),     m_fill.place("inward")};
+                    m_fill.place("negative"), m_fill.place("flood"), m_fill.place("core"),     m_fill.place("inward")};
         m_glassAt = {m_glass.place("area"),   m_glass.place("box"),  m_glass.place("corners"),  m_glass.place("sourceSize"), m_glass.place("origin"),
                      m_glass.place("extent"), m_glass.place("zoom"), m_glass.place("strength"), m_glass.place("clipCount"),  m_glass.place("clipBox"),
                      m_glass.place("clipCorners")};
@@ -583,6 +587,7 @@ void Renderer::fill(const Item &item, const ClipList &clips, const Color &tint, 
     glUniform1f(m_fillAt.opacity, item.alpha);
     glUniform1f(m_fillAt.light, item.light);
     glUniform1i(m_fillAt.negative, item.negative);
+    glUniform4f(m_fillAt.flood, item.flood.red, item.flood.green, item.flood.blue, item.flood.alpha);
     glUniform1i(m_fillAt.clipCount, clips.count);
     glUniform4fv(m_fillAt.clipBox, maxClips, clips.boxes);
     glUniform4fv(m_fillAt.clipCorners, maxClips, clips.corners);
@@ -940,6 +945,7 @@ void Renderer::paint(const Frame &frame, size_t first, size_t count, GLuint fram
         if (item.dim > 0) {
             Item shade = item;
             shade.negative = false;
+            shade.flood = {};
             fill(shade, clips, {0, 0, 0, item.dim}, 0, body);
         }
         const GLuint image = textureFor(item.buffer, now);

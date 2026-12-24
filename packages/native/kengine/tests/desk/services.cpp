@@ -3,6 +3,7 @@
 #include "desk_session.h"
 
 #include <QDBusArgument>
+#include <QDBusMetaType>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
 #include <QDBusPendingReply>
@@ -218,6 +219,31 @@ int main(int argc, char **argv)
     CHECK(blends({500}, 900));
     CHECK(blends({}, 700));
     speed = 0;
+
+    const std::array<uint8_t, 4> black{0, 0, 0, 255}, red{255, 0, 0, 255};
+    const auto rings = [&](const QByteArray &wishes, const QString &method, const std::array<uint8_t, 4> &window, const std::array<uint8_t, 4> &beside, int lasting) {
+        folder.write(QStringLiteral("kaccessrc"), "[Bell]\nSystemBell=false\nVisibleBell=true\nVisibleBellPause=300\n" + wishes);
+        QDBusMessage told = QDBusMessage::createSignal(QStringLiteral("/kaccessrc"), QStringLiteral("org.kde.kconfig.notify"), QStringLiteral("ConfigChanged"));
+        told.setArguments({QVariant::fromValue(QMap<QString, QByteArrayList>{{QStringLiteral("Bell"), {"VisibleBell"}}})});
+        CHECK(bus.send(told));
+        session.until([] { return false; }, 800);
+        CHECK(session.backend.pixel(150, 120) == red && session.backend.pixel(5, 290) == black);
+        CHECK(call(QStringLiteral("/org/kde/KWin/Effect/SystemBell1"), QStringLiteral("org.kde.KWin.Effect.SystemBell1"), method).type() == QDBusMessage::ReplyMessage);
+        QElapsedTimer flashing;
+        flashing.start();
+        if (!session.until([&] { return session.backend.pixel(150, 120) == window; }, 250)) {
+            return false;
+        }
+        CHECK(session.backend.pixel(5, 290) == beside);
+        CHECK(session.until([&] { return session.backend.pixel(150, 120) == red; }, 1000));
+        return flashing.elapsed() > lasting - 40 && flashing.elapsed() < lasting + 200;
+    };
+    qDBusRegisterMetaType<QByteArrayList>();
+    qDBusRegisterMetaType<QMap<QString, QByteArrayList>>();
+    CHECK(rings("VisibleBellColor=0,0,255\n", QStringLiteral("triggerWindow"), {0, 0, 255, 255}, black, 300));
+    CHECK(rings("VisibleBellColor=0,255,0\nVisibleBellPause=450\n", QStringLiteral("triggerScreen"), {0, 255, 0, 255}, black, 450));
+    CHECK(rings("VisibleBellInvert=true\n", QStringLiteral("triggerWindow"), {0, 251, 251, 255}, black, 300));
+    folder.write(QStringLiteral("kaccessrc"), "[Bell]\nSystemBell=false\n");
 
     const auto locate = [&](const QString &method) {
         CHECK(call(QStringLiteral("/org/kde/KWin/Effect/OutputLocator1"), QStringLiteral("org.kde.KWin.Effect.OutputLocator1"), method).type() == QDBusMessage::ReplyMessage);

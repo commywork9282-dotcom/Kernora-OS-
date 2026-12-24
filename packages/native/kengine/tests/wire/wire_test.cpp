@@ -236,6 +236,7 @@ struct ConnectionRequestsLog : ConnectionRequests {
     void get_input_settings(uint32_t) override { ++calls; }
     void report_input_method(uint32_t) override { ++calls; }
     void overhear(uint32_t, uint32_t) override { ++calls; }
+    void ring(uint32_t) override { ++calls; }
 };
 
 struct SeatRequestsLog : SeatRequests {

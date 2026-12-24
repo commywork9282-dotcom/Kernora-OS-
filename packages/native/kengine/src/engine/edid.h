@@ -31,5 +31,6 @@ struct Edid {
 
 std::string md5(std::span<const uint8_t> data);
 std::array<uint8_t, 20> sha1(std::span<const uint8_t> data);
+std::string modelOf(const std::string &connector, const std::optional<Edid> &edid, const std::string &nameless);
 std::string screenCode(const std::string &connector, const std::string &model, const std::optional<Edid> &edid);
 }

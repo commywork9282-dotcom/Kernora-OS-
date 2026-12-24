@@ -192,6 +192,7 @@ struct Item {
     bool negative = false;
     bool inward = false;
     std::vector<Box> opaque{};
+    Color flood{0, 0, 0, 0};
 
     bool operator==(const Item &) const = default;
 };
@@ -264,6 +265,8 @@ public:
     void setPose(LayerId id, std::shared_ptr<const Pose> pose);
     void setLight(LayerId id, float light);
     void setNegative(LayerId id, bool on);
+    void setFlood(LayerId id, const Color &color);
+    bool within(LayerId id, LayerId whole) const;
     void setLoose(LayerId id, bool on);
     void setTrimmed(LayerId id, bool on);
     void setShowings(LayerId id, std::optional<std::vector<Showing>> showings);
@@ -293,6 +296,7 @@ private:
     static void collectShowings(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
     static void collectPosed(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
     static Rect collectPlain(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
+    static Corners put(const Layer &layer, const Place &place, const Place &inside, const Rect &rect, bool drawn, Nanoseconds now, Frame &frame);
     static void cover(const Layer &layer, const Place &place, const Place &inside, const Rect &rect, size_t first, Nanoseconds now, Frame &frame);
     Layer *copyOf(const Layer &layer);
     static void finish(const Layer &layer, const Place &inside, size_t first, Frame &frame);

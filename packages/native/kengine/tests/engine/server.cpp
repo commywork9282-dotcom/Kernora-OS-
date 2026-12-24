@@ -393,6 +393,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "pointer at", .x = x, .y = y});
     }
+    void rung(uint32_t window_id) override
+    {
+        note({.what = "rung", .a = window_id});
+    }
     void class_of(uint32_t window_id, std::string_view name, std::string_view class_name, std::string_view role, std::string_view machine) override
     {
         note({.what = "class", .text = std::string(name) + '|' + std::string(class_name) + '|' + std::string(role) + '|' + std::string(machine), .a = window_id});
@@ -4879,6 +4883,79 @@ CASE("input helper settings follow atomic replacement while keeping pressed inpu
         CHECK(setenv("XDG_CONFIG_HOME", previous->c_str(), 1) == 0);
     } else {
         CHECK(unsetenv("XDG_CONFIG_HOME") == 0);
+    }
+}
+
+CASE("a bell names the window it is rung from")
+{
+    World world;
+    Trusted desk(world), bridge(world, 2);
+    desk.peer.desk();
+    bridge.peer.desk();
+    Shown below(world);
+    const WindowId first = newest(world);
+    Shown above(world);
+    const WindowId second = newest(world);
+    const auto rings = [&](Peer &peer, uint32_t layer) {
+        desk.peer.talk();
+        const size_t before = desk.peer.count("rung");
+        kdp::connection::ring(peer.channel, home, layer);
+        peer.talk();
+        desk.peer.talk();
+        return desk.peer.count("rung") == before ? 0 : desk.peer.last("rung").a;
+    };
+    CHECK(rings(below.peer, below.root) == first);
+    CHECK(rings(above.peer, above.root) == second);
+    CHECK(rings(above.peer, 0) == second);
+    CHECK(rings(below.peer, 0) == 0);
+    const uint32_t child = below.peer.layer(), loose = below.peer.layer();
+    kdp::transaction::set_parent(below.peer.channel, below.change, child, below.root);
+    kdp::transaction::commit(below.peer.channel, below.change, 2);
+    below.peer.talk();
+    CHECK(rings(below.peer, child) == first);
+    CHECK(rings(below.peer, loose) == 0);
+    world.engine.desktop().activate(first);
+    CHECK(rings(below.peer, 0) == first);
+    bridge.peer.talk();
+    CHECK(bridge.peer.count("rung") == 0);
+    CHECK(rings(below.peer, below.window) == 0);
+    CHECK(below.peer.open);
+}
+
+CASE("a window is flooded with one colour, and only it")
+{
+    World world;
+    Trusted trusted(world);
+    const uint32_t desk = trusted.peer.desk();
+    Shown green(world, 200, 100, {0, 1, 0, 1});
+    const WindowId window = newest(world);
+    const Rect place = *world.engine.desktop().place(window);
+    const int x = static_cast<int>(place.x) + 20, y = static_cast<int>(place.y) + 20;
+    const auto flood = [&](uint32_t on, float red, float greenShare, float blue) {
+        kdp::desk::flood_window(trusted.peer.channel, desk, window, on, red, greenShare, blue);
+        trusted.peer.talk();
+        world.rest();
+    };
+    CHECK(is(world, x, y, {0, 255, 0}));
+    const auto outside = world.screen.pixel(static_cast<int>(place.x) - 5, y);
+    flood(1, 1, 0, 0.5f);
+    CHECK(is(world, x, y, {255, 0, 128}));
+    CHECK(world.screen.pixel(static_cast<int>(place.x) - 5, y) == outside);
+    green.peer.colored(green.change, green.root, 200, 100, {0, 0, 1, 1});
+    kdp::transaction::commit(green.peer.channel, green.change, 2);
+    green.peer.talk();
+    world.rest();
+    CHECK(is(world, x, y, {255, 0, 128}));
+    flood(0, 0, 0, 0);
+    CHECK(is(world, x, y, {0, 0, 255}));
+    kdp::desk::flood_window(trusted.peer.channel, desk, 12345, 1, 1, 1, 1);
+    trusted.peer.talk();
+    CHECK(trusted.peer.open);
+    for (const auto &[on, red, code, roles] : {std::tuple{2u, 1.0f, 5u, 1u}, std::tuple{1u, 1.1f, 5u, 1u}, std::tuple{1u, -0.1f, 5u, 1u}, std::tuple{1u, 1.0f, 6u, 2u}}) {
+        Trusted other(world, roles);
+        kdp::desk::flood_window(other.peer.channel, other.peer.desk(), window, on, red, 0, 0);
+        other.peer.talk();
+        CHECK(other.peer.last("error").a == code && !other.peer.open);
     }
 }
 

@@ -555,6 +555,13 @@ void Desk::picked(uint32_t number, float x, float y)
     Q_EMIT windowPicked(window(number), QPointF(x, y));
 }
 
+void Desk::rung(uint32_t number)
+{
+    if (auto *known = window(number)) {
+        Q_EMIT bellRung(known);
+    }
+}
+
 void Desk::menu_wanted(uint32_t number, float x, float y)
 {
     Q_EMIT menuWanted(window(number), QPointF(x, y));

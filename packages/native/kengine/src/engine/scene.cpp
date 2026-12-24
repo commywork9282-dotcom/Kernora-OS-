@@ -254,6 +254,7 @@ struct Scene::Layer {
     std::shared_ptr<const Pose> pose;
     float light = 1;
     bool negative = false;
+    Color flood{0, 0, 0, 0};
     bool loose = false;
     bool trimmed = false;
     std::optional<std::vector<Showing>> showings;
@@ -284,6 +285,7 @@ struct Scene::Place {
     bool still = true;
     bool bare = false;
     bool negative = false;
+    Color flood{0, 0, 0, 0};
     bool blurs = true;
     bool trims = false;
     bool veils = true;
@@ -390,6 +392,22 @@ void Scene::setNegative(LayerId id, bool on)
     if (Layer *layer = find(id)) {
         layer->negative = on;
     }
+}
+
+void Scene::setFlood(LayerId id, const Color &color)
+{
+    if (Layer *layer = find(id)) {
+        layer->flood = color;
+    }
+}
+
+bool Scene::within(LayerId id, LayerId whole) const
+{
+    const Layer *layer = find(id);
+    while (layer && layer->id != whole) {
+        layer = layer->parent;
+    }
+    return layer;
 }
 
 void Scene::setLoose(LayerId id, bool on)
@@ -815,6 +833,7 @@ Rect Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
     inside.clip = place.clip;
     inside.body = place.body;
     inside.negative = place.negative != layer.negative;
+    inside.flood = layer.flood.alpha > 0 ? layer.flood : place.flood;
     inside.still = place.still && !layer.loose && own == 1 && !layer.moving(Property::X) && !layer.moving(Property::Y) && !layer.moving(Property::Scale)
         && !layer.moving(Property::Width) && !layer.moving(Property::Height);
     const size_t firstItem = frame.items.size();
@@ -875,23 +894,7 @@ Rect Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
     inside.right = rect.right();
     inside.bottom = rect.bottom();
 
-    const float single = layer.value(Property::Corner, now);
-    Corners corners = layer.corners;
-    if (single > 0) {
-        corners.fill(single);
-    }
-    const float limit = std::min(rect.width, rect.height) / 2;
-    for (float &corner : corners) {
-        corner = std::clamp(corner * inside.scale, 0.0f, std::max(limit, 0.0f));
-    }
-
-    const float blur = place.blurs ? layer.value(Property::Blur, now) * inside.scale : 0;
-    const float dim = layer.value(Property::Dim, now);
-    if (sight != Sight::Hidden && !rect.empty() && (layer.buffer || layer.color.alpha > 0 || blur > 0 || dim > 0)) {
-        frame.items.push_back({layer.id, rect, corners, layer.color, layer.buffer, alpha, blur, layer.value(Property::Zoom, now), dim, place.clip, layer.part(), place.body,
-                               Paint::Whole, blur > 0 ? panesOf(layer, inside) : std::vector<Rect>{}, inside.light, inside.group, inside.negative, false,
-                               layer.buffer ? layer.opaque : std::vector<Box>{}});
-    }
+    const Corners corners = put(layer, place, inside, rect, sight != Sight::Hidden, now, frame);
     if (layer.clip) {
         frame.clips.push_back({rect, corners, place.clip});
         inside.clip = static_cast<int>(frame.clips.size()) - 1;
@@ -914,6 +917,28 @@ Rect Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
         cover(layer, place, inside, rect, firstItem, now, frame);
     }
     return rect;
+}
+
+Corners Scene::put(const Layer &layer, const Place &place, const Place &inside, const Rect &rect, bool drawn, Nanoseconds now, Frame &frame)
+{
+    const float single = layer.value(Property::Corner, now);
+    Corners corners = layer.corners;
+    if (single > 0) {
+        corners.fill(single);
+    }
+    const float limit = std::min(rect.width, rect.height) / 2;
+    for (float &corner : corners) {
+        corner = std::clamp(corner * inside.scale, 0.0f, std::max(limit, 0.0f));
+    }
+
+    const float blur = place.blurs ? layer.value(Property::Blur, now) * inside.scale : 0;
+    const float dim = layer.value(Property::Dim, now);
+    if (drawn && !rect.empty() && (layer.buffer || layer.color.alpha > 0 || blur > 0 || dim > 0)) {
+        frame.items.push_back({layer.id, rect, corners, layer.color, layer.buffer, inside.alpha, blur, layer.value(Property::Zoom, now), dim, place.clip, layer.part(), place.body,
+                               Paint::Whole, blur > 0 ? panesOf(layer, inside) : std::vector<Rect>{}, inside.light, inside.group, inside.negative, false,
+                               layer.buffer ? layer.opaque : std::vector<Box>{}, inside.flood});
+    }
+    return corners;
 }
 
 void Scene::cover(const Layer &layer, const Place &place, const Place &inside, const Rect &rect, size_t first, Nanoseconds now, Frame &frame)
@@ -946,6 +971,7 @@ void Scene::cover(const Layer &layer, const Place &place, const Place &inside, c
     item.light = inside.light;
     item.group = inside.group;
     item.negative = inside.negative;
+    item.flood = inside.flood;
     frame.items.push_back(std::move(item));
 }
 
@@ -1045,6 +1071,7 @@ void Scene::finish(const Layer &layer, const Place &inside, size_t first, Frame 
     corners.paint = Paint::Cut;
     corners.group = inside.group;
     corners.negative = inside.negative;
+    corners.flood = inside.flood;
     frame.items.insert(frame.items.begin() + static_cast<std::ptrdiff_t>(first), std::move(corners));
 }
 

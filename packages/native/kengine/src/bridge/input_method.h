@@ -47,6 +47,7 @@ private:
     void removeText(TextInput &text);
     void bind(wl_client *client, uint32_t id);
     void update();
+    void choose();
     void deactivate();
     bool current(wl_resource *resource) const;
     void refreshState();

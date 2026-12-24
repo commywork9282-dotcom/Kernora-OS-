@@ -183,6 +183,13 @@ std::array<std::uint8_t, 20> sha1(std::span<const std::uint8_t> data)
     return result;
 }
 
+std::string modelOf(const std::string &connector, const std::optional<Edid> &edid, const std::string &nameless)
+{
+    const bool numbered = edid && !edid->serial.empty();
+    const std::string &name = edid && !edid->model.empty() ? edid->model : numbered ? edid->serial : nameless;
+    return numbered ? name : connector + "-" + name;
+}
+
 std::string screenCode(const std::string &connector, const std::string &model, const std::optional<Edid> &edid)
 {
     std::vector<std::uint8_t> bytes{0x68, 0xc2, 0x3e, 0xb4, 0xf9, 0xd1, 0x5f, 0x6d, 0xbb, 0xb7, 0x28, 0x55, 0xe6, 0x67, 0x32, 0x14};

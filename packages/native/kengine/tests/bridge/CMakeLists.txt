@@ -26,6 +26,7 @@ foreach(protocol_path
     staging/security-context/security-context-v1
     staging/tearing-control/tearing-control-v1
     staging/xdg-activation/xdg-activation-v1
+    staging/xdg-system-bell/xdg-system-bell-v1
     staging/xdg-dialog/xdg-dialog-v1
     staging/xdg-toplevel-drag/xdg-toplevel-drag-v1
     staging/xdg-toplevel-icon/xdg-toplevel-icon-v1
@@ -119,8 +120,9 @@ foreach(case cross same null escape source-gone target-gone touch icon modifiers
   set_tests_properties(bridge-drag-${case} PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 endforeach()
 add_test(NAME bridge-activation COMMAND test-bridge activation)
+add_test(NAME bridge-bell COMMAND test-bridge bell)
 add_test(NAME bridge-trusted-activation COMMAND test-bridge trusted-activation)
-set_tests_properties(bridge-activation bridge-trusted-activation PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+set_tests_properties(bridge-activation bridge-bell bridge-trusted-activation PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_test(NAME bridge-xdnd-to-x COMMAND test-bridge xdnd to-x)
 add_test(NAME bridge-xdnd-from-x COMMAND test-bridge xdnd from-x)
 add_test(NAME bridge-xdnd-inline COMMAND test-bridge xdnd from-x-inline)

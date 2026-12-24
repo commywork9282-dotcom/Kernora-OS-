@@ -390,6 +390,7 @@ void InputMethod::addText(wl_client *client, wl_resource *manager, uint32_t id, 
         if (version != 1 && text->owns(m_target)) {
             text->focus(m_focusSerial, m_target);
         }
+        report();
     }
 }
 
@@ -449,6 +450,7 @@ void InputMethod::clientGone(Client &client)
         deactivate();
         m_seat = nullptr;
         m_target = {};
+        report();
     }
 }
 
@@ -481,6 +483,12 @@ bool InputMethod::current(wl_resource *resource) const
 }
 
 void InputMethod::update()
+{
+    choose();
+    report();
+}
+
+void InputMethod::choose()
 {
     TextInput *chosen = nullptr;
     if (!m_protected && m_method && m_target) {
@@ -790,8 +798,9 @@ void InputMethod::report()
         }
         return;
     }
-    const bool supported = m_target && std::ranges::any_of(m_inputs, [this](const TextInput *text) { return text->owns(m_target); });
-    const uint32_t state = (m_method ? 1 : 0) | (m_active ? 2 : 0) | (panelVisible() ? 4 : 0) | (supported ? 8 : 0);
+    const bool supported = m_target && std::ranges::any_of(m_inputs, [this](const TextInput *text) { return text->version != 1 && text->owns(m_target); });
+    const bool wanted = std::ranges::any_of(m_inputs, &TextInput::enabled);
+    const uint32_t state = (m_method ? 1 : 0) | (wanted ? 2 : 0) | (panelVisible() ? 4 : 0) | (supported ? 8 : 0);
     if (std::exchange(m_reported, state) != state) {
         m_bridge.reportInputMethod(state);
     }

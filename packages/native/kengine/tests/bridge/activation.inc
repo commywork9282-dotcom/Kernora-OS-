@@ -43,7 +43,12 @@ struct Attention final : kengine::DeskWatcher {
         return states.at(window) & kengine::DemandsAttention;
     }
     World &world;
+    void rung(kengine::WindowId window) override
+    {
+        bells.push_back(window);
+    }
     std::map<kengine::WindowId, uint32_t> states;
+    std::vector<kengine::WindowId> bells;
 };
 
 struct TwoPrograms {
@@ -177,6 +182,28 @@ void activationTest()
     xdg_activation_token_v1_commit(duplicate);
     xdg_activation_token_v1_commit(duplicate);
     expectProtocolError(two.first, xdg_activation_token_v1_interface, XDG_ACTIVATION_TOKEN_V1_ERROR_ALREADY_USED);
+}
+
+void bellTest()
+{
+    TwoPrograms two;
+    two.openTarget();
+    const auto rings = [&](Client &client, wl_surface *surface, const std::vector<kengine::WindowId> &wanted) {
+        two.attention.bells.clear();
+        xdg_system_bell_v1_ring(client.bell, surface);
+        client.answered();
+        client.answered();
+        return two.attention.bells == wanted;
+    };
+    CHECK(rings(two.first, two.issuer.surface, {two.issuerId}));
+    CHECK(rings(two.second, two.target.surface, {two.targetId}));
+    CHECK(rings(two.second, nullptr, {two.targetId}));
+    CHECK(rings(two.first, nullptr, {}));
+    two.world.engine.desktop().activate(two.issuerId);
+    CHECK(rings(two.first, nullptr, {two.issuerId}));
+    CHECK(rings(two.second, nullptr, {}));
+    auto *loose = two.first.keep(wl_compositor_create_surface(two.first.compositor));
+    CHECK(rings(two.first, loose, {}));
 }
 
 void trustedActivationTest()

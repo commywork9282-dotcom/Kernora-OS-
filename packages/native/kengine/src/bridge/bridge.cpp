@@ -8,6 +8,7 @@
 #include "session_lock.h"
 
 #include "activation.h"
+#include "bell.h"
 #include "blur.h"
 #include "config_watch.h"
 #include "content_type.h"
@@ -107,6 +108,7 @@ bool Bridge::start(const std::string &display, kdp::UniqueFd door)
     announceIdle(m_wayland);
     announceCursorShape(m_wayland);
     announceActivation(m_wayland);
+    announceBell(m_wayland);
     announceLockOverlay(m_wayland);
     announceToplevelDrag(m_wayland);
     Selection::announce(m_wayland);

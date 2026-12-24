@@ -118,6 +118,7 @@ private:
     void rule_changed(std::string_view, std::string_view, std::string_view) override {}
     void window_keys(uint32_t, std::string_view, uint32_t) override {}
     void pointer_at(float, float) override {}
+    void rung(uint32_t) override {}
 
     kdp::Display &m_engine;
     Programs &m_programs;

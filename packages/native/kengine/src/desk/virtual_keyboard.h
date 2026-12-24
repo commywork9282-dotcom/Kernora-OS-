@@ -24,7 +24,7 @@ public:
 
     bool available() const { return m_mask & 1; }
     bool enabled() const { return m_enabled; }
-    bool active() const { return m_mask & 2; }
+    bool active() const { return m_enabled && m_mask & 2; }
     bool visible() const { return m_mask & 4; }
     bool activeClientSupportsTextInput() const { return m_mask & 8; }
     void setEnabled(bool enabled);

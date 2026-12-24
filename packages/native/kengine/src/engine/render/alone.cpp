@@ -41,7 +41,7 @@ bool nothing(const Frame &frame, const Item &item, const Rect &screen)
 
 bool untouched(const Frame &frame, const Item &item, const Rect &screen)
 {
-    if (item.alpha < 1 || item.blur > 0 || item.dim != 0 || item.light != 1 || item.group >= 0 || item.negative || !item.panes.empty()) {
+    if (item.alpha < 1 || item.blur > 0 || item.dim != 0 || item.light != 1 || item.group >= 0 || item.negative || item.flood.alpha > 0 || !item.panes.empty()) {
         return false;
     }
     if (item.body >= 0 && (item.paint != Paint::Whole || frame.bodies[item.body].look.line > 0 || frame.bodies[item.body].look.corner > 0)) {

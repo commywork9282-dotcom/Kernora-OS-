@@ -5787,6 +5787,32 @@ void Desktop::turnWindow(WindowId id, bool on)
     }
 }
 
+void Desktop::flood(WindowId id, const Color &color)
+{
+    if (const Window *window = find(id)) {
+        m_scene.setFlood(window->frame, color);
+        changed();
+    }
+}
+
+void Desktop::ring(const WindowOwner &owner, std::optional<LayerId> layer)
+{
+    const auto rings = [&](const WindowId id) {
+        const Window *window = find(id);
+        return window && (layer ? m_scene.within(*layer, window->root) : window->owner == &owner);
+    };
+    WindowId id = m_focused;
+    if (layer) {
+        const auto at = std::ranges::find_if(m_order, rings);
+        id = at == m_order.end() ? 0 : *at;
+    }
+    if (rings(id)) {
+        for (auto *watcher : m_watchers) {
+            watcher->rung(id);
+        }
+    }
+}
+
 bool Desktop::turnsEach() const
 {
     return m_tone.negative && !m_turned.empty();

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <clocale>
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
@@ -245,6 +246,7 @@ void keepDisplays(const std::string &text)
 
 int main(int count, char **words)
 {
+    std::setlocale(LC_MESSAGES, "");
     std::optional<Arguments> arguments = parseArguments(count, words);
     if (!arguments) {
         std::fputs("usage: kengine [--headless WIDTHxHEIGHT[@HERTZ]] [--picture FILE] [--scale FACTOR] [--trust FD] [--ready FD] [-- PROGRAM [ARGUMENT...]]\n", stderr);

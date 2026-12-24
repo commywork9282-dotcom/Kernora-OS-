@@ -68,6 +68,9 @@ void textInput(std::string_view version, const char *program)
     painted(client, window.surface, base);
     client.wait([&] { return input.focus == window.surface; });
 
+    const auto reported = [&](uint32_t state) {
+        world.until([&] { return world.engine.desktop().virtualKeyboardState() == state; });
+    };
     if (version == "1") {
         auto *object = client.keep(zwp_text_input_manager_v1_create_text_input(managers.one));
         static const zwp_text_input_v1_listener listener{
@@ -132,6 +135,14 @@ void textInput(std::string_view version, const char *program)
         };
         zwp_text_input_v2_add_listener(object, &listener, &log);
         client.wait([&] { return log.entered != 0; });
+        reported(8);
+        zwp_text_input_v2_enable(object, window.surface);
+        zwp_text_input_v2_update_state(object, log.entered, ZWP_TEXT_INPUT_V2_UPDATE_STATE_CHANGE);
+        client.answered();
+        reported(10);
+        zwp_text_input_v2_disable(object, window.surface);
+        client.answered();
+        reported(8);
         zwp_text_input_v2_enable(object, window.surface);
         zwp_text_input_v2_set_surrounding_text(object, "abc", 2, 2);
         zwp_text_input_v2_update_state(object, log.entered, ZWP_TEXT_INPUT_V2_UPDATE_STATE_CHANGE);
@@ -165,6 +176,7 @@ void textInput(std::string_view version, const char *program)
 
     client.answered();
     CHECK(log.surface == window.surface && log.commits.empty());
+    reported(version == "1" ? 2 : 10);
     auto &source = world.screen.input();
     const auto type = [&](uint32_t code) {
         source.keyChanged(world.now, code, true);
@@ -265,6 +277,7 @@ void textInput(std::string_view version, const char *program)
         CHECK(input.keys == std::vector<std::pair<uint32_t, uint32_t>>{{KEY_C, 1}, {KEY_C, 0}});
         replaceConfig("[Wayland]\n");
         world.until([&] { return kill(second, 0) < 0 && errno == ESRCH; });
+        reported(0);
         input.keys.clear();
         type(KEY_C);
         client.wait([&] { return input.keys.size() == 2; });

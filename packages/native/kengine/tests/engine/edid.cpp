@@ -119,6 +119,19 @@ CASE("a screen has the code under which the settings know it")
     CHECK(screenCode("HDMI-A-1", "HDMI-A-1-", std::nullopt) == "49354dfb-fd47-5e39-aa67-d616e3480634");
 }
 
+CASE("a screen without a name has another one")
+{
+    Edid edid;
+    CHECK(modelOf("DP-2", std::nullopt, "unknown") == "DP-2-unknown");
+    CHECK(modelOf("DP-2", edid, "unknown") == "DP-2-unknown");
+    edid.serial = "S5";
+    CHECK(modelOf("DP-2", edid, "unknown") == "S5");
+    edid.model = "Panel";
+    CHECK(modelOf("DP-2", edid, "unknown") == "Panel");
+    edid.serial.clear();
+    CHECK(modelOf("DP-2", edid, "unknown") == "DP-2-Panel");
+}
+
 CASE("header and length")
 {
     const std::vector<std::uint8_t> bytes = fromHex(realHex);

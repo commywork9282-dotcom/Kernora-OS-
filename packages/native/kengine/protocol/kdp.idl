@@ -26,6 +26,7 @@ interface connection {
   request get_input_settings(id: new input_settings);
   request report_input_method(state: u32);
   request overhear(mode: u32, buttons: u32);
+  request ring(layer: object? layer);
 
   event welcome(version: u32, roles: u32, capabilities: u32);
   event done(serial: u32);
@@ -265,6 +266,7 @@ interface desk {
   request carry(window: u32, desktop: string);
   request follow_pointer(on: u32);
   request blend(delay: u32);
+  request flood_window(window: u32, on: u32, red: f32, green: f32, blue: f32);
 
   event opened(window: u32, process: u32, level: u32, hints: u32);
   event title(window: u32, title: string);
@@ -305,6 +307,7 @@ interface desk {
   event rule_changed(rule: string, key: string, value: string);
   event window_keys(window: u32, keys: string, fixed: u32);
   event pointer_at(x: f32, y: f32);
+  event rung(window: u32);
 }
 
 interface capture {
