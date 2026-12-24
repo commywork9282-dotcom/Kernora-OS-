@@ -812,6 +812,39 @@ CASE("a window gets the corners, the line and the shadow of the effect")
     }
 }
 
+CASE("a window made see-through keeps its line and shadow and gets dark like in KWin")
+{
+    struct Sample {
+        double opacity;
+        std::array<int, 3> inside;
+        std::array<int, 3> line;
+    };
+    Renderer renderer(gpu());
+    for (const Sample &sample : {Sample{1, {21, 26, 31}, {58, 62, 66}}, Sample{0.7, {70, 73, 75}, {52, 55, 59}}, Sample{0.4, {113, 118, 117}, {47, 48, 50}}}) {
+        Scene scene;
+        place(scene, 1, std::nullopt, frameAt, {});
+        place(scene, 2, 1, {0, 0, frameAt.width, frameAt.height}, {21 / 255.0f, 26 / 255.0f, 31 / 255.0f, 1});
+        scene.apply({SetLooks{1, Looks{look(12, 1, 0.16f, 0, 0), {}}}, SetProperty{1, Property::Alpha, float(sample.opacity)}}, 0);
+        scene.showAtTop(1);
+        const Shot shot = shoot(renderer, scene.frame({{0, 0, 250, 210}, 1}, 0), 250, 210, {188 / 255.0f, 188 / 255.0f, 180 / 255.0f, 1});
+        for (int channel = 0; channel < 3; ++channel) {
+            NEAR(shot.at(120, 100)[channel], sample.inside[channel], 2);
+            NEAR(shot.at(70, 100)[channel], sample.line[channel], 2.5);
+        }
+    }
+    Scene scene;
+    place(scene, 1, std::nullopt, frameAt, {});
+    place(scene, 2, 1, {-spread, -spread, frameAt.width + 2 * spread, frameAt.height + 2 * spread}, {0.3f, 0.6f, 0.9f, 0.1f});
+    place(scene, 3, 1, {0, 0, frameAt.width, frameAt.height}, {0.2f, 0.25f, 0.3f, 1});
+    scene.apply({SetOrder{2, -5}, SetInput{2, Rect{}}, SetLooks{1, Looks{look(9, 1, 0.1f, 30, 0.25f), {}}}, SetProperty{1, Property::Alpha, 0.6f}}, 0);
+    scene.showAtTop(1);
+    const Shot shot = shoot(renderer, scene.frame({{0, 0, 250, 210}, 1}, 0), 250, 210, {0.8f, 0.8f, 0.8f, 1});
+    const Expected expected{9, 1, 0.1, 30, 0.25};
+    for (const auto &[x, y] : {std::array{60, 100}, std::array{120, 50}, std::array{120, 60}, std::array{70, 100}, std::array{120, 100}}) {
+        NEAR(shot.at(x, y)[1], expected.value(x + 0.5 - frameAt.x, y + 0.5 - frameAt.y, 0.25, 0.6, 0.8) * 255, rounding);
+    }
+}
+
 CASE("a frame that goes up at a half leaves neither a gap nor a second shadow at the picture of its window")
 {
     Renderer renderer(gpu());

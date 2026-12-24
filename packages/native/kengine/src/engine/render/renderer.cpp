@@ -180,11 +180,18 @@ void main()
         vec4 picture = texture(image, clamp(at, part.xy + inset, part.xy + part.zw - inset));
         color = picture + tint * (1.0 - picture.a);
     }
-    color = paint > 0 ? shaped(color, p) : settled(color, color.a);
+    float share = opacity;
+    if (paint > 0) {
+        color = opacity < 1.0 ? floor(color * opacity * 255.0 + 0.5) / 255.0 : color;
+        color = shaped(color, p);
+        share = 1.0;
+    } else {
+        color = settled(color, color.a);
+    }
     if (negative && color.a > 0.0) {
         color.rgb = turned(clamp(color.rgb / color.a, 0.0, 1.0)) * color.a;
     }
-    result = dimmed(color, light) * opacity * covered(p);
+    result = dimmed(color, light) * share * covered(p);
 }
 )";
 
