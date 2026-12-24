@@ -58,6 +58,7 @@ for path in \
   etc/skel/.local/share/applications/org.kde.drkonqi.coredump.gui.desktop \
   usr/share/plasma/look-and-feel/org.kernora.desktop/contents/plasmoidsetupscripts/org.kde.plasma.kickoff.js \
   usr/share/plasma/look-and-feel/org.kernora.desktop/contents/plasmoidsetupscripts/org.kde.plasma.icontasks.js \
+  usr/share/plasma/look-and-feel/org.kernora.desktop/contents/plasmoidsetupscripts/org.kde.plasma.folder.js \
   usr/share/icons/Kernora/index.theme \
   usr/share/icons/Kernora/scalable/apps/start-here-kde-symbolic.svg \
   usr/share/icons/Kernora/scalable/apps/start-here-kde.svg \
@@ -130,6 +131,7 @@ for path in \
   etc/xdg/plasma-workspace/env/kernora-video-decoding.sh \
   usr/share/kconf_update/kernora-tower-to-shapes.sh \
   usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/kernora_tower_to_shapes.js \
+  usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/kernora_screen_wallpapers.js \
   usr/share/plasma/wallpapers/org.kernora.pastel/contents/ui/palettes/kernora.qml \
   usr/share/plasma/wallpapers/org.kernora.pastel/contents/ui/palettes/blue-grey.qml \
   usr/share/locale/ru/LC_MESSAGES/plasma_wallpaper_org.kernora.pastel.mo \
