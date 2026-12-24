@@ -3161,7 +3161,7 @@ void Desktop::dress()
             continue;
         }
         if (!window->suits) {
-            window->suits = m_ornament.suits(programOf(window->process()), window->app, window->title);
+            window->suits = !m_greeters.contains(static_cast<uint32_t>(window->root >> 32)) && m_ornament.suits(programOf(window->process()), window->app, window->title);
         }
         const Size size = sizeOf(*window);
         candidates.push_back({window.get(), {window->at.x, window->at.y, size.width, size.height}});

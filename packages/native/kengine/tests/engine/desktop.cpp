@@ -2247,6 +2247,20 @@ CASE("the light of a window follows the focus in a quarter of a second")
     NEAR(room.light(second), 0.1, 1e-4);
 }
 
+CASE("the lock screen reaches into the corners of the screen")
+{
+    Dressed room;
+    Owner owner;
+    const LayerId before = room.layer(0, 0, 300, 200);
+    room.window(owner, before, 1);
+    CHECK(room.body(before));
+    room.desktop.beginLock();
+    room.desktop.setGreeter(7);
+    const LayerId greeter = room.layer(0, 0, 900, 700);
+    room.window(owner, greeter, 2);
+    CHECK(!room.body(greeter));
+}
+
 CASE("a menu ends where its rectangle ends on the screen")
 {
     Room room;
