@@ -13,6 +13,7 @@
 #include "window.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -31,6 +32,7 @@ constexpr size_t mostAtOnce = 256;
 constexpr uint32_t allDesktops = UINT32_MAX;
 constexpr uint32_t maxDesktops = 20;
 constexpr uint32_t maxNameSize = 512;
+constexpr std::array roles{Atom::WM_S0, Atom::_NET_WM_CM_S0};
 
 template<typename T>
 const T &as(const xcb_generic_event_t &event)
@@ -115,7 +117,9 @@ bool Manager::start()
     const uint32_t events = XCB_EVENT_MASK_PROPERTY_CHANGE;
     xcb_create_window(m_xcb, XCB_COPY_FROM_PARENT, m_support, m_root, 0, 0, 1, 1, 0,
                       XCB_WINDOW_CLASS_INPUT_OUTPUT, XCB_COPY_FROM_PARENT, XCB_CW_EVENT_MASK, &events);
-    xcb_set_selection_owner(m_xcb, m_support, atom(Atom::WM_S0), XCB_CURRENT_TIME);
+    for (Atom role : roles) {
+        xcb_set_selection_owner(m_xcb, m_support, atom(role), XCB_CURRENT_TIME);
+    }
     for (xcb_window_t window : {m_root, m_support}) {
         xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, window, atom(Atom::_NET_SUPPORTING_WM_CHECK), XCB_ATOM_WINDOW, 32, 1, &m_support);
     }
@@ -148,9 +152,11 @@ bool Manager::start()
         return false;
     }
     notice.type = reply->atom;
-    notice.data.data32[1] = atom(Atom::WM_S0);
     notice.data.data32[2] = m_support;
-    xcb_send_event(m_xcb, 0, m_root, XCB_EVENT_MASK_STRUCTURE_NOTIFY, reinterpret_cast<const char *>(&notice));
+    for (Atom role : roles) {
+        notice.data.data32[1] = atom(role);
+        xcb_send_event(m_xcb, 0, m_root, XCB_EVENT_MASK_STRUCTURE_NOTIFY, reinterpret_cast<const char *>(&notice));
+    }
 
     const xcb_query_extension_reply_t *fixes = xcb_get_extension_data(m_xcb, &xcb_xfixes_id);
     if (!fixes || !fixes->present) {

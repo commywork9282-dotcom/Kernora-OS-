@@ -455,6 +455,7 @@ void windows(World &world, X &x)
 {
     const auto wmSelection = x.atom("WM_S0");
     world.until([&] { return x.owner(wmSelection) != 0; });
+    CHECK(x.owner(x.atom("_NET_WM_CM_S0")) == x.owner(wmSelection));
     const auto root = x.geometry(x.root);
     CHECK(root && root->width == 300 && root->height == 210);
     const auto main = window(x, "Raw editor");

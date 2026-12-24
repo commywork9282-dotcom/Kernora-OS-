@@ -411,21 +411,20 @@ CASE("the shape of a window with a shadow of its own is stretched together with 
         scene.showAtTop(1);
         return scene.frame({{0, 0, 2000, 1100}, scale}, 0).bodies.at(0).rect;
     };
-    const Rect plain = shape({1296, 150, 446, 800}, {0, 0, 446, 800}, 1.05f);
-    CHECK(plain.x == 1361 && plain.y == 158);
-    NEAR(plain.width, 468.3 * 468 / 468.3, 0.01);
+    const Rect place{85, 57, 1741 / 1.05f, 939 / 1.05f};
+    const Rect plain = shape(place, {0, 0, 1658, 894}, 1.05f);
+    CHECK(plain.x == 89 && plain.y == 60);
+    NEAR(plain.width, 1741, 0.001);
 
-    const Rect shaded = shape({1296, 150, 446, 800}, {-23, -20, 492, 849}, 1.05f);
-    const double across = 516 / (492 * 1.05);
-    const double along = 891 / (849 * 1.05);
-    NEAR(shaded.x, 1337 + 23 * 1.05 * across, 0.01);
-    NEAR(shaded.width, 446 * 1.05 * across, 0.01);
-    NEAR(shaded.y, 137 + 20 * 1.05 * along, 0.01);
-    NEAR(shaded.height, 800 * 1.05 * along, 0.01);
+    const Rect shaded = shape(place, {-23, -23, 1704, 940}, 1.05f);
+    const double across = 1789 / (1704 * 1.05);
+    NEAR(shaded.x, 65 + 24 * across, 0.001);
+    NEAR(shaded.right(), 65 + (24 + 1741) * across, 0.001);
+    NEAR(shaded.y, 60, 0.001);
+    NEAR(shaded.height, 939, 0.001);
 
-    const Rect even = shape({1296, 150, 446, 800}, {-23, -20, 492, 849}, 1);
-    CHECK((even == Rect{1296, 150, 446, 800}));
-    CHECK(shape({1296, 150, 446, 800}, {-0.0001f, 0, 446.0002f, 800}, 1.05f) == plain);
+    CHECK((shape({1296, 150, 446, 800}, {-23, -20, 492, 849}, 1) == Rect{1296, 150, 446, 800}));
+    CHECK(shape(place, {-0.0001f, 0, 1658, 894}, 1.05f) == plain);
 }
 
 CASE("a moved window keeps its picture in step with its frame until it is drawn again")

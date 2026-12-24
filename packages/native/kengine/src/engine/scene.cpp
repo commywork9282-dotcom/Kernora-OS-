@@ -47,6 +47,15 @@ float bodyStart(float start, float lead, float whole, float counted)
     return lead > 0 ? nearest(start - lead) - nearest(start) + lead * counted / whole : 0;
 }
 
+std::pair<float, float> beyond(float at, float length, float outerAt, float outer, float whole, float scale)
+{
+    if (at - outerAt <= aligning && outerAt + outer - at - length <= aligning) {
+        return {0, whole};
+    }
+    const float lead = nearest((at - outerAt) * scale);
+    return {lead, std::max(whole, std::max(outer * scale, lead + length * scale))};
+}
+
 double exactly(float scale)
 {
     return std::round(double{scale} * 1e5) / 1e5;
@@ -702,15 +711,10 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
             logical.size = place.size;
             const Rect around = reach(layer, logical, now).united(box);
             const Point start{place.x + place.scale * box.x, place.y + place.scale * box.y};
-            Point lead;
-            if (box.x - around.x > aligning || around.right() - box.right() > aligning) {
-                lead.x = (box.x - around.x) * inside.scale;
-                whole.width = std::max(whole.width, around.width * inside.scale);
-            }
-            if (box.y - around.y > aligning || around.bottom() - box.bottom() > aligning) {
-                lead.y = (box.y - around.y) * inside.scale;
-                whole.height = std::max(whole.height, around.height * inside.scale);
-            }
+            const auto [leadX, wholeX] = beyond(box.x, box.width, around.x, around.width, whole.width, inside.scale);
+            const auto [leadY, wholeY] = beyond(box.y, box.height, around.y, around.height, whole.height, inside.scale);
+            const Point lead{leadX, leadY};
+            whole = {wholeX, wholeY};
             const Size taken{pixels(start.x - lead.x, length.width, whole.width), pixels(start.y - lead.y, length.height, whole.height)};
             body = {bodyLength(length.width, whole.width, rect.width, taken.width), bodyLength(length.height, whole.height, rect.height, taken.height)};
             inset = {bodyStart(start.x, lead.x, whole.width, taken.width), bodyStart(start.y, lead.y, whole.height, taken.height)};

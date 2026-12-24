@@ -157,7 +157,7 @@ for the engine's focus check. The Plasma window list reports and clears
   on those sockets. After Xwayland exits, the bridge keeps the reservation and the next
   connection starts a fresh server. `xwayland_shell_v1` is private to its inherited
   Wayland connection.
-* The XCB window manager claims `WM_S0`, publishes the EWMH support properties and
+* The XCB window manager claims `WM_S0` and `_NET_WM_CM_S0` (without the second one GTK draws no shadow), publishes the EWMH support properties and
   redirects root children with Composite. `WL_SURFACE_SERIAL` pairs an X window with
   its Wayland surface in either arrival order. The bridge maps title, class and desktop
   IDs, transient parent, size hints, state, Motif decorations and window type to KDP.
