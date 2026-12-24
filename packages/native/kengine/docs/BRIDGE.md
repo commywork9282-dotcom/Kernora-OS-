@@ -172,7 +172,11 @@ for the engine's focus check. The Plasma window list reports and clears
   its Wayland surface in either arrival order. The bridge maps title, class and desktop
   IDs, transient parent, size hints, state, Motif decorations and window type to KDP.
   The engine decides about placement, stacking and focus. The bridge sends X ConfigureNotify
-  with content coordinates and uses the ICCCM input and focus protocols.
+  with content coordinates and uses the ICCCM input and focus protocols. The X11 focus and
+  `_NET_ACTIVE_WINDOW` follow the active window, not the keyboard: a menu of the desk takes the
+  keyboard, and the program below still looks active.
+* The root window has the arrow of the pointer theme (`src/bridge/x11/arrow.cpp`). Without it Xwayland
+  shows no pointer over programs that name none. The theme is read again when a window is opened.
 * Override-redirect windows use their X positions and sit above normal windows. Menus
   and tooltips use the engine’s popup handling. A tooltip leaves input with the window
   underneath. An outside press dismisses menus and can focus the clicked window.

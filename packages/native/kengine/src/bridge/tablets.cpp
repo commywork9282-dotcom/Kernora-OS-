@@ -195,8 +195,9 @@ void Tablets::setCursor(ToolResource &tool, uint32_t serial, Resource *target, i
 void Tablets::sendCursor(uint32_t tool, const Cursor &cursor)
 {
     const auto *surface = cursor.surface.get();
+    const float scale = m_seat.m_client.bridge().xscale(m_seat.m_client.wayland());
     kdp::seat::set_tablet_cursor(m_seat.m_client.channel(), m_seat.id(), tool, cursor.serial, surface ? surface->node() : 0,
-                                 static_cast<float>(cursor.x), static_cast<float>(cursor.y));
+                                 static_cast<float>(cursor.x) / scale, static_cast<float>(cursor.y) / scale);
 }
 
 void Tablets::shiftCursor(Surface &surface, int32_t x, int32_t y)

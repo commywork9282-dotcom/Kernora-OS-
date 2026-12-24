@@ -3,7 +3,7 @@
 #pragma once
 
 #include "loop.h"
-#include "server/xcursor.h"
+#include "xcursor.h"
 
 #include <list>
 #include <string>

@@ -31,7 +31,6 @@
 namespace
 {
 constexpr int badUse = 64;
-constexpr uint32_t usualCursor = 24;
 constexpr int cannotStart = 69;
 constexpr uint32_t sessionRoles = 1 | 2 | 4 | 8;
 const std::string displaysFile = "kwinoutputconfig.json";
@@ -146,14 +145,9 @@ kengine::Snapping readSnapping(const kengine::Settings &settings)
 
 void refresh(kengine::Engine::Options &options)
 {
-    const auto pointer = kengine::Settings::read(kengine::Settings::places("kcminputrc"));
-    const std::string theme = from("XCURSOR_THEME");
-    options.cursorTheme = pointer.text("Mouse", "cursorTheme", theme.empty() ? "breeze_cursors" : theme);
-    uint32_t size = 0;
-    if (!parse(from("XCURSOR_SIZE"), size) || !size || size > 1024) {
-        size = usualCursor;
-    }
-    options.cursorSize = static_cast<uint32_t>(std::clamp(pointer.number("Mouse", "cursorSize", size), 1.0, 1024.0));
+    const kengine::CursorChoice pointer = kengine::chosenCursor();
+    options.cursorTheme = pointer.theme;
+    options.cursorSize = pointer.size;
     const auto windows = kengine::Settings::read(kengine::Settings::places("kwinrc"));
     options.snapping = readSnapping(windows);
     options.ornament = kengine::Ornament::read(windows);

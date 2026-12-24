@@ -5,6 +5,7 @@
 #include "../bridge.h"
 #include "../seat.h"
 #include "../text.h"
+#include "arrow.h"
 #include "drag.h"
 #include "selection.h"
 #include "../surface.h"
@@ -170,6 +171,13 @@ bool Manager::start()
         }
         m_selections = std::make_unique<Selections>(*this);
         m_drag = std::make_unique<Xdnd>(*this, *m_selections);
+    });
+
+    const auto formats = xcb_render_query_pict_formats(m_xcb);
+    await(formats.sequence, [this](const void *data) {
+        const auto *known = static_cast<const xcb_render_query_pict_formats_reply_t *>(data);
+        m_alphaFormat = known ? alphaFormat(*known) : 0;
+        dressPointer();
     });
 
     m_desk = m_client.display().allocate_id(kdp::ObjectType::desk);
@@ -343,6 +351,7 @@ void Manager::mapped(xcb_window_t xid, bool unmanaged)
     m_windows.emplace(xid, std::move(made));
     window.read();
     if (!unmanaged) {
+        dressPointer();
         xcb_map_window(m_xcb, xid);
     }
     if (const auto at = m_serials.find(xid); at != m_serials.end()) {
@@ -372,9 +381,7 @@ void Manager::gone(xcb_window_t xid, bool destroyed)
         refreshParents();
         listClients();
     }
-    if (m_focused == xid) {
-        keyboard(0);
-    }
+    resign(xid);
 }
 
 void Manager::serial(xcb_window_t xid, uint64_t value)
@@ -579,11 +586,20 @@ void Manager::keyboard(uint32_t id)
 {
     for (const auto &[xid, window] : m_windows) {
         if (id && window->window() == id && !window->unmanaged()) {
-            m_focused = xid;
-            window->focus();
-            xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_ACTIVE_WINDOW), XCB_ATOM_WINDOW, 32, 1, &m_focused);
+            if (std::exchange(m_focused, xid) != xid) {
+                window->focus();
+                xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_ACTIVE_WINDOW), XCB_ATOM_WINDOW, 32, 1, &m_focused);
+            }
             return;
         }
+    }
+    resign(m_focused);
+}
+
+void Manager::resign(xcb_window_t xid)
+{
+    if (!xid || m_focused != xid) {
+        return;
     }
     m_focused = XCB_WINDOW_NONE;
     xcb_set_input_focus(m_xcb, XCB_INPUT_FOCUS_NONE, XCB_WINDOW_NONE, XCB_CURRENT_TIME);
@@ -618,7 +634,20 @@ void Manager::rescale()
     }
     publishSize(m_size[0], m_size[1]);
     publishRooms();
+    dressPointer();
     m_client.commit({}, false);
+}
+
+void Manager::dressPointer()
+{
+    if (!m_alphaFormat) {
+        return;
+    }
+    std::pair now(kengine::chosenCursor(), scale());
+    if (m_arrow != now) {
+        setArrow(m_xcb, m_root, *m_alphaFormat, now.first, now.second);
+        m_arrow = std::move(now);
+    }
 }
 
 void Manager::outputsChanged()

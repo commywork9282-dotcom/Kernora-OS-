@@ -73,6 +73,7 @@ private:
     Link<Surface> byWindow(uint32_t window) const;
     void enter(wl_resource *pointer) const;
     void enterKeyboard(wl_resource *keyboard) const;
+    void sendCursor(const Surface *surface);
     void sendKeymap(wl_resource *keyboard) const;
     void sendRepeat(wl_resource *keyboard) const;
     void framePointer();

@@ -1540,7 +1540,7 @@ CASE("a window moved without a button hears that the pointer is over it, and not
     CHECK(room.owner.list() == "enter");
 }
 
-CASE("a menu of the desk gets the keys while the window keeps the focus")
+CASE("a menu of the desk takes the keys and gives them back, and the window stays the active one")
 {
     Tiles room;
     Owner desk;
@@ -1561,24 +1561,37 @@ CASE("a menu of the desk gets the keys while the window keeps the focus")
     };
     room.desktop.key(room.now, 30, true);
     CHECK(room.desktop.focused() == room.window && room.owner.count("key down") == 1);
+    room.desktop.key(room.now, 56, true);
+    const uint32_t active = room.owner.last("configure").states & Focused;
     const WindowId menu = open(2, base);
-    CHECK(room.desktop.focused() == room.window && room.owner.count("blur") == 0);
+    CHECK(room.desktop.focused() == room.window && room.owner.count("blur") == 1);
+    CHECK(active && room.owner.last("configure").states & Focused);
     CHECK(desk.last("focus").target == 2);
     room.desktop.key(room.now, 30, false);
-    CHECK(room.owner.count("key up") == 1 && desk.count("key up") == 0);
+    CHECK(room.owner.count("key up") == 0 && desk.count("key up") == 0);
     room.desktop.key(room.now, 108, true);
     room.desktop.key(room.now, 108, false);
-    CHECK(desk.count("key down") == 1 && desk.count("key up") == 1 && room.owner.count("key down") == 1);
+    CHECK(desk.count("key down") == 1 && desk.count("key up") == 1 && room.owner.count("key down") == 2);
     const WindowId more = open(3, menu);
     CHECK(desk.last("focus").target == 3);
     room.desktop.key(room.now, 1, true);
     room.desktop.closeWindow(more);
     CHECK(desk.last("focus").target == 2);
+    CHECK(room.owner.count("focus") == 1);
     room.desktop.closeWindow(menu);
+    CHECK(room.owner.count("focus") == 2 && room.owner.last("focus").keys == std::vector<uint32_t>({1, 56}));
     room.desktop.key(room.now, 1, false);
-    CHECK(room.owner.count("key up") == 1);
+    room.desktop.key(room.now, 56, false);
+    CHECK(room.owner.count("key up") == 2 && desk.count("key up") == 1);
     room.desktop.key(room.now, 31, true);
-    CHECK(room.owner.count("key down") == 2 && desk.count("key down") == 2);
+    CHECK(room.owner.count("key down") == 3 && desk.count("key down") == 2);
+
+    const WindowId last = open(4, base);
+    CHECK(room.owner.count("blur") == 2 && desk.last("focus").target == 4);
+    room.desktop.key(room.now, 32, true);
+    room.desktop.ownerGone(desk);
+    CHECK(room.owner.count("focus") == 3 && room.owner.last("focus").keys == std::vector<uint32_t>({31, 32}));
+    CHECK(!room.desktop.place(last));
 }
 
 CASE("a window loses its bar on demand and gets it back")

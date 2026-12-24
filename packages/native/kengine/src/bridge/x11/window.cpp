@@ -1105,6 +1105,7 @@ void Window::configure(uint32_t serial, float width, float height, uint32_t stat
 {
     auto &client = m_manager.client();
     uint16_t mask = 0;
+    const bool resigned = m_states & focused && !(states & focused);
     m_states = states;
     if (m_configured) {
         m_wanted = states;
@@ -1129,6 +1130,9 @@ void Window::configure(uint32_t serial, float width, float height, uint32_t stat
         }
         publishState();
         publishActions();
+        if (resigned) {
+            m_manager.resign(m_xid);
+        }
     }
     if (m_contentPlace && (mask || m_serial)) {
         if (!m_late) {

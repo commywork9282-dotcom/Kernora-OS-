@@ -144,7 +144,13 @@ void Seat::setCursor(wl_resource *pointer, uint32_t serial, wl_resource *target,
     m_hotX = std::clamp(x, -farthestHot, farthestHot);
     m_hotY = std::clamp(y, -farthestHot, farthestHot);
     m_client.commit({}, false);
-    kdp::seat::set_cursor(m_client.channel(), m_id, serial, surface ? surface->node() : 0, static_cast<float>(m_hotX), static_cast<float>(m_hotY));
+    sendCursor(surface);
+}
+
+void Seat::sendCursor(const Surface *surface)
+{
+    const float scale = m_client.bridge().xscale(m_client.wayland());
+    kdp::seat::set_cursor(m_client.channel(), m_id, m_cursorSerial, surface ? surface->node() : 0, static_cast<float>(m_hotX) / scale, static_cast<float>(m_hotY) / scale);
 }
 
 void Seat::setCursorShape(uint32_t serial, uint32_t shape)
@@ -160,7 +166,7 @@ void Seat::shiftCursor(Surface &surface, int32_t x, int32_t y)
     if (m_cursor.get() == &surface) {
         m_hotX = std::clamp(m_hotX - std::clamp(x, -farthestHot, farthestHot), -farthestHot, farthestHot);
         m_hotY = std::clamp(m_hotY - std::clamp(y, -farthestHot, farthestHot), -farthestHot, farthestHot);
-        kdp::seat::set_cursor(m_client.channel(), m_id, m_cursorSerial, surface.node(), static_cast<float>(m_hotX), static_cast<float>(m_hotY));
+        sendCursor(&surface);
     }
     if (m_tablets) {
         m_tablets->shiftCursor(surface, x, y);
@@ -449,9 +455,6 @@ void Seat::keyboard_leave(uint32_t serial, uint32_t)
 {
     m_client.bridge().inputMethod().leave(*this, serial);
     m_skipReleases.clear();
-    if (auto *xwm = m_client.bridge().xwm(m_client.wayland())) {
-        xwm->keyboard(0);
-    }
     const std::optional<Focus> last = std::exchange(m_focus, std::nullopt);
     if (last && last->surface) {
         for (wl_resource *keyboard : m_keyboards) {

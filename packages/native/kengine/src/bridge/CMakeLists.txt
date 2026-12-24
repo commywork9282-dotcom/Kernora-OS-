@@ -6,7 +6,7 @@ pkg_get_variable(WAYLAND_SCANNER wayland-scanner wayland_scanner)
 pkg_get_variable(WAYLAND_PROTOCOLS wayland-protocols pkgdatadir)
 pkg_check_modules(DRM REQUIRED IMPORTED_TARGET libdrm)
 pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3>=1.0)
-pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb xcb-composite xcb-xfixes)
+pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb xcb-composite xcb-render xcb-xfixes)
 
 find_path(PLASMA_PROTOCOLS plasma-shell.xml PATHS /usr/share/plasma-wayland-protocols REQUIRED)
 set(OWN_PROTOCOLS ${PROJECT_SOURCE_DIR}/protocol/wayland)
@@ -129,6 +129,7 @@ add_library(kdp_bridge STATIC
   text.cpp
   toplevel_drag.cpp
   windows.cpp
+  x11/arrow.cpp
   x11/display.cpp
   x11/drag.cpp
   x11/manager.cpp

@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "../motion.h"
-#include "cursor.h"
+#include "buffer.h"
+#include "geometry.h"
+#include "motion.h"
 
 #include <cstddef>
 #include <filesystem>
@@ -35,6 +36,13 @@ using CursorFrames = std::vector<CursorFrame>;
 using CursorPictures = std::vector<CursorFrames>;
 using CursorPainter = std::function<void(const CursorWish &wish, std::function<void(CursorPictures)> done)>;
 
+struct CursorChoice {
+    std::string theme;
+    uint32_t size;
+    bool operator==(const CursorChoice &) const = default;
+};
+
+CursorChoice chosenCursor();
 CursorFrames readXcursor(const std::filesystem::path &path, float size, float scale = 1);
 std::optional<CursorPictures> readDrawnCursors(std::span<const std::byte> bytes, size_t drawings, float scale);
 

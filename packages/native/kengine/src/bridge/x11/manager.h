@@ -4,11 +4,14 @@
 
 #include "../connection.h"
 #include "atoms.h"
+#include "xcursor.h"
 
 #include <chrono>
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
+#include <utility>
 #include <xcb/xcb.h>
 
 namespace bridge::x11
@@ -30,6 +33,7 @@ public:
     void disassociate(XSurface &surface);
     void button(uint32_t serial, bool pressed);
     void keyboard(uint32_t window);
+    void resign(xcb_window_t xid);
     void dragEnter(uint32_t offer, Surface &surface, float x, float y, uint32_t actions, std::string_view types);
     void dragMotion(float x, float y);
     void dragLeave();
@@ -75,6 +79,7 @@ private:
     void publishRoot(Atom name, std::span<const uint32_t> values);
     void publishSize(uint32_t width, uint32_t height);
     void publishRooms();
+    void dressPointer();
     void verifyStack();
 
     void opened(uint32_t, uint32_t, uint32_t, uint32_t) override {}
@@ -127,6 +132,8 @@ private:
     uint64_t m_generation = 0;
     xcb_window_t m_focused = XCB_WINDOW_NONE;
     std::array<uint32_t, 2> m_size{};
+    std::optional<uint32_t> m_alphaFormat;
+    std::optional<std::pair<kengine::CursorChoice, float>> m_arrow;
     std::map<xcb_window_t, std::unique_ptr<Window>> m_windows;
     std::map<xcb_window_t, uint64_t> m_serials;
     std::map<xcb_window_t, uint64_t> m_adopting;

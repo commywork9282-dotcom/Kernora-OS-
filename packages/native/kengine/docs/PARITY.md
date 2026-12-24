@@ -142,9 +142,11 @@ needs.
   own, so a window that is not a whole number of pixels high can lose its lower line in one
   place and have it in another.
 * **The menu of a window** opens with the right button on the title bar, at the pointer, and with
-  Alt+F3 at the corner of the content. It does not activate its window, and the window with the focus
-  keeps it: the keys go to the menu beside the focus (`Desktop::turnKeys`), for every popup whose
-  window at the bottom has the trait `Aside`. A click beside the menu closes it and does nothing else.
+  Alt+F3 at the corner of the content. It does not activate its window, and the active window stays
+  active, but loses the keyboard until the menu is gone; then it gets it back together with the keys that
+  are still held (`Desktop::turnKeys`). So it is for every popup whose window at the bottom has the trait
+  `Aside`. A key pressed before the menu and released in it is told to nobody. A click beside the menu
+  closes it and does nothing else.
 * **The desk calls its platform `wayland-org.kde.kwin.qpa`**, as KWin does for itself, because the
   style draws menus with square dark corners and without a shadow there. It is renamed after the
   start: with that name Qt would look for a plugin that is not there.
@@ -190,6 +192,8 @@ needs.
 
 * A window without an icon has the logo of KDP (`data/kdp.svg`, `kdp` in the icon theme) where KWin shows the logo of
   Wayland. An X11 window without one keeps the logo of X.
+* Over the menus of X11 programs that name no pointer of their own (GTK 4) KWin shows the black cross of the X
+  server. Here it is the arrow of the pointer theme.
 
 ## How to compare
 

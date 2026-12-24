@@ -42,6 +42,28 @@ struct Directory {
         path = std::move(pattern);
         CHECK(setenv("XDG_RUNTIME_DIR", path.c_str(), 1) == 0);
         CHECK(setenv("XWAYLAND_NO_GLAMOR", "1", 1) == 0);
+        CHECK(setenv("XDG_CONFIG_HOME", path.c_str(), 1) == 0);
+        CHECK(setenv("XCURSOR_PATH", (path + "/icons").c_str(), 1) == 0);
+        CHECK(setenv("XCURSOR_THEME", "plain", 1) == 0);
+        CHECK(setenv("XCURSOR_SIZE", "24", 1) == 0);
+        pointer("plain", {{24, 0xff0000ff}, {36, 0xffff0000}});
+        pointer("other", {{36, 0xff00ff00}});
+    }
+    void pointer(const std::string &theme, const std::vector<std::pair<uint32_t, uint32_t>> &sizes) const
+    {
+        std::vector<uint32_t> words{0x72756358, 16, 0x10000, static_cast<uint32_t>(sizes.size())};
+        uint32_t at = static_cast<uint32_t>(4 * (4 + 3 * sizes.size()));
+        for (const auto &[size, color] : sizes) {
+            words.insert(words.end(), {0xfffd0002, size, at});
+            at += 36 + size * size * 4;
+        }
+        for (const auto &[size, color] : sizes) {
+            words.insert(words.end(), {36, 0xfffd0002, size, 1, size, size, 4, 4, 0});
+            words.insert(words.end(), size_t{size} * size, color);
+        }
+        const std::filesystem::path folder = std::filesystem::path(path) / "icons" / theme / "cursors";
+        std::filesystem::create_directories(folder);
+        std::ofstream(folder / "left_ptr", std::ios::binary).write(reinterpret_cast<const char *>(words.data()), static_cast<std::streamsize>(words.size() * 4));
     }
     ~Directory()
     {
@@ -1406,6 +1428,83 @@ void announces(World &world, X &x)
     world.until([&] { return !world.watch.title("Free"); });
 }
 
+void pointers(World &world, X &x)
+{
+    auto &desktop = world.engine.desktop();
+    const auto over = [&](std::string_view title, xcb_window_t id, const std::array<uint8_t, 4> &color, const std::source_location &location = std::source_location::current()) {
+        world.until([&] { return title.empty() || world.watch.title(title) != 0; }, location);
+        int across = 0;
+        int along = 0;
+        desktop.pointerPlaced(world.time, 0, 0);
+        world.until([&] {
+            const auto place = x.geometry(id);
+            across = place->x + 40;
+            along = place->y + 30;
+            desktop.pointerPlaced(world.time, (static_cast<float>(across) + 0.5f) / 300, (static_cast<float>(along) + 0.5f) / 210);
+            return world.screen.pixel(across, along) == color && world.screen.pixel(across + 30, along + 30) == color;
+        }, location);
+        CHECK(world.screen.pixel(across + 34, along + 10) != color);
+    };
+    const auto first = window(x, "Pointed");
+    over("Pointed", first, {0xff, 0, 0, 0xff});
+
+    const auto popup = x.make(200, 120, 90, 80, true);
+    x.map(popup);
+    over({}, popup, {0xff, 0, 0, 0xff});
+    xcb_destroy_window(x.connection, popup);
+
+    std::ofstream(world.directory.path + "/kcminputrc") << "[Mouse]\ncursorTheme=other\n";
+    const auto second = window(x, "Pointed again");
+    over("Pointed again", second, {0, 0xff, 0, 0xff});
+
+    const auto known = world.watch.title("Pointed again");
+    const auto focus = [&] {
+        Reply<xcb_get_input_focus_reply_t> reply(xcb_get_input_focus_reply(x.connection, xcb_get_input_focus(x.connection), nullptr), free);
+        return reply ? reply->focus : 0;
+    };
+    const auto active = [&] {
+        const auto reply = x.property(x.root, x.atom("_NET_ACTIVE_WINDOW"));
+        return reply && xcb_get_property_value_length(reply.get()) == 4 ? *static_cast<xcb_window_t *>(xcb_get_property_value(reply.get())) : 0;
+    };
+    const auto pressed = [&](uint8_t code) {
+        return x.take<xcb_key_press_event_t>(XCB_KEY_PRESS, [&](const auto &event) { return event.event == second && event.detail == code + 8; });
+    };
+    world.until([&] { return desktop.focused() == known && focus() == second && active() == second; });
+    Framer menu;
+    desktop.holdKeys(menu, kengine::KeyHold::Everything);
+    desktop.key(world.time, KEY_A, true);
+    desktop.key(world.time, KEY_A, false);
+    desktop.holdKeys(menu, kengine::KeyHold::None);
+    desktop.key(world.time, KEY_B, true);
+    desktop.key(world.time, KEY_B, false);
+    bool other = false;
+    world.until([&] {
+        CHECK(focus() == second && active() == second);
+        return x.take<xcb_key_press_event_t>(XCB_KEY_PRESS, [&](const auto &event) {
+            other = other || event.detail == KEY_A + 8;
+            return event.detail == KEY_B + 8;
+        });
+    });
+    CHECK(!other && !pressed(KEY_A));
+    xcb_destroy_window(x.connection, second);
+    xcb_flush(x.connection);
+    world.until([&] { return focus() == first && active() == first; });
+    std::vector<kengine::WindowId> open;
+    for (const auto &[id, info] : world.watch.windows) {
+        open.push_back(id);
+    }
+    for (const auto id : open) {
+        desktop.setState(id, kengine::Minimised, true);
+    }
+    world.until([&] { return !desktop.focused() && focus() == XCB_INPUT_FOCUS_NONE && active() == XCB_WINDOW_NONE; });
+    for (const auto id : open) {
+        desktop.setState(id, kengine::Minimised, false);
+    }
+    xcb_destroy_window(x.connection, first);
+    xcb_flush(x.connection);
+    world.until([&] { return !world.watch.title("Pointed"); });
+}
+
 int main()
 {
     std::signal(SIGPIPE, SIG_IGN);
@@ -1414,6 +1513,7 @@ int main()
     windows(world, x);
     places(world, x);
     announces(world, x);
+    pointers(world, x);
     hangs(world, x);
     processes(world, x);
     selections(world, x);

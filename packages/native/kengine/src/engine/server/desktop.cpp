@@ -495,7 +495,6 @@ void Desktop::resetLockInput()
         holdKeys(*m_keyHolder, KeyHold::None);
     }
     turnKeys(0);
-    m_popupKeys.clear();
     m_pointerHolder = nullptr;
     picked(std::nullopt);
     m_drag.cancel();
@@ -1152,7 +1151,7 @@ void Desktop::ownerGone(WindowOwner &owner)
         m_focused = 0;
     }
     if (ownerOf(m_keyPopup) == &owner) {
-        m_keyPopup = 0;
+        returnKeys();
     }
     if (m_keyHolder == &owner) {
         m_keyHolder = nullptr;
@@ -1178,7 +1177,7 @@ void Desktop::ownerGone(WindowOwner &owner)
 
 void Desktop::greet(WindowOwner &owner)
 {
-    if (const Window *window = m_keyHolder ? nullptr : find(m_focused); window && window->owner == &owner) {
+    if (const Window *window = m_keyHolder || m_keyPopup ? nullptr : find(m_focused); window && window->owner == &owner) {
         owner.keyboardEnter(serial(), window->object, {m_keys.begin(), m_keys.end()});
         owner.modifiers(serial(), m_modifiers);
     }
@@ -2204,7 +2203,7 @@ void Desktop::focus(WindowId id)
 
 void Desktop::tellFocus(bool on)
 {
-    const Window *window = m_keyHolder ? nullptr : find(m_focused);
+    const Window *window = m_keyHolder || m_keyPopup ? nullptr : find(m_focused);
     if (!window || !window->owner) {
         return;
     }
@@ -2227,10 +2226,25 @@ bool Desktop::besideFocus(const Window &popup) const
     return base && base->traits & Aside;
 }
 
+void Desktop::returnKeys()
+{
+    m_keyPopup = 0;
+    m_keys.merge(m_popupKeys);
+    m_popupKeys.clear();
+    tellFocus(true);
+}
+
 void Desktop::turnKeys(WindowId popup)
 {
+    if (popup) {
+        tellFocus(false);
+    }
     if (const Window *window = find(m_keyPopup); window && window->owner) {
         window->owner->keyboardLeave(serial(), window->object);
+    }
+    if (m_keyPopup && !popup) {
+        returnKeys();
+        return;
     }
     m_keyPopup = popup;
     if (const Window *window = find(popup); window && window->owner) {
@@ -4849,7 +4863,7 @@ void Desktop::deliverKey(Nanoseconds time, uint32_t code, bool pressed)
         }
         return;
     }
-    if (pressed ? !m_keys.insert(code).second : !m_keys.erase(code)) {
+    if ((pressed ? !m_keys.insert(code).second : !m_keys.erase(code)) || (m_keyPopup && !m_keyHolder)) {
         return;
     }
     if (WindowOwner *owner = m_keyHolder ? m_keyHolder : ownerOf(m_focused)) {

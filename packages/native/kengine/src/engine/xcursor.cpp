@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "xcursor.h"
 
-#include "popup.h"
+#include "server/popup.h"
+#include "settings.h"
 
 #include <algorithm>
 #include <cerrno>
+#include <charconv>
 #include <cmath>
 #include <limits>
 #include <cstdlib>
@@ -219,6 +221,24 @@ void namesIn(const Path &folder, bool folders, Each each)
         }
     }
 }
+}
+
+CursorChoice chosenCursor()
+{
+    const auto said = [](const char *name) {
+        const char *value = std::getenv(name);
+        return std::string_view(value ? value : "");
+    };
+    const auto settings = Settings::read(Settings::places("kcminputrc"));
+    const std::string_view theme = said("XCURSOR_THEME");
+    const std::string_view text = said("XCURSOR_SIZE");
+    uint32_t size = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), size);
+    if (error != std::errc{} || end != text.data() + text.size() || !size || size > maxSide) {
+        size = usualSize;
+    }
+    return {settings.text("Mouse", "cursorTheme", theme.empty() ? "breeze_cursors" : theme),
+            static_cast<uint32_t>(std::clamp(settings.number("Mouse", "cursorSize", size), 1.0, double{maxSide}))};
 }
 
 CursorFrames readXcursor(const Path &path, float size, float scale)

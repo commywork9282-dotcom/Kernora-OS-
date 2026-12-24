@@ -21,7 +21,7 @@
 #include "dock.h"
 #include "ornament.h"
 #include "popup.h"
-#include "xcursor.h"
+#include "../xcursor.h"
 
 #include <wire.h>
 
@@ -641,6 +641,7 @@ private:
     void grabKey(uint32_t code);
     bool besideFocus(const Window &popup) const;
     void turnKeys(WindowId popup);
+    void returnKeys();
     void raise(Window &window);
     void lower(const Window &window);
     void keep(Window &window, uint32_t where);
