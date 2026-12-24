@@ -45,7 +45,7 @@ or a second switcher; we give the existing ones what they ask for.
 | Corners 12, outline 1 px (active white 40, inactive 28), the exceptions in `xdg-kwinrc` | normal windows | engine | compared, also at half pixels |
 | Shadow of the title bar and `org_kde_kwin_shadow` | menus, tooltips, panels | desk; bridge | compared |
 | `org_kde_kwin_blur`, `org_kde_kwin_contrast` with a region; the Android filter of `kernoralaunch` | shade, panel, terminal, menus | engine; bridge | compared |
-| `org_kde_kwin_slide` | panel popups | engine; bridge | missing |
+| `org_kde_kwin_slide` | panel popups | nobody | not needed: Kernora turns the effect `slidingpopups` off, so KWin does not offer it either |
 | Pointer of the theme and `wp_cursor_shape_v1`, 24 px, moving pointers | everybody | engine; bridge | compared |
 
 ## Motion

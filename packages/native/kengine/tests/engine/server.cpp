@@ -1697,6 +1697,8 @@ CASE("the lock screen's last picture never lets the desktop through")
     kdp::lock::begin(locker.peer.channel, lock);
     locker.peer.talk();
     world.rest();
+    uint32_t greeterLayer = 0;
+    uint32_t greeterPaint = 0;
     const auto greet = [&] {
         int pair[2];
         CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, pair) == 0);
@@ -1704,9 +1706,9 @@ CASE("the lock screen's last picture never lets the desktop through")
         kdp::lock::attach(locker.peer.channel, lock, kdp::UniqueFd(pair[1]));
         locker.peer.talk();
         kdp::connection::hello(greeter->channel, home, kdp::kdp_version, "fake greeter");
-        const auto layer = greeter->layer();
+        const auto layer = greeterLayer = greeter->layer();
         const auto window = greeter->window(layer);
-        const auto paint = greeter->transaction();
+        const auto paint = greeterPaint = greeter->transaction();
         greeter->talk();
         greeter->answer(window);
         kdp::window::set_place(greeter->channel, window, 100, 100);
@@ -1743,13 +1745,35 @@ CASE("the lock screen's last picture never lets the desktop through")
     kdp::lock::end(locker.peer.channel, lock);
     locker.peer.talk();
     CHECK(!world.engine.desktop().locked());
-    pass(100);
+    greeter->colored(greeterPaint, greeterLayer, 40, 40, {0, 1, 1, 1});
+    kdp::transaction::commit(greeter->channel, greeterPaint, 2);
+    greeter->talk();
+    pass(50);
+    CHECK(is(world, 150, 120, {0, 0, 0}));
+    pass(50);
     CHECK(!is(world, 110, 110, {0, 0, 255}, 20) && !is(world, 110, 110, {255, 0, 0}, 20));
     pass(400);
     CHECK(is(world, 110, 110, {255, 0, 0}) && is(world, 150, 120, {255, 0, 0}));
     greeter->channel.close();
     pass(50);
     CHECK(is(world, 110, 110, {255, 0, 0}));
+
+    for (const int early : {0, 100, 990}) {
+        kdp::lock::begin(locker.peer.channel, lock);
+        locker.peer.talk();
+        world.rest();
+        greeter = greet();
+        pass(300);
+        greeter->channel.close();
+        pass(early);
+        kdp::lock::end(locker.peer.channel, lock);
+        locker.peer.talk();
+        CHECK(!world.engine.desktop().locked());
+        pass(50);
+        CHECK(is(world, 150, 120, {0, 0, 0}));
+        pass(450);
+        CHECK(is(world, 150, 120, {255, 0, 0}));
+    }
 }
 
 CASE("the lock role is exclusive and can only unlock in order")

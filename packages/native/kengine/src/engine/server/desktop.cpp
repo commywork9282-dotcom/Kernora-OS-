@@ -388,6 +388,12 @@ bool Desktop::allowLockOverlay(LayerId layer)
     return true;
 }
 
+bool Desktop::pastGreeter(const Window &window) const
+{
+    const auto client = static_cast<uint32_t>(window.root >> 32);
+    return client != m_greeter && m_greeters.contains(client);
+}
+
 bool Desktop::drawableLayer(LayerId layer) const
 {
     if (locked()) {
@@ -1802,7 +1808,7 @@ void Desktop::committed(WindowOwner &owner)
             window->normal = {window->at.x, window->at.y, size.width, size.height};
             window->listed = true;
         }
-        const bool ready = !window->shown && !window->dismissed && visible && window->seen && !(window->states & Minimised)
+        const bool ready = !window->shown && !window->dismissed && !pastGreeter(*window) && visible && window->seen && !(window->states & Minimised)
             && (!window->popup() || window->placement)
             && (window->kind != WindowKind::Docked || window->dock);
         if (ready && !awaitsBar(*window) && !awaitsFit(*window)) {

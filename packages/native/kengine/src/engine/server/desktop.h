@@ -655,6 +655,7 @@ private:
     void focus(WindowId id);
     bool shortcutsBlocked() const;
     bool overhears(uint32_t code) const;
+    bool pastGreeter(const Window &window) const;
     void overheard(Nanoseconds time, uint32_t code, bool pressed);
     void deliverKey(Nanoseconds time, uint32_t code, bool pressed);
     void focusNext();
