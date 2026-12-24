@@ -20,6 +20,7 @@
 #include <fstream>
 #include <functional>
 #include <linux/input-event-codes.h>
+#include <set>
 #include <sys/eventfd.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
@@ -486,6 +487,19 @@ void desktops(World &world, X &x)
     CHECK(std::memcmp(xcb_get_property_value(rooms.get()), wholeTwice.data(), sizeof(wholeTwice)) == 0);
     const auto viewport = x.property(x.root, x.atom("_NET_DESKTOP_VIEWPORT"));
     CHECK(viewport && viewport->value_len == 4);
+    const auto layout = [&] {
+        const auto reply = x.property(x.root, x.atom("_NET_DESKTOP_LAYOUT"));
+        std::array<uint32_t, 4> values{};
+        if (reply && reply->type == XCB_ATOM_CARDINAL && reply->format == 32 && reply->value_len == values.size()) {
+            std::memcpy(values.data(), xcb_get_property_value(reply.get()), sizeof(values));
+        }
+        return values;
+    };
+    CHECK((layout() == std::array<uint32_t, 4>{0, 2, 1, 0}));
+    CHECK(desktop.configureDesktops({{"first", "Work"}, {"second", "Play"}, {"third", "Rest"}}, 2, "first"));
+    world.until([&] { return layout() == std::array<uint32_t, 4>{0, 2, 2, 0}; });
+    CHECK(desktop.configureDesktops({{"first", "Work"}, {"second", "Play"}}, 1, "first"));
+    world.until([&] { return layout() == std::array<uint32_t, 4>{0, 2, 1, 0} && cardinal(x.root, count) == 2; });
     const auto names = x.property(x.root, x.atom("_NET_DESKTOP_NAMES"));
     CHECK(names && names->type == x.atom("UTF8_STRING") && names->format == 8);
     CHECK(xcb_get_property_value_length(names.get()) == 10);
@@ -847,7 +861,7 @@ void places(World &world, X &x)
     CHECK(check && check->value_len == 1);
     const auto name = x.property(*static_cast<const xcb_window_t *>(xcb_get_property_value(check.get())), x.atom("_NET_WM_NAME"));
     CHECK(name && std::string_view(static_cast<const char *>(xcb_get_property_value(name.get())), name->value_len) == "KWin");
-    CHECK((numbers(x.root, "_NET_DESKTOP_GEOMETRY") == std::vector<uint32_t>{300, 210}));
+    CHECK((numbers(x.root, "_NET_DESKTOP_GEOMETRY") == std::vector<uint32_t>{200, 140}));
 
     {
         const auto id = wishing(x, "Asks", {.at = {30, 45, 96, 72}, .flags = 1, .border = 4});
@@ -1295,6 +1309,81 @@ void restart(World &world, X &x)
 }
 }
 
+void announces(World &world, X &x)
+{
+    const auto listed = [&](xcb_window_t id, std::string_view name) {
+        const auto reply = x.property(id, x.atom(name));
+        std::vector<xcb_atom_t> values;
+        if (reply && reply->type == XCB_ATOM_ATOM && reply->format == 32) {
+            const auto *data = static_cast<const xcb_atom_t *>(xcb_get_property_value(reply.get()));
+            values.assign(data, data + reply->value_len);
+        }
+        return values;
+    };
+    const auto action = [&](std::string_view name) { return x.atom("_NET_WM_ACTION_" + std::string(name)); };
+    const auto allows = [&](xcb_window_t id, std::initializer_list<std::string_view> names, const std::source_location &location = std::source_location::current()) {
+        std::vector<xcb_atom_t> wanted;
+        for (const auto name : names) {
+            wanted.push_back(action(name));
+        }
+        world.until([&] { return listed(id, "_NET_WM_ALLOWED_ACTIONS") == wanted; }, location);
+    };
+    const auto close = [&](xcb_window_t id) {
+        xcb_destroy_window(x.connection, id);
+        xcb_flush(x.connection);
+    };
+
+    const auto supported = listed(x.root, "_NET_SUPPORTED");
+    const std::set<xcb_atom_t> once(supported.begin(), supported.end());
+    CHECK(once.size() == supported.size());
+    for (const auto name : {"_NET_DESKTOP_LAYOUT", "_NET_WM_ALLOWED_ACTIONS", "_NET_WM_ACTION_CLOSE", "_NET_WM_STATE_SKIP_PAGER", "_NET_STARTUP_ID"}) {
+        CHECK(once.contains(x.atom(name)));
+    }
+    CHECK(!once.contains(x.atom("_NET_WM_STATE_SHADED")));
+
+    const auto id = wishing(x, "Free", {.at = {30, 30, 90, 60}, .flags = 1});
+    allows(id, {"MOVE", "RESIZE", "MINIMIZE", "MAXIMIZE_VERT", "MAXIMIZE_HORZ", "FULLSCREEN", "CHANGE_DESKTOP", "CLOSE"});
+    setLimits(x, id, {.at = {}, .limits = {90, 60, 90, 60}});
+    allows(id, {"MOVE", "MINIMIZE", "FULLSCREEN", "CHANGE_DESKTOP", "CLOSE"});
+    setLimits(x, id, {.at = {}, .limits = {90, 120, 90, 60}});
+    allows(id, {"MOVE", "RESIZE", "MINIMIZE", "MAXIMIZE_VERT", "MAXIMIZE_HORZ", "FULLSCREEN", "CHANGE_DESKTOP", "CLOSE"});
+    const auto state = x.atom("_NET_WM_STATE");
+    x.message(id, state, 1, x.atom("_NET_WM_STATE_FULLSCREEN"));
+    allows(id, {"MINIMIZE", "FULLSCREEN", "CHANGE_DESKTOP", "CLOSE"});
+    x.message(id, state, 0, x.atom("_NET_WM_STATE_FULLSCREEN"));
+    allows(id, {"MOVE", "RESIZE", "MINIMIZE", "MAXIMIZE_VERT", "MAXIMIZE_HORZ", "FULLSCREEN", "CHANGE_DESKTOP", "CLOSE"});
+
+    const auto known = world.watch.title("Free");
+    CHECK(known != 0);
+    const auto has = [&](std::string_view name) {
+        const auto states = listed(id, "_NET_WM_STATE");
+        return std::ranges::find(states, x.atom(name)) != states.end();
+    };
+    const auto hints = [&] { return world.watch.windows.at(known).hints & 3u; };
+    CHECK(hints() == 0);
+    x.message(id, state, 1, x.atom("_KDE_NET_WM_STATE_SKIP_SWITCHER"), x.atom("_NET_WM_STATE_SKIP_PAGER"));
+    world.until([&] { return hints() == 2 && has("_KDE_NET_WM_STATE_SKIP_SWITCHER") && has("_NET_WM_STATE_SKIP_PAGER"); });
+    CHECK(!has("_NET_WM_STATE_SKIP_TASKBAR"));
+    x.message(id, state, 2, x.atom("_KDE_NET_WM_STATE_SKIP_SWITCHER"), x.atom("_NET_WM_STATE_SKIP_TASKBAR"));
+    world.until([&] { return hints() == 1 && !has("_KDE_NET_WM_STATE_SKIP_SWITCHER") && has("_NET_WM_STATE_SKIP_TASKBAR"); });
+    CHECK(has("_NET_WM_STATE_SKIP_PAGER"));
+    x.message(id, state, 1, x.atom("_NET_WM_STATE_STAYS_ON_TOP"));
+    world.until([&] { return has("_NET_WM_STATE_ABOVE") && world.watch.windows.at(known).states & 16384; });
+
+    const auto tool = x.make(30, 30, 90, 60);
+    const auto kind = x.atom("_NET_WM_WINDOW_TYPE");
+    const auto toolbar = x.atom("_NET_WM_WINDOW_TYPE_TOOLBAR");
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, tool, kind, XCB_ATOM_ATOM, 32, 1, &toolbar);
+    x.map(tool);
+    allows(tool, {"MOVE", "CHANGE_DESKTOP"});
+    const auto utility = x.atom("_NET_WM_WINDOW_TYPE_UTILITY");
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, tool, kind, XCB_ATOM_ATOM, 32, 1, &utility);
+    allows(tool, {"MOVE", "RESIZE", "MAXIMIZE_VERT", "MAXIMIZE_HORZ", "CHANGE_DESKTOP", "CLOSE"});
+    close(tool);
+    close(id);
+    world.until([&] { return !world.watch.title("Free"); });
+}
+
 int main()
 {
     std::signal(SIGPIPE, SIG_IGN);
@@ -1302,6 +1391,7 @@ int main()
     X x(world);
     windows(world, x);
     places(world, x);
+    announces(world, x);
     hangs(world, x);
     processes(world, x);
     selections(world, x);

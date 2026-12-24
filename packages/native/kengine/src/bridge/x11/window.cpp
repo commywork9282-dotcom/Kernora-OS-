@@ -596,6 +596,7 @@ void Window::setManner()
 {
     if (m_window) {
         kdp::window::set_manner(m_manager.client().channel(), m_window, windowKind(), exactTrait | (m_modal ? modalTrait : 0u) | (m_unmanaged ? unmanagedTrait : 0u) | (m_classed ? classedTrait : 0u));
+        publishActions();
     }
 }
 
@@ -609,6 +610,7 @@ void Window::setLimits()
         };
         kdp::window::set_limits(m_manager.client().channel(), m_window, inner(m_limits[0], around.across()), inner(m_limits[1], around.along()),
                                 inner(m_limits[2], around.across()), inner(m_limits[3], around.along()));
+        publishActions();
     }
 }
 
@@ -635,7 +637,8 @@ void Window::setHints()
     auto &channel = m_manager.client().channel();
     kdp::window::set_level(channel, m_window, level);
     kdp::window::set_keys(channel, m_window, keys ? 2 : 0);
-    kdp::window::set_hints(channel, m_window, popup | (level == 2 ? 0 : bareHint) | (skip ? (level == 2 ? 1 : 3) : 0));
+    kdp::window::set_hints(channel, m_window, popup | (level == 2 ? 0 : bareHint) | (skip ? (level == 2 ? 1 : 3) : 0) | (m_skipSwitcher ? 2 : 0));
+    publishActions();
 }
 
 uint32_t Window::popupHint() const
@@ -751,7 +754,7 @@ void Window::state(uint32_t action, xcb_atom_t first, xcb_atom_t second)
     if (has(Atom::_NET_WM_STATE_HIDDEN)) {
         setState(minimised, value(m_wanted & minimised));
     }
-    if (has(Atom::_NET_WM_STATE_ABOVE)) {
+    if (has(Atom::_NET_WM_STATE_ABOVE) || has(Atom::_NET_WM_STATE_STAYS_ON_TOP)) {
         setState(above, value(m_wanted & above));
     }
     if (has(Atom::_NET_WM_STATE_BELOW)) {
@@ -764,11 +767,16 @@ void Window::state(uint32_t action, xcb_atom_t first, xcb_atom_t second)
             publishState();
         }
     }
-    if (has(Atom::_NET_WM_STATE_SKIP_TASKBAR)) {
-        m_skip = value(m_skip);
-        setHints();
-        if (m_window) {
-            publishState();
+    const std::array<std::pair<Atom, bool *>, 3> skips{{{Atom::_NET_WM_STATE_SKIP_TASKBAR, &m_skip},
+                                                       {Atom::_NET_WM_STATE_SKIP_PAGER, &m_skipPager},
+                                                       {Atom::_KDE_NET_WM_STATE_SKIP_SWITCHER, &m_skipSwitcher}}};
+    for (const auto &[name, skip] : skips) {
+        if (has(name)) {
+            *skip = value(*skip);
+            setHints();
+            if (m_window) {
+                publishState();
+            }
         }
     }
 }
@@ -800,11 +808,55 @@ void Window::publishState()
     if (m_skip) {
         values.push_back(m_manager.atom(Atom::_NET_WM_STATE_SKIP_TASKBAR));
     }
+    if (m_skipPager) {
+        values.push_back(m_manager.atom(Atom::_NET_WM_STATE_SKIP_PAGER));
+    }
+    if (m_skipSwitcher) {
+        values.push_back(m_manager.atom(Atom::_KDE_NET_WM_STATE_SKIP_SWITCHER));
+    }
     auto *xcb = m_manager.connection();
     xcb_change_property(xcb, XCB_PROP_MODE_REPLACE, m_xid, m_manager.atom(Atom::_NET_WM_STATE), XCB_ATOM_ATOM, 32, values.size(), values.data());
     const xcb_atom_t state = m_manager.atom(Atom::WM_STATE);
     const uint32_t wmState[] = {hidden() ? 3u : 1u, XCB_WINDOW_NONE};
     xcb_change_property(xcb, XCB_PROP_MODE_REPLACE, m_xid, state, state, 32, 2, wmState);
+}
+
+void Window::publishActions()
+{
+    if (!m_window || m_unmanaged) {
+        return;
+    }
+    const uint32_t kind = windowKind();
+    const bool full = m_states & fullscreen;
+    const bool ordinary = kind == NormalKind || kind == DialogKind;
+    const bool tool = kind == ToolbarKind || kind == SplashKind;
+    const bool special = tool || kind == DesktopKind || kind == DockKind || kind == NotificationKind || kind == OnScreenDisplayKind
+        || kind == CriticalNotificationKind;
+    const auto varies = [&](size_t side) { return !m_limits[side + 2] || std::max(m_limits[side], 1u) < m_limits[side + 2]; };
+    const bool resizes = !full && !special && (varies(0) || varies(1));
+    const auto *owner = m_manager.find(parent());
+    const bool ownerGone = parent() && (!owner || owner->hidden());
+    const bool minimises = ownerGone || (ordinary && (m_input || m_takeFocus));
+
+    std::vector<xcb_atom_t> actions;
+    const auto allow = [&](bool allowed, std::initializer_list<Atom> names) {
+        for (const Atom name : names) {
+            if (allowed) {
+                actions.push_back(m_manager.atom(name));
+            }
+        }
+    };
+    allow(!full && (!special || tool), {Atom::_NET_WM_ACTION_MOVE});
+    allow(resizes, {Atom::_NET_WM_ACTION_RESIZE});
+    allow(minimises, {Atom::_NET_WM_ACTION_MINIMIZE});
+    allow(resizes, {Atom::_NET_WM_ACTION_MAXIMIZE_VERT, Atom::_NET_WM_ACTION_MAXIMIZE_HORZ});
+    allow(ordinary, {Atom::_NET_WM_ACTION_FULLSCREEN});
+    allow(true, {Atom::_NET_WM_ACTION_CHANGE_DESKTOP});
+    allow(!special, {Atom::_NET_WM_ACTION_CLOSE});
+    if (actions != m_actions) {
+        m_actions = std::move(actions);
+        xcb_change_property(m_manager.connection(), XCB_PROP_MODE_REPLACE, m_xid, m_manager.atom(Atom::_NET_WM_ALLOWED_ACTIONS), XCB_ATOM_ATOM, 32, m_actions.size(), m_actions.data());
+    }
 }
 
 void Window::sendProtocol(Atom protocol, uint32_t about)
@@ -1076,6 +1128,7 @@ void Window::configure(uint32_t serial, float width, float height, uint32_t stat
             notifyGeometry();
         }
         publishState();
+        publishActions();
     }
     if (m_contentPlace && (mask || m_serial)) {
         if (!m_late) {

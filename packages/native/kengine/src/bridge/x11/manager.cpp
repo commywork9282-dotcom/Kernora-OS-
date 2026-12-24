@@ -126,20 +126,19 @@ bool Manager::start()
     constexpr std::string_view name = "KWin";
     xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_support, atom(Atom::_NET_WM_NAME), atom(Atom::UTF8_STRING), 8, name.size(), name.data());
     const std::array supported = {
-        atom(Atom::_NET_SUPPORTING_WM_CHECK), atom(Atom::_NET_SUPPORTED), atom(Atom::_NET_WM_NAME), atom(Atom::_NET_WM_STATE),
-        atom(Atom::_NET_WM_STATE_MAXIMIZED_VERT), atom(Atom::_NET_WM_STATE_MAXIMIZED_HORZ), atom(Atom::_NET_WM_STATE_FULLSCREEN),
-        atom(Atom::_NET_WM_STATE_HIDDEN), atom(Atom::_NET_WM_STATE_FOCUSED), atom(Atom::_NET_WM_STATE_SKIP_TASKBAR), atom(Atom::_NET_WM_STATE_ABOVE),
-        atom(Atom::_NET_WM_STATE_BELOW), atom(Atom::_NET_ACTIVE_WINDOW),
-        atom(Atom::_NET_CLOSE_WINDOW), atom(Atom::_NET_WM_MOVERESIZE), atom(Atom::_NET_WM_WINDOW_TYPE), atom(Atom::_NET_WM_ICON),
-        atom(Atom::_NET_WM_PID), atom(Atom::_NET_WM_WINDOW_OPACITY),
-        atom(Atom::_NET_CLIENT_LIST), atom(Atom::_NET_CLIENT_LIST_STACKING), atom(Atom::_NET_WM_STATE_DEMANDS_ATTENTION),
-        atom(Atom::_NET_NUMBER_OF_DESKTOPS), atom(Atom::_NET_CURRENT_DESKTOP), atom(Atom::_NET_WM_DESKTOP), atom(Atom::_NET_DESKTOP_NAMES),
-        atom(Atom::_GTK_SHOW_WINDOW_MENU), atom(Atom::_GTK_FRAME_EXTENTS), atom(Atom::_NET_FRAME_EXTENTS), atom(Atom::_KDE_NET_WM_FRAME_STRUT),
-        atom(Atom::_NET_RESTACK_WINDOW), atom(Atom::_NET_WM_USER_TIME), atom(Atom::_NET_MOVERESIZE_WINDOW), atom(Atom::_NET_WM_FULL_PLACEMENT), atom(Atom::_NET_WORKAREA), atom(Atom::_NET_DESKTOP_GEOMETRY),
-        atom(Atom::_NET_DESKTOP_VIEWPORT), atom(Atom::_NET_SHOWING_DESKTOP), atom(Atom::_NET_WM_STATE_MODAL),
-        atom(Atom::_NET_WM_WINDOW_TYPE_NORMAL), atom(Atom::_NET_WM_WINDOW_TYPE_DESKTOP), atom(Atom::_NET_WM_WINDOW_TYPE_DOCK),
-        atom(Atom::_NET_WM_WINDOW_TYPE_TOOLBAR), atom(Atom::_NET_WM_WINDOW_TYPE_MENU), atom(Atom::_NET_WM_WINDOW_TYPE_DIALOG),
-        atom(Atom::_NET_WM_WINDOW_TYPE_UTILITY), atom(Atom::_NET_WM_WINDOW_TYPE_SPLASH), atom(Atom::_NET_WM_PING),
+        atom(Atom::_NET_SUPPORTED), atom(Atom::_NET_SUPPORTING_WM_CHECK), atom(Atom::_NET_CLIENT_LIST), atom(Atom::_NET_CLIENT_LIST_STACKING), atom(Atom::_NET_NUMBER_OF_DESKTOPS),
+        atom(Atom::_NET_DESKTOP_GEOMETRY), atom(Atom::_NET_CURRENT_DESKTOP), atom(Atom::_NET_DESKTOP_NAMES), atom(Atom::_NET_ACTIVE_WINDOW), atom(Atom::_NET_WORKAREA), atom(Atom::_NET_DESKTOP_LAYOUT),
+        atom(Atom::_NET_CLOSE_WINDOW), atom(Atom::_NET_RESTACK_WINDOW), atom(Atom::_NET_SHOWING_DESKTOP), atom(Atom::_NET_WM_MOVERESIZE), atom(Atom::_NET_MOVERESIZE_WINDOW), atom(Atom::_NET_WM_NAME),
+        atom(Atom::_NET_WM_DESKTOP), atom(Atom::_NET_WM_WINDOW_TYPE), atom(Atom::_NET_WM_WINDOW_TYPE_NORMAL), atom(Atom::_NET_WM_WINDOW_TYPE_DESKTOP), atom(Atom::_NET_WM_WINDOW_TYPE_DOCK),
+        atom(Atom::_NET_WM_WINDOW_TYPE_TOOLBAR), atom(Atom::_NET_WM_WINDOW_TYPE_MENU), atom(Atom::_NET_WM_WINDOW_TYPE_DIALOG), atom(Atom::_NET_WM_WINDOW_TYPE_UTILITY),
+        atom(Atom::_NET_WM_WINDOW_TYPE_SPLASH), atom(Atom::_NET_WM_STATE), atom(Atom::_NET_WM_STATE_MODAL), atom(Atom::_NET_WM_STATE_MAXIMIZED_VERT), atom(Atom::_NET_WM_STATE_MAXIMIZED_HORZ),
+        atom(Atom::_NET_WM_STATE_SKIP_TASKBAR), atom(Atom::_NET_WM_STATE_SKIP_PAGER), atom(Atom::_KDE_NET_WM_STATE_SKIP_SWITCHER), atom(Atom::_NET_WM_STATE_HIDDEN),
+        atom(Atom::_NET_WM_STATE_FULLSCREEN), atom(Atom::_NET_WM_STATE_ABOVE), atom(Atom::_NET_WM_STATE_STAYS_ON_TOP), atom(Atom::_NET_WM_STATE_BELOW),
+        atom(Atom::_NET_WM_STATE_DEMANDS_ATTENTION), atom(Atom::_NET_WM_STATE_FOCUSED), atom(Atom::_NET_WM_ICON), atom(Atom::_NET_WM_PID), atom(Atom::_NET_WM_PING), atom(Atom::_NET_WM_USER_TIME),
+        atom(Atom::_NET_STARTUP_ID), atom(Atom::_NET_WM_WINDOW_OPACITY), atom(Atom::_NET_WM_ALLOWED_ACTIONS), atom(Atom::_NET_WM_ACTION_MOVE), atom(Atom::_NET_WM_ACTION_RESIZE),
+        atom(Atom::_NET_WM_ACTION_MINIMIZE), atom(Atom::_NET_WM_ACTION_MAXIMIZE_VERT), atom(Atom::_NET_WM_ACTION_MAXIMIZE_HORZ), atom(Atom::_NET_WM_ACTION_FULLSCREEN),
+        atom(Atom::_NET_WM_ACTION_CHANGE_DESKTOP), atom(Atom::_NET_WM_ACTION_CLOSE), atom(Atom::_NET_FRAME_EXTENTS), atom(Atom::_KDE_NET_WM_FRAME_STRUT), atom(Atom::_NET_WM_FULL_PLACEMENT),
+        atom(Atom::_GTK_FRAME_EXTENTS), atom(Atom::_GTK_SHOW_WINDOW_MENU),
     };
     xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_SUPPORTED), XCB_ATOM_ATOM, 32, supported.size(), supported.data());
     xcb_client_message_event_t notice{};
@@ -617,6 +616,7 @@ void Manager::rescale()
     for (const auto &[xid, window] : m_windows) {
         window->rescale();
     }
+    publishSize(m_size[0], m_size[1]);
     publishRooms();
     m_client.commit({}, false);
 }
@@ -637,7 +637,9 @@ void Manager::publishRoot(Atom name, std::span<const uint32_t> values)
 
 void Manager::publishSize(uint32_t width, uint32_t height)
 {
-    publishRoot(Atom::_NET_DESKTOP_GEOMETRY, std::array{width, height});
+    m_size = {width, height};
+    const auto logical = [this](uint32_t length) { return static_cast<uint32_t>(std::lround(length / scale())); };
+    publishRoot(Atom::_NET_DESKTOP_GEOMETRY, std::array{logical(width), logical(height)});
 }
 
 void Manager::publishRooms()
@@ -741,16 +743,18 @@ void Manager::readDesktopNames()
     });
 }
 
-void Manager::desktops_done(uint32_t, std::string_view current)
+void Manager::desktops_done(uint32_t rows, std::string_view current)
 {
     m_desktops = std::exchange(m_stagedDesktops, {});
     const auto count = static_cast<uint32_t>(m_desktops.size());
+    const uint32_t lines = std::clamp(rows, 1u, std::max(count, 1u));
     std::string names;
     for (const auto &desktop : m_desktops) {
         names += desktop.name;
         names += '\0';
     }
     xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_NUMBER_OF_DESKTOPS), XCB_ATOM_CARDINAL, 32, 1, &count);
+    publishRoot(Atom::_NET_DESKTOP_LAYOUT, std::array{0u, (count + lines - 1) / lines, lines, 0u});
     xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_DESKTOP_NAMES), atom(Atom::UTF8_STRING), 8, names.size(), names.data());
     for (const auto &[id, window] : m_windows) {
         window->publishDesktop();

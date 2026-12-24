@@ -70,6 +70,7 @@ private:
     void sendColours();
     void setState(uint32_t state, bool on);
     void publishState();
+    void publishActions();
     void sendProtocol(Atom protocol, uint32_t about = 0);
     void ping();
     uint32_t popupHint() const;
@@ -120,6 +121,9 @@ private:
     xcb_window_t m_parent = XCB_WINDOW_NONE;
     xcb_atom_t m_type = XCB_ATOM_NONE;
     bool m_skip = false;
+    bool m_skipPager = false;
+    bool m_skipSwitcher = false;
+    std::vector<xcb_atom_t> m_actions;
     bool m_modal = false;
     bool m_input = true;
     bool m_delete = false;

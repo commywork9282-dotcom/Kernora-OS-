@@ -126,6 +126,7 @@ private:
     uint32_t m_button = 0;
     uint64_t m_generation = 0;
     xcb_window_t m_focused = XCB_WINDOW_NONE;
+    std::array<uint32_t, 2> m_size{};
     std::map<xcb_window_t, std::unique_ptr<Window>> m_windows;
     std::map<xcb_window_t, uint64_t> m_serials;
     std::map<xcb_window_t, uint64_t> m_adopting;
