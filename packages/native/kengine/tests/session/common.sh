@@ -36,13 +36,16 @@ cat > "$fakebin/startplasma-wayland" <<'EOF'
 printf 'plasma\n' >> "$KDP_TEST_EVENTS"
 rm -f "$XDG_RUNTIME_DIR/unit.failed"
 line='kwin_wayland_wrapper --xwayland'
+after=
 unit="$XDG_RUNTIME_DIR/systemd/user/plasma-kwin_wayland.service.d/kdp.conf"
 if [ -f "$XDG_RUNTIME_DIR/unit.loaded" ] && [ -f "$unit" ]; then
-  line=$(sed -n 's|^ExecStart=/usr/libexec/kernora/||p' "$unit")
+  line=$(sed -n 's|^ExecStart=.*/||p' "$unit")
+  after=$(sed -n 's|^ExecStartPost=||p' "$unit" | sed "s|%t|$XDG_RUNTIME_DIR|")
 fi
 $line &
 child=$!
 echo "$child" > "$XDG_RUNTIME_DIR/unit.pid"
+eval "$after"
 trap 'kill "$child" 2>/dev/null; wait "$child"; rm -f "$XDG_RUNTIME_DIR/unit.pid"; exit 0' TERM
 wait "$child" || : > "$XDG_RUNTIME_DIR/unit.failed"
 rm -f "$XDG_RUNTIME_DIR/unit.pid"
@@ -70,6 +73,7 @@ cat > "$fakebin/kdp-supervise" <<'EOF'
 #!/bin/sh
 printf 'engine\n' >> "$KDP_TEST_EVENTS"
 [ -z "${KDP_FAKE_LOCKED:-}" ] || : > "$XDG_RUNTIME_DIR/kdp-protected"
+[ "${KDP_FAKE_LOCKED:-}" != sealed ] || : > "$XDG_RUNTIME_DIR/unit.sealed"
 case "${KDP_FAKE_ENGINE:-ok}" in
   crash) exit 1 ;;
   gives-up) printf 'failed\n' > "$XDG_RUNTIME_DIR/kdp-failed"; exit 1 ;;
@@ -86,6 +90,7 @@ cat > "$fakebin/systemctl" <<'EOF'
 if [ "$1" = --user ]; then
   case "$2" in
     daemon-reload)
+      [ ! -f "$XDG_RUNTIME_DIR/unit.sealed" ] || exit 1
       [ "${KDP_FAKE_SYSTEMCTL:-ok}" = nouser ] && exit 1
       if [ -f "$XDG_RUNTIME_DIR/systemd/user/plasma-kwin_wayland.service.d/kdp.conf" ]; then
         : > "$XDG_RUNTIME_DIR/unit.loaded"

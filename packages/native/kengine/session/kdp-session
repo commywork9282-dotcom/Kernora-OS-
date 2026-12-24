@@ -54,6 +54,12 @@ leave_place() {
   "$systemctl" --user daemon-reload
 }
 
+stay_locked() {
+  mkdir -p "$place" &&
+    printf '[Service]\nExecStart=\nExecStart=/usr/bin/kwin_wayland_wrapper --xwayland --lockscreen\nExecStartPost=/bin/rm -f "%%t/systemd/user/%s.d/kdp.conf"\n' "$unit" > "$place/kdp.conf" &&
+    "$systemctl" --user daemon-reload
+}
+
 unit_state() {
   "$systemctl" --user is-active "$unit" 2>/dev/null
 }
@@ -124,15 +130,15 @@ trap - TERM INT HUP
 if failed; then
   mode crashed &
   collector=$!
-  if [ -e "$runtime/kdp-protected" ]; then
+  settle
+  leave_place
+  if [ -e "$runtime/kdp-protected" ] && ! stay_locked; then
     leave_place
-    rm -f "$runtime/kdp-protected"
     wait "$collector"
     mode off crash
     exit 2
   fi
-  settle
-  leave_place
+  rm -f "$runtime/kdp-protected"
   exec "$startplasma"
 fi
 leave_place

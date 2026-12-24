@@ -27,15 +27,25 @@ for how in crash sleep gives-up; do
   clean
 done
 
+for how in crash gives-up; do
+  : > "$state/enabled"
+  printf '0\n' > "$state/attempts"
+  : > "$events"
+  rm -rf "$logdir"
+  KDP_FAKE_LOCKED=1 KDP_FAKE_ENGINE=$how /usr/bin/timeout 10 "$session_dir/kdp-session" || fail "the locked session failed"
+  happened 'plasma\nengine\nsettled\nplasma\nkwin --xwayland --lockscreen'
+  [ ! -e "$unit" ] || fail "the next KWin would start locked"
+  [ ! -e "$mark" ] || fail "the mark of the session is still there"
+  [ ! -e "$XDG_RUNTIME_DIR/kdp-protected" ] || fail "the mark of the lock is still there"
+  [ "$(cat "$state/attempts")" = 1 ] || fail "attempt not counted"
+  saved
+done
+
 : > "$state/enabled"
 printf '0\n' > "$state/attempts"
 : > "$events"
-rm -rf "$logdir"
-KDP_FAKE_LOCKED=1 KDP_FAKE_ENGINE=crash /usr/bin/timeout 10 "$session_dir/kdp-session"
+KDP_FAKE_LOCKED=sealed KDP_FAKE_ENGINE=crash /usr/bin/timeout 10 "$session_dir/kdp-session"
 [ "$?" = 2 ] || fail "SDDM takes 0 for a clean logout and 1 for a wrong password, and shows no login screen after 1"
-saved
-happened 'plasma\nengine'
-[ ! -e "$XDG_RUNTIME_DIR/kdp-protected" ] || fail "lock marker survived logout"
+happened 'plasma\nengine\nsettled'
 [ ! -e "$state/enabled" ] || fail "the next login would retry the crashed engine"
-clean
 exit 0

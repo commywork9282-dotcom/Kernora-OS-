@@ -118,8 +118,7 @@ starts in immediate lock mode, which requires authentication.
 
 The session engine records an acquired lock in `$XDG_RUNTIME_DIR/kdp-protected` and removes the marker on
 clean unlock. A new login forgets a marker that an earlier session left. A restarted KEngine reads the marker
-before bringing up outputs. If the engine cannot restart in the same session, the launcher ends the failed
-login while the marker is set. It ends with 2: SDDM takes 1 for a wrong password and would leave a black
-screen. The next login starts KWin after display manager authentication. An in-place KWin handoff would need
-to consume the marker and establish KWin's lock before its first desktop frame or client input. Sending a
-D-Bus lock request after starting a visible KWin desktop would leave an exposure window.
+before bringing up outputs. If the engine cannot stay while the marker is set, `kdp-session` starts KWin with
+`--lockscreen`: it locks before its first frame and before it takes programs. The drop-in with this option
+removes itself once KWin runs. If it cannot be written, the login ends with 2 and the mode is turned off. SDDM
+takes 1 for a wrong password and would leave a black screen.
