@@ -10,6 +10,7 @@
 
 #include <KConfigGroup>
 
+#include <KLocalizedString>
 #include <QFileInfo>
 #include <QGuiApplication>
 
@@ -114,7 +115,17 @@ int Window::pid() const
 
 QString Window::caption() const
 {
+    return unresponsive() ? m_caption + QLatin1Char(' ') + i18nc("Application is not responding, appended to window title", "(Not Responding)") : m_caption;
+}
+
+QString Window::captionNormal() const
+{
     return m_caption;
+}
+
+bool Window::unresponsive() const
+{
+    return m_states & desk::NotResponding;
 }
 
 QString Window::resourceName() const
@@ -678,6 +689,7 @@ void Window::setCaption(const QString &caption)
 {
     if (m_caption != caption) {
         m_caption = caption;
+        Q_EMIT captionNormalChanged();
         Q_EMIT captionChanged();
     }
 }
@@ -791,6 +803,10 @@ void Window::setStates(uint32_t states)
         } else {
             Q_EMIT interactiveMoveResizeFinished();
         }
+    }
+    if (changed & desk::NotResponding) {
+        Q_EMIT unresponsiveChanged(unresponsive());
+        Q_EMIT captionChanged();
     }
     if (changed & desk::DemandsAttention) {
         Q_EMIT demandsAttentionChanged();

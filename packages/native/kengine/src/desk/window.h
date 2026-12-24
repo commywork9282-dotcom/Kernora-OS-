@@ -29,6 +29,7 @@ enum State : uint32_t {
     DemandsAttention = 8192,
     KeptAbove = 16384,
     KeptBelow = 32768,
+    NotResponding = 262144,
 };
 inline constexpr uint32_t tileShift = 8;
 inline constexpr uint32_t allEdges = 15;
@@ -124,7 +125,8 @@ class Window : public QObject
     Q_PROPERTY(bool fullScreenable READ isFullScreenable CONSTANT)
     Q_PROPERTY(bool moveableAcrossScreens READ isMovable NOTIFY fullScreenChanged)
     Q_PROPERTY(bool resize READ isResizing NOTIFY moveResizedChanged)
-    Q_PROPERTY(QString captionNormal READ caption NOTIFY captionChanged)
+    Q_PROPERTY(QString captionNormal READ captionNormal NOTIFY captionNormalChanged)
+    Q_PROPERTY(bool unresponsive READ unresponsive NOTIFY unresponsiveChanged)
     Q_PROPERTY(qreal opacity READ opacity WRITE setOpacity NOTIFY opacityChanged)
     Q_PROPERTY(bool skipTaskbar READ skipTaskbar WRITE setSkipTaskbar NOTIFY skipTaskbarChanged)
     Q_PROPERTY(bool skipPager READ skipTaskbar NOTIFY skipTaskbarChanged)
@@ -151,6 +153,8 @@ public:
     QUuid internalId() const;
     int pid() const;
     QString caption() const;
+    QString captionNormal() const;
+    bool unresponsive() const;
     QString resourceName() const;
     QString resourceClass() const;
     QString desktopFileName() const;
@@ -258,6 +262,8 @@ public:
 
 Q_SIGNALS:
     void captionChanged();
+    void captionNormalChanged();
+    void unresponsiveChanged(bool unresponsive);
     void windowClassChanged();
     void desktopFileNameChanged();
     void iconChanged();

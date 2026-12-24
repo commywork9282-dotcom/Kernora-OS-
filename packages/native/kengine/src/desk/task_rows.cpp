@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "task_icons.h"
+#include "task_rows.h"
 
 #include "desk.h"
 #include "pictures.h"
@@ -14,6 +14,8 @@ namespace desk
 {
 namespace
 {
+constexpr size_t longestTitle = 4096;
+
 bridge::Pictures packed(const QList<QImage> &parts)
 {
     bridge::Pictures pictures;
@@ -38,7 +40,7 @@ bridge::Pictures packed(const QList<QImage> &parts)
 }
 }
 
-TaskIcons::TaskIcons(Desk &desk)
+TaskRows::TaskRows(Desk &desk)
     : m_desk(desk)
 {
     connect(&desk, &Desk::windowKnown, this, [this](KWin::Window *window) {
@@ -46,19 +48,42 @@ TaskIcons::TaskIcons(Desk &desk)
         connect(window, &KWin::Window::iconChanged, this, [this, number] {
             later(number);
         });
+        connect(window, &KWin::Window::captionChanged, this, [this, number] {
+            nameRow(number);
+        });
         later(number);
+        nameRow(number);
     });
 }
 
-void TaskIcons::later(uint32_t window)
+void TaskRows::nameRow(uint32_t number)
+{
+    const KWin::Window *window = m_desk.window(number);
+    const bool special = window && !window->isUnmanaged() && window->caption() != window->captionNormal();
+    if (!special && !m_named.contains(number)) {
+        return;
+    }
+    const QByteArray title = special ? window->caption().toUtf8() : QByteArray();
+    if (window && size_t(title.size()) <= longestTitle) {
+        kdp::desk::set_task_title(m_desk.channel(), m_desk.id(), number, {title.constData(), size_t(title.size())});
+        m_desk.flushLater();
+    }
+    if (special) {
+        m_named.insert(number);
+    } else {
+        m_named.remove(number);
+    }
+}
+
+void TaskRows::later(uint32_t window)
 {
     if (m_changed.isEmpty()) {
-        QTimer::singleShot(0, this, &TaskIcons::publish);
+        QTimer::singleShot(0, this, &TaskRows::publish);
     }
     m_changed.insert(window);
 }
 
-void TaskIcons::publish()
+void TaskRows::publish()
 {
     for (const uint32_t number : std::exchange(m_changed, {})) {
         const KWin::Window *window = m_desk.window(number);

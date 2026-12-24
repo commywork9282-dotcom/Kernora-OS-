@@ -26,6 +26,8 @@ enum WindowKind : uint32_t {
     AppletPopupKind,
 };
 
+inline constexpr uint32_t notResponding = 262144;
+
 inline constexpr uint32_t modalTrait = 1;
 inline constexpr uint32_t unmanagedTrait = 2;
 inline constexpr uint32_t asideTrait = 4;

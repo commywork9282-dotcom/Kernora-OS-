@@ -45,6 +45,7 @@ class Toplevel;
 class Popup;
 
 struct Pictures;
+class Patience;
 struct WindowIcon {
     std::string name;
     std::shared_ptr<const Pictures> pictures;
@@ -87,6 +88,8 @@ public:
     void stageIcon(std::shared_ptr<WindowIcon> icon);
     void postShellError(uint32_t code, const char *why) const;
     const std::optional<Box> &geometry() const { return m_geometry; }
+    void ping(bool closing);
+    void answered(uint32_t sign);
 
 private:
     void open();
@@ -124,5 +127,6 @@ private:
     std::optional<std::pair<float, float>> m_screenPosition;
     std::shared_ptr<WindowIcon> m_icon;
     std::optional<std::shared_ptr<WindowIcon>> m_pendingIcon;
+    std::unique_ptr<Patience> m_patience;
 };
 }

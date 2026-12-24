@@ -77,6 +77,14 @@ an order below or above 0 as `place_below` and `place_above` say.
 
 Protocol errors of `xdg_wm_base` are sent as its description says.
 
+A window is asked for a sign of life (`xdg_wm_base.ping`, `_NET_WM_PING`) as KWin does it: a Wayland window when it
+gets the focus and when it has to close, an X11 window when it has to close. After 2.5 s of silence it is marked as not
+responding, and the desk adds that to its title. After 5 s, if it had to close, the bridge starts the same question as
+KWin (`kwin_killer_helper`, `KDP_KILL_PROMPT` in CMake); it goes away when the window answers or closes.
+
+Titles come in one line: any run of spaces and line ends is one space. The title of an X11 window also loses the letters
+that cannot be printed.
+
 ## Input
 
 * `wl_seat` version 9. Serials of KDP are used as they are, so that `move`, `resize`,

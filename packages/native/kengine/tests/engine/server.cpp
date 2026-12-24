@@ -313,6 +313,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "task pictures", .a = window_id, .b = static_cast<uint32_t>(sizes.size())});
     }
+    void task_title(uint32_t window_id, std::string_view title) override
+    {
+        note({.what = "task title", .text = std::string(title), .a = window_id});
+    }
     void shortcut(uint32_t token, uint32_t phase) override
     {
         note({.what = "shortcut", .a = token, .b = phase});
@@ -3279,10 +3283,22 @@ CASE("the icons of a window reach the shell, and only the shell chooses the ones
     world.step();
     shell.talk();
     CHECK(shell.last("task icon").text.empty() && shell.last("task pictures").b == 12 && shell.open);
-    for (const bool pictures : {false, true}) {
+    kdp::desk::set_task_title(shell.channel, desk, number, "first (waiting)");
+    shell.talk();
+    world.step();
+    shell.talk();
+    CHECK(shell.last("task title").text == "first (waiting)" && shell.last("task title").a == number && shell.count("task title") == 1);
+    kdp::desk::set_task_title(shell.channel, desk, number, "");
+    shell.talk();
+    world.step();
+    shell.talk();
+    CHECK(shell.last("task title").text.empty() && shell.count("task title") == 2);
+    for (const int kind : {0, 1, 2}) {
         Peer plain(world);
         const uint32_t own = plain.desk();
-        if (pictures) {
+        if (kind == 2) {
+            kdp::desk::set_task_title(plain.channel, own, number, "mine");
+        } else if (kind == 1) {
             kdp::desk::set_task_pictures(plain.channel, own, number, Peer::memory(8, 8, 0, sealed), shapes({8, 8, 1}));
         } else {
             kdp::desk::set_task_icon(plain.channel, own, number, "mine");
@@ -3290,6 +3306,28 @@ CASE("the icons of a window reach the shell, and only the shell chooses the ones
         plain.talk();
         CHECK(plain.last("error").a == 6);
     }
+}
+
+CASE("a window that does not respond is marked for the shell and gets no other size")
+{
+    World world;
+    Trusted trusted(world);
+    Peer &shell = trusted.peer;
+    shell.desk();
+    Shown shown(world);
+    Peer &program = shown.peer;
+    shell.talk();
+    const size_t sizes = program.count("configure");
+    CHECK(!(shell.last("states").b & 262144));
+    for (const uint32_t silent : {1u, 0u}) {
+        kdp::window::set_state(program.channel, shown.window, 262144, silent);
+        program.talk();
+        world.step();
+        shell.talk();
+        program.talk();
+        CHECK(bool(shell.last("states").b & 262144) == bool(silent) && shell.last("states").b & 1);
+    }
+    CHECK(program.count("configure") == sizes && program.open);
 }
 
 CASE("wrong requests about manners, icons and launches end the connection")
@@ -3315,6 +3353,7 @@ CASE("wrong requests about manners, icons and launches end the connection")
         {"pictures that can change", 5, [](Peer &p, uint32_t) { kdp::window::set_icon_pictures(p.channel, p.window(p.layer()), Peer::memory(8, 8, 0, F_SEAL_SHRINK), shapes({8, 8, 1})); }},
         {"wrong pictures for the task bar", 5, [](Peer &p, uint32_t id) { kdp::desk::set_task_pictures(p.channel, id, 1, Peer::memory(8, 8, 0, sealed), shapes({8, 9, 1})); }},
         {"a long name for the task bar", 5, [](Peer &p, uint32_t id) { kdp::desk::set_task_icon(p.channel, id, 1, std::string(4097, 'a')); }},
+        {"a long title for the task bar", 5, [](Peer &p, uint32_t id) { kdp::desk::set_task_title(p.channel, id, 1, std::string(4097, 'a')); }},
         {"a picture that can change", 5, [](Peer &p, uint32_t id) { kdp::desk::set_art(p.channel, id, 1, Peer::memory(8, 8, 0, F_SEAL_SHRINK), 8); }},
         {"a picture of another size", 5, [](Peer &p, uint32_t id) { kdp::desk::set_art(p.channel, id, 1, Peer::memory(8, 8, 0, sealed), 9); }},
         {"a huge picture", 5, [](Peer &p, uint32_t id) { kdp::desk::set_art(p.channel, id, 1, Peer::memory(8, 8, 0, sealed), 513); }},

@@ -211,7 +211,7 @@ struct TaskRow {
     void add(const char *uuid)
     {
         static const org_kde_plasma_window_listener events{
-            .title_changed = [](void *, org_kde_plasma_window *, const char *) {},
+            .title_changed = [](void *data, org_kde_plasma_window *, const char *title) { static_cast<TaskRow *>(data)->titles.emplace_back(title); },
             .app_id_changed = [](void *, org_kde_plasma_window *, const char *) {},
             .state_changed = [](void *, org_kde_plasma_window *, uint32_t) {},
             .virtual_desktop_changed = [](void *, org_kde_plasma_window *, int32_t) {},
@@ -261,6 +261,7 @@ struct TaskRow {
     org_kde_plasma_window_management *manager = nullptr;
     org_kde_plasma_window *row = nullptr;
     std::vector<std::string> names;
+    std::vector<std::string> titles;
     int pictures = 0;
     bool ready = false;
 };
@@ -316,6 +317,118 @@ void taskIconsTest()
     panel.wait([&] { return row.names.back() == "again"; });
     CHECK(row.pictures == 1);
     CHECK(row.read(row.ask()) == bridge::packedIcon({}));
+}
+
+struct Prompt {
+    Prompt()
+    {
+        CHECK(bool(std::ofstream(path) << "#!/bin/sh\ntrap 'echo > \"$0.end\"; exit 0' TERM\n"
+                                          "{ printf '%s\\n' \"$@\"; echo \"$WAYLAND_DISPLAY $DISPLAY $XDG_ACTIVATION_TOKEN\"; } > \"$0.new\"\n"
+                                          "mv \"$0.new\" \"$0.asked\"\nwhile :; do sleep 0.02; done\n"));
+        std::filesystem::permissions(path, std::filesystem::perms::owner_all);
+    }
+    bool took(const char *what) const
+    {
+        return std::filesystem::remove(path + what);
+    }
+    std::vector<std::string> words() const
+    {
+        std::ifstream file(path + ".asked");
+        std::vector<std::string> all;
+        for (std::string line; std::getline(file, line);) {
+            all.push_back(line);
+        }
+        return all;
+    }
+    Directory folder;
+    std::string path = folder.path + "/prompt";
+};
+
+void patienceTest()
+{
+    struct States final : kengine::DeskWatcher {
+        void windowChanged(kengine::WindowId id, const kengine::WindowInfo *, const kengine::WindowInfo &info) override { windows.insert_or_assign(id, info); }
+        void windowClosed(kengine::WindowId id) override { windows.erase(id); }
+        void stackChanged(const std::vector<kengine::WindowId> &) override {}
+        void desktopShown(bool) override {}
+        void roomChanged(uint32_t, const kengine::Rect &) override {}
+        void outlineChanged(kengine::WindowId, const kengine::Rect &) override {}
+        std::map<kengine::WindowId, kengine::WindowInfo> windows;
+    } states;
+    const Allowed allowed("org_kde_plasma_window_management");
+    const Prompt prompt;
+    World world(false, "default", {}, 1.0f, bridge::shellRole, false, {240ms, prompt.path});
+    auto &desktop = world.engine.desktop();
+    desktop.watch(states);
+    Client panel(&world);
+    TaskRow row(panel);
+    Client program(&world);
+    program.answers = false;
+    auto window = std::make_unique<Window>(program);
+    xdg_toplevel_set_title(window->toplevel, "  Slow\n\tprogram ");
+    xdg_toplevel_set_app_id(window->toplevel, "org.kernora.Slow");
+    window->configure(program);
+    Buffer picture(program, 42, 34, blueWord);
+    picture.commit(window->surface);
+    program.wait([&] { return !program.pings.empty(); });
+    const auto id = desktop.focused();
+    const auto silent = [&] { return bool(states.windows.at(id).states & kengine::NotResponding); };
+    panel.wait([&] { return row.ready; });
+    CHECK(!silent() && row.titles == std::vector<std::string>{"Slow program"} && program.pings.size() == 1);
+    program.wait(silent);
+    std::this_thread::sleep_for(200ms);
+    program.sync();
+    CHECK(silent() && !prompt.took(".asked"));
+
+    desktop.setTaskTitle(id, "Slow program (waiting)");
+    panel.wait([&] { return row.titles.back() == "Slow program (waiting)"; });
+    xdg_toplevel_set_title(window->toplevel, "Other");
+    program.sync();
+    panel.sync();
+    CHECK(row.titles.size() == 2);
+    xdg_wm_base_pong(program.shell, program.pings.front());
+    program.wait([&] { return !silent(); });
+    desktop.setTaskTitle(id, "");
+    panel.wait([&] { return row.titles.back() == "Other"; });
+
+    desktop.askToClose(id);
+    program.wait([&] { return program.pings.size() == 2; });
+    xdg_wm_base_pong(program.shell, 12345);
+    program.wait([&] { return std::filesystem::exists(prompt.path + ".asked"); });
+    CHECK(silent());
+    const auto words = prompt.words();
+    CHECK(words.size() == 15);
+    CHECK(words[0] == "-platform" && words[1] == "wayland" && words[2] == "--pid" && words[3] == std::to_string(getpid()));
+    CHECK(words[4] == "--windowname" && words[5] == "Other" && words[6] == "--applicationname" && words[7] == "org.kernora.Slow");
+    CHECK(words[8] == "--wid" && words[9].size() == 32 && words[10] == "--hostname" && words[11] == "localhost" && words[12] == "--timestamp" && words[13].empty());
+    CHECK(words[14].starts_with("wayland-test " + world.xDisplay + " ") && words[14].size() > 16 + world.xDisplay.size());
+    {
+        auto *importer = global<zxdg_importer_v2>(panel, zxdg_importer_v2_interface);
+        auto *known = panel.keep(zxdg_importer_v2_import_toplevel(importer, words[9].c_str()));
+        bool lost = false;
+        static const zxdg_imported_v2_listener listener{[](void *data, zxdg_imported_v2 *) { *static_cast<bool *>(data) = true; }};
+        zxdg_imported_v2_add_listener(known, &listener, &lost);
+        panel.sync();
+        CHECK(!lost);
+        panel.forget(known);
+        zxdg_imported_v2_destroy(known);
+    }
+    CHECK(prompt.took(".asked"));
+    desktop.askToClose(id);
+    program.wait([&] { return program.pings.size() == 3; });
+    std::this_thread::sleep_for(300ms);
+    program.sync();
+    CHECK(!prompt.took(".asked") && !prompt.took(".end"));
+    xdg_wm_base_pong(program.shell, program.pings.back());
+    program.wait([&] { return !silent() && std::filesystem::exists(prompt.path + ".end"); });
+    CHECK(prompt.took(".end"));
+
+    desktop.askToClose(id);
+    program.wait([&] { return std::filesystem::exists(prompt.path + ".asked"); });
+    wl_surface_attach(window->surface, nullptr, 0, 0);
+    wl_surface_commit(window->surface);
+    program.wait([&] { return !states.windows.contains(id); });
+    program.sync();
 }
 
 void launchesTest()

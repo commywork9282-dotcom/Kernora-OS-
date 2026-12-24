@@ -15,6 +15,7 @@
 #include "spaces.h"
 #include "windows.h"
 
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <string>
@@ -30,6 +31,11 @@ namespace x11 { class Server; class Manager; }
 inline constexpr uint32_t shellRole = 1;
 inline constexpr uint32_t captureRole = 4;
 inline constexpr uint32_t launchRole = 64;
+
+struct Forbearance {
+    std::chrono::milliseconds limit{5000};
+    std::string prompt = KDP_KILL_PROMPT;
+};
 
 class Bridge final : private kdp::ConnectionEvents
 {
@@ -54,6 +60,8 @@ public:
     void stop(int code);
 
     wl_event_loop *loop() const;
+    kdp::Display &engine();
+    Foreign &foreign();
     wl_display *wayland() const;
     Screens &screens();
     KeyStates &keyStates();
@@ -64,6 +72,8 @@ public:
     void left(Client &client);
     InputMethod &inputMethod();
     void reportInputMethod(uint32_t state);
+
+    Forbearance forbearance;
 
 private:
     struct Watcher {

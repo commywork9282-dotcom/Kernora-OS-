@@ -139,7 +139,7 @@ bool Manager::start()
         atom(Atom::_NET_DESKTOP_VIEWPORT), atom(Atom::_NET_SHOWING_DESKTOP), atom(Atom::_NET_WM_STATE_MODAL),
         atom(Atom::_NET_WM_WINDOW_TYPE_NORMAL), atom(Atom::_NET_WM_WINDOW_TYPE_DESKTOP), atom(Atom::_NET_WM_WINDOW_TYPE_DOCK),
         atom(Atom::_NET_WM_WINDOW_TYPE_TOOLBAR), atom(Atom::_NET_WM_WINDOW_TYPE_MENU), atom(Atom::_NET_WM_WINDOW_TYPE_DIALOG),
-        atom(Atom::_NET_WM_WINDOW_TYPE_UTILITY), atom(Atom::_NET_WM_WINDOW_TYPE_SPLASH),
+        atom(Atom::_NET_WM_WINDOW_TYPE_UTILITY), atom(Atom::_NET_WM_WINDOW_TYPE_SPLASH), atom(Atom::_NET_WM_PING),
     };
     xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_SUPPORTED), XCB_ATOM_ATOM, 32, supported.size(), supported.data());
     xcb_client_message_event_t notice{};
@@ -463,6 +463,12 @@ void Manager::message(const xcb_client_message_event_t &request)
     const auto &data = request.data.data32;
     if (request.type == atom(Atom::WL_SURFACE_SERIAL)) {
         serial(request.window, (uint64_t{data[1]} << 32) | data[0]);
+        return;
+    }
+    if (request.type == atom(Atom::WM_PROTOCOLS) && request.window == m_root && data[0] == atom(Atom::_NET_WM_PING)) {
+        if (Window *answering = find(data[2])) {
+            answering->answered(data[1]);
+        }
         return;
     }
     if (request.type == atom(Atom::_NET_CURRENT_DESKTOP) && request.window == m_root && data[0] < m_desktops.size()) {

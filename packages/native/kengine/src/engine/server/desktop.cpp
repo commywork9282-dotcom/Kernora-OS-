@@ -319,6 +319,8 @@ struct Desktop::Window {
     Size whole;
     WindowIcon icon;
     WindowIcon taskIcon;
+    std::string taskTitle;
+    bool responding = true;
     std::string colours;
     std::optional<Point> contentPlace;
     WindowType type = WindowType::Normal;
@@ -1235,6 +1237,22 @@ void Desktop::setIcon(WindowId id, WindowIcon icon, IconUse use)
 {
     if (Window *window = find(id)) {
         (use == IconUse::Task ? window->taskIcon : window->icon) = std::move(icon);
+        changed();
+    }
+}
+
+void Desktop::setTaskTitle(WindowId id, std::string title)
+{
+    if (Window *window = find(id); window && window->taskTitle != title) {
+        window->taskTitle = std::move(title);
+        changed();
+    }
+}
+
+void Desktop::setResponding(WindowId id, bool responding)
+{
+    if (Window *window = find(id); window && window->responding != responding) {
+        window->responding = responding;
         changed();
     }
 }
@@ -3565,8 +3583,8 @@ WindowInfo Desktop::infoOf(const Window &window) const
             window.app,
             parent && parent->listed ? parent->id : 0,
             window.states | (m_grab && m_grab->window == window.id && !m_grab->edges ? uint32_t{Moving} : 0u) | (fixed || window.kind != WindowKind::Normal ? 0u : uint32_t{Resizable}) | (window.framed ? uint32_t{window.bare ? Undressed : Framed} : 0u)
-                | (window.listed ? 0u : uint32_t{Unseen}),
-            {window.at.x, window.at.y, size.width, size.height}, window.icon, window.opacity, desktopsOf(window), window.colours, window.tile, window.taskIcon};
+                | (window.listed ? 0u : uint32_t{Unseen}) | (window.responding ? 0u : uint32_t{NotResponding}),
+            {window.at.x, window.at.y, size.width, size.height}, window.icon, window.opacity, desktopsOf(window), window.colours, window.tile, window.taskIcon, window.taskTitle};
 }
 
 const std::vector<std::string> &Desktop::desktopsOf(const Window &window) const

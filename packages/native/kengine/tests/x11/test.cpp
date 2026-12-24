@@ -112,6 +112,7 @@ struct World {
             auto engineClient = kdp::Display::use(std::move(socket), "x11-world");
             CHECK(engineClient);
             bridge::Bridge bridge(std::move(engineClient));
+            bridge.forbearance = {300ms, directory.path + "/prompt"};
             CHECK(bridge.start("wayland-x11-test"));
             const auto &reserved = bridge.xwayland().display();
             display = reserved.name();
@@ -317,6 +318,75 @@ xcb_window_t window(X &x, std::string_view title, xcb_window_t parent = XCB_WIND
     }
     x.map(id);
     return id;
+}
+
+void hangs(World &world, X &x)
+{
+    const std::string prompt = world.directory.path + "/prompt";
+    CHECK(bool(std::ofstream(prompt) << "#!/bin/sh\ntrap 'echo > \"$0.end\"; exit 0' TERM\n"
+                                        "{ printf '%s\\n' \"$@\"; echo \"$DISPLAY $XDG_ACTIVATION_TOKEN\"; } > \"$0.new\"\n"
+                                        "mv \"$0.new\" \"$0.asked\"\nwhile :; do sleep 0.02; done\n"));
+    std::filesystem::permissions(prompt, std::filesystem::perms::owner_all);
+    const auto asked = [&] { return std::filesystem::exists(prompt + ".asked"); };
+    const auto protocols = x.atom("WM_PROTOCOLS");
+    const auto pinging = x.atom("_NET_WM_PING");
+    const auto remove = x.atom("WM_DELETE_WINDOW");
+    const auto number = static_cast<uint32_t>(getpid());
+    auto &desktop = world.engine.desktop();
+    const auto id = window(x, " Slow\n  X\x01 program ");
+    const xcb_atom_t both[] = {remove, pinging};
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, protocols, XCB_ATOM_ATOM, 32, 2, both);
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, x.atom("_NET_WM_PID"), XCB_ATOM_CARDINAL, 32, 1, &number);
+    xcb_flush(x.connection);
+    world.until([&] {
+        const auto known = world.watch.title("Slow X program");
+        return known && world.watch.windows.at(known).process == number;
+    });
+    const auto known = world.watch.title("Slow X program");
+    CHECK(x.geometry(id));
+    const auto silent = [&] { return bool(world.watch.windows.at(known).states & kengine::NotResponding); };
+    const auto ping = [&] {
+        bool closing = false;
+        const auto event = x.wait<xcb_client_message_event_t>(XCB_CLIENT_MESSAGE, [&](const auto &message) {
+            closing |= message.window == id && message.type == protocols && message.data.data32[0] == remove;
+            return message.window == id && message.type == protocols && message.data.data32[0] == pinging;
+        });
+        CHECK(closing && event.data.data32[2] == id);
+        return event.data.data32[1];
+    };
+    desktop.askToClose(known);
+    uint32_t time = ping();
+    x.message(x.root, protocols, pinging, time + 1, id);
+    world.until(silent);
+    CHECK(!asked());
+    world.until(asked);
+    std::vector<std::string> words;
+    {
+        std::ifstream file(prompt + ".asked");
+        for (std::string line; std::getline(file, line);) {
+            words.push_back(line);
+        }
+    }
+    const std::vector<std::string> wanted{"-platform", "xcb", "--pid", std::to_string(number), "--windowname", "Slow X program", "--applicationname", "ExampleEditor",
+                                          "--wid", std::to_string(id), "--hostname", "localhost", "--timestamp", std::to_string(time), world.display + " "};
+    CHECK(words == wanted);
+    CHECK(std::filesystem::remove(prompt + ".asked"));
+    x.message(x.root, protocols, pinging, time, id);
+    world.until([&] { return !silent() && std::filesystem::exists(prompt + ".end"); });
+
+    desktop.askToClose(known);
+    time = ping();
+    x.message(x.root, protocols, pinging, time, id);
+    const auto end = std::chrono::steady_clock::now() + 400ms;
+    while (std::chrono::steady_clock::now() < end) {
+        world.turn();
+        CHECK(!silent());
+        std::this_thread::sleep_for(2ms);
+    }
+    CHECK(!asked());
+    xcb_destroy_window(x.connection, id);
+    xcb_flush(x.connection);
+    world.until([&] { return !world.watch.windows.contains(known); });
 }
 
 void processes(World &world, X &x)
@@ -1232,6 +1302,7 @@ int main()
     X x(world);
     windows(world, x);
     places(world, x);
+    hangs(world, x);
     processes(world, x);
     selections(world, x);
     restart(world, x);

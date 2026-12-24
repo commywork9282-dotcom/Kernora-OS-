@@ -254,6 +254,16 @@ void Bridge::stop(int code)
     }
 }
 
+kdp::Display &Bridge::engine()
+{
+    return *m_engine;
+}
+
+Foreign &Bridge::foreign()
+{
+    return *m_foreign;
+}
+
 wl_event_loop *Bridge::loop() const
 {
     return wl_display_get_event_loop(m_wayland);

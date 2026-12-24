@@ -140,16 +140,19 @@ add_library(kdp_bridge STATIC
   tablets.cpp
   input_method.cpp
   input_method_program.cpp
+  helper.cpp
+  patience.cpp
   input_panel.cpp
   feed.cpp
   screencast.cpp
   ${generated}
 )
-target_compile_definitions(kdp_bridge PRIVATE KDP_LOCK_PATH="${CMAKE_INSTALL_FULL_LIBEXECDIR}/kernora/kdp-lock")
+set(KDP_KILL_PROMPT "/usr/lib/${CMAKE_LIBRARY_ARCHITECTURE}/libexec/kwin_killer_helper" CACHE FILEPATH "The program that asks whether to end a hung program")
+target_compile_definitions(kdp_bridge PRIVATE KDP_LOCK_PATH="${CMAKE_INSTALL_FULL_LIBEXECDIR}/kernora/kdp-lock" PUBLIC KDP_KILL_PROMPT="${KDP_KILL_PROMPT}")
 target_include_directories(kdp_bridge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(kdp_bridge PUBLIC kdp_client PkgConfig::WAYLAND_SERVER PRIVATE kengine_core PkgConfig::DRM PkgConfig::XCB PkgConfig::PIPEWIRE)
 
-add_executable(kdp-bridge main.cpp door.cpp helper.cpp)
+add_executable(kdp-bridge main.cpp door.cpp)
 target_link_libraries(kdp-bridge PRIVATE kdp_bridge)
 install(TARGETS kdp-bridge DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/kernora)
 

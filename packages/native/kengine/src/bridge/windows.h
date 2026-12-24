@@ -51,6 +51,7 @@ private:
         uint32_t states = 0;
         uint32_t parent = 0;
         std::string title;
+        std::string taskTitle;
         std::string app;
         std::string icon;
         std::shared_ptr<const Pictures> pictures;
@@ -68,10 +69,12 @@ private:
         std::vector<wl_resource *> rows;
         uint32_t flags() const;
         bool shown() const;
+        const std::string &shownTitle() const;
     };
 
     void tell(uint32_t window, Entry &entry);
     void nameIcon(uint32_t window, Entry &entry, std::string_view icon);
+    void sendTitle(uint32_t window);
     void sendStack(wl_resource *manager) const;
     template<typename Send>
     void each(uint32_t window, Send send);
@@ -104,6 +107,7 @@ private:
     void icon(uint32_t, std::string_view) override {}
     void icon_pictures(uint32_t, kdp::UniqueFd, std::span<const std::byte>) override {}
     void task_icon(uint32_t window, std::string_view name) override;
+    void task_title(uint32_t window, std::string_view title) override;
     void task_pictures(uint32_t window, kdp::UniqueFd memory, std::span<const std::byte> sizes) override;
     void colours(uint32_t, std::string_view) override {}
     void screen_edge(uint32_t, uint32_t) override {}

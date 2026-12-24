@@ -183,6 +183,9 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
   the same file format as `set_icon_pictures`. The events follow a new entry and subsequent changes.
 * `set_task_icon` and `set_task_pictures` publish the icon the shell has chosen for a window, in the same way, and
   `task_icon` and `task_pictures` tell everybody about it. The role shell is needed (error 6).
+* `set_task_title` does the same for the title: "Files (Not Responding)". An empty one means that of the window.
+* A program sets state 262144 of its window when it finds out that the window does not respond (the bridge does so for
+  the programs it speaks for). The state is only told in `states`; the window gets no `configure` for it.
 * `activate` shows a window, brings it to the front and gives it the focus. `set_state` and
   `close` do what the client itself or its title bar would do. Requests with a number of a
   window that is gone are ignored.

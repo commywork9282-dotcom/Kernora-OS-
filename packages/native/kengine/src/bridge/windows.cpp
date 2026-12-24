@@ -322,7 +322,7 @@ void Windows::giveWindow(wl_resource *manager, uint32_t id, uint32_t window)
     Entry &entry = at->second;
     entry.rows.push_back(resource);
 
-    org_kde_plasma_window_send_title_changed(resource, entry.title.c_str());
+    org_kde_plasma_window_send_title_changed(resource, entry.shownTitle().c_str());
     org_kde_plasma_window_send_app_id_changed(resource, entry.app.c_str());
     org_kde_plasma_window_send_pid_changed(resource, entry.process);
     if (since(resource) >= ORG_KDE_PLASMA_WINDOW_RESOURCE_NAME_CHANGED_SINCE_VERSION) {
@@ -438,9 +438,28 @@ void Windows::opened(uint32_t window, uint32_t process, uint32_t level, uint32_t
 
 void Windows::title(uint32_t window, std::string_view title)
 {
-    m_entries[window].title = title;
+    Entry &entry = m_entries[window];
+    entry.title = title;
+    if (entry.taskTitle.empty()) {
+        sendTitle(window);
+    }
+}
+
+void Windows::task_title(uint32_t window, std::string_view title)
+{
+    m_entries[window].taskTitle = title;
+    sendTitle(window);
+}
+
+const std::string &Windows::Entry::shownTitle() const
+{
+    return taskTitle.empty() ? title : taskTitle;
+}
+
+void Windows::sendTitle(uint32_t window)
+{
     each(window, [](wl_resource *row, const Entry &known) {
-        org_kde_plasma_window_send_title_changed(row, known.title.c_str());
+        org_kde_plasma_window_send_title_changed(row, known.shownTitle().c_str());
     });
 }
 

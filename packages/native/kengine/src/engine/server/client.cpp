@@ -625,6 +625,9 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
             if (!client.allowed(bridgeRole, id)) {
                 return;
             }
+        } else if (state == NotResponding) {
+            client.m_desktop.setResponding(window, !on);
+            return;
         } else if (state != Maximised && state != FullScreen && state != Minimised) {
             client.fail(id, BadValue, "bad state");
             return;
@@ -1705,6 +1708,17 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         }
         client.m_desktop.setIcon(window, {std::string(name), nullptr}, IconUse::Task);
     }
+    void set_task_title(uint32_t window, std::string_view title) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (title.size() > longestText) {
+            client.fail(id, BadValue, "too long a text");
+            return;
+        }
+        client.m_desktop.setTaskTitle(window, std::string(title));
+    }
     void set_task_pictures(uint32_t window, kdp::UniqueFd memory, std::span<const std::byte> sizes) override
     {
         if (!client.allowed(shellRole, id)) {
@@ -1852,6 +1866,9 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         const WindowIcon none;
         tellIcon(window, before ? before->icon : none, now.icon, kdp::desk_event::icon, kdp::desk_event::icon_pictures);
         tellIcon(window, before ? before->taskIcon : none, now.taskIcon, kdp::desk_event::task_icon, kdp::desk_event::task_pictures);
+        if ((before ? before->taskTitle : std::string{}) != now.taskTitle) {
+            kdp::desk_event::task_title(channel, id, window, now.taskTitle);
+        }
         if ((!before && !now.colours.empty()) || (before && before->colours != now.colours)) {
             kdp::desk_event::colours(channel, id, window, now.colours);
         }
@@ -2949,7 +2966,7 @@ void Client::create_activation(uint32_t id, uint32_t serial, uint32_t origin, st
         return;
     }
     const WindowObject *window = layer && layer->window ? find<WindowObject>(layer->window) : nullptr;
-    kdp::activation_event::token(m_channel, id, m_desktop.grantActivation(window ? window->window : 0, serial, app, m_roles & (launchRole | lockOverlayRole)));
+    kdp::activation_event::token(m_channel, id, m_desktop.grantActivation(window ? window->window : 0, serial, app, m_roles & (bridgeRole | launchRole | lockOverlayRole)));
     send();
 }
 

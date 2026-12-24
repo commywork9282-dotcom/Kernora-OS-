@@ -5,6 +5,7 @@
 #include "resource.h"
 
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,9 @@ class Foreign
 {
 public:
     explicit Foreign(wl_display *display);
+    ~Foreign();
+
+    std::string share(Surface &surface);
 
 private:
     class Exported;
@@ -32,5 +36,6 @@ private:
 
     std::map<std::string, Exported *, std::less<>> m_exports;
     std::vector<Relation> m_parents;
+    std::vector<std::unique_ptr<Exported>> m_shared;
 };
 }

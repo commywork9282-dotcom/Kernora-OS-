@@ -245,6 +245,7 @@ interface desk {
   request put_in_tile(window: u32, tile: u32);
   request set_task_icon(window: u32, name: string);
   request set_task_pictures(window: u32, memory: fd, sizes: bytes);
+  request set_task_title(window: u32, title: string);
 
   event opened(window: u32, process: u32, level: u32, hints: u32);
   event title(window: u32, title: string);
@@ -279,6 +280,7 @@ interface desk {
   event tile_pulled(tile: u32, edges: u32, x: f32, y: f32);
   event task_icon(window: u32, name: string);
   event task_pictures(window: u32, memory: fd, sizes: bytes);
+  event task_title(window: u32, title: string);
 }
 
 interface capture {

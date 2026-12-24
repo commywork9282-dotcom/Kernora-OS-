@@ -188,12 +188,12 @@ void blurs()
         const auto frame = world.engine.desktop().scene().frame({{0, 0, width, height}, 1.05f}, world.now);
         const auto glass = std::ranges::find_if(frame.items, [](const kengine::Item &item) { return item.blur > 0; });
         CHECK(glass != frame.items.end());
-        const auto edge = [x](int inside) {
+        const auto border = [x](int inside) {
             return static_cast<float>(((x + inside) * 105 + 50) / 100);
         };
-        CHECK(glass->rect.x == edge(10) && glass->rect.right() == edge(40));
+        CHECK(glass->rect.x == border(10) && glass->rect.right() == border(40));
         CHECK(std::ranges::all_of(glass->panes, [&](const Rect &pane) {
-            return (pane.x == edge(10) || pane.x == edge(15) || pane.x == edge(30)) && (pane.right() == edge(15) || pane.right() == edge(30) || pane.right() == edge(40));
+            return (pane.x == border(10) || pane.x == border(15) || pane.x == border(30)) && (pane.right() == border(15) || pane.right() == border(30) || pane.right() == border(40));
         }));
     }
     world.engine.desktop().setPlace(1, {area.x, area.y});

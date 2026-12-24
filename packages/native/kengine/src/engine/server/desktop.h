@@ -55,6 +55,7 @@ enum WindowState : uint32_t {
     KeptBelow = 32768,
     Undressed = 65536,
     TiledFree = 131072,
+    NotResponding = 262144,
 };
 inline constexpr uint32_t anyKeeping = KeptAbove | KeptBelow;
 enum Behind : uint32_t { BlurBehind = 1, ContrastBehind = 2 };
@@ -272,6 +273,7 @@ struct WindowInfo {
     std::string colours;
     uint32_t tile = 0;
     WindowIcon taskIcon;
+    std::string taskTitle;
 };
 
 class DeskWatcher
@@ -352,6 +354,8 @@ public:
     void setTitle(WindowId window, std::string title);
     void setApp(WindowId window, std::string app);
     void setIcon(WindowId window, WindowIcon icon, IconUse use = IconUse::Window);
+    void setTaskTitle(WindowId window, std::string title);
+    void setResponding(WindowId window, bool responding);
     void setPictures(WindowId window, std::shared_ptr<const Pictures> pictures, IconUse use = IconUse::Window);
     void setColours(WindowId window, std::string colours);
     void setParent(WindowId window, WindowId parent);

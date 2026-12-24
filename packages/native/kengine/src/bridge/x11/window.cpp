@@ -4,6 +4,7 @@
 
 #include "../bridge.h"
 #include "../kind.h"
+#include "../patience.h"
 #include "../pictures.h"
 #include "../programs.h"
 #include "../text.h"
@@ -236,7 +237,7 @@ void Window::got(xcb_atom_t name, const xcb_get_property_reply_t *data)
         m_startup = string();
         activateStartup();
     } else if (name == XCB_ATOM_WM_NAME || name == atom(Atom::_NET_WM_NAME)) {
-        (name == XCB_ATOM_WM_NAME ? m_legacyTitle : m_title) = string();
+        (name == XCB_ATOM_WM_NAME ? m_legacyTitle : m_title) = printable(oneLine(string()));
         setTitle();
     } else if (name == atom(Atom::_NET_WM_DESKTOP) && !m_loaded) {
         const auto value = words(reply, XCB_ATOM_CARDINAL);
@@ -309,6 +310,7 @@ void Window::got(xcb_atom_t name, const xcb_get_property_reply_t *data)
         const auto protocols = words(reply, XCB_ATOM_ATOM);
         m_delete = std::ranges::find(protocols, atom(Atom::WM_DELETE_WINDOW)) != protocols.end();
         m_takeFocus = std::ranges::find(protocols, atom(Atom::WM_TAKE_FOCUS)) != protocols.end();
+        m_pings = std::ranges::find(protocols, atom(Atom::_NET_WM_PING)) != protocols.end();
         setHints();
     } else if (name == atom(Atom::_MOTIF_WM_HINTS)) {
         const auto value = words(reply, atom(Atom::_MOTIF_WM_HINTS));
@@ -363,6 +365,7 @@ void Window::unpair()
     if (m_window && m_manager.alive()) {
         m_manager.client().display().destroy(m_window);
     }
+    m_patience.reset();
     m_window = 0;
     if (const uint32_t global = std::exchange(m_global, 0)) {
         m_manager.client().bridge().callWindow(global, {});
@@ -530,17 +533,25 @@ void Window::rescale()
 void Window::setTitle()
 {
     if (m_window) {
-        kdp::window::set_title(m_manager.client().channel(), m_window, m_title.empty() ? m_legacyTitle : m_title);
+        kdp::window::set_title(m_manager.client().channel(), m_window, title());
     }
+}
+
+const std::string &Window::title() const
+{
+    return m_title.empty() ? m_legacyTitle : m_title;
+}
+
+std::string Window::appName() const
+{
+    const std::string &told = m_app.empty() ? m_gtkApp : m_app;
+    return told.empty() ? m_manager.client().bridge().applicationOfClass(m_instance) : told;
 }
 
 void Window::setApp()
 {
     if (m_window) {
-        std::string name = m_app.empty() ? m_gtkApp : m_app;
-        if (name.empty()) {
-            name = m_manager.client().bridge().applicationOfClass(m_instance);
-        }
+        const std::string name = appName();
         const bool classed = name.empty();
         if (std::exchange(m_classed, classed) != classed) {
             setManner();
@@ -796,7 +807,7 @@ void Window::publishState()
     xcb_change_property(xcb, XCB_PROP_MODE_REPLACE, m_xid, state, state, 32, 2, wmState);
 }
 
-void Window::sendProtocol(Atom protocol)
+void Window::sendProtocol(Atom protocol, uint32_t about)
 {
     xcb_client_message_event_t message{};
     message.response_type = XCB_CLIENT_MESSAGE;
@@ -805,6 +816,7 @@ void Window::sendProtocol(Atom protocol)
     message.type = m_manager.atom(Atom::WM_PROTOCOLS);
     message.data.data32[0] = m_manager.atom(protocol);
     message.data.data32[1] = m_manager.timestamp();
+    message.data.data32[2] = about;
     xcb_send_event(m_manager.connection(), 0, m_xid, XCB_EVENT_MASK_NO_EVENT, reinterpret_cast<const char *>(&message));
 }
 
@@ -860,8 +872,48 @@ void Window::close()
         xcb_unmap_window(m_manager.connection(), m_xid);
     } else if (m_delete) {
         sendProtocol(Atom::WM_DELETE_WINDOW);
+        ping();
     } else {
         xcb_kill_client(m_manager.connection(), m_xid);
+    }
+}
+
+void Window::ping()
+{
+    Bridge &bridge = m_manager.client().bridge();
+    if (!m_pings || !m_window || bridge.forbearance.limit.count() <= 0 || (m_patience && m_patience->waits())) {
+        return;
+    }
+    if (!m_patience) {
+        m_patience = std::make_unique<Patience>(bridge, [this](bool responding) {
+            if (m_window) {
+                kdp::window::set_state(m_manager.client().channel(), m_window, notResponding, responding ? 0 : 1);
+            }
+        }, [this](uint32_t time) {
+            Suspect suspect;
+            suspect.x11 = true;
+            suspect.process = m_process;
+            suspect.title = title();
+            suspect.app = appName();
+            if (suspect.app.empty()) {
+                suspect.app = m_class;
+            }
+            suspect.handle = std::to_string(m_xid);
+            suspect.time = time;
+            if (!process() && !m_machine.empty()) {
+                suspect.machine = m_machine;
+            }
+            return suspect;
+        });
+    }
+    sendProtocol(Atom::_NET_WM_PING, m_xid);
+    m_patience->expectOnly(m_manager.timestamp());
+}
+
+void Window::answered(uint32_t time)
+{
+    if (m_patience) {
+        m_patience->heard(time);
     }
 }
 

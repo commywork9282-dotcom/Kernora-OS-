@@ -11,18 +11,20 @@ namespace desk
 {
 class Desk;
 
-class TaskIcons final : public QObject
+class TaskRows final : public QObject
 {
     Q_OBJECT
 
 public:
-    explicit TaskIcons(Desk &desk);
+    explicit TaskRows(Desk &desk);
 
 private:
     void later(uint32_t window);
     void publish();
+    void nameRow(uint32_t window);
 
     Desk &m_desk;
     QSet<uint32_t> m_changed;
+    QSet<uint32_t> m_named;
 };
 }

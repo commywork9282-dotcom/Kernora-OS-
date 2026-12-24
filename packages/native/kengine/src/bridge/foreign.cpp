@@ -76,15 +76,27 @@ public:
     Exported(wl_resource *resource, Foreign &foreign, Surface &surface, wl_resource *role, std::string handle)
         : m_foreign(foreign)
         , m_handle(std::move(handle))
+        , m_shown(role)
     {
         observe(m_surface, surface.resource());
         observe(m_role, role);
         m_foreign.m_exports.emplace(m_handle, this);
-        zxdg_exported_v2_send_handle(resource, m_handle.c_str());
+        if (resource) {
+            zxdg_exported_v2_send_handle(resource, m_handle.c_str());
+        }
     }
     ~Exported()
     {
         revoke();
+    }
+
+    const std::string &handle() const
+    {
+        return m_handle;
+    }
+    bool shows(const wl_resource *role) const
+    {
+        return m_shown == role && !m_handle.empty();
     }
 
     void add(Imported &imported)
@@ -127,6 +139,7 @@ private:
 
     Foreign &m_foreign;
     std::string m_handle;
+    const wl_resource *m_shown;
     Watch m_surface{};
     Watch m_role{};
     std::vector<Imported *> m_imports;
@@ -172,6 +185,30 @@ Foreign::Foreign(wl_display *display)
     wl_global_create(display, &zxdg_importer_v2_interface, 1, this, [](wl_client *client, void *data, uint32_t version, uint32_t id) {
         makePlain(client, zxdg_importer_v2_interface, &importer, static_cast<int>(version), id, data);
     });
+}
+
+Foreign::~Foreign() = default;
+
+std::string Foreign::share(Surface &surface)
+{
+    std::erase_if(m_shared, [](const auto &one) {
+        return one->handle().empty();
+    });
+    wl_resource *role = toplevelOf(surface);
+    if (!role) {
+        return {};
+    }
+    const auto known = std::ranges::find_if(m_shared, [role](const auto &one) {
+        return one->shows(role);
+    });
+    if (known != m_shared.end()) {
+        return (*known)->handle();
+    }
+    auto handle = newHandle();
+    if (handle.empty() || m_exports.contains(handle)) {
+        return {};
+    }
+    return m_shared.emplace_back(std::make_unique<Exported>(nullptr, *this, surface, role, std::move(handle)))->handle();
 }
 
 void Foreign::exportSurface(wl_client *client, wl_resource *manager, uint32_t id, wl_resource *resource)

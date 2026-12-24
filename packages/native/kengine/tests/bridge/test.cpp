@@ -142,7 +142,7 @@ struct DmaFeedback final : kengine::DmaBufImporter {
 #include "pretend.inc"
 
 struct World {
-    explicit World(bool dmaFeedback = false, std::string cursorTheme = "default", std::string lockProgram = {}, std::optional<float> fixedScale = 1.0f, uint32_t roles = 0, bool pretendsGpu = false)
+    explicit World(bool dmaFeedback = false, std::string cursorTheme = "default", std::string lockProgram = {}, std::optional<float> fixedScale = 1.0f, uint32_t roles = 0, bool pretendsGpu = false, bridge::Forbearance forbearance = {})
         : engine(loop, screen, {directory.path, {"evdev", "pc105", "us", "", ""}, fixedScale, {0, 0, 0, 1}, [this] { return now; }, std::move(cursorTheme)})
     {
         CHECK(setenv("XDG_RUNTIME_DIR", directory.path.c_str(), 1) == 0);
@@ -162,11 +162,12 @@ struct World {
             pretender.emplace(kdp::UniqueFd(outer[0]), std::move(bridgeSocket));
             bridgeSocket = kdp::UniqueFd(outer[1]);
         }
-        worker = std::thread([this, socket = std::move(bridgeSocket), lockProgram = std::move(lockProgram)]() mutable {
+        worker = std::thread([this, socket = std::move(bridgeSocket), lockProgram = std::move(lockProgram), forbearance = std::move(forbearance)]() mutable {
             auto display = kdp::Display::use(std::move(socket), "bridge-test");
             CHECK(display);
             auto *engineDisplay = display.get();
             bridge::Bridge bridge(std::move(display));
+            bridge.forbearance = std::move(forbearance);
             CHECK(bridge.start("wayland-test"));
             if (!lockProgram.empty()) {
                 CHECK(bridge::startSessionLock(bridge, *engineDisplay, lockProgram));
@@ -300,9 +301,15 @@ struct Client {
         sync();
         CHECK(compositor && subcompositor && shm && shell && viewporter && fractional && seat && dataManager && primary && decorations);
         static const xdg_wm_base_listener shellListener{
-            [](void *, xdg_wm_base *base, uint32_t serial) { xdg_wm_base_pong(base, serial); },
+            [](void *data, xdg_wm_base *base, uint32_t serial) {
+                auto &self = *static_cast<Client *>(data);
+                self.pings.push_back(serial);
+                if (self.answers) {
+                    xdg_wm_base_pong(base, serial);
+                }
+            },
         };
-        xdg_wm_base_add_listener(shell, &shellListener, nullptr);
+        xdg_wm_base_add_listener(shell, &shellListener, this);
     }
     ~Client()
     {
@@ -390,6 +397,8 @@ struct Client {
 
     World *world;
     wl_display *display;
+    std::vector<uint32_t> pings;
+    bool answers = true;
     std::vector<wl_proxy *> proxies;
     zwp_keyboard_shortcuts_inhibit_manager_v1 *inhibition = nullptr;
     zwp_pointer_gestures_v1 *pointerGestures = nullptr;
@@ -555,6 +564,9 @@ void pictureClient(const char *ready)
     CHECK(!getenv("KDP_SOCKET"));
     CHECK(bridge::cleaned("window\xff") == "window\xef\xbf\xbd");
     CHECK(bridge::cleaned("test\xc0") == "test\xef\xbf\xbd");
+    CHECK(bridge::oneLine(" \n two\t\twords\xc2\xa0\xe2\x80\xa8here\xe3\x80\x80 ") == "two words here");
+    CHECK(bridge::oneLine("\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82") == "\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82" && bridge::oneLine(" \t").empty());
+    CHECK(bridge::printable("a\x01" "b\xe2\x80\x8b" "c\xc2\xad \xf0\x9f\x98\x80\xee\x80\x80") == "abc \xf0\x9f\x98\x80");
     Client client;
     Window window(client);
     uint32_t scale = 0;
@@ -898,6 +910,8 @@ int main(int argc, char **argv)
         menuTest();
     } else if (mode == "task-icons") {
         taskIconsTest();
+    } else if (mode == "patience") {
+        patienceTest();
     } else if (mode == "launches") {
         launchesTest();
     } else if (mode == "alpha") {

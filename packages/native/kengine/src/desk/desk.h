@@ -177,6 +177,7 @@ private:
     void icon(uint32_t number, std::string_view name) override;
     void icon_pictures(uint32_t number, kdp::UniqueFd memory, std::span<const std::byte> sizes) override;
     void task_icon(uint32_t, std::string_view) override {}
+    void task_title(uint32_t, std::string_view) override {}
     void task_pictures(uint32_t, kdp::UniqueFd, std::span<const std::byte>) override {}
     void colours(uint32_t number, std::string_view scheme) override;
     void screen_edge(uint32_t border, uint32_t touch) override;

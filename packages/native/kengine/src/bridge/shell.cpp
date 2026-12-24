@@ -9,7 +9,9 @@
 
 #include "bridge.h"
 #include "kind.h"
+#include "foreign.h"
 #include "manner.h"
+#include "patience.h"
 #include "text.h"
 
 #include <algorithm>
@@ -201,6 +203,8 @@ public:
     }
 
     wl_resource *resource() const { return m_resource; }
+    const std::string &title() const { return m_title; }
+    const std::string &app() const { return m_app; }
 
     void set_parent(wl_resource *parent)
     {
@@ -216,7 +220,7 @@ public:
     }
     void set_title(const char *title)
     {
-        m_title = cleaned(title);
+        m_title = oneLine(cleaned(title));
         if (const uint32_t id = window()) {
             kdp::window::set_title(channel(), id, m_title);
         }
@@ -681,8 +685,13 @@ void Shell::hangPopup(wl_resource *popup, Surface &parent)
     }
 }
 
-void Shell::pong(uint32_t)
+void Shell::pong(uint32_t serial)
 {
+    for (const Surface *surface : Client::of(m_resource).surfaces) {
+        if (surface->kind() == RoleKind::Toplevel && surface->role()) {
+            static_cast<ShellSurface *>(surface->role())->answered(serial);
+        }
+    }
 }
 
 wl_resource *Shell::resource() const
@@ -827,6 +836,7 @@ void ShellSurface::open()
 
 void ShellSurface::shut()
 {
+    m_patience.reset();
     if (m_window) {
         m_client.display().destroy(std::exchange(m_window, 0));
         if (m_surface) {
@@ -1017,7 +1027,7 @@ void ShellSurface::send(uint32_t serial)
 
 void ShellSurface::configure(uint32_t serial, float width, float height, uint32_t states, float scale)
 {
-    m_states = states;
+    const uint32_t before = std::exchange(m_states, states);
     if (m_surface) {
         m_surface->prefer(scale);
     }
@@ -1027,11 +1037,47 @@ void ShellSurface::configure(uint32_t serial, float width, float height, uint32_
         m_popup->configure(whole(width), whole(height));
     }
     send(serial);
+    if (states & Focused && !(before & Focused)) {
+        ping(false);
+    }
+}
+
+void ShellSurface::ping(bool closing)
+{
+    Bridge &bridge = m_client.bridge();
+    if (!m_toplevel || !m_window || !m_shell || bridge.forbearance.limit.count() <= 0) {
+        return;
+    }
+    if (!m_patience) {
+        m_patience = std::make_unique<Patience>(bridge, [this](bool responding) {
+            kdp::window::set_state(m_client.channel(), m_window, notResponding, responding ? 0 : 1);
+        }, [this](uint32_t) {
+            Suspect suspect;
+            pid_t process = 0;
+            wl_client_get_credentials(m_client.wayland(), &process, nullptr, nullptr);
+            suspect.process = static_cast<uint32_t>(std::max(process, 0));
+            suspect.title = m_toplevel->title();
+            suspect.app = m_toplevel->app();
+            suspect.handle = m_surface ? m_client.bridge().foreign().share(*m_surface.get()) : std::string{};
+            return suspect;
+        });
+    }
+    const uint32_t sign = wl_display_next_serial(bridge.wayland());
+    xdg_wm_base_send_ping(m_shell->resource(), sign);
+    m_patience->expect(sign, closing);
+}
+
+void ShellSurface::answered(uint32_t sign)
+{
+    if (m_patience) {
+        m_patience->heard(sign);
+    }
 }
 
 void ShellSurface::close()
 {
     if (m_toplevel) {
+        ping(true);
         m_toplevel->close();
     } else if (m_popup) {
         m_popup->close();

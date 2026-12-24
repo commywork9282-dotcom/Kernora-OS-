@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "../patience.h"
+
 #include "manager.h"
 
 #include "../pictures.h"
@@ -31,6 +33,7 @@ public:
     void showMenu(int32_t rootX, int32_t rootY);
     void close() override;
     void kill() override;
+    void answered(uint32_t time);
 
     uint64_t generation() const { return m_generation; }
     uint32_t global() const { return m_global; }
@@ -52,6 +55,8 @@ private:
     void activateStartup();
     void got(xcb_atom_t name, const xcb_get_property_reply_t *reply);
     void setTitle();
+    const std::string &title() const;
+    std::string appName() const;
     void setProcess();
     void setOpacity();
     uint32_t process() const;
@@ -65,7 +70,8 @@ private:
     void sendColours();
     void setState(uint32_t state, bool on);
     void publishState();
-    void sendProtocol(Atom protocol);
+    void sendProtocol(Atom protocol, uint32_t about = 0);
+    void ping();
     uint32_t popupHint() const;
     uint32_t windowKind() const;
     void setManner();
@@ -118,6 +124,8 @@ private:
     bool m_input = true;
     bool m_delete = false;
     bool m_takeFocus = false;
+    bool m_pings = false;
+    std::unique_ptr<Patience> m_patience;
     bool m_decorate = true;
     bool m_iconPending = false;
     bool m_iconDirty = false;

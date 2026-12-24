@@ -9,4 +9,6 @@ namespace bridge
 {
 bool readable(std::string_view text);
 std::string cleaned(std::string_view text);
+std::string oneLine(std::string_view text);
+std::string printable(std::string_view text);
 }
