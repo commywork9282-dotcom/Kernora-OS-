@@ -37,6 +37,7 @@ Depends:
  kwin-effect-kernora-launch (>= 1.0.4),
  kwin-decoration-kernora (>= 1.0.1)
 Recommends:
+ kengine (>= 0.1.0),
  plymouth,
  plymouth-label
 Breaks:

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# shellcheck source=lib/common.sh
+source "$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
+
+for dependency in dpkg-parsechangelog dpkg-source find install tar; do
+  require_command "$dependency"
+done
+
+package_root="$PROJECT_ROOT/packages/native/kengine"
+output_dir="$PROJECT_ROOT/_build/source-packages"
+mkdir -p "$output_dir"
+
+"$PROJECT_ROOT/tests/test-kengine-source.sh"
+package_version=$(dpkg-parsechangelog -l"$package_root/debian/changelog" -S Version)
+SOURCE_DATE_EPOCH=$(dpkg-parsechangelog \
+  -l"$package_root/debian/changelog" -S Timestamp)
+export SOURCE_DATE_EPOCH
+temporary_root=$(mktemp -d "$PROJECT_ROOT/_build/.kengine-source.XXXXXX")
+trap 'find "$temporary_root" -depth -delete' EXIT
+working_tree="$temporary_root/kengine-$package_version"
+mkdir -p "$working_tree"
+tar -C "$package_root" --exclude=./.build --exclude=./TASK.md -cf - . | tar -C "$working_tree" -xf -
+
+(
+  cd "$working_tree"
+  dpkg-source --build .
+)
+
+for artifact in "$temporary_root"/kengine_"$package_version".*; do
+  [[ -f "$artifact" ]] || continue
+  install -m 0644 "$artifact" "$output_dir/"
+done
+
+dsc="$output_dir/kengine_${package_version}.dsc"
+tarball="$output_dir/kengine_${package_version}.tar.xz"
+[[ -s "$dsc" && -s "$tarball" ]] \
+  || die "kengine source artifacts were not produced"
+printf 'source package: %s\nsource tarball: %s\n' "$dsc" "$tarball"

@@ -111,6 +111,10 @@ grep -Fxq 'Package: kwin-effect-kernora-launch' "$packages" \
   || fail "kwin-effect-kernora-launch is not indexed"
 grep -Fxq 'Package: kwin-effect-kernora-launch' "$sources" \
   || fail "kwin-effect-kernora-launch source is not indexed"
+grep -Fxq 'Package: kengine' "$packages" \
+  || fail "kengine is not indexed"
+grep -Fxq 'Package: kengine' "$sources" \
+  || fail "kengine source is not indexed"
 grep -Fxq 'Package: kwin-decoration-kernora' "$packages" \
   || fail "kwin-decoration-kernora is not indexed"
 grep -Fxq 'Package: kwin-decoration-kernora' "$sources" \

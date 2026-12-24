@@ -1,7 +1,8 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: kengine
 Comment: The compositor, the protocol and the bridge are written from scratch.
- The blur filter is ported from Android, so that it looks the same.
+ The blur filter and the charging wave are ported from Android, so that they
+ look the same. Two descriptions of Wayland protocols come from wlroots.
 
 Files: *
 Copyright: 2026 Kernora Developers
@@ -13,6 +14,41 @@ Copyright: 2024 The Android Open Source Project
 License: Apache-2.0
 Comment: The filter is ported from KawaseBlurDualFilterV2 in AOSP
  frameworks/native (RenderEngine).
+
+Files: src/engine/render/wave.h
+Copyright: 2022 The Android Open Source Project
+           2026 Kernora Developers
+License: Apache-2.0
+Comment: The shader is ported from RippleShader in AOSP frameworks/libs/systemui
+ (surfaceeffects).
+
+Files: protocol/wayland/wlr-layer-shell-unstable-v1.xml
+Copyright: 2017 Drew DeVault
+License: HPND-sell-variant
+
+Files: protocol/wayland/wlr-data-control-unstable-v1.xml
+Copyright: 2018 Simon Ser
+           2019 Ivan Molodetskikh
+License: HPND-sell-variant
+
+License: HPND-sell-variant
+ Permission to use, copy, modify, distribute, and sell this software and its
+ documentation for any purpose is hereby granted without fee, provided that
+ the above copyright notice appear in all copies and that both that copyright
+ notice and this permission notice appear in supporting documentation, and
+ that the name of the copyright holders not be used in advertising or
+ publicity pertaining to distribution of the software without specific,
+ written prior permission. The copyright holders make no representations
+ about the suitability of this software for any purpose. It is provided "as
+ is" without express or implied warranty.
+ .
+ THE COPYRIGHT HOLDERS DISCLAIM ALL WARRANTIES WITH REGARD TO THIS SOFTWARE,
+ INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS, IN NO EVENT
+ SHALL THE COPYRIGHT HOLDERS BE LIABLE FOR ANY SPECIAL, INDIRECT OR
+ CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE,
+ DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE
+ OF THIS SOFTWARE.
 
 License: Apache-2.0
  Licensed under the Apache License, Version 2.0 (the "License"); you may not

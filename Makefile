@@ -10,6 +10,7 @@ SHELL := /bin/bash
 	fonts-google-sans-source fonts-google-sans-binary \
 	kwin-effect-rounded-corners-source kwin-effect-rounded-corners-binary \
 	kwin-effect-kernora-launch-source kwin-effect-kernora-launch-binary \
+	kengine-source kengine-binary \
 	kwin-decoration-kernora-source kwin-decoration-kernora-binary \
 	calamares-source calamares-binary \
 	polkit-kde-agent-1-source polkit-kde-agent-1-binary \
@@ -48,6 +49,7 @@ verify:
 	./tests/test-fonts-google-sans-source.sh
 	./tests/test-kwin-effect-rounded-corners-source.sh
 	./tests/test-kwin-effect-kernora-launch-source.sh
+	./tests/test-kengine-source.sh
 	./tests/test-kwin-decoration-kernora-source.sh
 	./scripts/verify-sources
 
@@ -120,6 +122,12 @@ kwin-effect-kernora-launch-source: verify
 kwin-effect-kernora-launch-binary: verify build-rootfs
 	./scripts/build-kwin-effect-kernora-launch-binary
 
+kengine-source: verify
+	./scripts/build-kengine-source
+
+kengine-binary: verify build-rootfs
+	./scripts/build-kengine-binary
+
 kwin-decoration-kernora-source: verify
 	./scripts/build-kwin-decoration-kernora-source
 
@@ -148,7 +156,7 @@ development-archive-key:
 	./scripts/create-development-archive-key
 
 local-archive: base-files-binary kernora-base-binary kernora-archive-binary kernora-desktop-binary \
-		kernora-apps-binary kernora-quickshare-binary kernora-wallpapers-binary fonts-google-sans-binary kwin-effect-rounded-corners-binary kwin-effect-kernora-launch-binary kwin-decoration-kernora-binary calamares-binary polkit-kde-agent-1-binary qtermwidget-binary \
+		kernora-apps-binary kernora-quickshare-binary kernora-wallpapers-binary fonts-google-sans-binary kwin-effect-rounded-corners-binary kwin-effect-kernora-launch-binary kwin-decoration-kernora-binary kengine-binary calamares-binary polkit-kde-agent-1-binary qtermwidget-binary \
 		development-archive-key
 	./scripts/build-local-archive
 
