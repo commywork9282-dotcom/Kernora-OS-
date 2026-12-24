@@ -1817,6 +1817,17 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         }
         client.m_desktop.setTaskTitle(window, std::string(title));
     }
+    void set_window_keys(uint32_t window, std::string_view keys) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (keys.size() > longestType) {
+            client.fail(id, BadValue, "too long a text");
+            return;
+        }
+        client.m_desktop.setWindowShortcut(window, std::string(keys));
+    }
     void set_task_pictures(uint32_t window, kdp::UniqueFd memory, std::span<const std::byte> sizes) override
     {
         if (!client.allowed(shellRole, id)) {
@@ -1975,6 +1986,9 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         }
         if ((before ? before->tile : 0) != now.tile) {
             kdp::desk_event::tile(channel, id, window, now.tile);
+        }
+        if ((before ? before->shortcut : std::string{}) != now.shortcut || (before && before->shortcutFixed) != now.shortcutFixed) {
+            kdp::desk_event::window_keys(channel, id, window, now.shortcut, now.shortcutFixed ? 1 : 0);
         }
         client.send();
     }

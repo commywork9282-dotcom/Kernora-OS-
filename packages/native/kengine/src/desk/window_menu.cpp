@@ -5,6 +5,7 @@
 #include "actions.h"
 #include "colours.h"
 #include "desktops.h"
+#include "window_keys.h"
 
 #include <KAuthorized>
 #include <KConfigGroup>
@@ -32,10 +33,11 @@ QString plain(QString name)
 }
 }
 
-WindowMenu::WindowMenu(Desk &desk, Desktops &desktops, Actions &actions)
+WindowMenu::WindowMenu(Desk &desk, Desktops &desktops, Actions &actions, WindowKeys &keys)
     : m_desk(desk)
     , m_desktops(desktops)
     , m_actions(actions)
+    , m_keys(keys)
 {
     connect(&desk, &Desk::windowRemoved, this, [this](const KWin::Window *window) {
         if (m_menu && window == m_window) {
@@ -107,7 +109,7 @@ void WindowMenu::build()
         window.setNoBorder(!window.noBorder());
     }, true);
     m_more->addSeparator();
-    add(*m_more, said("Set Window Short&cut\u2026"), "configure-shortcuts", "Setup Window Shortcut", [](KWin::Window &) {});
+    m_shortcut = add(*m_more, said("Set Window Short&cut\u2026"), "configure-shortcuts", "Setup Window Shortcut", [this](KWin::Window &window) { m_keys.ask(window); });
     const auto rules = [this](const QStringList &more) {
         return [this, more](KWin::Window &window) {
             m_actions.rules().save();
@@ -161,6 +163,7 @@ void WindowMenu::prepare()
     m_fullScreen->setChecked(window.isFullScreen());
     m_bare->setEnabled(window.mayBeBare());
     m_bare->setChecked(window.noBorder());
+    m_shortcut->setEnabled(!window.keysFixed() || window.givenKeys().isEmpty());
     m_minimise->setEnabled(window.isMinimizable());
     m_close->setEnabled(window.isCloseable());
 }

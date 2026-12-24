@@ -58,7 +58,7 @@ from the eye. The engine runs them.
 
 | What | Who asks | Here | Done |
 | --- | --- | --- | --- |
-| `org.kde.kglobalaccel` with all actions of `[kwin]` in `kglobalshortcutsrc` | every shortcut | desk (libKGlobalAccelD) + key grabs of the engine | works; missing: "Setup Window Shortcut" |
+| `org.kde.kglobalaccel` with all actions of `[kwin]` in `kglobalshortcutsrc` | every shortcut | desk (libKGlobalAccelD) + key grabs of the engine | works |
 | Actions of corners and edges, also by touch: `[ElectricBorders]`, `[TouchEdges]`, `[ScreenEdges]`, `[TabBox] BorderActivate` | Settings | engine tells the border, desk acts | works |
 | "Present Windows" (`windowview`): Ctrl+F9, Ctrl+F10, Ctrl+F7, a group of the task bar | the user | desk | works: KWin's own scene runs unchanged on our `ExpoLayout`/`ExpoCell`, the layout equals KWin's in 400,000 random sets; missing: a touch swipe from the edge does not drag the scene along with the finger, dragging a window to another screen |
 | Meta alone opens the launcher | the launcher | engine tells, desk asks plasmashell | works |
@@ -233,7 +233,10 @@ needs.
   by the mouse, a forced size not resized, forced states ignore the program and the title bar, whose buttons go. Opacity
   comes with the focus. A rule for once is used up and leaves the file, a rule with nothing left goes altogether; what
   a window was last is written a second later. Not used here: shading, activities, tab groups, tearing, adaptive sync,
-  focus stealing levels, the shortcut of a window (it waits for "Setup Window Shortcut").
+  focus stealing levels.
+* **Keys of a window** ("Set Window Shortcut…" in its menu, or from a rule): the keys are in its title, "Files {Meta+X}",
+  also in the task bar, and activate it. Another global shortcut or window keeps its keys. Of a rule with several keys,
+  "Meta+(XYZ)", each window takes the first free one.
 * A new window on another desktop takes the user there when it gets the focus.
 * A Wayland window has the file name of its program as its name and the app id as its class; an X11 window has both
   from WM_CLASS. Rules, scripts, the exceptions of the title bar and `getWindowInfo` compare with these.
@@ -248,6 +251,9 @@ needs.
   edge can take 1 or 2 px from the other direction, so a maximised window pulled at its right edge no longer reaches the panel.
 
 * The rule "Screen" does nothing for a new Wayland window in KWin. Here the window opens on that screen.
+* In the question for the keys of a window KWin takes a letter without a modifier, and nobody can type that letter any
+  more; keys that are in use take away the old ones though the field shows them again. Here a letter clears the keys, as
+  KWin's own comment says, and keys in use change nothing. The rule "Remember" stores the keys here, in KWin it does not.
 * "Remember" in KWin 6.3.6 lasts until the end of the session, because nothing brings the new values to the settings it
   writes. When the position is remembered as well, the size is lost before the window opens. Here both are kept.
 * When a rule changes the opacity of an open window, KWin shows it with the next picture of the program. Here at once.

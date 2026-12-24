@@ -36,6 +36,7 @@ public:
 
     bool showingDesktop() const;
     void onMenu(const std::function<void(KWin::Window *, const QPoint &)> &open) { m_openMenu = open; }
+    void onKeys(const std::function<void(KWin::Window &)> &ask) { m_askKeys = ask; }
 
 public Q_SLOTS:
     Q_NOREPLY void showDesktop(bool show);
@@ -72,6 +73,7 @@ private:
     QDBusServiceWatcher m_peeker;
     std::function<void(KWin::Window *)> m_picking;
     std::function<void(KWin::Window *, const QPoint &)> m_openMenu;
+    std::function<void(KWin::Window &)> m_askKeys;
     std::map<QByteArray, std::function<void()>> m_runs;
     std::multimap<QString, std::unique_ptr<QAction>> m_offered;
     KWin::TabBox &m_tabBox;

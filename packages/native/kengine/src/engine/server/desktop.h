@@ -304,6 +304,8 @@ struct WindowInfo {
     WindowIcon taskIcon;
     std::string taskTitle;
     WindowClass identity;
+    std::string shortcut;
+    bool shortcutFixed = false;
 };
 
 class DeskWatcher
@@ -392,6 +394,7 @@ public:
     void setClass(WindowId window, WindowClass identity);
     void setIcon(WindowId window, WindowIcon icon, IconUse use = IconUse::Window);
     void setTaskTitle(WindowId window, std::string title);
+    void setWindowShortcut(WindowId window, std::string shortcut);
     void setResponding(WindowId window, bool responding);
     void setPictures(WindowId window, std::shared_ptr<const Pictures> pictures, IconUse use = IconUse::Window);
     void setColours(WindowId window, std::string colours);
@@ -645,7 +648,7 @@ private:
     std::optional<Point> ruledPosition(const Window &window, bool first) const;
     static uint32_t barredBy(const Rulings &rules);
     void discardRules(const Window &window, bool closing);
-    void rememberFor(const Window &window);
+    void rememberFor(Window &window);
     void tellRules();
     Placing placingOf(const Window &window) const;
     Point leastCovering(const Window &window, Size size, const Rect &space) const;

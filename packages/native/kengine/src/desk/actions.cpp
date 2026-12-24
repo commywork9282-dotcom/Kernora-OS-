@@ -352,6 +352,7 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
         {"MoveMouseToCenter", [this] { command(centerPointer); }},
         {"Activate Window Demanding Attention", [this] { attention(); }},
         {"Kill Window", [this] { killWindow(); }},
+        {"Setup Window Shortcut", active([this](KWin::Window &window) { m_askKeys(window); })},
         {"Toggle Night Color", [&nightLight] { nightLight.toggle(); }},
         {"Invert", [&effects] { effects.invert(); }},
         {"Invert Screen Colors", [&effects] { effects.invert(); }},

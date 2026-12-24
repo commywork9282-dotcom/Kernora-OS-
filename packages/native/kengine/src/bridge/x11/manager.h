@@ -121,6 +121,7 @@ private:
     void active_screen(uint32_t) override {}
     void class_of(uint32_t, std::string_view, std::string_view, std::string_view, std::string_view) override {}
     void rule_changed(std::string_view, std::string_view, std::string_view) override {}
+    void window_keys(uint32_t, std::string_view, uint32_t) override {}
 
     Server &m_server;
     Client &m_client;

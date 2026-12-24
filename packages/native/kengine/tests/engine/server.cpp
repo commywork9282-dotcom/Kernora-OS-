@@ -390,6 +390,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "rule", .text = std::string(rule) + '|' + std::string(key) + '|' + std::string(value)});
     }
+    void window_keys(uint32_t window_id, std::string_view text, uint32_t fixed) override
+    {
+        note({.what = "keys", .text = std::string(text), .a = window_id, .b = fixed});
+    }
     void colours(uint32_t window_id, std::string_view scheme) override
     {
         note({.what = "colours", .text = std::string(scheme), .a = window_id});
@@ -1573,16 +1577,61 @@ CASE("programs that answer a frame one after the other are all in the next one")
     CHECK(first.peer.last("presented").a == 20 && second.peer.last("presented").a == 30);
 }
 
+namespace
+{
+struct Trusted {
+    explicit Trusted(World &world, uint32_t roles = 1 | 4)
+        : peer(world, socket(world, roles))
+    {
+        kdp::connection::hello(peer.channel, home, kdp::kdp_version, "trusted");
+        peer.talk();
+    }
+    static kdp::UniqueFd socket(World &world, uint32_t roles)
+    {
+        int pair[2];
+        CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, pair) == 0);
+        CHECK(world.engine.server().adopt(kdp::UniqueFd(pair[0]), roles));
+        return kdp::UniqueFd(pair[1]);
+    }
+    Peer peer;
+};
+
+struct Film final : Buffer {
+    uint32_t width() const override { return 400; }
+    uint32_t height() const override { return 300; }
+    const DmaBuffer *dma() const override { return &picture; }
+    const DmaTexture *dmaTexture() const override { return &texture; }
+    DmaBuffer picture{400, 300, xrgb, 0, 1};
+    DmaTexture texture;
+};
+}
+
+CASE("a warm screen is drawn, also under a picture that fills it")
+{
+    Headless::Shape shape{400, 300, 60000};
+    shape.direct = true;
+    World world(shape, 1.0f, {}, "us", false);
+    Desktop &desktop = world.engine.desktop();
+    constexpr LayerId layer = 1u << 30;
+    CHECK(desktop.scene().create(layer));
+    desktop.scene().showAtTop(layer);
+    desktop.scene().apply({SetBuffer{layer, std::make_shared<Film>(), 1}}, world.now);
+    desktop.changed();
+    world.rest();
+    CHECK(world.screen.directPicture());
+    Trusted trusted(world);
+    const uint32_t screens = trusted.peer.screens();
+    for (const auto &[kelvin, direct] : {std::pair{4500u, false}, std::pair{6500u, true}}) {
+        kdp::screens::set_warmth(trusted.peer.channel, screens, kelvin, 0);
+        trusted.peer.talk();
+        world.rest();
+        CHECK(bool(world.screen.directPicture()) == direct);
+    }
+    desktop.scene().destroy(layer);
+}
+
 CASE("a picture that fills the screen is shown without drawing, and drawing goes on after it")
 {
-    struct Film final : Buffer {
-        uint32_t width() const override { return 400; }
-        uint32_t height() const override { return 300; }
-        const DmaBuffer *dma() const override { return &picture; }
-        const DmaTexture *dmaTexture() const override { return &texture; }
-        DmaBuffer picture{400, 300, xrgb, 0, 1};
-        DmaTexture texture;
-    };
     Headless::Shape shape{400, 300, 60000};
     shape.direct = true;
     World world(shape);
@@ -1649,23 +1698,6 @@ CASE("a console switch stops drawing and everything is drawn after it")
     shown.peer.talk();
     CHECK(shown.peer.last("presented").a == 8);
 }
-
-struct Trusted {
-    explicit Trusted(World &world, uint32_t roles = 1 | 4)
-        : peer(world, socket(world, roles))
-    {
-        kdp::connection::hello(peer.channel, home, kdp::kdp_version, "trusted");
-        peer.talk();
-    }
-    static kdp::UniqueFd socket(World &world, uint32_t roles)
-    {
-        int pair[2];
-        CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, pair) == 0);
-        CHECK(world.engine.server().adopt(kdp::UniqueFd(pair[0]), roles));
-        return kdp::UniqueFd(pair[1]);
-    }
-    Peer peer;
-};
 
 CASE("a bridge that asks for an impossible place or order is told so")
 {
@@ -3588,11 +3620,21 @@ CASE("the icons of a window reach the shell, and only the shell chooses the ones
     world.step();
     shell.talk();
     CHECK(shell.last("task title").text.empty() && shell.count("task title") == 2);
-    for (const int kind : {0, 1, 2}) {
+    for (const char *keys : {"Meta+X", ""}) {
+        kdp::desk::set_window_keys(shell.channel, desk, number, keys);
+        shell.talk();
+        world.step();
+        shell.talk();
+        CHECK(shell.last("keys").text == keys && shell.last("keys").a == number && !shell.last("keys").b);
+    }
+    CHECK(shell.count("keys") == 2);
+    for (const int kind : {0, 1, 2, 3}) {
         Peer plain(world);
         const uint32_t own = plain.desk();
         if (kind == 2) {
             kdp::desk::set_task_title(plain.channel, own, number, "mine");
+        } else if (kind == 3) {
+            kdp::desk::set_window_keys(plain.channel, own, number, "Meta+X");
         } else if (kind == 1) {
             kdp::desk::set_task_pictures(plain.channel, own, number, Peer::memory(8, 8, 0, sealed), shapes({8, 8, 1}));
         } else {
@@ -3691,6 +3733,7 @@ CASE("wrong requests about manners, icons and launches end the connection")
         {"pictures that can change", 5, [](Peer &p, uint32_t) { kdp::window::set_icon_pictures(p.channel, p.window(p.layer()), Peer::memory(8, 8, 0, F_SEAL_SHRINK), shapes({8, 8, 1})); }},
         {"wrong pictures for the task bar", 5, [](Peer &p, uint32_t id) { kdp::desk::set_task_pictures(p.channel, id, 1, Peer::memory(8, 8, 0, sealed), shapes({8, 9, 1})); }},
         {"a long name for the task bar", 5, [](Peer &p, uint32_t id) { kdp::desk::set_task_icon(p.channel, id, 1, std::string(4097, 'a')); }},
+        {"long keys of a window", 5, [](Peer &p, uint32_t id) { kdp::desk::set_window_keys(p.channel, id, 1, std::string(256, 'a')); }},
         {"a long title for the task bar", 5, [](Peer &p, uint32_t id) { kdp::desk::set_task_title(p.channel, id, 1, std::string(4097, 'a')); }},
         {"a picture that can change", 5, [](Peer &p, uint32_t id) { kdp::desk::set_art(p.channel, id, 1, Peer::memory(8, 8, 0, F_SEAL_SHRINK), 8); }},
         {"a picture of another size", 5, [](Peer &p, uint32_t id) { kdp::desk::set_art(p.channel, id, 1, Peer::memory(8, 8, 0, sealed), 9); }},

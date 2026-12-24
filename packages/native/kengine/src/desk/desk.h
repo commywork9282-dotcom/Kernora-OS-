@@ -192,6 +192,7 @@ private:
     void active_screen(uint32_t output) override { m_activeScreen = output; }
     void class_of(uint32_t window, std::string_view name, std::string_view class_name, std::string_view role, std::string_view machine) override;
     void rule_changed(std::string_view rule, std::string_view key, std::string_view value) override;
+    void window_keys(uint32_t window, std::string_view keys, uint32_t fixed) override;
     void removeScreenEdgeCallbacks(QObject *owner);
     void publishScreenEdges();
 

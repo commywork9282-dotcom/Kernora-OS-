@@ -357,6 +357,10 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
 * `rule_changed` tells what to write into the file of the window rules (`kwinrulesrc`): the rule by the name
   of its group, a key and its new value. An empty value of a key that ends in "rule" means that this part of
   the rule is used up, an empty key that the whole rule is.
+* `set_window_keys` stores the keys that activate a window, up to 255 bytes, for example "Meta+X". It needs the
+  shell role and does nothing when a window rule fixes them. `window_keys` tells them again to every desk and
+  says in `fixed` whether a rule holds them. From a rule they can be a choice, "Meta+(XYZ) - Ctrl+Alt+1": the
+  desk takes the first one that is free. The engine does not grab them, the desk puts them into its table.
 * `active_screen` names the screen where new windows open: the one the pointer was moved to last, a finger has
   touched, a window has been focused on, or that a command has chosen. It comes with the first news and on
   every change.

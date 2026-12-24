@@ -180,6 +180,7 @@ void Desktop::ruleFirst(Window &window)
     window.ruled = true;
     const Rulings &rules = window.rulings;
     window.app = rules.of(&Rule::app, true).value_or(window.app);
+    window.shortcut = rules.of(&Rule::shortcut, true).value_or(window.shortcut);
     window.hints = ruledHints(window, window.hints, true);
     window.bare = rules.of(&Rule::bare, true).value_or(window.bare);
     if (rules.of(&Rule::ignoresPlace, true).value_or(false)) {
@@ -223,6 +224,7 @@ void Desktop::ruleAgain(Window &window)
     const WindowId id = window.id;
     const Rulings &rules = window.rulings;
     window.app = rules.of(&Rule::app).value_or(window.app);
+    window.shortcut = rules.of(&Rule::shortcut).value_or(window.shortcut);
     setHints(id, window.hints);
     setBare(id, window.bare);
     if (rules.of(&Rule::desktops)) {
@@ -287,12 +289,19 @@ void Desktop::discardRules(const Window &window, bool closing)
     }
 }
 
-void Desktop::rememberFor(const Window &window)
+void Desktop::rememberFor(Window &window)
 {
     const Rulings &rules = window.rulings;
     if (!window.listed || !rules.remembers()) {
         return;
     }
+    const auto keep = [&]<typename T>(Ruling<T> Rule::*what, std::optional<T> &last, const T &value) {
+        if (last != value) {
+            last = value;
+            rules.remember(what, value, m_ruleChanges);
+        }
+    };
+    Remembered &last = window.remembered;
     const uint32_t states = window.states;
     const Size size = sizeOf(window);
     const bool changing = !(window.traits & Exact) && window.sent > window.seen && window.asked.width > 0 && (window.asked.width != size.width || window.asked.height != size.height);
@@ -306,28 +315,29 @@ void Desktop::rememberFor(const Window &window)
             place.y = window.normal.y;
             place.height = window.normal.height;
         }
-        rules.remember(&Rule::position, Point{place.x, place.y}, m_ruleChanges);
+        keep(&Rule::position, last.position, Point{place.x, place.y});
         if (place.width >= 1 && place.height >= 1) {
-            rules.remember(&Rule::size, Size{place.width, place.height}, m_ruleChanges);
+            keep(&Rule::size, last.size, Size{place.width, place.height});
         }
     }
-    rules.remember(&Rule::desktops, desktopsOf(window), m_ruleChanges);
+    keep(&Rule::desktops, last.desktops, desktopsOf(window));
     if (const Screen *screen = screenOf(window)) {
-        rules.remember(&Rule::screen, static_cast<int>(std::distance(m_screens.begin(), m_screens.find(screen->name))), m_ruleChanges);
+        keep(&Rule::screen, last.screen, static_cast<int>(std::distance(m_screens.begin(), m_screens.find(screen->name))));
     }
-    rules.remember(&Rule::maximisedAlong, filledAlong(states), m_ruleChanges);
-    rules.remember(&Rule::maximisedAcross, filledAcross(states), m_ruleChanges);
-    rules.remember(&Rule::minimised, bool(states & Minimised), m_ruleChanges);
-    rules.remember(&Rule::notInTaskBar, bool(window.hints & NotInTaskBar), m_ruleChanges);
-    rules.remember(&Rule::notInPager, bool(window.hints & NotInTaskBar), m_ruleChanges);
-    rules.remember(&Rule::notInSwitcher, bool(window.hints & NotInSwitcher), m_ruleChanges);
-    rules.remember(&Rule::above, bool(states & KeptAbove), m_ruleChanges);
-    rules.remember(&Rule::below, bool(states & KeptBelow), m_ruleChanges);
-    rules.remember(&Rule::fullScreen, bool(states & FullScreen), m_ruleChanges);
+    keep(&Rule::maximisedAlong, last.maximisedAlong, filledAlong(states));
+    keep(&Rule::maximisedAcross, last.maximisedAcross, filledAcross(states));
+    keep(&Rule::minimised, last.minimised, bool(states & Minimised));
+    keep(&Rule::notInTaskBar, last.notInTaskBar, bool(window.hints & NotInTaskBar));
+    keep(&Rule::notInPager, last.notInPager, bool(window.hints & NotInTaskBar));
+    keep(&Rule::notInSwitcher, last.notInSwitcher, bool(window.hints & NotInSwitcher));
+    keep(&Rule::above, last.above, bool(states & KeptAbove));
+    keep(&Rule::below, last.below, bool(states & KeptBelow));
+    keep(&Rule::fullScreen, last.fullScreen, bool(states & FullScreen));
     if (window.framed) {
-        rules.remember(&Rule::bare, window.bare, m_ruleChanges);
+        keep(&Rule::bare, last.bare, window.bare);
     }
-    rules.remember(&Rule::app, window.app, m_ruleChanges);
+    keep(&Rule::app, last.app, window.app);
+    keep(&Rule::shortcut, last.shortcut, window.shortcut);
 }
 
 void Desktop::tellRules()

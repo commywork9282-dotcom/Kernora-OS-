@@ -256,6 +256,7 @@ interface desk {
   request set_task_icon(window: u32, name: string);
   request set_task_pictures(window: u32, memory: fd, sizes: bytes);
   request set_task_title(window: u32, title: string);
+  request set_window_keys(window: u32, keys: string);
 
   event opened(window: u32, process: u32, level: u32, hints: u32);
   event title(window: u32, title: string);
@@ -294,6 +295,7 @@ interface desk {
   event active_screen(output: u32);
   event class_of(window: u32, name: string, class_name: string, role: string, machine: string);
   event rule_changed(rule: string, key: string, value: string);
+  event window_keys(window: u32, keys: string, fixed: u32);
 }
 
 interface capture {

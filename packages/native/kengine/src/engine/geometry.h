@@ -27,6 +27,7 @@ inline float nearest(float value)
 struct Point {
     float x = 0;
     float y = 0;
+    bool operator==(const Point &) const = default;
 };
 
 struct Size {

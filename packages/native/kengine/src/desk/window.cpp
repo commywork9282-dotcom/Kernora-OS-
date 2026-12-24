@@ -112,7 +112,14 @@ int Window::pid() const
 
 QString Window::caption() const
 {
-    return unresponsive() ? m_caption + QLatin1Char(' ') + i18nc("Application is not responding, appended to window title", "(Not Responding)") : m_caption;
+    QString whole = m_caption;
+    if (!m_shortcut.isEmpty()) {
+        whole += QStringLiteral(" {") + m_shortcut.toString() + QLatin1Char('}');
+    }
+    if (unresponsive()) {
+        whole += QLatin1Char(' ') + i18nc("Application is not responding, appended to window title", "(Not Responding)");
+    }
+    return whole;
 }
 
 QString Window::captionNormal() const
@@ -752,6 +759,21 @@ void Window::setColours(const QString &colours)
         m_colours = colours;
         Q_EMIT coloursChanged();
     }
+}
+
+void Window::setShortcut(const QKeySequence &shortcut)
+{
+    if (m_shortcut != shortcut) {
+        m_shortcut = shortcut;
+        Q_EMIT captionChanged();
+    }
+}
+
+void Window::setGivenKeys(const QString &keys, bool fixed)
+{
+    m_givenKeys = keys;
+    m_keysFixed = fixed;
+    Q_EMIT keysGiven();
 }
 
 desk::WindowIcon Window::chooseIcon() const

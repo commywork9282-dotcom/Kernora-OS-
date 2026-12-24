@@ -23,6 +23,7 @@
 #include "switcher.h"
 #include "task_rows.h"
 #include "tilings.h"
+#include "window_keys.h"
 #include "window_menu.h"
 #include "workspace.h"
 
@@ -120,7 +121,9 @@ int main(int count, char **words)
     if (!decorations.start()) {
         std::fputs("kdp-desk: windows stay without title bars\n", stderr);
     }
-    desk::WindowMenu windowMenu(desk, desktops, actions);
+    desk::WindowKeys windowKeys(desk);
+    actions.onKeys([&windowKeys](KWin::Window &window) { windowKeys.ask(window); });
+    desk::WindowMenu windowMenu(desk, desktops, actions, windowKeys);
     actions.onMenu([&windowMenu](KWin::Window *window, const QPoint &at) {
         windowMenu.show(window, at);
     });

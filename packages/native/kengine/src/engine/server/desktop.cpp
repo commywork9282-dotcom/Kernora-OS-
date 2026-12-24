@@ -1334,6 +1334,14 @@ void Desktop::setIcon(WindowId id, WindowIcon icon, IconUse use)
     }
 }
 
+void Desktop::setWindowShortcut(WindowId id, std::string shortcut)
+{
+    if (Window *window = find(id); window && window->shortcut != shortcut && !window->rulings.of(&Rule::shortcut)) {
+        window->shortcut = std::move(shortcut);
+        changed();
+    }
+}
+
 void Desktop::setTaskTitle(WindowId id, std::string title)
 {
     if (Window *window = find(id); window && window->taskTitle != title) {
@@ -3950,7 +3958,8 @@ WindowInfo Desktop::infoOf(const Window &window) const
             window.states | (m_grab && m_grab->window == window.id && !m_grab->edges ? uint32_t{Moving} : 0u) | (fixed || window.kind != WindowKind::Normal ? 0u : uint32_t{Resizable}) | (window.framed ? uint32_t{window.bare ? Undressed : Framed} : 0u)
                 | (window.listed ? 0u : uint32_t{Unseen}) | (window.responding ? 0u : uint32_t{NotResponding}) | barredBy(window.rulings),
             {window.at.x, window.at.y, size.width, size.height}, window.icon, window.opacity, desktopsOf(window),
-            window.rulings.of(&Rule::colours).value_or(window.colours), window.tile, window.taskIcon, window.taskTitle, classOf(window)};
+            window.rulings.of(&Rule::colours).value_or(window.colours), window.tile, window.taskIcon, window.taskTitle, classOf(window),
+            window.shortcut, window.rulings.of(&Rule::shortcut).has_value()};
 }
 
 const std::vector<std::string> &Desktop::desktopsOf(const Window &window) const

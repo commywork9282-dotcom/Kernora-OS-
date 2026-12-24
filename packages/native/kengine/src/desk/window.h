@@ -4,6 +4,7 @@
 
 #include "window_icon.h"
 
+#include <QKeySequence>
 #include <QObject>
 #include <QPointer>
 #include <QRectF>
@@ -267,6 +268,11 @@ public:
     void setIconPictures(const QList<QImage> &pictures);
     QString colours() const;
     void setColours(const QString &colours);
+    QKeySequence shortcut() const { return m_shortcut; }
+    void setShortcut(const QKeySequence &shortcut);
+    QString givenKeys() const { return m_givenKeys; }
+    bool keysFixed() const { return m_keysFixed; }
+    void setGivenKeys(const QString &keys, bool fixed);
     void setParentNumber(uint32_t parent);
     void setStates(uint32_t states);
     void setPlace(const QRectF &place);
@@ -283,6 +289,7 @@ Q_SIGNALS:
     void desktopFileNameChanged();
     void iconChanged();
     void coloursChanged();
+    void keysGiven();
     void activeChanged();
     void minimizedChanged();
     void keepAboveChanged();
@@ -333,6 +340,9 @@ private:
     QString m_iconName;
     QList<QImage> m_pictures;
     QString m_colours;
+    QKeySequence m_shortcut;
+    QString m_givenKeys;
+    bool m_keysFixed = false;
     QRectF m_place;
     std::unique_ptr<SideTile> m_side;
     QPointer<Tile> m_tile;

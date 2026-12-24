@@ -345,6 +345,13 @@ void Desk::rule_changed(std::string_view rule, std::string_view key, std::string
     Q_EMIT ruleChanged(QString::fromUtf8(rule), QString::fromUtf8(key), QString::fromUtf8(value));
 }
 
+void Desk::window_keys(uint32_t number, std::string_view keys, uint32_t fixed)
+{
+    if (KWin::Window *found = window(number)) {
+        found->setGivenKeys(QString::fromUtf8(keys), fixed);
+    }
+}
+
 void Desk::parent(uint32_t number, uint32_t parent)
 {
     if (KWin::Window *found = window(number)) {

@@ -109,6 +109,25 @@ CASE("a rule decides what a new window of its application is like")
     CHECK(room.info(ruled).app == "other");
 }
 
+CASE("the keys of a window come from its rule and are remembered")
+{
+    Owner owner;
+    const auto keys = [](Ruled &room, WindowId id) { return std::pair(room.info(id).shortcut, room.info(id).shortcutFixed); };
+    for (const auto &[policy, first, fixed, later] : {std::tuple{2, "Meta+X", true, "Meta+X"}, std::tuple{3, "Meta+X", false, "Meta+Y"}, std::tuple{4, "Meta+X", false, "Meta+Y"},
+                                                      std::tuple{5, "Meta+X", false, "Meta+Y"}, std::tuple{6, "Meta+X", true, "Meta+X"}, std::tuple{1, "", false, "Meta+Y"}}) {
+        Ruled room("shortcut=Meta+X\nshortcutrule=" + std::to_string(policy) + '\n');
+        const WindowId window = room.open(owner);
+        CHECK(keys(room, window) == std::pair(std::string(first), fixed));
+        room.told();
+        room.desktop.setWindowShortcut(window, "Meta+Y");
+        CHECK(keys(room, window) == std::pair(std::string(later), fixed));
+        const Changes told = room.told();
+        CHECK((std::ranges::find(told, RuleChange{"a", "shortcut", "Meta+Y"}) != told.end()) == (policy == 4));
+        room.desktop.setRules({});
+        CHECK(keys(room, window) == std::pair(std::string(later), false));
+    }
+}
+
 CASE("a window opens at the place and in the size its rule gives")
 {
     Ruled room("positionrule=3\nposition=100,50\nsizerule=3\nsize=500,350\n");
@@ -418,6 +437,21 @@ CASE("a rule remembers the size a window has had and not one it was only asked f
     CHECK(owner.last("configure").size.height == 402);
     CHECK(room.told().empty());
     room.desktop.closeWindow(window);
+    CHECK(room.told().empty());
+}
+
+CASE("of two windows under one rule only the one that changes is remembered")
+{
+    Ruled room("aboverule=4\nshortcutrule=4\n");
+    Owner one, two;
+    const WindowId first = room.open(one), second = room.open(two);
+    CHECK(room.told().empty());
+    room.desktop.setState(first, KeptAbove, true);
+    room.desktop.setWindowShortcut(second, "Meta+Y");
+    CHECK((room.told() == Changes{{"a", "above", "true"}, {"a", "shortcut", "Meta+Y"}}));
+    room.desktop.activate(first);
+    CHECK(room.told().empty());
+    room.desktop.activate(second);
     CHECK(room.told().empty());
 }
 

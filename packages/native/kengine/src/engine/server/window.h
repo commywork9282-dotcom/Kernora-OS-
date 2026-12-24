@@ -98,6 +98,8 @@ struct Desktop::Window {
     std::string taskTitle;
     bool responding = true;
     std::string colours;
+    std::string shortcut;
+    Remembered remembered;
     std::optional<Point> contentPlace;
     WindowType type = WindowType::Normal;
     uint32_t traits = 0;

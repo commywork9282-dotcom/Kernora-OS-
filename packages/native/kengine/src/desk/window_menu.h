@@ -16,13 +16,14 @@ class Actions;
 class Colours;
 class Desk;
 class Desktops;
+class WindowKeys;
 
 class WindowMenu final : public QObject
 {
     Q_OBJECT
 
 public:
-    WindowMenu(Desk &desk, Desktops &desktops, Actions &actions);
+    WindowMenu(Desk &desk, Desktops &desktops, Actions &actions, WindowKeys &keys);
     ~WindowMenu() override;
 
     void show(KWin::Window *window, const QPoint &at);
@@ -40,6 +41,7 @@ private:
     Desk &m_desk;
     Desktops &m_desktops;
     Actions &m_actions;
+    WindowKeys &m_keys;
     QPointer<KWin::Window> m_window;
     std::shared_ptr<Colours> m_colours;
     std::unique_ptr<QMenu> m_menu;
@@ -55,5 +57,6 @@ private:
     QAction *m_fullScreen = nullptr;
     QAction *m_shade = nullptr;
     QAction *m_bare = nullptr;
+    QAction *m_shortcut = nullptr;
 };
 }

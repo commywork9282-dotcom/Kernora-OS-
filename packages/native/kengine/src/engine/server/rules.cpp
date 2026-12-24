@@ -181,6 +181,7 @@ void Rule::each(Visitor &&visitor)
     visitor(fullScreen, false);
     visitor(bare, false);
     visitor(app, false);
+    visitor(shortcut, false);
     visitor(placing, true);
     visitor(least, true);
     visitor(most, true);

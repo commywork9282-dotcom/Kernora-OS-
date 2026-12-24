@@ -122,6 +122,7 @@ struct Rule {
     Ruling<bool> closable{"closeable"};
     Ruling<bool> noShortcuts{"disableglobalshortcuts"};
     Ruling<std::string> app{"desktopfile"};
+    Ruling<std::string> shortcut{"shortcut"};
     Ruling<uint32_t> level{"layer"};
 
 private:
@@ -161,6 +162,25 @@ public:
 private:
     friend class RuleBook;
     std::vector<std::shared_ptr<Rule>> m_rules;
+};
+
+struct Remembered {
+    std::optional<Point> position;
+    std::optional<Size> size;
+    std::optional<std::vector<std::string>> desktops;
+    std::optional<int> screen;
+    std::optional<bool> maximisedAlong;
+    std::optional<bool> maximisedAcross;
+    std::optional<bool> minimised;
+    std::optional<bool> notInTaskBar;
+    std::optional<bool> notInPager;
+    std::optional<bool> notInSwitcher;
+    std::optional<bool> above;
+    std::optional<bool> below;
+    std::optional<bool> fullScreen;
+    std::optional<bool> bare;
+    std::optional<std::string> app;
+    std::optional<std::string> shortcut;
 };
 
 class RuleBook
