@@ -273,7 +273,11 @@ struct Keeper {
 void leaveMark()
 {
     if (const char *directory = std::getenv("XDG_RUNTIME_DIR"); directory && *directory == '/') {
-        const kdp::UniqueFd mark(open((std::string(directory) + "/kdp-failed").c_str(), O_CREAT | O_CLOEXEC | O_WRONLY | O_NOFOLLOW, 0600));
+        const kdp::UniqueFd mark(open((std::string(directory) + "/kdp-failed").c_str(), O_CREAT | O_CLOEXEC | O_WRONLY | O_NOFOLLOW | O_NONBLOCK, 0600));
+        constexpr std::string_view word = "failed\n";
+        if (mark && write(mark.get(), word.data(), word.size()) < 0) {
+            std::perror("kdp-supervise: kdp-failed");
+        }
     }
 }
 

@@ -24,6 +24,7 @@ place=$runtime/systemd/user/$unit.d
 healthy_seconds=${KDP_HEALTHY_SECONDS:-60}
 plasma=
 timer=
+listener=
 
 mode() {
   "$pkexec" "$kdp_mode" "$@"
@@ -40,7 +41,8 @@ attempts() {
 
 take_place() {
   rm -f "$runtime/kdp-failed"
-  mkdir -p "$place" &&
+  mkfifo -m 600 "$runtime/kdp-failed" &&
+    mkdir -p "$place" &&
     printf '%s\n' "${XDG_SESSION_ID:-}" > "$runtime/kdp-session" &&
     printf '[Service]\nExecStart=\nExecStart=/usr/libexec/kernora/kdp-start\nSyslogIdentifier=kengine\n' > "$place/kdp.conf" &&
     "$systemctl" --user daemon-reload
@@ -57,7 +59,7 @@ unit_state() {
 }
 
 failed() {
-  [ ! -e "$runtime/kdp-failed" ] || return 0
+  [ ! -f "$runtime/kdp-failed" ] || return 0
   n=0
   while [ "$n" -lt 50 ]; do
     case "$(unit_state)" in
@@ -72,7 +74,7 @@ failed() {
 
 end() {
   trap - TERM INT HUP
-  [ -z "$timer" ] || kill "$timer" 2>/dev/null
+  [ -z "$timer" ] || kill "$timer" "$listener" 2>/dev/null
   [ -z "$plasma" ] || kill "$plasma" 2>/dev/null
   [ -z "$plasma" ] || wait "$plasma"
   leave_place
@@ -101,9 +103,18 @@ plasma=$!
   [ "$(unit_state)" != active ] || mode healthy
 ) &
 timer=$!
+(
+  read -r word < "$runtime/kdp-failed" || exit
+  trap '' TERM
+  printf '%s\n' "$word" > "$runtime/kdp-failed.new"
+  mv -f "$runtime/kdp-failed.new" "$runtime/kdp-failed"
+  kill "$plasma"
+) 2>/dev/null &
+listener=$!
 
 wait "$plasma"
-kill "$timer" 2>/dev/null
+kill "$timer" "$listener" 2>/dev/null
+wait "$listener"
 trap - TERM INT HUP
 if failed; then
   if [ -e "$runtime/kdp-protected" ]; then

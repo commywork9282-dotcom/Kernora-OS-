@@ -43,9 +43,12 @@ fi
 $line &
 child=$!
 echo "$child" > "$XDG_RUNTIME_DIR/unit.pid"
-trap 'kill "$child"; wait "$child"; rm -f "$XDG_RUNTIME_DIR/unit.pid"; exit 0' TERM
+trap 'kill "$child" 2>/dev/null; wait "$child"; rm -f "$XDG_RUNTIME_DIR/unit.pid"; exit 0' TERM
 wait "$child" || : > "$XDG_RUNTIME_DIR/unit.failed"
 rm -f "$XDG_RUNTIME_DIR/unit.pid"
+case "$line" in
+  kdp-start*) [ "${KDP_FAKE_ENGINE:-ok}" != gives-up ] || { sleep 20 & child=$!; wait "$child"; } ;;
+esac
 EOF
 
 cat > "$fakebin/kwin_wayland_wrapper" <<'EOF'
@@ -68,7 +71,7 @@ cat > "$fakebin/kdp-supervise" <<'EOF'
 printf 'engine\n' >> "$KDP_TEST_EVENTS"
 case "${KDP_FAKE_ENGINE:-ok}" in
   crash) exit 1 ;;
-  gives-up) : > "$XDG_RUNTIME_DIR/kdp-failed"; exit 1 ;;
+  gives-up) printf 'failed\n' > "$XDG_RUNTIME_DIR/kdp-failed"; exit 1 ;;
   sleep)
     sleep "${KDP_FAKE_ENGINE_SECONDS:-3}"
     exit "${KDP_FAKE_ENGINE_STATUS:-0}"

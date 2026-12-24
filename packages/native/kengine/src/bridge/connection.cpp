@@ -18,6 +18,7 @@ namespace
 {
 constexpr int killMilliseconds = 5000;
 constexpr int slowMilliseconds = 1000;
+constexpr int lostMilliseconds = 100;
 constexpr size_t mostWaiting = 512;
 
 uint32_t milliseconds(uint64_t nanoseconds)
@@ -287,7 +288,22 @@ void Client::lost()
         fail(m_why.c_str());
     } else if (!m_ending) {
         std::fputs("kdp-bridge: a client is disconnected: the display engine closed the connection\n", stderr);
-        end();
+        ignoreEngine();
+        m_ending = wl_event_loop_add_timer(m_bridge.loop(), lostTick, this);
+        wl_event_source_timer_update(m_ending, lostMilliseconds);
+    }
+}
+
+int Client::lostTick(void *data)
+{
+    wl_client_destroy(static_cast<Client *>(data)->m_client);
+    return 0;
+}
+
+void Client::ignoreEngine()
+{
+    if (m_source) {
+        wl_event_source_remove(std::exchange(m_source, nullptr));
     }
 }
 
@@ -297,15 +313,8 @@ void Client::fail(const char *why)
         return;
     }
     std::fprintf(stderr, "kdp-bridge: a client is disconnected: %s\n", why);
+    ignoreEngine();
     wl_client_post_implementation_error(m_client, "%s", why);
-    end();
-}
-
-void Client::end()
-{
-    if (m_source) {
-        wl_event_source_remove(std::exchange(m_source, nullptr));
-    }
     m_ending = wl_event_loop_add_idle(
         m_bridge.loop(),
         [](void *data) {
