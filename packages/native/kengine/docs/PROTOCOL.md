@@ -123,6 +123,12 @@ down. Durations and delays are in microseconds, times in nanoseconds of the mono
   in `set_changed`. What lies under them is not drawn, so a wrong promise shows old pictures there. It stays
   with the layer until it is told again, also when the buffer changes; none at all takes it back. Buffers
   without an alpha channel do not need it.
+* `set_ready`, after `set_buffer` with a buffer for the same layer in the same transaction, gives a file that can be
+  read when the picture is finished: an eventfd or a `sync_file`, anything else is error 5, and so is number 0.
+  Error 8 when there is no such `set_buffer` or it has a file already. The transaction and those after it wait
+  for the file, and not for the implicit fences of the dma-buf. `unused` tells the number when this use of the
+  buffer is over, also when the picture was never shown or the buffer has been destroyed. At most 1024 files of a
+  connection may be waiting, one more is error 7.
 * `create_dmabuf_buffer` is followed by exactly `planes` (1 to 4) `plane` requests in the order of the planes.
   When the driver refuses the buffer the engine sends `failed`; the buffer then shows nothing and can only be
   destroyed. The engine waits for the implicit fences of the dma-buf before it shows it. A `plane` on a buffer

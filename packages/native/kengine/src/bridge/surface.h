@@ -98,6 +98,9 @@ struct State {
     std::optional<std::optional<Part>> source;
     std::optional<std::optional<Extent>> destination;
     std::optional<double> alpha;
+    Point ready;
+    Point last;
+    std::unique_ptr<LastUse> use;
     std::vector<Link<FrameAnswer>> answers;
 
     void take(State newer);
@@ -219,6 +222,7 @@ public:
     Link<class Transparency> transparency;
     Link<class Fraction> fraction;
     Link<class Manner> manner;
+    Link<class Sync> sync;
 
 private:
     bool applyState(std::vector<Link<FrameAnswer>> &answers);

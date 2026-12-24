@@ -228,6 +228,20 @@ void Client::after(std::function<void()> done)
     kdp::connection::sync(channel(), home, m_lastQuestion);
 }
 
+uint32_t Client::keep(std::unique_ptr<LastUse> use)
+{
+    do {
+        ++m_lastUse;
+    } while (m_lastUse == 0 || m_uses.contains(m_lastUse));
+    m_uses.emplace(m_lastUse, std::move(use));
+    return m_lastUse;
+}
+
+void Client::unused(uint32_t number)
+{
+    m_uses.erase(number);
+}
+
 uint32_t Client::makeLayer()
 {
     const uint32_t id = m_display->allocate_id(kdp::ObjectType::layer);

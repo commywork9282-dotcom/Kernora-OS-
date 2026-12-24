@@ -24,6 +24,7 @@ set(protocols
   staging/fractional-scale/fractional-scale-v1
   staging/security-context/security-context-v1
   staging/ext-idle-notify/ext-idle-notify-v1
+  staging/linux-drm-syncobj/linux-drm-syncobj-v1
   staging/tearing-control/tearing-control-v1
   staging/xdg-activation/xdg-activation-v1
   staging/xdg-dialog/xdg-dialog-v1
@@ -88,6 +89,7 @@ add_library(kdp_bridge STATIC
   bell.cpp
   blur.cpp
   bridge.cpp
+  card.cpp
   connection.cpp
   content_type.cpp
   contrast.cpp
@@ -130,8 +132,10 @@ add_library(kdp_bridge STATIC
   shell.cpp
   spaces.cpp
   surface.cpp
+  sync.cpp
   tearing.cpp
   text.cpp
+  timeline.cpp
   toplevel_drag.cpp
   windows.cpp
   x11/arrow.cpp

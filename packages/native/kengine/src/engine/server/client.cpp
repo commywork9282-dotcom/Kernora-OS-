@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstring>
 #include <fcntl.h>
+#include <poll.h>
 #include <ranges>
 #include <span>
 #include <sys/epoll.h>
@@ -66,6 +67,7 @@ constexpr size_t mostPanes = 1024;
 constexpr size_t mostParts = 64;
 static_assert(sizeof(Rect) == 4 * sizeof(float) && std::is_trivially_copyable_v<Rect>);
 constexpr size_t mostWaiting = 4096;
+constexpr size_t mostFences = 1024;
 constexpr size_t mostSharedBytes = size_t{512} << 20;
 constexpr uint32_t longestMicroseconds = 60000000;
 constexpr size_t longestText = 4096;
@@ -97,6 +99,14 @@ bool privateSocket(int fd)
     return getsockopt(fd, SOL_SOCKET, SO_DOMAIN, &family, &size) == 0 && family == AF_UNIX
         && getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &size) == 0 && type == SOCK_STREAM
         && getpeername(fd, reinterpret_cast<sockaddr *>(&peer), &peerSize) == 0;
+}
+
+bool isFence(int file)
+{
+    std::array<char, 64> name{};
+    const ssize_t size = readlink(("/proc/self/fd/" + std::to_string(file)).c_str(), name.data(), name.size());
+    const std::string_view kind(name.data(), size > 0 ? static_cast<size_t>(size) : 0);
+    return kind == "anon_inode:[eventfd]" || kind == "anon_inode:sync_file";
 }
 
 bool between(float value, float least, float most)
@@ -215,8 +225,12 @@ public:
     }
     ~Attached() override
     {
+        begin();
         Client *client = *m_client;
         if (client && m_committed) {
+            if (m_number) {
+                client->unused(m_transaction, m_number);
+            }
             if (BufferObject *buffer = object(*client); buffer && --buffer->uses == 0) {
                 kdp::buffer_event::released(client->m_channel, m_id);
                 client->send();
@@ -230,9 +244,34 @@ public:
             m_committed = true;
         }
     }
+    void wait(Client &client, kdp::UniqueFd ready, uint32_t transaction, uint32_t number)
+    {
+        begin();
+        ++client.m_awaited;
+        m_ready = std::move(ready);
+        m_transaction = transaction;
+        m_number = number;
+    }
+    void begin()
+    {
+        if (m_ready) {
+            m_ready.reset();
+            if (Client *client = *m_client) {
+                --client->m_awaited;
+            }
+        }
+    }
+    bool awaits() const
+    {
+        return m_number != 0;
+    }
     int unfinished() const
     {
-        return m_dma ? m_dma->unfinished() : -1;
+        if (m_ready) {
+            pollfd wait{m_ready.get(), POLLIN, 0};
+            return poll(&wait, 1, 0) == 0 ? m_ready.get() : -1;
+        }
+        return m_dma && !m_number ? m_dma->unfinished() : -1;
     }
     uint32_t width() const override
     {
@@ -263,6 +302,9 @@ private:
     }
 
     bool m_committed = false;
+    kdp::UniqueFd m_ready;
+    uint32_t m_transaction = 0;
+    uint32_t m_number = 0;
     std::shared_ptr<Client *> m_client;
     uint32_t m_id;
     std::shared_ptr<SharedImage> m_image;
@@ -531,14 +573,8 @@ struct Client::TransactionObject final : Object, kdp::TransactionRequests {
             client.fail(id, BadValue, "bad changed parts");
             return;
         }
-        SetBuffer *picture = nullptr;
-        for (Change &change : changes | std::views::reverse) {
-            if (auto *set = std::get_if<SetBuffer>(&change); set && set->layer == client.global(layer)) {
-                picture = set;
-                break;
-            }
-        }
-        if (!picture || !picture->buffer) {
+        SetBuffer *picture = pictureOf(layer);
+        if (!picture) {
             client.fail(id, WrongOrder, "changed parts without a buffer");
             return;
         }
@@ -551,6 +587,36 @@ struct Client::TransactionObject final : Object, kdp::TransactionRequests {
             const uint32_t along = picture->buffer->height();
             picture->changed->add(Box{side(x, across), side(y, along), side(int64_t{x} + width, across), side(int64_t{y} + height, along)});
         }
+    }
+
+    void set_ready(uint32_t layer, kdp::UniqueFd ready, uint32_t number) override
+    {
+        if (!known(layer)) {
+            return;
+        }
+        if (!number || !isFence(ready.get())) {
+            client.fail(id, BadValue, "bad fence");
+            return;
+        }
+        SetBuffer *picture = pictureOf(layer);
+        if (!picture || static_cast<const Attached &>(*picture->buffer).awaits()) {
+            client.fail(id, WrongOrder, "a fence without a buffer");
+            return;
+        }
+        if (client.m_awaited >= mostFences) {
+            client.fail(id, TooMuch, "too many fences");
+            return;
+        }
+        static_cast<Attached &>(*picture->buffer).wait(client, std::move(ready), id, number);
+    }
+    SetBuffer *pictureOf(uint32_t layer)
+    {
+        for (Change &change : changes | std::views::reverse) {
+            if (auto *set = std::get_if<SetBuffer>(&change); set && set->layer == client.global(layer)) {
+                return set->buffer ? set : nullptr;
+            }
+        }
+        return nullptr;
     }
 
     std::vector<Change> changes;
@@ -3420,6 +3486,14 @@ void Client::commit(uint32_t transaction, std::vector<Change> &changes, uint32_t
     m_submissions.add(std::move(submission));
 }
 
+void Client::unused(uint32_t transaction, uint32_t number)
+{
+    if (find<TransactionObject>(transaction)) {
+        kdp::transaction_event::unused(m_channel, transaction, number);
+        send();
+    }
+}
+
 bool Client::apply(Submission &submission)
 {
     if (m_dead) {
@@ -3432,8 +3506,12 @@ bool Client::apply(Submission &submission)
             m_animations.insert_or_assign({spring->layer, spring->property}, submission.transaction);
         } else if (const auto *curve = std::get_if<AnimateCurve>(&change)) {
             m_animations.insert_or_assign({curve->layer, curve->property}, submission.transaction);
-        } else if (const auto *content = std::get_if<SetBuffer>(&change); content && !content->buffer) {
-            m_desktop.emptying(content->layer);
+        } else if (const auto *content = std::get_if<SetBuffer>(&change)) {
+            if (content->buffer) {
+                static_cast<Attached &>(*content->buffer).begin();
+            } else {
+                m_desktop.emptying(content->layer);
+            }
         }
     }
     m_desktop.scene().apply(submission.changes, m_desktop.frameTime());

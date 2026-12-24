@@ -31,6 +31,7 @@
 #include "shadow.h"
 #include "shell.h"
 #include "surface.h"
+#include "sync.h"
 #include "tearing.h"
 #include "toplevel_drag.h"
 #include "x11/server.h"
@@ -143,6 +144,9 @@ bool Bridge::start(const std::string &display, kdp::UniqueFd door)
     if (m_dmabuf) {
         m_dmabuf->announce(m_wayland);
         announceOldDrm(m_wayland, m_dmabuf->device());
+        if (auto timelines = Timelines::open(m_dmabuf->device())) {
+            Sync::announce(m_wayland, std::move(timelines));
+        }
     }
 
     m_xwayland = std::make_unique<x11::Server>(*this);

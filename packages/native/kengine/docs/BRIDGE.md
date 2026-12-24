@@ -141,6 +141,11 @@ protocol from before `ext_idle_notifier_v1` and uses the same idle objects. `wl_
 old Mesa in containers: it is there when the engine draws with one, answers `authenticate`, and refuses to make buffers,
 as under KWin.
 
+`wp_linux_drm_syncobj_manager_v1` 1 is there when the kernel has timelines and can report a point through an eventfd
+(Linux 6.6). `sync.cpp` keeps the points with the state of the surface; at the commit that shows the picture the bridge
+turns the acquire point into an eventfd for `transaction.set_ready`. `LastUse` signals the release point when it goes:
+at `transaction.unused`, when a newer state replaces one that was never shown, or with the program.
+
 `org.kde.kwin.VirtualKeyboard` learns of a text field whether an input method is installed or not: `active` for any
 enabled text input on the surface with the keys, `activeClientSupportsTextInput` for text input 2 and 3 only.
 

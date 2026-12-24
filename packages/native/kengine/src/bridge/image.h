@@ -40,6 +40,7 @@ public:
     int32_t width() const;
     int32_t height() const;
     bool copied() const;
+    bool ofGraphics() const;
     const Shape &shape() const;
     const Pool *pool() const;
     uint32_t use();

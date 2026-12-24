@@ -6,6 +6,8 @@
 
 #include "../engine/settings.h"
 
+#include <files.h>
+
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -102,6 +104,7 @@ int main(int count, char **words)
         return badUse;
     }
     std::signal(SIGPIPE, SIG_IGN);
+    kdp::allowManyFiles();
 
     std::unique_ptr<kdp::Display> engine = kdp::Display::connect("kdp-bridge");
     if (!engine) {

@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <functional>
 #include <iostream>
 #include <string>
@@ -37,8 +38,14 @@ inline int run(int count, char **words)
 {
     const std::string wanted = count > 1 ? words[1] : "";
     const bool others = wanted.starts_with('-');
+    const int part = count > 3 ? std::atoi(words[2]) : 0;
+    const int parts = count > 3 ? std::atoi(words[3]) : 1;
+    int number = 0;
     for (const auto &[name, body] : cases()) {
         if (!wanted.empty() && (name.find(others ? wanted.substr(1) : wanted) != std::string::npos) == others) {
+            continue;
+        }
+        if (number++ % parts != part) {
             continue;
         }
         const int before = failures;

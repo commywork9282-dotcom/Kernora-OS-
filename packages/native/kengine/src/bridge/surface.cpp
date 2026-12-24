@@ -4,6 +4,7 @@
 
 #include "blur.h"
 #include "shadow.h"
+#include "sync.h"
 
 #include "bridge.h"
 #include "seat.h"
@@ -312,6 +313,8 @@ void State::take(State newer)
             (*image)->letGo();
         }
         image = std::move(newer.image);
+        ready = std::move(newer.ready);
+        use = std::move(newer.use);
     }
     shiftX += newer.shiftX;
     shiftY += newer.shiftY;
@@ -620,6 +623,9 @@ void Surface::offset(int32_t x, int32_t y)
 
 void Surface::commit()
 {
+    if (sync && !sync->accept(m_pending)) {
+        return;
+    }
     if (m_role && !m_role->mayCommit(m_pending.image ? *m_pending.image != nullptr : m_content)) {
         return;
     }
@@ -684,6 +690,7 @@ bool Surface::applyState(std::vector<Link<FrameAnswer>> &answers)
 
     if (now.image) {
         uint32_t buffer = 0;
+        kdp::UniqueFd ready;
         std::vector<Box> changed;
         if (Image *image = now.image->get()) {
             m_imageWidth = image->width();
@@ -700,6 +707,13 @@ bool Surface::applyState(std::vector<Link<FrameAnswer>> &answers)
                 return false;
             }
         }
+        if (buffer && now.use) {
+            ready = now.ready.timeline->ready(now.ready.number);
+            if (!ready) {
+                m_client.fail("no fence for a picture");
+                return false;
+            }
+        }
         m_content = buffer != 0;
         kdp::transaction::set_buffer(m_client.change(), m_client.transaction(), m_picture, buffer, 1);
         if (buffer && changed != std::vector{Box::of(0, 0, m_imageWidth, m_imageHeight)}) {
@@ -711,6 +725,9 @@ bool Surface::applyState(std::vector<Link<FrameAnswer>> &answers)
                 }
             }
             kdp::transaction::set_changed(m_client.change(), m_client.transaction(), m_picture, std::as_bytes(std::span(rects)));
+        }
+        if (ready) {
+            kdp::transaction::set_ready(m_client.change(), m_client.transaction(), m_picture, std::move(ready), m_client.keep(std::move(now.use)));
         }
     }
     const Extent before = m_size;

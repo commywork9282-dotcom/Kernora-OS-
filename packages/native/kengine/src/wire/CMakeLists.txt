@@ -15,8 +15,8 @@ add_custom_command(
   VERBATIM
 )
 
-add_library(kdp_wire STATIC wire.cpp "${kdp_source}")
+add_library(kdp_wire STATIC files.cpp wire.cpp "${kdp_source}")
 target_sources(kdp_wire PUBLIC FILE_SET HEADERS
   BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}"
-  FILES wire.h "${kdp_header}"
+  FILES files.h wire.h "${kdp_header}"
 )

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "resource.h"
+#include "timeline.h"
 
 #include <client.h>
 #include <filesystem>
@@ -63,6 +64,7 @@ public:
     void commit(std::vector<Link<FrameAnswer>> answers, bool hidden);
     void after(std::function<void()> done);
     void afterReading(std::function<void()> done);
+    uint32_t keep(std::unique_ptr<LastUse> use);
 
     uint32_t makeLayer();
     void flush();
@@ -100,6 +102,7 @@ private:
     void presented(uint32_t serial, uint64_t time, uint32_t refresh) override;
     void finished(uint32_t layer, uint32_t property, float value) override;
     void drawn(uint32_t serial, uint64_t time) override;
+    void unused(uint32_t number) override;
 
     Bridge &m_bridge;
     wl_client *m_client;
@@ -121,5 +124,7 @@ private:
     std::vector<Link<FrameAnswer>> m_held;
     std::map<uint32_t, std::function<void()>> m_questions;
     std::vector<std::function<void()>> m_afterReading;
+    std::map<uint32_t, std::unique_ptr<LastUse>> m_uses;
+    uint32_t m_lastUse = 0;
 };
 }

@@ -191,6 +191,7 @@ private:
     std::optional<PointerArea> pointerArea(uint32_t object, uint32_t layer, uint32_t number, std::span<const std::byte> rects,
                                            uint32_t hint, Point at);
     bool apply(Submission &submission);
+    void unused(uint32_t transaction, uint32_t number);
     void remember(uint32_t serial);
     bool remembers(uint32_t serial) const;
     LayerId global(uint32_t layer) const;
@@ -215,6 +216,7 @@ private:
     bool m_waitsForRoom = false;
     size_t m_sharedBytes = 0;
     size_t m_sharedBuffers = 0;
+    size_t m_awaited = 0;
     size_t m_dmaImages = 0;
     std::string m_name;
     std::shared_ptr<Client *> m_self = std::make_shared<Client *>(this);

@@ -3,6 +3,7 @@
 #include "bridge.h"
 #include "pictures.h"
 #include "session_lock.h"
+#include "sync.h"
 #include "engine.h"
 #include "headless.h"
 #include "loop.h"
@@ -48,6 +49,7 @@
 #include <xdg-activation-v1-client.h>
 #include <xdg-system-bell-v1-client.h>
 #include <idle-client.h>
+#include <linux-drm-syncobj-v1-client.h>
 #include <xdg-dialog-v1-client.h>
 #include <xdg-foreign-unstable-v2-client.h>
 #include <xdg-output-unstable-v1-client.h>
@@ -69,6 +71,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <mutex>
 #include <optional>
 #include <poll.h>
 #include <random>
@@ -146,6 +149,7 @@ struct DmaFeedback final : kengine::DmaBufImporter {
 };
 
 #include "pretend.inc"
+#include "timelines.inc"
 
 struct World {
     explicit World(bool dmaFeedback = false, std::string cursorTheme = "default", std::string lockProgram = {}, std::optional<float> fixedScale = 1.0f, uint32_t roles = 0, bool pretendsGpu = false, bridge::Forbearance forbearance = {}, bool desk = false)
@@ -178,6 +182,9 @@ struct World {
                 bridge.trust(getpid());
             }
             CHECK(bridge.start("wayland-test"));
+            if (tracks) {
+                bridge::Sync::announce(bridge.wayland(), std::make_unique<TestTimelines>(*tracks));
+            }
             if (!lockProgram.empty()) {
                 CHECK(bridge::startSessionLock(bridge, *engineDisplay, lockProgram));
             }
@@ -915,6 +922,7 @@ void lockSupervision(const char *supervisor, const char *self)
 #include "menu.inc"
 #include "sandbox.inc"
 #include "errors.inc"
+#include "sync.inc"
 #include "lifecycle.inc"
 #include "screen_edges.inc"
 }
@@ -980,6 +988,9 @@ int main(int argc, char **argv)
         shortcutInhibitor();
     } else if (mode == "activation") {
         activationTest();
+    } else if (mode == "sync") {
+        syncTest();
+        syncErrors();
     } else if (mode == "old-idle") {
         oldIdleTest();
     } else if (mode == "bell") {

@@ -7,6 +7,8 @@
 #include "headless.h"
 #include "loop.h"
 
+#include <files.h>
+
 #include <algorithm>
 #include <charconv>
 #include <chrono>
@@ -265,6 +267,7 @@ int main(int count, char **words)
     }
     sigprocmask(SIG_BLOCK, &signals, nullptr);
     std::signal(SIGPIPE, SIG_IGN);
+    kdp::allowManyFiles();
 
     kengine::Loop loop;
     kengine::Headless *headless = nullptr;

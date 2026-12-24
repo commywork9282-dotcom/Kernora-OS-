@@ -2,34 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "old_drm.h"
 
+#include "card.h"
 #include "resource.h"
 #include "wayland-drm-server.h"
 
-#include <memory>
 #include <string>
-#include <sys/types.h>
 #include <unistd.h>
-#include <xf86drm.h>
 
 namespace bridge
 {
 namespace
 {
-std::string nodeOf(uint64_t number)
-{
-    drmDevice *found = nullptr;
-    if (drmGetDeviceFromDevId(static_cast<dev_t>(number), 0, &found) != 0) {
-        return {};
-    }
-    const std::unique_ptr<drmDevice, void (*)(drmDevice *)> device(found, [](drmDevice *old) { drmFreeDevice(&old); });
-    for (const int kind : {DRM_NODE_RENDER, DRM_NODE_PRIMARY}) {
-        if (device->available_nodes & 1 << kind) {
-            return device->nodes[kind];
-        }
-    }
-    return {};
-}
-
 void refuse(wl_resource *resource)
 {
     wl_resource_post_error(resource, WL_DRM_ERROR_INVALID_NAME, "wl_drm makes no buffers here, linux-dmabuf does");

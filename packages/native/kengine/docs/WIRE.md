@@ -86,6 +86,15 @@ Arguments: `uint32_t`, `int32_t`, `float`, `uint64_t`, `std::string_view`,
   * At most 4 MiB and 256 descriptors are queued for sending. Above that the
     channel fails and stays failed.
 
+## Fences
+
+By default the engine asks the dma-bufs of a transaction whether drawing into them is over. A driver without
+implicit fences cannot answer that, so `set_ready` brings its own file. `Submissions` treats both alike: the
+transactions of a connection are applied in order, and the first one that is not ready holds back the rest.
+
+All processes of KDP raise their limit of open files to the hard limit (`kdp::allowManyFiles`), because every
+buffer and fence is a file. Programs they start get the usual limit back.
+
 ## Idle
 
 A client creates an `idle` object and configures it once, with either a timeout

@@ -45,6 +45,8 @@
 #include <QDBusConnection>
 #include <QTimer>
 
+#include <files.h>
+
 #include <charconv>
 #include <csignal>
 #include <cstring>
@@ -71,6 +73,7 @@ void tellReady()
 int main(int count, char **words)
 {
     std::signal(SIGPIPE, SIG_IGN);
+    kdp::allowManyFiles();
     std::unique_ptr<kdp::Display> display = kdp::Display::connect("kdp-desk");
     if (!display) {
         std::fputs("kdp-desk: there is no display engine\n", stderr);

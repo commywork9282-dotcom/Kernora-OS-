@@ -8,6 +8,8 @@
 #include "settings.h"
 #include "vision.h"
 
+#include <files.h>
+
 #include <algorithm>
 #include <cstring>
 #include <fcntl.h>
@@ -17,6 +19,7 @@
 #include <linux/input-event-codes.h>
 #include <map>
 #include <random>
+#include <sys/eventfd.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -672,6 +675,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     void drawn(uint32_t serial, uint64_t time) override
     {
         note({.what = "drawn", .a = serial, .time = time});
+    }
+    void unused(uint32_t number) override
+    {
+        note({.what = "unused", .a = number});
     }
     void finished(uint32_t layer_id, uint32_t property, float value) override
     {
@@ -4927,6 +4934,94 @@ CASE("a bell names the window it is rung from")
     CHECK(bridge.peer.count("rung") == 0);
     CHECK(rings(below.peer, below.window) == 0);
     CHECK(below.peer.open);
+}
+
+CASE("a picture waits for its fence, and the end of its use is told by number")
+{
+    World world;
+    Trusted trusted(world);
+    Peer &peer = trusted.peer;
+    const uint32_t root = peer.layer(), window = peer.window(root), change = peer.transaction();
+    const uint32_t red = peer.buffer(200, 100, 0xffff0000), blue = peer.buffer(200, 100, 0xff0000ff);
+    peer.talk();
+    peer.answer(window);
+    const auto show = [&](uint32_t buffer, int fence, uint32_t number, uint32_t serial) {
+        kdp::transaction::set_buffer(peer.channel, change, root, buffer, 1);
+        if (fence >= 0) {
+            kdp::transaction::set_ready(peer.channel, change, root, kdp::UniqueFd(fcntl(fence, F_DUPFD_CLOEXEC, 0)), number);
+        }
+        kdp::transaction::commit(peer.channel, change, serial);
+        peer.talk();
+        world.rest();
+        peer.talk();
+    };
+    const auto event = [] { return kdp::UniqueFd(eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)); };
+    show(red, -1, 0, 1);
+    const Rect place = *world.engine.desktop().place(newest(world));
+    const int x = static_cast<int>(place.x) + 20, y = static_cast<int>(place.y) + 20;
+    CHECK(is(world, x, y, {255, 0, 0}));
+
+    const kdp::UniqueFd first = event(), second = event();
+    show(blue, first.get(), 7, 2);
+    show(red, second.get(), 8, 3);
+    CHECK(is(world, x, y, {255, 0, 0}) && peer.last("drawn").a == 1 && peer.count("unused") == 0);
+    CHECK(eventfd_write(second.get(), 1) == 0);
+    world.loop.turn(0);
+    world.rest();
+    peer.talk();
+    CHECK(peer.last("drawn").a == 1);
+    CHECK(eventfd_write(first.get(), 1) == 0);
+    world.loop.turn(0);
+    world.rest();
+    peer.talk();
+    CHECK(is(world, x, y, {255, 0, 0}) && peer.last("drawn").a == 3);
+    CHECK(peer.count("unused") == 1 && peer.last("unused").a == 7 && peer.last("unused").object == change);
+
+    kdp::buffer::destroy(peer.channel, red);
+    show(blue, -1, 0, 4);
+    CHECK(is(world, x, y, {0, 0, 255}));
+    CHECK(peer.count("unused") == 2 && peer.last("unused").a == 8);
+
+    const kdp::UniqueFd never = event();
+    show(blue, never.get(), 9, 5);
+    kdp::window::destroy(peer.channel, window);
+    kdp::layer::destroy(peer.channel, root);
+    peer.talk();
+    CHECK(peer.open);
+    CHECK(peer.count("unused") == 3);
+    CHECK(peer.last("unused").a == 9);
+
+    kdp::allowManyFiles();
+    for (const uint32_t code : {5u, 55u, 8u, 88u, 7u}) {
+        Trusted other(world);
+        Peer &bad = other.peer;
+        const uint32_t layer = bad.layer(), transaction = bad.transaction(), buffer = bad.buffer(8, 8, 0xffff0000);
+        const auto ready = [&](kdp::UniqueFd fence, uint32_t number) { kdp::transaction::set_ready(bad.channel, transaction, layer, std::move(fence), number); };
+        if (code != 8) {
+            kdp::transaction::set_buffer(bad.channel, transaction, layer, buffer, 1);
+        }
+        if (code == 5) {
+            ready(kdp::UniqueFd(memfd_create("no fence", MFD_CLOEXEC)), 1);
+        } else if (code == 55) {
+            ready(event(), 0);
+        } else if (code == 8) {
+            ready(event(), 1);
+        } else if (code == 88) {
+            ready(event(), 1);
+            ready(event(), 2);
+        } else {
+            for (uint32_t i = 1; i <= 1025; ++i) {
+                kdp::transaction::set_buffer(bad.channel, transaction, layer, buffer, 1);
+                ready(event(), i);
+                if (i % 32 == 0) {
+                    bad.talk();
+                    CHECK(bad.open);
+                }
+            }
+        }
+        bad.talk();
+        CHECK(!bad.open && bad.last("error").a == code % 10);
+    }
 }
 
 CASE("a window is flooded with one colour, and only it")

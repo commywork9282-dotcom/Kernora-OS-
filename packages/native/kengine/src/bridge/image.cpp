@@ -174,6 +174,11 @@ bool Image::copied() const
     return m_pool && !m_pool->shared;
 }
 
+bool Image::ofGraphics() const
+{
+    return !m_pool;
+}
+
 const Shape &Image::shape() const
 {
     return m_shape;

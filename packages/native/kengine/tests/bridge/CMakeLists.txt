@@ -24,6 +24,7 @@ foreach(protocol_path
     staging/ext-data-control/ext-data-control-v1
     staging/fractional-scale/fractional-scale-v1
     staging/security-context/security-context-v1
+    staging/linux-drm-syncobj/linux-drm-syncobj-v1
     staging/tearing-control/tearing-control-v1
     staging/xdg-activation/xdg-activation-v1
     staging/xdg-system-bell/xdg-system-bell-v1
@@ -123,8 +124,9 @@ endforeach()
 add_test(NAME bridge-activation COMMAND test-bridge activation)
 add_test(NAME bridge-bell COMMAND test-bridge bell)
 add_test(NAME bridge-old-idle COMMAND test-bridge old-idle)
+add_test(NAME bridge-sync COMMAND test-bridge sync)
 add_test(NAME bridge-trusted-activation COMMAND test-bridge trusted-activation)
-set_tests_properties(bridge-activation bridge-bell bridge-old-idle bridge-trusted-activation PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+set_tests_properties(bridge-activation bridge-bell bridge-old-idle bridge-sync bridge-trusted-activation PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_test(NAME bridge-xdnd-to-x COMMAND test-bridge xdnd to-x)
 add_test(NAME bridge-xdnd-from-x COMMAND test-bridge xdnd from-x)
 add_test(NAME bridge-xdnd-inline COMMAND test-bridge xdnd from-x-inline)
