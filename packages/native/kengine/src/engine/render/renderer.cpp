@@ -431,6 +431,11 @@ Renderer::Renderer(const Gpu &gpu, Loop *loop)
     m_down = build(wholeVertex, std::string(shaders::filterHead) + shaders::down);
     m_up = build(wholeVertex, std::string(shaders::filterHead) + shaders::up);
     glGenVertexArrays(1, &m_vertices);
+    glGenSamplers(1, &m_hard);
+    glSamplerParameteri(m_hard, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glSamplerParameteri(m_hard, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glSamplerParameteri(m_hard, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glSamplerParameteri(m_hard, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     if (valid()) {
         m_fillAt = {m_fill.place("area"),    m_fill.place("box"),       m_fill.place("corners"), m_fill.place("tint"),       m_fill.place("hasImage"),
                     m_fill.place("part"),
@@ -476,6 +481,7 @@ Renderer::~Renderer()
     for (const Program &program : {m_fill, m_shrink, m_down, m_up, m_glass, m_pose, m_wave, m_lens}) {
         glDeleteProgram(program.id);
     }
+    glDeleteSamplers(1, &m_hard);
     glDeleteVertexArrays(1, &m_vertices);
 }
 
@@ -1182,7 +1188,11 @@ std::vector<std::shared_ptr<Buffer>> Renderer::draw(const Frame &frame, GLuint f
     if (picture && !frame.lens.plain()) {
         if (frame.lens.pointer != LensPointer::Hidden) {
             const Frame part = pointerThrough(frame, next);
+            glBindSampler(0, m_hard);
+            glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
             paint(part, 0, part.items.size(), framebuffer, width, height, now, sampled);
+            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            glBindSampler(0, 0);
         }
     } else {
         paint(frame, next, frame.items.size() - next, framebuffer, width, height, now, sampled);

@@ -724,6 +724,28 @@ CASE("the lens enlarges the picture smoothly and the cursor with it")
     CHECK(grid.at(5, 1)[0] == 255 && grid.at(6, 2)[0] == 255 && grid.at(4, 1)[0] == 255);
 }
 
+CASE("the pointer under the lens keeps hard pixels, its soft edge counts twice")
+{
+    Renderer renderer(gpu());
+    const auto image = std::make_shared<Picture>(2, 1);
+    image->set(0, 0, 255, 255, 255, 255);
+    image->set(1, 0, 128, 128, 128, 128);
+    Item pointer = box({2, 2, 2, 1}, {});
+    pointer.buffer = image;
+    Frame frame = of({box({0, 0, 8, 8}, {0, 0, 0, 1}), pointer});
+    frame.cursorAt = 1;
+    frame.room = {8, 8};
+    CHECK(shoot(renderer, frame, 8, 8).at(3, 2)[0] >= 120);
+    frame.lens.zoom = 3;
+    frame.lens.shift = {-6, -6};
+    const Shot shot = shoot(renderer, frame, 8, 8);
+    CHECK(shot.at(0, 0)[0] == 255 && shot.at(2, 2)[0] == 255 && shot.at(6, 0)[0] == 0 && shot.at(0, 3)[0] == 0);
+    CHECK(shot.at(3, 0) == shot.at(5, 2));
+    NEAR(shot.at(4, 1)[0], 64, 3);
+    frame.lens = {};
+    CHECK(shoot(renderer, frame, 8, 8).at(3, 2)[0] >= 120);
+}
+
 CASE("see-through colours lose the black point like in KWin")
 {
     struct Sample {

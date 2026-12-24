@@ -179,6 +179,7 @@ private:
     FillPlaces m_fillAt{};
     GlassPlaces m_glassAt{};
     GLuint m_vertices = 0;
+    GLuint m_hard = 0;
     const Region *m_region = nullptr;
     std::optional<Shares> m_shares;
     std::vector<Canvas> m_canvases;
