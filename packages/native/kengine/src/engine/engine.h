@@ -43,6 +43,8 @@ public:
         uint32_t cursorSize = 24;
         Snapping snapping{};
         Ornament ornament{};
+        Placing placing = Placing::Centred;
+        std::function<RuleBook()> rules{};
         effects::Props props{};
         std::string displays{};
         std::function<void(const std::string &)> keepDisplays{};

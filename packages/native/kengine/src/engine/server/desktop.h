@@ -21,6 +21,7 @@
 #include "dock.h"
 #include "ornament.h"
 #include "popup.h"
+#include "rules.h"
 #include "../xcursor.h"
 
 #include <wire.h>
@@ -58,6 +59,11 @@ enum WindowState : uint32_t {
     NotResponding = 262144,
     MaximisedAcross = 524288,
     MaximisedAlong = 1048576,
+    NotClosable = 2097152,
+    NotMovable = 4194304,
+    NotMinimisable = 8388608,
+    NotMaximisable = 16777216,
+    NotFullScreenable = 33554432,
 };
 inline constexpr uint32_t partlyMaximised = MaximisedAcross | MaximisedAlong;
 inline constexpr uint32_t anyMaximised = Maximised | partlyMaximised;
@@ -272,6 +278,14 @@ inline constexpr uint32_t maxDesktops = 20;
 bool validDesktopId(std::string_view id);
 std::optional<std::vector<std::string>> parseDesktopIds(std::string_view ids);
 
+struct WindowClass {
+    std::string name;
+    std::string className;
+    std::string role;
+    std::string machine;
+    bool operator==(const WindowClass &) const = default;
+};
+
 struct WindowInfo {
     uint32_t process = 0;
     uint32_t level = NormalLevel;
@@ -288,6 +302,7 @@ struct WindowInfo {
     uint32_t tile = 0;
     WindowIcon taskIcon;
     std::string taskTitle;
+    WindowClass identity;
 };
 
 class DeskWatcher
@@ -317,6 +332,7 @@ public:
     virtual void desktopAction(uint32_t, WindowId, std::string_view, uint32_t, std::string_view) {}
     virtual void screenEdge(uint32_t, bool) {}
     virtual void tilePulled(uint32_t, uint32_t, Point) {}
+    virtual void ruleChanged(const RuleChange &) {}
 };
 
 class ContentWatcher
@@ -372,6 +388,7 @@ public:
     void layerGone(LayerId layer);
     void setTitle(WindowId window, std::string title);
     void setApp(WindowId window, std::string app);
+    void setClass(WindowId window, WindowClass identity);
     void setIcon(WindowId window, WindowIcon icon, IconUse use = IconUse::Window);
     void setTaskTitle(WindowId window, std::string title);
     void setResponding(WindowId window, bool responding);
@@ -408,6 +425,8 @@ public:
     void take(WindowId window, bool resize);
     void setBare(WindowId window, bool bare);
     void setSnapping(const Snapping &snapping);
+    void setPlacing(Placing placing);
+    void setRules(RuleBook rules);
     void setOrnament(Ornament ornament);
     void setCursorTheme(std::string theme, uint32_t size);
     void setCursorPainter(CursorPainter painter);
@@ -608,6 +627,24 @@ private:
     Rect aimOf(const Window &window) const;
     void aim(Window &window, const Rect &place, uint32_t edges);
     Size limited(const Window &window, Size size) const;
+    std::pair<Size, Size> limitsOf(const Window &window) const;
+    WindowClass classOf(const Window &window) const;
+    void findRules(Window &window) const;
+    void matchRules(Window &window);
+    void ruleFirst(Window &window);
+    void ruleAgain(Window &window);
+    void ruleOpacity(const Window &window);
+    uint32_t ruledStates(const Window &window, uint32_t states, bool first = false) const;
+    uint32_t ruledHints(const Window &window, uint32_t hints, bool first = false) const;
+    std::optional<std::vector<std::string>> ruledDesktops(const Window &window, bool first = false) const;
+    const Screen *ruledScreen(const Window &window, bool first) const;
+    std::optional<Point> ruledPosition(const Window &window, bool first) const;
+    static uint32_t barredBy(const Rulings &rules);
+    void discardRules(const Window &window, bool closing);
+    void rememberFor(const Window &window);
+    void tellRules();
+    Placing placingOf(const Window &window) const;
+    Point leastCovering(const Window &window, Size size, const Rect &space) const;
     Rect keptIn(const Window &window, Rect place, const Rect &area, uint32_t gravity) const;
     Rect soughtPlace(const Window &window, const AskedPlace &asked) const;
     std::optional<Rect> soughtFirst(const Window &window, Size size) const;
@@ -791,6 +828,9 @@ private:
     DeskWatcher *m_tiler = nullptr;
     bool m_homeless = false;
     Snapping m_snapping;
+    Placing m_placing = Placing::Centred;
+    RuleBook m_rules;
+    std::vector<RuleChange> m_ruleChanges;
     Ornament m_ornament;
     std::function<void(Shot)> m_camera;
     StreamKeeper *m_projector = nullptr;

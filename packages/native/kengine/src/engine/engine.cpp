@@ -96,6 +96,10 @@ Engine::Engine(Loop &loop, Backend &backend, Options options)
     useDisplays(std::move(m_options.displays));
     m_desktop.setSnapping(m_options.snapping);
     m_desktop.setOrnament(m_options.ornament);
+    m_desktop.setPlacing(m_options.placing);
+    if (m_options.rules) {
+        m_desktop.setRules(m_options.rules());
+    }
     m_desktop.theatre().furnish(std::move(m_options.props));
     if (!m_options.cursorPress.empty()) {
         m_desktop.setCursorPainter([this](const CursorWish &wish, std::function<void(CursorPictures)> done) {
@@ -767,6 +771,10 @@ void Engine::refresh()
     m_desktop.setCursorTheme(m_options.cursorTheme, m_options.cursorSize);
     m_desktop.setSnapping(m_options.snapping);
     m_desktop.setOrnament(m_options.ornament);
+    m_desktop.setPlacing(m_options.placing);
+    if (m_options.rules) {
+        m_desktop.setRules(m_options.rules());
+    }
 }
 
 void Engine::changed()

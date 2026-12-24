@@ -180,6 +180,10 @@ void refresh(kengine::Engine::Options &options)
     const auto windows = kengine::Settings::read(kengine::Settings::places("kwinrc"));
     options.snapping = readSnapping(windows, kengine::Settings::read(kengine::Settings::places("kdeglobals")));
     options.ornament = kengine::Ornament::read(windows);
+    options.placing = kengine::placingOf(windows);
+    options.rules = [] {
+        return kengine::RuleBook::read(kengine::Settings::read(kengine::Settings::places("kwinrulesrc")));
+    };
 }
 
 std::string besideMe(const char *program)
