@@ -213,6 +213,9 @@ needs.
   under the windows of the active program, on another one on top (`Desktop::configureDesktops`).
 * **Effects of KWin start with `loadEffect`.** `reconfigure` alone only stores a switch until the next login there, here
   it is enough.
+* **After a crash of the compositor** programs that can connect again keep their windows, the shell starts again, X11
+  programs end. KWin is back after about a second, KEngine after half a second. A locked screen comes back locked. After
+  the fourth crash in a row KEngine hands over to KWin (`RESCUE.md`); KWin goes on for ever.
 
 ## Seen in KWin and left out on purpose
 
