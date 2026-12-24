@@ -356,6 +356,16 @@ int main(int argc, char **argv)
     CHECK(pressed(BTN_RIGHT, kengine::MaximisedAlong, {own.x, 0, own.width, 300}));
     CHECK(pressed(BTN_LEFT, kengine::Maximised, {0, 0, 400, 300}));
     CHECK(pressed(BTN_LEFT, 0, own));
+    const auto over = [&](int times, bool now) {
+        return session.until([&] { return notes.all.count(QStringLiteral("over %1").arg(now)) == times; });
+    };
+    aim(info().place.right() - 45, info().place.y + 100);
+    const auto entered = notes.all.count(QStringLiteral("over 1"));
+    CHECK(over(entered, false));
+    aim(info().place.right() - 45, info().place.y + 20);
+    CHECK(over(entered + 1, true));
+    aim(info().place.right() - 45, info().place.y + 100);
+    CHECK(over(entered + 1, false));
 
     call(QStringLiteral("/KWin"), kwin, QStringLiteral("killWindow"));
     CHECK(session.until(told));

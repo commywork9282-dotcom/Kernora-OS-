@@ -49,6 +49,9 @@ public:
         connect(window(), &KDecoration3::DecoratedWindow::sizeChanged, this, [](const QSizeF &size) {
             tell(QStringLiteral("bar %1 %2").arg(size.width()).arg(size.height()));
         });
+        connect(m_maximize, &KDecoration3::DecorationButton::hoveredChanged, this, [](bool over) {
+            tell(QStringLiteral("over %1").arg(over));
+        });
         tell(QStringLiteral("ratio %1").arg(qGuiApp->devicePixelRatio()));
         place();
         QTimer::singleShot(0, this, [this] {

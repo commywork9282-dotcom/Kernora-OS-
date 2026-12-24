@@ -185,7 +185,7 @@ void Frame::leave()
 {
     m_pressed.reset();
     m_hold.stop();
-    hover(QEvent::HoverLeave, m_at);
+    hover(QEvent::HoverLeave, {-1, -1});
 }
 
 void Frame::move(QPointF at)

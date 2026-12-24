@@ -1537,6 +1537,24 @@ CASE("a window that fills the width moves up and down, and comes off when it is 
     CHECK(room.stands().height == 348 && room.stands().x == 423);
 }
 
+CASE("at a scale with a remainder a tall window stays tall while it moves aside")
+{
+    constexpr float scale = 1.05f;
+    Filled room;
+    room.desktop.addScreen({.name = 1, .area = {0, 0, 1000, 800}, .scale = scale, .whole = {1050 / scale, 841 / scale}});
+    room.desktop.setState(room.window, MaximisedAlong, true);
+    room.follow();
+    const Rect tall = room.stands();
+    CHECK(room.filling() == MaximisedAlong && tall.y == 0 && std::abs(tall.height - 800) < 2);
+    for (const float down : {2.0f, 40.0f, -10.0f}) {
+        room.pull(500, 20);
+        room.point(560, 20 + down);
+        CHECK(room.filling() == MaximisedAlong && room.stands().y == 0 && std::abs(room.stands().x - tall.x - 60) < 1);
+        room.point(500, 20);
+        room.release();
+    }
+}
+
 CASE("pulling an edge of a maximised window gives up only that direction")
 {
     Filled room;

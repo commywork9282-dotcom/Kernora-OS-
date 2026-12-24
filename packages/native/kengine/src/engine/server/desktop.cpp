@@ -3360,7 +3360,10 @@ Point Desktop::snapped(const Window &window, Point corner) const
             across.level(other.x, other.right(), m_snapping.windowZone);
         }
     }
-    return {across.place(), along.place()};
+    const auto kept = [](bool filled, float now, float next) {
+        return filled && std::abs(next - now) < 1 ? now : next;
+    };
+    return {kept(wide, window.at.x, across.place()), kept(high, window.at.y, along.place())};
 }
 
 Size Desktop::snapped(const Window &window, const Rect &start, uint32_t edges, Size size) const
