@@ -578,7 +578,8 @@ pictures of one size are given at once and all of them are forgotten together wh
 * `get_input_settings` and its events need the role shell (error 6). `added` gives a device: sysname, name,
   vendor and product, capability bits, button bits and the number of fingers of a touchpad for taps. Bits: 1
   keyboard, 2 alpha keyboard, 4 pointer, 8 touchpad, 16 touch, 32 tablet tool, 64 tablet pad, 128 gesture, 256
-  switch. `removed` names a device that is gone. There are at most 128 devices; sysnames have the form `event`
+  switch, 512 switch of a lid, 1024 switch of a tablet mode, 2048 not to be counted for the tablet mode (udev
+  tag `kwin-ignore-tablet-mode`). `removed` names a device that is gone. There are at most 128 devices; sysnames have the form `event`
   and digits (6 to 15 characters) and a name is at most 1024 printable characters.
 * On `get_input_settings` the connection hears `property` for each of the 16 settings of each device there,
   then `added`; later it hears `added` and `removed` as devices come and go.
@@ -593,6 +594,8 @@ pictures of one size are given at once and all of them are forgotten together wh
   factor above 0 up to 100, scroll button a whole number 1 to 65535, and a profile, method or click method 0
   or one of the bits in `supported`.
 * `reload_keyboard` makes the engine read the keyboard settings again. It sends no event.
+* `folded` tells the state of the tablet mode switch: 1 folded to a tablet, 0 not. It comes when the switch
+  moves, and on `get_input_settings` if it is folded then.
 
 ## Screens
 

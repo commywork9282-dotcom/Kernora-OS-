@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <iconv.h>
+#include <utility>
 
 namespace kengine
 {
@@ -59,6 +60,18 @@ void InputDevices::watch(InputDeviceWatch &watch)
     m_watches.insert(&watch);
     for (const auto &[name, device] : m_devices) {
         watch.added(device);
+    }
+    if (m_folded) {
+        watch.folded(true);
+    }
+}
+
+void InputDevices::fold(bool on)
+{
+    if (std::exchange(m_folded, on) != on) {
+        for (auto *watch : m_watches) {
+            watch->folded(on);
+        }
     }
 }
 

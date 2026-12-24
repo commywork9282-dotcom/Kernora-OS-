@@ -120,6 +120,7 @@ private:
     void touchCancelled() override;
     void tabletActivity() override;
     void lidOpened() override;
+    void folded(bool on) override;
     void touchPanel(float millimetresWide, float millimetresHigh) override;
     void invertedPointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source) override;
     void pointerGesture(const Gesture &event) override;

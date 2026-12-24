@@ -21,6 +21,7 @@
 #include "screenshot.h"
 #include "scripting.h"
 #include "switcher.h"
+#include "tablet_mode.h"
 #include "task_rows.h"
 #include "tilings.h"
 #include "window_keys.h"
@@ -138,7 +139,10 @@ int main(int count, char **words)
     QDBusConnection bus = QDBusConnection::sessionBus();
     desk::KeyboardLayouts keyboardLayouts(desk);
     keyboardLayouts.publish(bus);
+    desk::TabletMode tabletMode;
     desk::InputSettings inputSettings(desk, bus);
+    inputSettings.onModes([&tabletMode](bool available, bool on) { tabletMode.see(available, on); });
+    bus.registerObject(desk::TabletMode::path(), &tabletMode, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties | QDBusConnection::ExportAllSignals);
     if (!inputSettings.publish()) {
         qWarning("kdp-desk: could not publish input settings");
     }

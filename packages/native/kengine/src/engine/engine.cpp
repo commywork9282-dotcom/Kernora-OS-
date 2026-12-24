@@ -1509,6 +1509,11 @@ void Engine::lidOpened()
     wakeScreens();
 }
 
+void Engine::folded(bool on)
+{
+    m_inputDevices.fold(on);
+}
+
 void Engine::touchCancelled()
 {
     m_wakeTouches.clear();

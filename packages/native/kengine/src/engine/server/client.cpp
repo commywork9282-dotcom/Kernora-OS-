@@ -2093,6 +2093,12 @@ struct Client::InputSettingsObject final : Object, InputDeviceWatch, kdp::InputS
         kdp::input_settings_event::property(client.m_channel, id, device.sysname, index, field.value, field.fallback, field.supported);
         client.send();
     }
+
+    void folded(bool on) override
+    {
+        kdp::input_settings_event::folded(client.m_channel, id, on);
+        client.send();
+    }
 };
 
 struct Client::LockObject final : Object, kdp::LockRequests {

@@ -3,6 +3,7 @@
 #include "desk_session.h"
 
 #include <QDBusArgument>
+#include <QDBusMetaType>
 #include <QDBusPendingCall>
 #include <QDBusVariant>
 #include <QGuiApplication>
@@ -22,7 +23,10 @@ public:
     QString addedName;
     QString removedName;
 
+    QList<bool> tablets;
+
 public Q_SLOTS:
+    void tablet(bool on) { tablets.append(on); }
     void added(const QString &name) { addedName = name; }
     void removed(const QString &name) { removedName = name; }
 };
@@ -53,6 +57,15 @@ QDBusMessage set(DeskSession &session, const QString &path, const QString &prope
 {
     return call(session, path, QStringLiteral("Set"), {input, property, QVariant::fromValue(QDBusVariant(value))});
 }
+}
+
+void notify()
+{
+    qDBusRegisterMetaType<QByteArrayList>();
+    qDBusRegisterMetaType<QHash<QString, QByteArrayList>>();
+    auto changed = QDBusMessage::createSignal(QStringLiteral("/kwinrc"), QStringLiteral("org.kde.kconfig.notify"), QStringLiteral("ConfigChanged"));
+    changed << QVariant::fromValue(QHash<QString, QByteArrayList>{{QStringLiteral("Input"), {"TabletMode"}}});
+    QDBusConnection::sessionBus().send(changed);
 }
 
 int main(int argc, char **argv)
@@ -114,7 +127,53 @@ int main(int argc, char **argv)
     CHECK(session.until([&] { return first.isFinished() && second.isFinished(); }));
     CHECK(!first.isError() && !second.isError());
     CHECK(writes == 3 && live == 1);
+    const QString root = QStringLiteral("/org/kde/KWin");
+    const QString modes = QStringLiteral("org.kde.KWin.TabletModeManager");
+    CHECK(bus.connect(service, root, modes, QStringLiteral("tabletModeChanged"), &hotplug, SLOT(tablet(bool))));
+    const auto mode = [&](bool available, bool on) {
+        return session.until([&] {
+            return get(session, root, modes, QStringLiteral("tabletModeAvailable")).toBool() == available && get(session, root, modes, QStringLiteral("tabletMode")).toBool() == on;
+        });
+    };
+    const auto plug = [&](const char *sysname, uint32_t capabilities) {
+        InputDevice device;
+        device.sysname = sysname;
+        device.name = "Test";
+        device.capabilities = capabilities;
+        devices.deviceAdded(std::move(device));
+    };
+    CHECK(mode(false, false));
+    plug("event20", DeviceTouch);
+    CHECK(mode(true, false));
+    CHECK(hotplug.tablets.empty());
     devices.deviceRemoved("event12");
+    CHECK(mode(true, true));
+    CHECK(session.until([&] { return hotplug.tablets == QList<bool>{true}; }));
+    plug("event21", DevicePointer | DeviceBystander);
+    plug("event22", DeviceKeyboard);
+    CHECK(session.until([&] { return hotplug.addedName == QStringLiteral("event22"); }));
+    CHECK(mode(true, true));
+    plug("event23", DeviceSwitch | DeviceFold);
+    CHECK(mode(true, false));
+    CHECK(get(session, base + QStringLiteral("/event23"), input, QStringLiteral("tabletModeSwitch")).toBool());
+    CHECK(!get(session, base + QStringLiteral("/event23"), input, QStringLiteral("lidSwitch")).toBool());
+    auto &seat = static_cast<SeatActivity &>(session.engine);
+    seat.folded(true);
+    CHECK(mode(true, true));
+    seat.folded(false);
+    CHECK(mode(true, false));
+    folder.write(QStringLiteral("kwinrc"), "[org.kde.kdecoration2]\nlibrary=test-bar\n[Input]\nTabletMode=on\n");
+    notify();
+    CHECK(mode(true, true));
+    folder.write(QStringLiteral("kwinrc"), "[org.kde.kdecoration2]\nlibrary=test-bar\n[Input]\nTabletMode=off\n");
+    notify();
+    CHECK(mode(true, false));
+    devices.deviceRemoved("event23");
+    CHECK(mode(true, false));
+    for (const char *sysname : {"event20", "event21", "event22"}) {
+        devices.deviceRemoved(sysname);
+    }
+    CHECK(mode(false, false));
     CHECK(session.until([&] { return get(session, base, manager, QStringLiteral("devicesSysNames")).toStringList().empty(); }));
     CHECK(set(session, path, QStringLiteral("pointerAcceleration"), 0.25).type() == QDBusMessage::ErrorMessage);
     CHECK(writes == 3);

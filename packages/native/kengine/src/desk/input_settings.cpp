@@ -95,6 +95,8 @@ InputSettings::InputSettings(Desk &desk, QDBusConnection bus)
             m_desk.flushLater();
         }
     });
+    m_modes.setSingleShot(true);
+    connect(&m_modes, &QTimer::timeout, this, &InputSettings::tellModes);
     connect(&m_files, &QFileSystemWatcher::fileChanged, this, [this] { m_reload.start(); });
     connect(&m_files, &QFileSystemWatcher::directoryChanged, this, [this] { m_reload.start(); });
 }
@@ -148,7 +150,8 @@ QVariantMap InputSettings::properties(const Device &device) const
              std::pair{"pointer", kengine::DevicePointer}, std::pair{"touchpad", kengine::DeviceTouchpad},
              std::pair{"touch", kengine::DeviceTouch}, std::pair{"tabletTool", kengine::DeviceTabletTool},
              std::pair{"tabletPad", kengine::DeviceTabletPad}, std::pair{"gestureSupport", kengine::DeviceGesture},
-             std::pair{"switchDevice", kengine::DeviceSwitch}}) {
+             std::pair{"switchDevice", kengine::DeviceSwitch}, std::pair{"lidSwitch", kengine::DeviceLid},
+             std::pair{"tabletModeSwitch", kengine::DeviceFold}}) {
         result.insert(QLatin1String(name), (device.capabilities & flag) != 0);
     }
     for (const auto &field : desk::properties) {
@@ -358,6 +361,7 @@ void InputSettings::added(std::string_view sysname, std::string_view name, uint3
     device.buttons = buttons;
     device.taps = taps;
     device.announced = true;
+    m_modes.start();
     auto signal = QDBusMessage::createSignal(root, manager, QStringLiteral("deviceAdded"));
     signal << node;
     m_bus.send(signal);
@@ -367,6 +371,7 @@ void InputSettings::removed(std::string_view sysname)
 {
     const auto node = fromWire(sysname);
     m_devices.remove(node);
+    m_modes.start();
     for (auto change = m_changes.begin(); change != m_changes.end();) {
         if (change->sysname == node) {
             change->bus.send(change->call.createErrorReply(QDBusError::UnknownObject, node));
@@ -378,6 +383,31 @@ void InputSettings::removed(std::string_view sysname)
     auto signal = QDBusMessage::createSignal(root, manager, QStringLiteral("deviceRemoved"));
     signal << node;
     m_bus.send(signal);
+}
+
+void InputSettings::folded(uint32_t on)
+{
+    m_folded = on != 0;
+    m_modes.start();
+}
+
+void InputSettings::onModes(std::function<void(bool, bool)> told)
+{
+    m_modesTold = std::move(told);
+}
+
+void InputSettings::tellModes()
+{
+    const auto has = [this](uint32_t kind) {
+        return std::ranges::any_of(m_devices, [kind](const Device &device) {
+            return (device.capabilities & kind) && !(device.capabilities & (kind == kengine::DeviceFold ? 0u : kengine::DeviceBystander));
+        });
+    };
+    const bool folds = has(kengine::DeviceFold);
+    const bool touch = has(kengine::DeviceTouch);
+    if (m_modesTold) {
+        m_modesTold(folds || touch, folds ? m_folded : touch && !has(kengine::DevicePointer));
+    }
 }
 
 void InputSettings::applied(uint32_t serial, uint32_t accepted)

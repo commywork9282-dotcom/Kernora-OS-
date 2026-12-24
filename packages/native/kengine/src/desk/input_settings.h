@@ -12,6 +12,8 @@
 #include <QMap>
 #include <QTimer>
 
+#include <functional>
+
 namespace desk
 {
 class Desk;
@@ -22,6 +24,7 @@ public:
     InputSettings(Desk &desk, QDBusConnection bus);
     ~InputSettings() override;
     bool publish();
+    void onModes(std::function<void(bool, bool)> told);
 
 private:
     struct Device {
@@ -57,6 +60,8 @@ private:
     void added(std::string_view sysname, std::string_view name, uint32_t vendor, uint32_t product, uint32_t capabilities, uint32_t buttons, uint32_t taps) override;
     void removed(std::string_view sysname) override;
     void applied(uint32_t serial, uint32_t accepted) override;
+    void folded(uint32_t on) override;
+    void tellModes();
 
     Desk &m_desk;
     kdp::Display &m_display;
@@ -65,6 +70,9 @@ private:
     QTimer m_reload;
     QMap<QString, Device> m_devices;
     QMap<uint, Change> m_changes;
+    std::function<void(bool, bool)> m_modesTold;
+    QTimer m_modes;
+    bool m_folded = false;
     uint m_object = 0;
     uint m_serial = 0;
 };

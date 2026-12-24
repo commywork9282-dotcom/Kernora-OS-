@@ -68,6 +68,7 @@ from the eye. The engine runs them.
 | Tiles editor (`tileseditor`, Meta+T) | the user | desk | works: KWin's own scene runs unchanged |
 | Layouts, repeat, pointer and touchpad settings from `kxkbrc`, `kcminputrc` | Settings | engine | works |
 | `org.kde.KWin`: `/KWin`, `/Effects`, `/Scripting`, `/VirtualDesktopManager`, `/org/kde/KWin/InputDevice`, `ScreenShot2`, `NightLight` | Settings, screenshot, notifications | desk | works |
+| Tablet mode: `/org/kde/KWin`, `org.kde.KWin.TabletModeManager`, `[Input] TabletMode` | the tray, the shade, notifications (`Kirigami.Settings.tabletMode`) | engine tells devices and the switch, desk decides | works |
 | `kde_output_management_v2`, `kde_output_device_v2` | Settings, KScreen | engine; bridge | works |
 | Window rules of `kwinrulesrc` and `[Windows] Placement`: the file dialog, the groups of the dock, rules of the user | Settings, the window menu | engine; desk writes what a rule remembers | works, see below |
 | `kernora-android-place` | Android apps | engine rule for new windows | works |

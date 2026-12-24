@@ -7,6 +7,7 @@
 #include "choices.h"
 #include "session.h"
 
+#include <libudev.h>
 #include <linux/input-event-codes.h>
 #include <sys/epoll.h>
 #include <sys/stat.h>
@@ -277,6 +278,16 @@ void Input::publishDevice(libinput_device *device)
     }
     if (info.taps) {
         info.capabilities |= DeviceTouchpad;
+    }
+    if (info.capabilities & DeviceSwitch) {
+        info.capabilities |= (libinput_device_switch_has_switch(device, LIBINPUT_SWITCH_LID) == 1 ? DeviceLid : 0u)
+            | (libinput_device_switch_has_switch(device, LIBINPUT_SWITCH_TABLET_MODE) == 1 ? DeviceFold : 0u);
+    }
+    if (udev_device *node = libinput_device_get_udev_device(device)) {
+        if (udev_device_has_tag(node, "kwin-ignore-tablet-mode") == 1) {
+            info.capabilities |= DeviceBystander;
+        }
+        udev_device_unref(node);
     }
     if (libinput_device_keyboard_has_key(device, KEY_A) == 1
         && libinput_device_keyboard_has_key(device, KEY_Z) == 1) {
@@ -757,11 +768,15 @@ void Input::event(libinput_event *event)
     }
     case LIBINPUT_EVENT_SWITCH_TOGGLE: {
         auto *toggle = libinput_event_get_switch_event(event);
-        if (libinput_event_switch_get_switch(toggle) == LIBINPUT_SWITCH_LID
-            && libinput_event_switch_get_switch_state(toggle) == LIBINPUT_SWITCH_STATE_OFF) {
-            if (auto *activity = dynamic_cast<SeatActivity *>(&m_events)) {
-                activity->lidOpened();
-            }
+        const bool on = libinput_event_switch_get_switch_state(toggle) == LIBINPUT_SWITCH_STATE_ON;
+        auto *activity = dynamic_cast<SeatActivity *>(&m_events);
+        if (!activity) {
+            break;
+        }
+        if (libinput_event_switch_get_switch(toggle) == LIBINPUT_SWITCH_TABLET_MODE) {
+            activity->folded(on);
+        } else if (libinput_event_switch_get_switch(toggle) == LIBINPUT_SWITCH_LID && !on) {
+            activity->lidOpened();
         }
         break;
     }

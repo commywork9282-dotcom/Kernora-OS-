@@ -372,4 +372,5 @@ interface input_settings {
   event added(sysname: string, name: string, vendor: u32, product: u32, capabilities: u32, buttons: u32, taps: u32);
   event removed(sysname: string);
   event applied(serial: u32, accepted: u32);
+  event folded(on: u32);
 }

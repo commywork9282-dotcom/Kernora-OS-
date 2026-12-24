@@ -68,6 +68,7 @@ inline constexpr std::array deviceSettingKeys{
 enum DeviceCapability : uint32_t {
     DeviceKeyboard = 1, DeviceAlphaKeyboard = 2, DevicePointer = 4, DeviceTouchpad = 8,
     DeviceTouch = 16, DeviceTabletTool = 32, DeviceTabletPad = 64, DeviceGesture = 128, DeviceSwitch = 256,
+    DeviceLid = 512, DeviceFold = 1024, DeviceBystander = 2048,
 };
 
 struct DeviceProperty {
