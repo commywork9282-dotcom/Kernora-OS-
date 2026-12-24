@@ -145,7 +145,7 @@ for their next picture. `presented` follows when it is on the screen.
 * `age` tells how many shown pictures ago that framebuffer was on the screen: 1 is the
   last one, 0 means that nothing is known about its content. Only the parts that have
   changed since then are drawn.
-* `present` shows what was drawn. Exactly one `framePresented` follows, with the
+* `present` shows what was drawn; `changed` surrounds what may differ from the last use of that framebuffer. Exactly one `framePresented` follows, with the
   time of the vertical blank on the monotonic clock. `present` returning false means
   no `framePresented` will come.
 * `handover` tells how long before the vertical blank the picture must be there: the blanking time of the mode and
@@ -160,6 +160,53 @@ for their next picture. `presented` follows when it is on the screen.
 * Input times are on the monotonic clock. `across` and `along` go from 0 to 1 over
   the whole device. `steps120` is the wheel in units of 1/120 notch, 0 for fingers.
   Keys that are down when the session goes inactive are reported as released.
+
+## Graphics cards
+
+`src/engine/drm/drm.cpp` looks at every card of the seat and draws with one of them. As in KWin it is the card with
+the most built-in screens, then the one with the most screens, then the one the computer started with. A card that
+cannot draw (no render node) or has no screen comes last. When nothing can be drawn with the best card, the next one
+is tried; when no card is left, the engine ends and the session goes on with KWin.
+
+Every other card with a screen is a second card (`Side`). It cannot scan out the memory of the first one in general,
+so its screens get copies: the frame is drawn on the first card, the changed part is read back
+(`GL_PIXEL_PACK_BUFFER`), and when the GPU is done it is written to a plain ("dumb") buffer of the second card. All
+drivers have these buffers. A 1920x1080 frame costs about 1.5 ms. KWin copies with the second card itself, which is
+faster on 4K screens at high rates.
+
+A second card is taken when a screen is connected to it and let go when none is left, so the second card of a laptop
+can sleep. When it fails or goes away, only its screens go. When the first card goes away, the engine ends with 70 and
+starts again. The placeholder of the firmware (`simpledrm`) is never a second card.
+
+logind says `gone` for each device that is released. This answer can come after the device has been taken again, so
+`Session` counts the releases and drops one `gone` for each.
+
+What differs between drivers:
+
+* **`nvidia-drm`** has neither implicit fences nor a working `IN_FENCE_FD` on all versions. The engine waits for the
+  fence of the frame itself and commits then. The cursor ioctl waits there for the next vertical blank while a frame is
+  on its way, and the whole engine would wait with it. So the pointer rides with the frames: `pointerRides` is true,
+  a new place is only remembered, and it is sent with the next frame or, when the picture stays, with a commit of the
+  same picture (`sendPointer`). It moves once a frame, as in KWin.
+* **Other drivers** take the fence with the commit, and the pointer is moved at once with the cursor ioctl.
+* **Without atomic commits** (old radeon, nouveau) `drmModePageFlip` and `drmModeSetCrtc` are used.
+
+`GAMMA_LUT`, `DEGAMMA_LUT`, `CTM`, `VRR_ENABLED`, `HDR_OUTPUT_METADATA` and `Colorspace` are set back when the engine
+takes a screen, because the session on another console may have left them. They are restored when it ends. A connector
+with a bad `link-status` gets its mode again.
+
+When the driver does not say within five seconds that a frame is shown, the engine writes it to the journal and goes
+on. When it takes no frame for five seconds, the engine ends with 70.
+
+For tests `KENGINE_DRM_WAIT=1` treats every card like NVIDIA's and `KENGINE_DRM_OLD=1` does without atomic commits.
+The first line of the engine in the journal (`KEngine DRM: ...`) names the driver of each card and its way.
+
+## Which screen paces a program
+
+A commit with a number is answered by the frames of one screen: the one the middle of the window is on, or will be on
+when it is moving. Otherwise a program would draw for all screens at once: 120 times a second with two screens of
+60 Hz, and unevenly. When that screen is off or the window is on none, any screen answers. A commit without changes
+counts for the layer that its transaction changed last.
 
 ## Lock, input idle, and output power
 
@@ -191,7 +238,8 @@ continue to track input until the user returns.
 DPMS keeps the logical output and mode while toggling atomic DRM `ACTIVE`.
 Standby, suspend and off share the inactive hardware state. A pending page
 flip completes before power changes. Wake input is intercepted before
-desktop routing. Legacy DRM exposes DPMS as unsupported.
+desktop routing. Without atomic commits the `DPMS` property of the connector is
+used, and a black buffer is set before the screen comes back.
 
 ## Relative motion and game grabs
 

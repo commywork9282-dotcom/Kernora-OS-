@@ -71,7 +71,7 @@ public:
     {
         return m_backAt ? static_cast<int>(m_presented - m_backAt) + 1 : 0;
     }
-    bool present(int) override
+    bool present(int, const Box &) override
     {
         m_backAt = m_presented + 1;
         return send();
@@ -79,6 +79,7 @@ public:
     bool send()
     {
         m_waiting = true;
+        m_sent = m_wished;
         ++m_presented;
         if (m_headless.m_clock == Clock::Real) {
             const Nanoseconds interval = Nanoseconds{1000000000000} / m_shape.refresh;
@@ -114,36 +115,60 @@ public:
     {
         return m_shape.pointer;
     }
+    bool pointerRides() const override
+    {
+        return m_shape.rides;
+    }
+    bool pointerWaits() const override
+    {
+        return m_shape.rides && m_wished != m_pointer;
+    }
+    bool sendPointer() override
+    {
+        if (!pointerWaits() || !m_powered || m_waiting) {
+            return false;
+        }
+        m_same = true;
+        return send();
+    }
     bool showPointer(std::span<const uint32_t> pixels, int x, int y, int, int) override
     {
         if (pixels.size() != size_t(m_shape.pointer) * static_cast<size_t>(m_shape.pointer)) {
             return false;
         }
-        m_pointer.assign(pixels.begin(), pixels.end());
-        movePointer(x, y);
+        m_wished = {{pixels.begin(), pixels.end()}, x, y};
+        settle();
         return true;
     }
     void movePointer(int x, int y) override
     {
-        m_pointerX = x;
-        m_pointerY = y;
+        m_wished.x = x;
+        m_wished.y = y;
+        settle();
     }
     void hidePointer() override
     {
-        m_pointer.clear();
+        m_wished.pixels.clear();
+        settle();
+    }
+    void settle()
+    {
+        if (!m_shape.rides) {
+            m_pointer = m_wished;
+        }
     }
     bool pointerApart() const
     {
-        return !m_pointer.empty();
+        return !m_pointer.pixels.empty();
     }
     std::array<uint8_t, 4> under(std::array<uint8_t, 4> pixel, int x, int y) const
     {
-        const int across = x - m_pointerX;
-        const int along = y - m_pointerY;
-        if (m_pointer.empty() || across < 0 || along < 0 || across >= m_shape.pointer || along >= m_shape.pointer) {
+        const int across = x - m_pointer.x;
+        const int along = y - m_pointer.y;
+        if (m_pointer.pixels.empty() || across < 0 || along < 0 || across >= m_shape.pointer || along >= m_shape.pointer) {
             return pixel;
         }
-        const uint32_t top = m_pointer[size_t(along) * static_cast<size_t>(m_shape.pointer) + static_cast<size_t>(across)];
+        const uint32_t top = m_pointer.pixels[size_t(along) * static_cast<size_t>(m_shape.pointer) + static_cast<size_t>(across)];
         const uint32_t rest = 255 - (top >> 24);
         for (const int channel : {0, 1, 2}) {
             pixel[channel] = static_cast<uint8_t>(std::min(255u, ((top >> (16 - 8 * channel)) & 255) + (pixel[channel] * rest + 127) / 255));
@@ -155,6 +180,13 @@ public:
         m_waiting = false;
         m_blanked = false;
         m_last = time;
+        if (m_shape.rides) {
+            m_pointer = m_sent;
+        }
+        if (std::exchange(m_same, false)) {
+            m_headless.m_events->framePresented(*this, time);
+            return;
+        }
         m_direct = std::exchange(m_coming, nullptr);
         if (!m_direct) {
             std::swap(m_front, m_back);
@@ -178,9 +210,17 @@ private:
     Monitor m_monitor;
     Texture m_front;
     Texture m_back;
-    std::vector<uint32_t> m_pointer;
-    int m_pointerX = 0;
-    int m_pointerY = 0;
+    struct Pointer {
+        std::vector<uint32_t> pixels{};
+        int x = 0;
+        int y = 0;
+
+        bool operator==(const Pointer &) const = default;
+    };
+    Pointer m_pointer;
+    Pointer m_wished;
+    Pointer m_sent;
+    bool m_same = false;
     uint64_t m_presented = 0;
     uint64_t m_frontAt = 0;
     uint64_t m_backAt = 0;
@@ -234,6 +274,11 @@ BackendEvents &Headless::input()
 bool Headless::waiting() const
 {
     return (m_panel && m_panel->waiting()) || (m_beside && m_beside->waiting());
+}
+
+std::pair<bool, bool> Headless::waitingEach() const
+{
+    return {m_panel && m_panel->waiting(), m_beside && m_beside->waiting()};
 }
 
 const Buffer *Headless::directPicture() const

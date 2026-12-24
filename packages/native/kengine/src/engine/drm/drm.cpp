@@ -2,17 +2,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "drm.h"
 
+#include "choices.h"
 #include "input.h"
 #include "scanout.h"
 #include "session.h"
 
 #include <libudev.h>
 #include <sys/epoll.h>
+#include <sys/sysmacros.h>
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <string_view>
 #include <vector>
 
@@ -25,21 +28,27 @@ using Udev = std::unique_ptr<udev, decltype(&udev_unref)>;
 using UdevMonitor = std::unique_ptr<udev_monitor, decltype(&udev_monitor_unref)>;
 using UdevDevice = std::unique_ptr<udev_device, decltype(&udev_device_unref)>;
 
-bool connected(int fd)
+CardChoice screensOn(int fd)
 {
-    const std::unique_ptr<drmModeRes, decltype(&drmModeFreeResources)>
-        resources(drmModeGetResources(fd), drmModeFreeResources);
-    if (!resources) {
-        return false;
-    }
-    for (int i = 0; i < resources->count_connectors; ++i) {
+    CardChoice choice;
+    const std::unique_ptr<char, decltype(&std::free)> render(drmGetRenderDeviceNameFromFd(fd), std::free);
+    choice.draws = render != nullptr;
+    const std::unique_ptr<drmModeRes, decltype(&drmModeFreeResources)> resources(drmModeGetResources(fd), drmModeFreeResources);
+    for (int i = 0; resources && i < resources->count_connectors; ++i) {
         const std::unique_ptr<drmModeConnector, decltype(&drmModeFreeConnector)>
             connector(drmModeGetConnector(fd, resources->connectors[i]), drmModeFreeConnector);
         if (connector && connector->connection == DRM_MODE_CONNECTED) {
-            return true;
+            ++choice.screens;
+            choice.internal += isBuiltIn(connector->connector_type);
         }
     }
-    return false;
+    return choice;
+}
+
+bool isPlaceholder(int fd)
+{
+    const std::unique_ptr<drmVersion, decltype(&drmFreeVersion)> driver(drmGetVersion(fd), drmFreeVersion);
+    return driver && driver->name && std::string_view(driver->name) == "simpledrm";
 }
 
 bool isCard(udev_device *device)
@@ -70,7 +79,25 @@ public:
     void stop() override { close(); }
 
 private:
+    struct Side {
+        dev_t device = 0;
+        Fd card;
+        std::unique_ptr<Scanout> scanout;
+        bool running = false;
+        bool lost = false;
+    };
+
+    std::vector<dev_t> cards() const;
     bool findGpu();
+    Fd take(dev_t device);
+    bool findSides(const std::vector<dev_t> &among);
+    bool dropSides(const std::function<bool(const Side &)> &which);
+    void dropLost();
+    void resumeSides();
+    void follow(const std::vector<dev_t> &among, std::function<void(bool)> done = {});
+    void lookAgain(std::function<void(bool)> done = {});
+    std::vector<std::optional<size_t>> chooseModes(const Scanout *asking, std::span<const Offer> offers);
+    Side *sideOn(dev_t device);
     bool watchHotplug();
     void hotplug();
     void deactivate();
@@ -87,6 +114,8 @@ private:
     Fd m_card;
     dev_t m_gpuDevice = 0;
     std::unique_ptr<Scanout> m_scanout;
+    std::vector<std::unique_ptr<Side>> m_sides;
+    uint32_t m_lastFamily = 0;
     std::unique_ptr<Input> m_input;
     bool m_active = false;
     bool m_gpuPaused = false;
@@ -108,6 +137,13 @@ bool DrmBackend::start(Loop &loop, BackendEvents &events)
                                 if (pause == DevicePause::Gone) {
                                     failed();
                                 }
+                            } else if (Side *side = sideOn(device)) {
+                                side->running = false;
+                                side->scanout->pause();
+                                if (pause == DevicePause::Gone) {
+                                    side->lost = true;
+                                    dropLost();
+                                }
                             } else if (pause != DevicePause::Gone && m_input->owns(device)) {
                                 deactivate();
                             }
@@ -121,6 +157,8 @@ bool DrmBackend::start(Loop &loop, BackendEvents &events)
                                 }
                                 m_gpuPaused = false;
                                 updateActive();
+                            } else if (sideOn(device) && m_active) {
+                                resumeSides();
                             }
                         },
                         [this] { failed(); })) {
@@ -140,35 +178,31 @@ bool DrmBackend::start(Loop &loop, BackendEvents &events)
         close();
         return false;
     }
-    m_scanout = std::make_unique<Scanout>(m_card.get(), loop, events);
     m_active = true;
     if (!m_scanout->start()) {
         std::fprintf(stderr, "KEngine DRM: cannot initialize GPU scanout\n");
         close();
         return false;
     }
+    if (findSides(cards())) {
+        lookAgain();
+    }
     events.activeChanged(true);
     return true;
 }
 
-bool DrmBackend::findGpu()
+std::vector<dev_t> DrmBackend::cards() const
 {
     using Enumerate = std::unique_ptr<udev_enumerate, decltype(&udev_enumerate_unref)>;
-    const Enumerate cards(udev_enumerate_new(m_udev.get()), udev_enumerate_unref);
-    if (!cards || udev_enumerate_add_match_subsystem(cards.get(), "drm") < 0 ||
-        udev_enumerate_scan_devices(cards.get()) < 0) {
-        return false;
+    const Enumerate found(udev_enumerate_new(m_udev.get()), udev_enumerate_unref);
+    if (!found || udev_enumerate_add_match_subsystem(found.get(), "drm") < 0 || udev_enumerate_scan_devices(found.get()) < 0) {
+        return {};
     }
-
-    struct Candidate {
-        dev_t device;
-        bool boot;
-    };
-    std::vector<Candidate> candidates;
+    std::vector<dev_t> boot;
+    std::vector<dev_t> other;
     udev_list_entry *item = nullptr;
-    udev_list_entry_foreach(item, udev_enumerate_get_list_entry(cards.get())) {
-        const UdevDevice device(udev_device_new_from_syspath(m_udev.get(), udev_list_entry_get_name(item)),
-                                udev_device_unref);
+    udev_list_entry_foreach(item, udev_enumerate_get_list_entry(found.get())) {
+        const UdevDevice device(udev_device_new_from_syspath(m_udev.get(), udev_list_entry_get_name(item)), udev_device_unref);
         if (!device || !isCard(device.get())) {
             continue;
         }
@@ -177,25 +211,181 @@ bool DrmBackend::findGpu()
             continue;
         }
         auto *parent = udev_device_get_parent_with_subsystem_devtype(device.get(), "pci", nullptr);
-        const char *boot = parent ? udev_device_get_sysattr_value(parent, "boot_vga") : nullptr;
-        candidates.push_back({udev_device_get_devnum(device.get()), boot && std::string_view(boot) == "1"});
+        const char *first = parent ? udev_device_get_sysattr_value(parent, "boot_vga") : nullptr;
+        (first && std::string_view(first) == "1" ? boot : other).push_back(udev_device_get_devnum(device.get()));
     }
-    std::stable_partition(candidates.begin(), candidates.end(), [](const Candidate &card) { return card.boot; });
-    for (const auto &candidate : candidates) {
-        bool paused = false;
-        auto fd = m_session.take(candidate.device, paused);
-        if (!fd) {
+    boot.insert(boot.end(), other.begin(), other.end());
+    return boot;
+}
+
+Fd DrmBackend::take(dev_t device)
+{
+    bool paused = false;
+    Fd card = m_session.take(device, paused);
+    if (card && (paused || !drmIsMaster(card.get()))) {
+        card = Fd();
+        m_session.release(device);
+    }
+    return card;
+}
+
+bool DrmBackend::findGpu()
+{
+    std::vector<CardChoice> choices;
+    std::vector<std::pair<dev_t, Fd>> open;
+    for (const dev_t device : cards()) {
+        if (Fd card = take(device)) {
+            choices.push_back(screensOn(card.get()));
+            open.emplace_back(device, std::move(card));
+        }
+    }
+    for (const size_t at : bestCards(choices)) {
+        auto &[device, card] = open[at];
+        Scanout::Part part;
+        part.choose = [this](std::span<const Offer> offers) { return chooseModes(m_scanout.get(), offers); };
+        part.lost = [this] { m_loop->stop(70); };
+        auto scanout = std::make_unique<Scanout>(card.get(), *m_loop, *m_events, std::move(part));
+        if (scanout->open()) {
+            m_scanout = std::move(scanout);
+            m_gpuDevice = device;
+            m_card = std::move(card);
+            break;
+        }
+        std::fprintf(stderr, "KEngine DRM: nothing can be drawn with the card %u:%u\n", major(device), minor(device));
+    }
+    for (auto &[device, card] : open) {
+        if (card) {
+            card = Fd();
+            m_session.release(device);
+        }
+    }
+    return m_scanout != nullptr;
+}
+
+DrmBackend::Side *DrmBackend::sideOn(dev_t device)
+{
+    const auto at = std::ranges::find(m_sides, device, [](const auto &side) { return side->device; });
+    return at == m_sides.end() ? nullptr : at->get();
+}
+
+bool DrmBackend::findSides(const std::vector<dev_t> &among)
+{
+    bool more = false;
+    for (const dev_t device : among) {
+        if (device == m_gpuDevice || sideOn(device)) {
             continue;
         }
-        if (!paused && drmIsMaster(fd.get()) && (candidate.boot || connected(fd.get()))) {
-            m_gpuDevice = candidate.device;
-            m_card = std::move(fd);
-            return true;
+        Fd card = take(device);
+        if (!card) {
+            continue;
         }
-        fd = Fd();
-        m_session.release(candidate.device);
+        if (isPlaceholder(card.get()) || !screensOn(card.get()).screens) {
+            card = Fd();
+            m_session.release(device);
+            continue;
+        }
+        m_sides.push_back(std::make_unique<Side>(Side{device, std::move(card), nullptr, true, false}));
+        Side &side = *m_sides.back();
+        Scanout::Part part;
+        part.choose = [this, &side](std::span<const Offer> offers) { return chooseModes(side.scanout.get(), offers); };
+        part.lost = [this, &side] {
+            side.lost = true;
+            m_loop->later([this] { dropLost(); });
+        };
+        part.painter = &m_scanout->gpu();
+        part.family = ++m_lastFamily % 255 + 1;
+        side.scanout = std::make_unique<Scanout>(side.card.get(), *m_loop, *m_events, std::move(part));
+        if (side.scanout->open() && side.scanout->start()) {
+            more = true;
+        } else {
+            std::fprintf(stderr, "KEngine DRM: the screens of the card %u:%u stay dark\n", major(device), minor(device));
+            side.lost = true;
+        }
     }
-    return false;
+    dropLost();
+    return more;
+}
+
+bool DrmBackend::dropSides(const std::function<bool(const Side &)> &which)
+{
+    return std::erase_if(m_sides, [&](const std::unique_ptr<Side> &side) {
+        if (!which(*side)) {
+            return false;
+        }
+        std::fprintf(stderr, "KEngine DRM: the card %u:%u is let go%s\n", major(side->device), minor(side->device), side->lost ? ", it does not answer" : "");
+        side->scanout->stop(side->running && !side->lost && drmIsMaster(side->card.get()));
+        side->scanout.reset();
+        side->card = Fd();
+        m_session.release(side->device);
+        return true;
+    }) > 0;
+}
+
+void DrmBackend::dropLost()
+{
+    if (dropSides([](const Side &side) { return side.lost; }) && m_active) {
+        lookAgain();
+    }
+}
+
+void DrmBackend::resumeSides()
+{
+    for (const auto &side : m_sides) {
+        if (!side->running && drmIsMaster(side->card.get())) {
+            side->running = side->scanout->resume();
+            side->lost = !side->running;
+        }
+    }
+    dropLost();
+}
+
+std::vector<std::optional<size_t>> DrmBackend::chooseModes(const Scanout *asking, std::span<const Offer> offers)
+{
+    std::vector<Offer> all;
+    size_t from = 0;
+    const auto add = [&](const Scanout *each) {
+        if (each == asking) {
+            from = all.size();
+            all.insert(all.end(), offers.begin(), offers.end());
+        } else if (each) {
+            all.insert(all.end(), each->offers().begin(), each->offers().end());
+        }
+    };
+    add(m_scanout.get());
+    for (const auto &side : m_sides) {
+        add(side->scanout.get());
+    }
+    const auto chosen = m_events->chooseModes(all);
+    const auto first = chosen.begin() + static_cast<ptrdiff_t>(from);
+    return {first, first + static_cast<ptrdiff_t>(offers.size())};
+}
+
+void DrmBackend::lookAgain(std::function<void(bool)> done)
+{
+    if (m_sides.empty()) {
+        m_scanout->hotplug(std::move(done));
+        return;
+    }
+    m_scanout->look();
+    for (const auto &side : m_sides) {
+        side->scanout->look();
+    }
+    struct Answer {
+        size_t left;
+        bool good;
+        std::function<void(bool)> done;
+    };
+    const auto answer = std::make_shared<Answer>(Answer{m_sides.size() + 1, true, std::move(done)});
+    const auto each = [answer](bool good) {
+        answer->good = answer->good && good;
+        if (--answer->left == 0 && answer->done) {
+            answer->done(answer->good);
+        }
+    };
+    m_scanout->hotplug(each);
+    for (const auto &side : m_sides) {
+        side->scanout->hotplug(each);
+    }
 }
 
 bool DrmBackend::watchHotplug()
@@ -222,6 +412,7 @@ bool DrmBackend::watchHotplug()
 void DrmBackend::hotplug()
 {
     bool probe = false;
+    std::vector<dev_t> called;
     for (unsigned i = 0; i < 64; ++i) {
         const UdevDevice device(udev_monitor_receive_device(m_monitor.get()), udev_device_unref);
         if (!device) {
@@ -232,11 +423,29 @@ void DrmBackend::hotplug()
             failed();
             return;
         }
+        const dev_t number = udev_device_get_devnum(device.get());
+        if (Side *side = action && std::string_view(action) == "remove" ? sideOn(number) : nullptr) {
+            side->lost = true;
+        } else if (isCard(device.get()) && std::ranges::find(called, number) == called.end()) {
+            called.push_back(number);
+        }
         probe = true;
     }
     if (probe && !m_failed) {
-        m_scanout->hotplug();
+        const std::vector<dev_t> here = cards();
+        std::erase_if(called, [&here](dev_t number) { return std::ranges::find(here, number) == here.end(); });
+        follow(called);
     }
+}
+
+void DrmBackend::follow(const std::vector<dev_t> &among, std::function<void(bool)> done)
+{
+    dropSides([](const Side &side) { return side.lost; });
+    if (m_active) {
+        findSides(among);
+    }
+    lookAgain(std::move(done));
+    dropSides([](const Side &side) { return side.running && side.scanout->empty(); });
 }
 
 void DrmBackend::refresh(std::function<void(bool)> done)
@@ -245,7 +454,7 @@ void DrmBackend::refresh(std::function<void(bool)> done)
         done(false);
         return;
     }
-    m_scanout->hotplug(std::move(done));
+    follow({}, std::move(done));
 }
 
 void DrmBackend::deactivate()
@@ -253,6 +462,10 @@ void DrmBackend::deactivate()
     if (m_active) {
         m_active = false;
         m_scanout->pause();
+        for (const auto &side : m_sides) {
+            side->running = false;
+            side->scanout->pause();
+        }
         m_events->activeChanged(false);
         m_input->suspend();
     }
@@ -272,8 +485,9 @@ void DrmBackend::updateActive()
             return;
         }
         m_active = true;
+        resumeSides();
         m_events->activeChanged(true);
-        m_scanout->hotplug();
+        follow(cards());
     }
 }
 
@@ -296,6 +510,7 @@ void DrmBackend::close()
         m_loop->forget(m_monitorFd);
         m_monitorFd = -1;
     }
+    dropSides([](const Side &) { return true; });
     if (m_scanout) {
         m_scanout->stop(m_session.active() && !m_gpuPaused && drmIsMaster(m_card.get()));
         m_scanout.reset();

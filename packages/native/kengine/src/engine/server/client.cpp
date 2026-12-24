@@ -2842,6 +2842,7 @@ void Client::remove(uint32_t id)
     const bool layer = at->second->sort == Kind::Layer;
     if (at->second->sort == Kind::Transaction) {
         m_submissions.transactionGone(id);
+        m_subjects.erase(id);
     } else if (layer) {
         m_submissions.layerGone(global(id));
     }
@@ -3514,12 +3515,16 @@ bool Client::apply(Submission &submission)
             }
         }
     }
+    if (!submission.changes.empty()) {
+        m_subjects.insert_or_assign(submission.transaction, std::visit([](const auto &change) { return change.layer; }, submission.changes.front()));
+    }
     m_desktop.scene().apply(submission.changes, m_desktop.frameTime());
     for (PointerArea &area : submission.areas) {
         m_desktop.updatePointerArea(*this, std::move(area));
     }
     if (submission.transaction && submission.serial) {
-        m_waiting.push_back({submission.transaction, submission.serial, 0});
+        const auto subject = m_subjects.find(submission.transaction);
+        m_waiting.push_back({submission.transaction, submission.serial, 0, subject == m_subjects.end() ? 0 : subject->second});
     }
     m_desktop.committed(*this);
     return !m_dead;
@@ -3574,22 +3579,29 @@ void Client::hideOutput(uint32_t name)
     }
 }
 
-bool Client::frameAwaited() const
+bool Client::answers(uint32_t output, const Shown &shown) const
 {
-    return !m_waiting.empty();
+    const uint32_t screen = shown.about ? m_desktop.pacing(shown.about) : 0;
+    return !screen || screen == output;
+}
+
+bool Client::frameAwaited(uint32_t output) const
+{
+    return std::ranges::any_of(m_waiting, [&](const Shown &shown) { return answers(output, shown); });
 }
 
 void Client::frameDrawn(uint32_t output, Nanoseconds time)
 {
-    if (m_waiting.empty()) {
+    const auto rest = std::ranges::stable_partition(m_waiting, [&](const Shown &shown) { return answers(output, shown); });
+    if (rest.begin() == m_waiting.begin()) {
         return;
     }
-    for (Shown &shown : m_waiting) {
-        shown.output = output;
-        kdp::transaction_event::drawn(m_channel, shown.transaction, shown.serial, static_cast<uint64_t>(time));
-        m_drawn.push_back(shown);
+    for (auto shown = m_waiting.begin(); shown != rest.begin(); ++shown) {
+        shown->output = output;
+        kdp::transaction_event::drawn(m_channel, shown->transaction, shown->serial, static_cast<uint64_t>(time));
+        m_drawn.push_back(*shown);
     }
-    m_waiting.clear();
+    m_waiting.erase(m_waiting.begin(), rest.begin());
     send();
 }
 

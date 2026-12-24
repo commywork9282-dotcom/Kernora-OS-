@@ -280,6 +280,8 @@ needs.
   above it, which some programs keep there, does not end it.
 * **Effects of KWin start with `loadEffect`.** `reconfigure` alone only stores a switch until the next login there, here
   it is enough.
+* **Screens on a second graphics card** get copies of the frames, made by the CPU; KWin copies with the second card.
+  They look the same, but a 4K screen at a high rate costs more here (`ENGINE.md`, Graphics cards).
 * **After a crash of the compositor** programs that can connect again keep their windows, the shell starts again, X11
   programs end. KWin is back after about a second, KEngine after half a second. A locked screen comes back locked. After
   the fourth crash in a row KEngine hands over to KWin (`RESCUE.md`); KWin goes on for ever.

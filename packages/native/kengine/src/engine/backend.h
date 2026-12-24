@@ -6,6 +6,7 @@
 #include "displays.h"
 #include "geometry.h"
 #include "motion.h"
+#include "region.h"
 
 #include <cstdint>
 #include <functional>
@@ -36,7 +37,7 @@ public:
     {
         return false;
     }
-    virtual bool present(int fence = -1) = 0;
+    virtual bool present(int fence, const Box &changed) = 0;
     virtual bool presentPicture(const std::shared_ptr<Buffer> &)
     {
         return false;
@@ -52,6 +53,18 @@ class PointerPlane
 public:
     virtual ~PointerPlane() = default;
     virtual int pointerRoom() const = 0;
+    virtual bool pointerRides() const
+    {
+        return false;
+    }
+    virtual bool pointerWaits() const
+    {
+        return false;
+    }
+    virtual bool sendPointer()
+    {
+        return false;
+    }
     virtual bool showPointer(std::span<const uint32_t> pixels, int x, int y, int hotX, int hotY) = 0;
     virtual void movePointer(int x, int y) = 0;
     virtual void hidePointer() = 0;

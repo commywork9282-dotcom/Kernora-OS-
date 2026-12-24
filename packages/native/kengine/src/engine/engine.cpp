@@ -553,6 +553,7 @@ void Engine::powerPanel(uint32_t name, uint32_t mode)
         return;
     }
     head.power = mode;
+    m_desktop.setDark(at->first, mode != 0);
     head.shownLock = 0;
     head.dirty = true;
     if (!mode) {
@@ -680,6 +681,9 @@ void Engine::liftPointer(Head &head, Frame &frame, const Gains &gains)
     }
     const auto corner = frame.lens.plain() && frame.tone.plain() ? pointerCorner(frame.part(first, frame.items.size() - first, {}), room) : std::nullopt;
     if (!corner) {
+        if (plane->pointerRides()) {
+            dropPointer(head);
+        }
         head.pointerLeaves = head.pointerApart;
         return;
     }
@@ -739,6 +743,11 @@ void Engine::movePointers()
         if (!corner || *corner == head.pointerAt) {
             continue;
         }
+        if (plane.pointerRides()) {
+            head.dirty = true;
+            plan(id);
+            continue;
+        }
         const auto [x, y] = *corner;
         if (head.pointer.still(frame.part(0, frame.items.size(), {static_cast<float>(-x), static_cast<float>(-y)}), {room, room, {0, 0, 0, 0}, head.pointerGains})) {
             const Box spot = turned(Box{x, y, x + room, y + room}, turned(pixelsOf(head), undone(head.screen.turn)), head.screen.turn);
@@ -746,6 +755,22 @@ void Engine::movePointers()
             head.pointerAt = *corner;
         }
     }
+}
+
+bool Engine::sendPointer(Head &head, uint32_t id)
+{
+    auto *plane = dynamic_cast<PointerPlane *>(head.output);
+    if (!plane || !plane->pointerWaits()) {
+        return false;
+    }
+    head.inFlight = plane->sendPointer();
+    if (head.inFlight) {
+        head.pendingDma = head.displayedDma;
+    } else {
+        head.dirty = true;
+        retry(head, id);
+    }
+    return head.inFlight;
 }
 
 long long Engine::oldPixels() const
@@ -768,7 +793,7 @@ bool Engine::prepareEasel(Head &head, const Sheet &sheet)
     return false;
 }
 
-void Engine::showEasel(Head &head, const Region &region, uint32_t framebuffer)
+Region Engine::showEasel(Head &head, const Region &region, uint32_t framebuffer)
 {
     const Turn turn = head.screen.turn;
     const Extent size{head.easel.width(), head.easel.height()};
@@ -785,6 +810,7 @@ void Engine::showEasel(Head &head, const Region &region, uint32_t framebuffer)
         head.easelPast.pop_back();
     }
     m_renderer->turn(head.easel, framebuffer, turn, &part);
+    return part;
 }
 
 void Engine::prove(const Head &head, const Frame &frame, const Sheet &sheet, uint32_t framebuffer)
@@ -976,11 +1002,12 @@ void Engine::draw(uint32_t id)
     const bool straight = head.screen.turn == Turn::None;
     const int age = straight ? head.output->age() : prepareEasel(head, sheet);
     const Region region = head.damage.next(frame, sheet, m_options.drawing == Drawing::Whole ? 0 : age);
-    if (head.damage.quiet() && !head.dirty && !head.pointerLeaves && head.shown && head.pendingLock == epoch && !m_server.frameAwaited()) {
+    if (head.damage.quiet() && !head.dirty && !head.pointerLeaves && head.shown && head.pendingLock == epoch && !m_server.frameAwaited(id)) {
         head.damage.skip();
         m_server.animationsFinished(frame.finished);
         m_desktop.coverGone(frame.finished);
         m_projector.wake();
+        sendPointer(head, id);
         return;
     }
     if (presentAlone(head, frame, sheet)) {
@@ -996,15 +1023,13 @@ void Engine::draw(uint32_t id)
     if (sheet.gains != Gains{1, 1, 1}) {
         m_renderer->tint(canvas, sheet.width, sheet.height, sheet.gains, &region);
     }
-    if (!straight) {
-        showEasel(head, region, framebuffer);
-    }
+    const Region painted = straight ? region : showEasel(head, region, framebuffer);
     if (m_options.drawing == Drawing::Checked) {
         prove(head, frame, sheet, framebuffer);
     }
     auto fence = !sampled.empty() || head.output->needsFrameFence() ? m_backend.gpu().frameFence() : kdp::UniqueFd{};
     head.pendingLock = epoch;
-    head.inFlight = head.output->present(fence.get());
+    head.inFlight = head.output->present(fence.get(), painted.bounds());
     const bool watched = fence && watchRead(id, fence, sampled, began);
     if (!watched && !sampled.empty()) {
         if (head.inFlight) {

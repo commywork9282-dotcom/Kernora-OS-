@@ -26,6 +26,7 @@ public:
         std::vector<Mode> modes{};
         bool refuses = false;
         int pointer = 64;
+        bool rides = false;
         std::optional<Nanoseconds> handover{};
         bool direct = false;
     };
@@ -44,6 +45,7 @@ public:
 
     BackendEvents &input();
     bool waiting() const;
+    std::pair<bool, bool> waitingEach() const;
     const Buffer *directPicture() const;
     void show(Nanoseconds time);
     void plug(const Shape &shape);

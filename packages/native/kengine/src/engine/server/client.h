@@ -62,7 +62,7 @@ public:
 
     void showOutput(const Screen &screen);
     void hideOutput(uint32_t name);
-    bool frameAwaited() const;
+    bool frameAwaited(uint32_t output) const;
     void frameDrawn(uint32_t output, Nanoseconds time);
     void framePresented(uint32_t output, Nanoseconds time, uint32_t refresh);
     void animationFinished(const Finished &finished);
@@ -147,6 +147,7 @@ private:
         uint32_t transaction;
         uint32_t serial;
         uint32_t output = 0;
+        LayerId about = 0;
     };
 
     void hello(uint32_t version, std::string_view name) override;
@@ -191,6 +192,7 @@ private:
     std::optional<PointerArea> pointerArea(uint32_t object, uint32_t layer, uint32_t number, std::span<const std::byte> rects,
                                            uint32_t hint, Point at);
     bool apply(Submission &submission);
+    bool answers(uint32_t output, const Shown &shown) const;
     void unused(uint32_t transaction, uint32_t number);
     void remember(uint32_t serial);
     bool remembers(uint32_t serial) const;
@@ -231,6 +233,7 @@ private:
     Submissions m_submissions;
     std::vector<Shown> m_waiting;
     std::vector<Shown> m_drawn;
+    std::map<uint32_t, LayerId> m_subjects;
     std::map<std::pair<LayerId, Property>, uint32_t> m_animations;
 };
 }

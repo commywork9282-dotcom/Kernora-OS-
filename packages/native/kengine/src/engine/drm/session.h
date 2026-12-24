@@ -7,6 +7,7 @@
 #include <systemd/sd-bus.h>
 #include <sys/types.h>
 
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -71,6 +72,7 @@ private:
     bool m_control = false;
     std::optional<dev_t> m_acknowledging;
     bool m_releaseAfterAck = false;
+    std::map<dev_t, int> m_leaving;
     bool m_active = false;
     std::string m_path;
     std::string m_seat;

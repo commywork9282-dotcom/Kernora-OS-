@@ -6,6 +6,7 @@
 #include "choices.h"
 #include "edid.h"
 #include "loop.h"
+#include "plain.h"
 #include "render/gpu.h"
 #include "session.h"
 #include "server/panels.h"
@@ -17,7 +18,6 @@
 #include <xf86drm.h>
 
 #include <sys/epoll.h>
-#include <sys/mman.h>
 #include <time.h>
 
 #include <algorithm>
@@ -25,7 +25,9 @@
 #include <poll.h>
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <fstream>
 #include <libintl.h>
 #include <iterator>
@@ -45,6 +47,8 @@ constexpr uint32_t format = DRM_FORMAT_XRGB8888;
 constexpr Nanoseconds flipDeadline = 5000000000;
 constexpr Nanoseconds commitTime = 1500000;
 constexpr uint64_t largestPointer = 512;
+constexpr Nanoseconds againAfter = 2000000;
+constexpr uint32_t familyShift = 24;
 using Resources = std::unique_ptr<drmModeRes, decltype(&drmModeFreeResources)>;
 using Connector = std::unique_ptr<drmModeConnector, decltype(&drmModeFreeConnector)>;
 using Encoder = std::unique_ptr<drmModeEncoder, decltype(&drmModeFreeEncoder)>;
@@ -90,6 +94,12 @@ std::optional<Object> readObject(int fd, uint32_t id, uint32_t type)
     return object;
 }
 
+bool holdsBlob(std::string_view name)
+{
+    constexpr std::array<std::string_view, 5> names{"MODE_ID", "GAMMA_LUT", "DEGAMMA_LUT", "CTM", "HDR_OUTPUT_METADATA"};
+    return std::ranges::find(names, name) != names.end();
+}
+
 struct Snapshot {
     std::map<uint32_t, std::map<uint32_t, uint64_t>> values;
     std::vector<uint32_t> blobs;
@@ -125,7 +135,7 @@ public:
             return;
         }
         uint64_t restore = oldValue;
-        if (oldValue && std::strcmp(name, "MODE_ID") == 0) {
+        if (oldValue && holdsBlob(name)) {
             const Blob old(drmModeGetPropertyBlob(m_fd, oldValue), drmModeFreePropertyBlob);
             uint32_t copy = 0;
             if (!old || drmModeCreatePropertyBlob(m_fd, old->data, old->length, &copy) != 0) {
@@ -185,7 +195,10 @@ struct Buffer {
         if (colour) {
             glDeleteRenderbuffers(1, &colour);
         }
-        if (fb) {
+        if (fetched) {
+            glDeleteBuffers(1, &fetched);
+        }
+        if (fb && !plain) {
             drmModeRmFB(fd, fb);
         }
         if (bo) {
@@ -193,6 +206,10 @@ struct Buffer {
         }
     }
 
+    bool createCopied(uint32_t width, uint32_t height);
+    void fetch(const Box &changed);
+    bool copy();
+    void blacken();
     bool create(gbm_device *device, Gpu &gpu, uint32_t width, uint32_t height,
                 const std::vector<uint64_t> &modifiers, bool addModifiers);
     int fd;
@@ -200,6 +217,9 @@ struct Buffer {
     uint32_t fb = 0;
     GLuint fbo = 0;
     GLuint colour = 0;
+    std::unique_ptr<PlainPicture> plain;
+    GLuint fetched = 0;
+    Box part;
 };
 
 struct Borrowed {
@@ -273,54 +293,65 @@ void Borrowed::take(gbm_device *device, const DmaBuffer &picture, bool addModifi
     }
 }
 
-class PointerSheet
+bool Buffer::createCopied(uint32_t width, uint32_t height)
 {
-public:
-    static std::unique_ptr<PointerSheet> create(int fd, uint32_t width, uint32_t height)
-    {
-        drm_mode_create_dumb made{};
-        made.width = width;
-        made.height = height;
-        made.bpp = 32;
-        if (drmIoctl(fd, DRM_IOCTL_MODE_CREATE_DUMB, &made) != 0) {
-            return {};
-        }
-        std::unique_ptr<PointerSheet> sheet(new PointerSheet(fd, made.handle, made.size));
-        drm_mode_map_dumb map{};
-        map.handle = made.handle;
-        if (made.pitch != width * 4 || drmIoctl(fd, DRM_IOCTL_MODE_MAP_DUMB, &map) != 0) {
-            return {};
-        }
-        void *memory = mmap(nullptr, made.size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, static_cast<off_t>(map.offset));
-        if (memory == MAP_FAILED) {
-            return {};
-        }
-        sheet->m_pixels = {static_cast<uint32_t *>(memory), size_t(width) * height};
-        std::ranges::fill(sheet->m_pixels, 0);
-        return sheet;
+    plain = PlainPicture::create(fd, width, height, format);
+    if (!plain) {
+        return false;
     }
-    ~PointerSheet()
-    {
-        if (!m_pixels.empty()) {
-            munmap(m_pixels.data(), m_bytes);
-        }
-        drm_mode_destroy_dumb gone{m_handle};
-        drmIoctl(m_fd, DRM_IOCTL_MODE_DESTROY_DUMB, &gone);
+    fb = plain->frame();
+    glGenRenderbuffers(1, &colour);
+    glBindRenderbuffer(GL_RENDERBUFFER, colour);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, colour);
+    glGenBuffers(1, &fetched);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, fetched);
+    glBufferData(GL_PIXEL_PACK_BUFFER, GLsizeiptr{width} * height * 4, nullptr, GL_STREAM_READ);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE && glGetError() == GL_NO_ERROR;
+}
+
+void Buffer::fetch(const Box &changed)
+{
+    part = changed;
+    if (part.empty()) {
+        return;
     }
-    PointerSheet(const PointerSheet &) = delete;
-    PointerSheet &operator=(const PointerSheet &) = delete;
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, fetched);
+    glReadPixels(part.left, part.top, part.right - part.left, part.bottom - part.top, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+}
 
-    uint32_t handle() const { return m_handle; }
-    std::span<uint32_t> pixels() const { return m_pixels; }
+bool Buffer::copy()
+{
+    if (part.empty()) {
+        return true;
+    }
+    const size_t count = static_cast<size_t>(part.right - part.left) * static_cast<size_t>(part.bottom - part.top);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, fetched);
+    const void *pixels = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr>(count * 4), GL_MAP_READ_BIT);
+    if (pixels) {
+        plain->take({static_cast<const uint32_t *>(pixels), count}, part);
+        glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+    }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    return pixels != nullptr;
+}
 
-private:
-    PointerSheet(int fd, uint32_t handle, size_t bytes) : m_fd(fd), m_handle(handle), m_bytes(bytes) {}
-
-    int m_fd;
-    uint32_t m_handle;
-    size_t m_bytes;
-    std::span<uint32_t> m_pixels;
-};
+void Buffer::blacken()
+{
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    if (plain) {
+        plain->clear();
+    }
+}
 
 bool Buffer::create(gbm_device *device, Gpu &gpu, uint32_t width, uint32_t height,
                     const std::vector<uint64_t> &modifiers, bool addModifiers)
@@ -423,11 +454,23 @@ bool Buffer::create(gbm_device *device, Gpu &gpu, uint32_t width, uint32_t heigh
 struct Connection {
     uint32_t id;
     uint32_t crtc;
+    uint32_t power;
     std::vector<drmModeModeInfo> modes;
     std::optional<drmModeModeInfo> mode;
     Route route;
     Monitor monitor;
 };
+
+uint32_t propertyOf(int fd, const drmModeConnector &connector, std::string_view name)
+{
+    for (int i = 0; i < connector.count_props; ++i) {
+        const std::unique_ptr<drmModePropertyRes, decltype(&drmModeFreeProperty)> property(drmModeGetProperty(fd, connector.props[i]), drmModeFreeProperty);
+        if (property && name == property->name) {
+            return property->prop_id;
+        }
+    }
+    return 0;
+}
 
 std::vector<uint8_t> blobOf(int fd, const drmModeConnector &connector, std::string_view name)
 {
@@ -464,8 +507,7 @@ Monitor monitorOf(int fd, const drmModeConnector &connector)
     Monitor monitor;
     const char *type = drmModeGetConnectorTypeName(connector.connector_type);
     monitor.connector = std::string(type ? type : "Unknown") + "-" + std::to_string(connector.connector_type_id);
-    monitor.internal = connector.connector_type == DRM_MODE_CONNECTOR_LVDS || connector.connector_type == DRM_MODE_CONNECTOR_eDP ||
-        connector.connector_type == DRM_MODE_CONNECTOR_DSI;
+    monitor.internal = isBuiltIn(connector.connector_type);
     if (connector.connection != DRM_MODE_CONNECTED) {
         return monitor;
     }
@@ -507,8 +549,24 @@ struct Layout {
     std::vector<Connection> connectors;
     std::vector<uint32_t> crtcs;
     std::vector<Primary> primaries;
+    std::vector<Primary> pointers;
     std::map<uint32_t, Object> objects;
 };
+
+void forget(Transaction &request, const Object &object, std::initializer_list<const char *> names)
+{
+    for (const char *name : names) {
+        if (object.properties.contains(name)) {
+            request.set(object, name, 0);
+        }
+    }
+}
+
+bool wished(const char *name)
+{
+    const char *value = std::getenv(name);
+    return value && std::string_view(value) == "1";
+}
 
 struct LegacyState {
     uint32_t fb;
@@ -522,8 +580,9 @@ struct LegacyState {
 class Scanout::Card
 {
 public:
-    Card(int deviceFd, Loop &eventLoop, BackendEvents &callbacks)
-        : fd(deviceFd), loop(eventLoop), events(callbacks), gbm(nullptr, gbm_device_destroy)
+    Card(int deviceFd, Loop &eventLoop, BackendEvents &callbacks, Part role)
+        : fd(deviceFd), loop(eventLoop), events(callbacks), part(std::move(role)), gbm(nullptr, gbm_device_destroy), gpu(part.painter),
+          copies(gpu != nullptr)
     {
     }
 
@@ -539,41 +598,53 @@ public:
         ~Screen() override
         {
             hidePointer();
+            abandon();
             card.loop.cancel(failure);
+            card.loop.cancel(silence);
             card.loop.cancel(beating);
             if (modeBlob) {
                 drmModeDestroyPropertyBlob(card.fd, modeBlob);
             }
         }
 
-        uint32_t id() const override { return connector; }
+        uint32_t id() const override { return connector | card.part.family << familyShift; }
         const Monitor &monitor() const override { return shown; }
         int width() const override { return mode.hdisplay; }
         int height() const override { return mode.vdisplay; }
         uint32_t refreshMillihertz() const override { return drm::refreshMillihertz(mode); }
-        bool supportsPower() const override { return card.atomic; }
+        bool supportsPower() const override { return card.atomic || powerProperty; }
         bool setPower(bool on) override;
-        int pointerRoom() const override { return card.pointerRoom; }
+        bool setOldPower(bool on);
+        int pointerRoom() const override { return card.waits && !pointerPlane ? 0 : card.pointerRoom; }
+        bool pointerRides() const override { return card.waits; }
+        bool pointerWaits() const override { return card.waits && pointerStale; }
+        bool sendPointer() override;
+        void addPointer(Transaction &request) const;
         bool showPointer(std::span<const uint32_t> pixels, int x, int y, int hotX, int hotY) override;
         void movePointer(int x, int y) override;
         void hidePointer() override;
-        bool sendPointer(uint32_t flags);
+        bool tellPointer(uint32_t flags);
         size_t prepareBlack();
         uint32_t beginFrame() override;
         int age() const override;
         bool needsFrameFence() const override
         {
-            return fenceProperty && card.gpu->hasNativeFence();
+            return (card.waits || fenceProperty) && !card.copies && card.gpu->hasNativeFence();
         }
-        bool present(int fence) override;
+        bool present(int fence, const Box &changed) override;
         bool presentPicture(const std::shared_ptr<kengine::Buffer> &picture) override;
+        void waitFor(kdp::UniqueFd fence);
+        void send();
+        bool submit(int fence);
+        void sent();
+        void abandon();
         uint32_t current() const
         {
             return direct ? direct->fb : buffers[front]->fb;
         }
         std::optional<Nanoseconds> handover() const override
         {
-            return drm::blanking(mode) + commitTime;
+            return drm::blanking(mode) + commitTime + copying;
         }
         bool allocate(std::vector<uint64_t> modifiers);
         bool matches(const Connection &connection, uint32_t wantedCrtc, uint32_t wantedPlane) const;
@@ -588,6 +659,8 @@ public:
         uint32_t modeBlob = 0;
         uint32_t fbProperty = 0;
         uint32_t fenceProperty = 0;
+        uint32_t powerProperty = 0;
+        std::optional<Object> pointerPlane;
         std::array<std::unique_ptr<Buffer>, 3> buffers;
         std::array<uint64_t, 3> turns{};
         uint64_t turn = 0;
@@ -599,14 +672,22 @@ public:
         std::optional<Nanoseconds> completed;
         bool removed = false;
         bool powered = true;
-        std::array<std::unique_ptr<PointerSheet>, 2> sheets;
+        std::array<std::unique_ptr<PlainPicture>, 2> sheets;
         size_t sheet = 0;
+        size_t seen = 0;
         bool pointing = false;
+        bool pointerStale = false;
         int pointerX = 0;
         int pointerY = 0;
         int hotX = 0;
         int hotY = 0;
+        kdp::UniqueFd finishing;
+        bool waiting = false;
+        uint64_t again = 0;
+        Nanoseconds began = 0;
+        Nanoseconds copying = 0;
         uint64_t failure = 0;
+        uint64_t silence = 0;
         uint64_t beating = 0;
         Beat beat;
     };
@@ -620,6 +701,7 @@ public:
         }
     }
 
+    bool open();
     bool start();
     void stop(bool restoreState);
     std::shared_ptr<Borrowed> borrow(const kengine::Buffer &picture);
@@ -640,14 +722,18 @@ public:
     bool resume();
     void dispatch(uint32_t flags);
     static void pageFlip(int fd, unsigned sequence, unsigned seconds, unsigned micros, void *data);
-    void flip(Screen &screen, unsigned seconds, unsigned micros);
+    void flip(Screen &screen, Nanoseconds time);
 
     int fd;
     Loop &loop;
     BackendEvents &events;
+    Part part;
     std::unique_ptr<gbm_device, decltype(&gbm_device_destroy)> gbm;
-    std::unique_ptr<Gpu> gpu;
-    EGLContext context = EGL_NO_CONTEXT;
+    std::unique_ptr<Gpu> own;
+    Gpu *gpu;
+    bool copies;
+    bool waits = false;
+    mutable std::vector<Offer> offers;
     bool watched = false;
     bool atomic = false;
     bool active = false;
@@ -668,6 +754,12 @@ bool Scanout::Card::Screen::allocate(std::vector<uint64_t> modifiers)
 {
     for (auto &slot : buffers) {
         slot = std::make_unique<Buffer>(card.fd);
+        if (card.copies) {
+            if (!slot->createCopied(static_cast<uint32_t>(width()), static_cast<uint32_t>(height()))) {
+                return false;
+            }
+            continue;
+        }
         if (!slot->create(card.gbm.get(), *card.gpu, width(), height(), modifiers, card.addModifiers)) {
             return false;
         }
@@ -690,8 +782,11 @@ bool Scanout::Card::Screen::setPower(bool on)
     if (powered == on) {
         return true;
     }
-    if (!card.atomic || !card.active || card.dirty || removed || queued >= 0) {
+    if (!supportsPower() || !card.active || card.dirty || removed || queued >= 0) {
         return false;
+    }
+    if (!card.atomic) {
+        return setOldPower(on);
     }
     const auto controller = readObject(card.fd, crtc, DRM_MODE_OBJECT_CRTC);
     const auto primary = readObject(card.fd, plane, DRM_MODE_OBJECT_PLANE);
@@ -721,8 +816,33 @@ bool Scanout::Card::Screen::setPower(bool on)
     return true;
 }
 
-bool Scanout::Card::Screen::sendPointer(uint32_t flags)
+bool Scanout::Card::Screen::setOldPower(bool on)
 {
+    if (on) {
+        if (!card.makeCurrent()) {
+            return false;
+        }
+        const size_t blank = prepareBlack();
+        glFinish();
+        if (drmModeSetCrtc(card.fd, crtc, buffers[blank]->fb, 0, 0, &connector, 1, &mode) != 0) {
+            return false;
+        }
+        front = static_cast<int>(blank);
+        drawing = -1;
+    }
+    if (drmModeConnectorSetProperty(card.fd, connector, powerProperty, on ? DRM_MODE_DPMS_ON : DRM_MODE_DPMS_OFF) != 0) {
+        return false;
+    }
+    powered = on;
+    return true;
+}
+
+bool Scanout::Card::Screen::tellPointer(uint32_t flags)
+{
+    if (card.waits) {
+        pointerStale = true;
+        return true;
+    }
     drm_mode_cursor2 wish{};
     wish.flags = flags;
     wish.crtc_id = crtc;
@@ -744,21 +864,21 @@ bool Scanout::Card::Screen::showPointer(std::span<const uint32_t> pixels, int x,
     if (!room || !card.active || removed || pixels.size() != size_t(room) * room) {
         return false;
     }
-    const size_t next = 1 - sheet;
+    const size_t next = 1 - (card.waits ? seen : sheet);
     if (!sheets[next]) {
-        sheets[next] = PointerSheet::create(card.fd, room, room);
+        sheets[next] = PlainPicture::create(card.fd, room, room, card.waits ? DRM_FORMAT_ARGB8888 : 0);
     }
     if (!sheets[next]) {
         return false;
     }
-    std::ranges::copy(pixels, sheets[next]->pixels().begin());
+    sheets[next]->fill(pixels);
     sheet = next;
     pointing = true;
     pointerX = x;
     pointerY = y;
     hotX = hotAcross;
     hotY = hotAlong;
-    if (!sendPointer(DRM_MODE_CURSOR_BO | DRM_MODE_CURSOR_MOVE)) {
+    if (!tellPointer(DRM_MODE_CURSOR_BO | DRM_MODE_CURSOR_MOVE)) {
         std::fprintf(stderr, "KEngine DRM: no pointer plane on %s: %s\n", shown.connector.c_str(), std::strerror(errno));
         pointing = false;
         return false;
@@ -771,25 +891,62 @@ void Scanout::Card::Screen::movePointer(int x, int y)
     pointerX = x;
     pointerY = y;
     if (pointing && card.active) {
-        sendPointer(DRM_MODE_CURSOR_MOVE);
+        tellPointer(DRM_MODE_CURSOR_MOVE);
     }
 }
 
 void Scanout::Card::Screen::hidePointer()
 {
     if (std::exchange(pointing, false) && card.active) {
-        sendPointer(DRM_MODE_CURSOR_BO);
+        tellPointer(DRM_MODE_CURSOR_BO);
     }
+}
+
+void Scanout::Card::Screen::addPointer(Transaction &request) const
+{
+    const auto add = [&](const char *name, uint64_t value) {
+        if (const auto at = pointerPlane->properties.find(name); at != pointerPlane->properties.end()) {
+            request.add(pointerPlane->id, at->second.id, value);
+        }
+    };
+    const auto room = static_cast<uint64_t>(card.pointerRoom);
+    add("FB_ID", pointing ? sheets[sheet]->frame() : 0);
+    add("CRTC_ID", pointing ? crtc : 0);
+    if (pointing) {
+        add("SRC_X", 0);
+        add("SRC_Y", 0);
+        add("SRC_W", room << 16);
+        add("SRC_H", room << 16);
+        add("CRTC_X", static_cast<uint64_t>(static_cast<int64_t>(pointerX)));
+        add("CRTC_Y", static_cast<uint64_t>(static_cast<int64_t>(pointerY)));
+        add("CRTC_W", room);
+        add("CRTC_H", room);
+        add("HOTSPOT_X", static_cast<uint64_t>(hotX));
+        add("HOTSPOT_Y", static_cast<uint64_t>(hotY));
+    }
+}
+
+bool Scanout::Card::Screen::sendPointer()
+{
+    if (!pointerWaits() || !pointerPlane || !card.active || card.dirty || removed || !powered || queued >= 0) {
+        return false;
+    }
+    Transaction request(card.fd);
+    request.add(plane, fbProperty, current());
+    addPointer(request);
+    if (!request.commit(DRM_MODE_ATOMIC_NONBLOCK | DRM_MODE_PAGE_FLIP_EVENT, this)) {
+        return false;
+    }
+    coming = direct;
+    queued = front;
+    sent();
+    return true;
 }
 
 size_t Scanout::Card::Screen::prepareBlack()
 {
     const auto blank = (front + 1) % buffers.size();
-    glBindFramebuffer(GL_FRAMEBUFFER, buffers[blank]->fbo);
-    glDisable(GL_SCISSOR_TEST);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT);
+    buffers[blank]->blacken();
     turns.fill(0);
     return blank;
 }
@@ -810,7 +967,7 @@ int Scanout::Card::Screen::age() const
     return drawing < 0 || !turns[drawing] ? 0 : static_cast<int>(turn - turns[drawing] + 1);
 }
 
-bool Scanout::Card::Screen::present(int fence)
+bool Scanout::Card::Screen::present(int fence, const Box &changed)
 {
     if (!card.active || card.dirty || removed || drawing < 0 || queued >= 0) {
         return false;
@@ -820,34 +977,116 @@ bool Scanout::Card::Screen::present(int fence)
         failedFlip();
         return false;
     }
+    queued = next;
+    turns[next] = ++turn;
+    if (card.copies || card.waits) {
+        began = monotonicNow();
+        kdp::UniqueFd ready;
+        if (card.copies) {
+            buffers[next]->fetch(changed);
+            ready = card.gpu->frameFence();
+        } else if (fence >= 0) {
+            ready = kdp::UniqueFd(fcntl(fence, F_DUPFD_CLOEXEC, 0));
+        }
+        waitFor(std::move(ready));
+        return true;
+    }
     if (!needsFrameFence()) {
         glFlush();
     }
-    const uint32_t fb = buffers[next]->fb;
-    bool submitted = false;
-    if (card.atomic) {
-        Transaction request(card.fd);
-        request.add(plane, fbProperty, fb);
-        if (needsFrameFence()) {
-            request.add(plane, fenceProperty, static_cast<uint64_t>(fence));
-        }
-        submitted = request.commit(DRM_MODE_ATOMIC_NONBLOCK | DRM_MODE_PAGE_FLIP_EVENT, this);
-    } else {
-        submitted = drmModePageFlip(card.fd, crtc, fb, DRM_MODE_PAGE_FLIP_EVENT, this) == 0;
-    }
-    if (!submitted) {
+    if (!submit(fence)) {
+        queued = -1;
+        turns[next] = 0;
         failedFlip();
         return false;
     }
-    queued = next;
-    turns[next] = ++turn;
-    card.loop.cancel(std::exchange(failure, 0));
+    sent();
     return true;
+}
+
+void Scanout::Card::Screen::waitFor(kdp::UniqueFd fence)
+{
+    waiting = true;
+    finishing = std::move(fence);
+    if (finishing && card.loop.watch(finishing.get(), EPOLLIN, [this](uint32_t) { send(); })) {
+        return;
+    }
+    finishing = {};
+    glFinish();
+    send();
+}
+
+void Scanout::Card::Screen::send()
+{
+    if (finishing) {
+        card.loop.forget(finishing.get());
+        finishing = {};
+    }
+    if (card.copies && !again && !(card.makeCurrent() && buffers[queued]->copy())) {
+        turns[queued] = 0;
+    }
+    again = 0;
+    if (!submit(-1)) {
+        failedFlip();
+        again = card.loop.at(monotonicNow() + againAfter, [this] { send(); });
+        return;
+    }
+    waiting = false;
+    if (card.copies) {
+        copying = std::max(monotonicNow() - began, copying - copying / 16);
+    }
+    sent();
+}
+
+bool Scanout::Card::Screen::submit(int fence)
+{
+    const uint32_t fb = buffers[queued]->fb;
+    if (!card.atomic) {
+        return drmModePageFlip(card.fd, crtc, fb, DRM_MODE_PAGE_FLIP_EVENT, this) == 0;
+    }
+    Transaction request(card.fd);
+    request.add(plane, fbProperty, fb);
+    if (fence >= 0 && fenceProperty) {
+        request.add(plane, fenceProperty, static_cast<uint64_t>(fence));
+    }
+    if (pointerWaits() && pointerPlane) {
+        addPointer(request);
+    }
+    return request.commit(DRM_MODE_ATOMIC_NONBLOCK | DRM_MODE_PAGE_FLIP_EVENT, this);
+}
+
+void Scanout::Card::Screen::sent()
+{
+    if (std::exchange(pointerStale, false)) {
+        seen = sheet;
+    }
+    card.loop.cancel(std::exchange(failure, 0));
+    card.loop.cancel(silence);
+    silence = card.loop.at(monotonicNow() + flipDeadline, [this] {
+        silence = 0;
+        std::fprintf(stderr, "KEngine DRM: the driver did not say that a frame is shown on %s\n", shown.connector.c_str());
+        card.flip(*this, monotonicNow());
+    });
+}
+
+void Scanout::Card::Screen::abandon()
+{
+    if (!std::exchange(waiting, false)) {
+        return;
+    }
+    if (finishing) {
+        card.loop.forget(finishing.get());
+        finishing = {};
+    }
+    card.loop.cancel(std::exchange(again, 0));
+    queued = -1;
+    turns.fill(0);
+    completed = monotonicNow();
 }
 
 bool Scanout::Card::Screen::presentPicture(const std::shared_ptr<kengine::Buffer> &picture)
 {
-    if (!card.atomic || !card.active || card.dirty || removed || !powered || queued >= 0 || static_cast<int>(picture->width()) != width() || static_cast<int>(picture->height()) != height()) {
+    if (!card.atomic || card.copies || !card.active || card.dirty || removed || !powered || queued >= 0 || static_cast<int>(picture->width()) != width() || static_cast<int>(picture->height()) != height()) {
         return false;
     }
     const std::shared_ptr<Borrowed> next = card.borrow(*picture);
@@ -856,6 +1095,9 @@ bool Scanout::Card::Screen::presentPicture(const std::shared_ptr<kengine::Buffer
     }
     Transaction request(card.fd);
     request.add(plane, fbProperty, next->fb);
+    if (pointerWaits() && pointerPlane) {
+        addPointer(request);
+    }
     const auto [fit, unknown] = next->planes.try_emplace(plane, false);
     if (unknown) {
         fit->second = request.commit(DRM_MODE_ATOMIC_TEST_ONLY);
@@ -866,7 +1108,7 @@ bool Scanout::Card::Screen::presentPicture(const std::shared_ptr<kengine::Buffer
     coming = next;
     queued = front;
     ++turn;
-    card.loop.cancel(std::exchange(failure, 0));
+    sent();
     return true;
 }
 
@@ -892,23 +1134,26 @@ void Scanout::Card::Screen::failedFlip()
         failure = card.loop.at(monotonicNow() + flipDeadline, [this] {
             failure = 0;
             std::fprintf(stderr, "KEngine DRM: page flips failed for five seconds on %s\n", shown.connector.c_str());
-            card.loop.stop(70);
+            card.part.lost();
         });
     }
 }
 
 bool Scanout::Card::makeCurrent() const
 {
-    return gpu && (eglGetCurrentContext() == context ||
-        eglMakeCurrent(gpu->display(), EGL_NO_SURFACE, EGL_NO_SURFACE, context));
+    return gpu && gpu->makeCurrent();
 }
 
-bool Scanout::Card::start()
+bool Scanout::Card::open()
 {
     uint64_t cap = 0;
     monotonic = drmGetCap(fd, DRM_CAP_TIMESTAMP_MONOTONIC, &cap) == 0 && cap;
     addModifiers = drmGetCap(fd, DRM_CAP_ADDFB2_MODIFIERS, &cap) == 0 && cap;
-    if (drmSetClientCap(fd, DRM_CLIENT_CAP_ATOMIC, 1) == 0) {
+    const std::unique_ptr<drmVersion, decltype(&drmFreeVersion)> driver(drmGetVersion(fd), drmFreeVersion);
+    const std::string_view name(driver && driver->name ? driver->name : "");
+    if (wished("KENGINE_DRM_OLD")) {
+        std::fputs("KEngine DRM: only the old way of showing frames is used, as asked\n", stderr);
+    } else if (drmSetClientCap(fd, DRM_CLIENT_CAP_ATOMIC, 1) == 0) {
         atomic = true;
     } else if (errno != EINVAL && errno != EOPNOTSUPP && errno != ENOTTY) {
         return false;
@@ -918,19 +1163,30 @@ bool Scanout::Card::start()
     if (drmGetCap(fd, DRM_CAP_CURSOR_WIDTH, &across) != 0 || drmGetCap(fd, DRM_CAP_CURSOR_HEIGHT, &along) != 0) {
         across = along = 64;
     }
+    waits = atomic && (name == "nvidia-drm" || wished("KENGINE_DRM_WAIT"));
+    if (waits) {
+        drmSetClientCap(fd, DRM_CLIENT_CAP_CURSOR_PLANE_HOTSPOT, 1);
+    }
+    std::fprintf(stderr, "KEngine DRM: %s %d.%d.%d%s%s%s\n", name.empty() ? "unknown driver" : driver->name, driver ? driver->version_major : 0,
+                 driver ? driver->version_minor : 0, driver ? driver->version_patchlevel : 0, atomic ? "" : ", without atomic commits",
+                 waits ? ", waits for its frames itself" : "", copies ? ", gets copies of the frames of the first card" : "");
     pointerRoom = across == along && across <= largestPointer ? static_cast<int>(across) : 0;
-    gbm.reset(gbm_create_device(fd));
-    if (!gbm) {
-        return false;
+    if (!copies) {
+        gbm.reset(gbm_create_device(fd));
+        own = gbm ? Gpu::on(gbm.get(), fd) : nullptr;
+        gpu = own.get();
+        if (!gpu) {
+            return false;
+        }
     }
-    gpu = Gpu::on(gbm.get(), fd);
-    if (!gpu) {
-        return false;
-    }
-    context = eglGetCurrentContext();
     watched = loop.watch(fd, EPOLLIN, [this](uint32_t flags) { dispatch(flags); });
     active = watched;
-    return watched && rebuild(true);
+    return watched;
+}
+
+bool Scanout::Card::start()
+{
+    return rebuild(true);
 }
 
 std::optional<Layout> Scanout::Card::layout() const
@@ -962,7 +1218,7 @@ std::optional<Layout> Scanout::Card::layout() const
             return {};
         }
 
-        Connection state{id, 0, {}, {}, {0, {}}, monitorOf(fd, *connector)};
+        Connection state{id, 0, atomic ? 0 : propertyOf(fd, *connector, "DPMS"), {}, {}, {0, {}}, monitorOf(fd, *connector)};
         if (atomic) {
             state.crtc = layout.objects.at(id).value("CRTC_ID");
         } else if (connector->encoder_id) {
@@ -1000,7 +1256,9 @@ std::optional<Layout> Scanout::Card::layout() const
                 return {};
             }
             const auto &object = layout.objects.at(id);
-            if (object.properties.contains("type") && object.value("type") == DRM_PLANE_TYPE_PRIMARY) {
+            if (object.properties.contains("type") && object.value("type") == DRM_PLANE_TYPE_CURSOR) {
+                layout.pointers.push_back({id, plane->possible_crtcs, true});
+            } else if (object.properties.contains("type") && object.value("type") == DRM_PLANE_TYPE_PRIMARY) {
                 bool xrgb = false;
                 for (uint32_t j = 0; j < plane->count_formats; ++j) {
                     xrgb |= plane->formats[j] == format;
@@ -1014,7 +1272,7 @@ std::optional<Layout> Scanout::Card::layout() const
 
 void Scanout::Card::choose(std::vector<Connection> &connections) const
 {
-    std::vector<Offer> offers;
+    offers.clear();
     std::vector<Connection *> offered;
     for (Connection &connection : connections) {
         if (connection.modes.empty()) {
@@ -1027,7 +1285,7 @@ void Scanout::Card::choose(std::vector<Connection> &connections) const
         offers.push_back(std::move(offer));
         offered.push_back(&connection);
     }
-    const auto chosen = events.chooseModes(offers);
+    const auto chosen = part.choose(offers);
     for (size_t i = 0; i < offered.size(); ++i) {
         if (chosen[i]) {
             offered[i]->mode = offered[i]->modes[*chosen[i]];
@@ -1060,19 +1318,31 @@ bool Scanout::Card::commitAtomic(const Layout &layout, const std::vector<Screen 
     }
     for (const auto &connector : layout.connectors) {
         const auto target = byConnector.find(connector.id);
-        request.set(layout.objects.at(connector.id), "CRTC_ID", target == byConnector.end() ? 0 : target->second->crtc);
+        const auto &object = layout.objects.at(connector.id);
+        request.set(object, "CRTC_ID", target == byConnector.end() ? 0 : target->second->crtc);
+        if (target != byConnector.end()) {
+            forget(request, object, {"link-status", "HDR_OUTPUT_METADATA", "Colorspace"});
+        }
     }
     for (const auto crtc : layout.crtcs) {
         const auto target = byCrtc.find(crtc);
         const auto &object = layout.objects.at(crtc);
         request.set(object, "MODE_ID", target == byCrtc.end() ? 0 : target->second->modeBlob);
         request.set(object, "ACTIVE", target != byCrtc.end() && target->second->powered);
+        if (target != byCrtc.end()) {
+            forget(request, object, {"GAMMA_LUT", "DEGAMMA_LUT", "CTM", "VRR_ENABLED"});
+        }
     }
     for (const auto &[id, object] : layout.objects) {
         if (!object.properties.contains("FB_ID")) {
             continue;
         }
         const auto target = byPlane.find(id);
+        const auto pointed = std::ranges::find_if(next, [id](const Screen *screen) { return screen->pointerPlane && screen->pointerPlane->id == id && screen->pointing; });
+        if (pointed != next.end()) {
+            (*pointed)->addPointer(request);
+            continue;
+        }
         if (target == byPlane.end()) {
             request.set(object, "FB_ID", 0);
             request.set(object, "CRTC_ID", 0);
@@ -1154,6 +1424,9 @@ bool Scanout::Card::commitLegacy(const Layout &layout, const std::vector<Screen 
                            0, 0, &screen->connector, 1, &screen->mode) != 0) {
             return false;
         }
+        if (!screen->powered) {
+            drmModeConnectorSetProperty(fd, screen->connector, screen->powerProperty, DRM_MODE_DPMS_OFF);
+        }
     }
     return true;
 }
@@ -1218,7 +1491,20 @@ bool Scanout::Card::rebuild(bool force)
             if (const auto fence = object.properties.find("IN_FENCE_FD"); fence != object.properties.end()) {
                 screen->fenceProperty = fence->second.id;
             }
-            formats = modifiers(object);
+            if (!copies) {
+                formats = modifiers(object);
+            }
+            if (waits) {
+                const auto at = std::ranges::find(state->crtcs, crtc) - state->crtcs.begin();
+                const auto free = std::ranges::find_if(state->pointers, [&](const Primary &each) {
+                    return each.possible & 1u << at && std::ranges::none_of(next, [&each](const Screen *other) { return other->pointerPlane && other->pointerPlane->id == each.id; });
+                });
+                if (free != state->pointers.end()) {
+                    screen->pointerPlane = state->objects.at(free->id);
+                }
+            }
+        } else {
+            screen->powerProperty = connected[i]->power;
         }
         if (!screen->allocate(formats) && !screen->allocate({DRM_FORMAT_MOD_LINEAR})) {
             std::fprintf(stderr, "KEngine DRM: cannot allocate scanout buffers for %s\n", screen->shown.connector.c_str());
@@ -1239,7 +1525,11 @@ bool Scanout::Card::rebuild(bool force)
             screen->powered = (*old)->powered;
         }
     }
-    if (force || !created.empty() || next.size() != screens.size()) {
+    const bool broken = std::ranges::any_of(connected, [&](const Connection *each) {
+        const auto at = state->objects.find(each->id);
+        return at != state->objects.end() && at->second.value("link-status") == DRM_MODE_LINK_STATUS_BAD;
+    });
+    if (force || broken || !created.empty() || next.size() != screens.size()) {
         glFlush();
         if (atomic && !commitAtomic(*state, next)) {
             if (created.empty()) {
@@ -1259,7 +1549,7 @@ bool Scanout::Card::rebuild(bool force)
         }
         for (Screen *screen : next) {
             if (screen->pointing) {
-                screen->sendPointer(DRM_MODE_CURSOR_BO | DRM_MODE_CURSOR_MOVE);
+                screen->tellPointer(DRM_MODE_CURSOR_BO | DRM_MODE_CURSOR_MOVE);
             }
         }
     }
@@ -1345,6 +1635,9 @@ void Scanout::Card::stop(bool restoreState)
         loop.forget(fd);
     }
     for (const auto &screen : screens) {
+        screen->abandon();
+    }
+    for (const auto &screen : screens) {
         screen->hidePointer();
     }
     active = false;
@@ -1397,7 +1690,7 @@ void Scanout::Card::hotplug(std::function<void(bool)> done)
         if (!good) {
             std::fprintf(stderr, "KEngine DRM: could not apply the changed screen layout\n");
             if (!atomic) {
-                loop.stop(70);
+                part.lost();
             }
         }
         for (auto &screen : screens) {
@@ -1412,8 +1705,10 @@ void Scanout::Card::pause()
     active = false;
     answer(false);
     for (const auto &screen : screens) {
+        screen->abandon();
         screen->drawing = -1;
         screen->pointing = false;
+        screen->pointerStale = false;
         loop.cancel(std::exchange(screen->failure, 0));
     }
 }
@@ -1424,8 +1719,8 @@ bool Scanout::Card::resume()
         return false;
     }
     dispatch(EPOLLIN);
-    if (pending()) {
-        return false;
+    for (const auto &screen : screens) {
+        flip(*screen, monotonicNow());
     }
     const auto state = layout();
     if (!state) {
@@ -1455,7 +1750,7 @@ bool Scanout::Card::resume()
             return false;
         }
         for (Screen *screen : current) {
-            screen->sendPointer(DRM_MODE_CURSOR_BO);
+            screen->tellPointer(DRM_MODE_CURSOR_BO);
         }
     }
     active = true;
@@ -1466,7 +1761,7 @@ void Scanout::Card::dispatch(uint32_t flags)
 {
     if (flags & (EPOLLERR | EPOLLHUP)) {
         std::fprintf(stderr, "KEngine DRM: lost the GPU device\n");
-        loop.stop(70);
+        part.lost();
         return;
     }
     drmEventContext handler{};
@@ -1474,7 +1769,7 @@ void Scanout::Card::dispatch(uint32_t flags)
     handler.page_flip_handler = pageFlip;
     if (drmHandleEvent(fd, &handler) < 0 && errno != EAGAIN && errno != EINTR && !stopped) {
         std::fprintf(stderr, "KEngine DRM: could not read GPU events\n");
-        loop.stop(70);
+        part.lost();
         return;
     }
     if (active && dirty && !pending()) {
@@ -1485,23 +1780,24 @@ void Scanout::Card::dispatch(uint32_t flags)
 void Scanout::Card::pageFlip(int, unsigned, unsigned seconds, unsigned micros, void *data)
 {
     auto &screen = *static_cast<Screen *>(data);
-    screen.card.flip(screen, seconds, micros);
-}
-
-void Scanout::Card::flip(Screen &screen, unsigned seconds, unsigned micros)
-{
-    if (screen.queued < 0) {
-        return;
-    }
-    screen.front = std::exchange(screen.queued, -1);
-    screen.direct = std::move(screen.coming);
-    screen.coming.reset();
     Nanoseconds time = Nanoseconds{seconds} * 1000000000 + Nanoseconds{micros} * 1000;
-    if (!monotonic) {
+    if (!screen.card.monotonic) {
         timespec real{};
         clock_gettime(CLOCK_REALTIME, &real);
         time += monotonicNow() - (Nanoseconds{real.tv_sec} * 1000000000 + real.tv_nsec);
     }
+    screen.card.flip(screen, time);
+}
+
+void Scanout::Card::flip(Screen &screen, Nanoseconds time)
+{
+    if (screen.queued < 0 || screen.waiting) {
+        return;
+    }
+    loop.cancel(std::exchange(screen.silence, 0));
+    screen.front = std::exchange(screen.queued, -1);
+    screen.direct = std::move(screen.coming);
+    screen.coming.reset();
     const Nanoseconds shown = screen.beat.shown(time, screen.refreshMillihertz());
     screen.completed = shown;
     if (shown == time) {
@@ -1529,8 +1825,8 @@ void Scanout::Card::notifyPresented(Screen &screen)
     }
 }
 
-Scanout::Scanout(int fd, Loop &loop, BackendEvents &events)
-    : m_card(std::make_unique<Card>(fd, loop, events))
+Scanout::Scanout(int fd, Loop &loop, BackendEvents &events, Part part)
+    : m_card(std::make_unique<Card>(fd, loop, events, std::move(part)))
 {
 }
 
@@ -1539,9 +1835,13 @@ Scanout::~Scanout()
     m_card->stop(false);
 }
 
+bool Scanout::open() { return m_card->open(); }
 bool Scanout::start() { return m_card->start(); }
 void Scanout::stop(bool restore) { m_card->stop(restore); }
 Gpu &Scanout::gpu() { return *m_card->gpu; }
+const std::vector<Offer> &Scanout::offers() const { return m_card->offers; }
+void Scanout::look() { m_card->layout(); }
+bool Scanout::empty() const { return m_card->offers.empty() && m_card->screens.empty(); }
 std::optional<DmaBuffer> Scanout::allocate(uint32_t width, uint32_t height, uint32_t format, std::span<const uint64_t> modifiers)
 {
     return drm::allocate(m_card->gbm.get(), width, height, format, modifiers);

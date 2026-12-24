@@ -151,9 +151,10 @@ private:
     void liftPointer(Head &head, Frame &frame, const Gains &gains);
     void dropPointer(Head &head);
     void movePointers();
+    bool sendPointer(Head &head, uint32_t id);
     static std::optional<std::pair<int, int>> pointerCorner(const Frame &frame, int room);
     bool prepareEasel(Head &head, const Sheet &sheet);
-    void showEasel(Head &head, const Region &region, uint32_t framebuffer);
+    Region showEasel(Head &head, const Region &region, uint32_t framebuffer);
     static Extent pixelsOf(const Head &head);
     void prove(const Head &head, const Frame &frame, const Sheet &sheet, uint32_t framebuffer);
     float scaleFor(const Output &output) const;

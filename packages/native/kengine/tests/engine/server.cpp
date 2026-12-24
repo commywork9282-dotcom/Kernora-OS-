@@ -1753,6 +1753,36 @@ CASE("a picture that fills the screen is shown without drawing, and drawing goes
     CHECK(is(world, 150, 120, {0, 255, 0}) && world.engine.directFrames() == direct);
 }
 
+CASE("a picture shown alone stays on the screen while only the pointer rides over it")
+{
+    Headless::Shape shape{400, 300, 60000};
+    shape.direct = shape.rides = true;
+    World world(shape);
+    Desktop &desktop = world.engine.desktop();
+    constexpr LayerId layer = 1u << 30;
+    auto film = std::make_shared<Film>();
+    CHECK(desktop.scene().create(layer));
+    desktop.scene().showAtTop(layer);
+    desktop.scene().apply({SetBuffer{layer, film, 1}}, world.now);
+    desktop.changed();
+    auto &input = world.screen.input();
+    input.pointerPlaced(world.now, 0.5f, 0.5f);
+    for (int i = 0; i < 80 && world.step(); ++i) { }
+    CHECK(world.screen.pointerApart() && world.screen.directPicture() == film.get());
+    const long long frames = world.engine.directFrames();
+    for (const float place : {0.3f, 0.7f}) {
+        input.pointerPlaced(world.now, place, place);
+        CHECK(world.step());
+        CHECK(!world.step());
+        CHECK(world.screen.directPicture() == film.get() && film.use_count() > 2);
+    }
+    CHECK(world.engine.directFrames() == frames);
+    desktop.scene().destroy(layer);
+    desktop.changed();
+    world.rest();
+    CHECK(!world.screen.directPicture() && film.use_count() == 1);
+}
+
 CASE("a console switch stops drawing and everything is drawn after it")
 {
     World world;
@@ -2577,6 +2607,44 @@ CASE("a stream of a part of the desktop follows the windows and stops while the 
     kdp::transaction::commit(shown.peer.channel, shown.change, 9);
     shown.peer.talk();
     CHECK(watching.quiet("frame"));
+}
+
+CASE("a program is paced by the screen its window is on, and by any other while that one is off")
+{
+    World world;
+    world.screen.plugBeside({400, 300, 60000});
+    world.rest();
+    Trusted trusted(world, 1);
+    const uint32_t screens = trusted.peer.screens();
+    trusted.peer.talk();
+    Shown shown(world, 100, 60, {1, 0, 0, 1});
+    uint32_t serial = 10;
+    const auto asks = [&](std::pair<bool, bool> wanted) {
+        for (int i = 0; i < 100 && world.step(); ++i) { }
+        CHECK(!world.screen.waiting());
+        kdp::transaction::commit(shown.peer.channel, shown.change, ++serial);
+        shown.peer.talk();
+        world.settle();
+        CHECK(world.screen.waitingEach() == wanted);
+        world.step();
+        shown.peer.talk();
+        CHECK(shown.peer.last("presented").a == serial);
+    };
+    const WindowId window = newest(world);
+    world.engine.desktop().setPlace(window, {50, 60});
+    asks({true, false});
+    world.engine.desktop().setPlace(window, {500, 60});
+    asks({false, true});
+    world.engine.desktop().setPlace(window, {330, 60});
+    asks({true, false});
+    world.engine.desktop().setPlace(window, {370, 60});
+    asks({false, true});
+    kdp::screens::set_power(trusted.peer.channel, screens, 2, 3);
+    trusted.peer.talk();
+    asks({true, false});
+    kdp::screens::set_power(trusted.peer.channel, screens, 2, 0);
+    trusted.peer.talk();
+    asks({false, true});
 }
 
 CASE("pictures and streams of the desktop are empty where no screen is")
@@ -5063,8 +5131,8 @@ CASE("a window is flooded with one colour, and only it")
 
 CASE("the pointer lies apart from the picture and looks the same as when it is drawn")
 {
-    for (const int room : {64, 0}) {
-        World world({400, 300, 60000, {}, {}, false, room});
+    for (const auto &[room, rides] : {std::pair{64, false}, std::pair{64, true}, std::pair{0, false}}) {
+        World world({400, 300, 60000, {}, {}, false, room, rides});
         Trusted trusted(world);
         Peer &peer = trusted.peer;
         const uint32_t desk = peer.desk();
@@ -5091,8 +5159,10 @@ CASE("the pointer lies apart from the picture and looks the same as when it is d
         CHECK((drawn == std::array<uint8_t, 4>{255, 255, 255, 255}) == (room > 0));
 
         input.pointerPlaced(world.now, 230.0f / 400, 170.0f / 300);
-        if (room) {
+        if (room && !rides) {
             CHECK(dark(200, 146) == 0 && dark(230, 170) == whole);
+        } else {
+            CHECK(dark(200, 150) == whole && dark(230, 170) == 0);
         }
         rest();
         CHECK(dark(200, 146) == 0 && dark(230, 170) == whole);
@@ -5111,6 +5181,45 @@ CASE("the pointer lies apart from the picture and looks the same as when it is d
         CHECK(!world.screen.pointerApart());
         CHECK(peer.count("error") == 0);
     }
+}
+
+CASE("a pointer that rides with the frames moves once a frame")
+{
+    World world({400, 300, 60000, {}, {}, false, 64, true});
+    Shown white(world, 300, 200, {1, 1, 1, 1});
+    auto &input = world.screen.input();
+    input.pointerPlaced(world.now, 0.5f, 0.5f);
+    for (int i = 0; i < 80 && world.step(); ++i) { }
+    const auto dark = [&world](int x, int y) {
+        int count = 0;
+        for (int row = y; row < y + 24; ++row) {
+            for (int column = x; column < x + 16; ++column) {
+                count += world.screen.pixel(column, row)[1] < 128;
+            }
+        }
+        return count;
+    };
+    const int whole = dark(200, 150);
+    CHECK(whole > 40);
+    input.pointerPlaced(world.now, 210.0f / 400, 0.5f);
+    world.settle();
+    CHECK(world.screen.waiting());
+    for (const float place : {220.0f, 230.0f, 240.0f}) {
+        input.pointerPlaced(world.now, place / 400, 0.5f);
+        CHECK(dark(200, 150) == whole);
+    }
+    world.step();
+    CHECK(dark(210, 150) == whole);
+    world.step();
+    CHECK(dark(240, 150) == whole && dark(200, 150) == 0);
+    for (int i = 0; i < 4; ++i) {
+        world.step();
+    }
+    CHECK(!world.screen.waiting());
+    input.pointerPlaced(world.now, 2, 2);
+    input.pointerPlaced(world.now, 0.5f, 0.5f);
+    for (int i = 0; i < 80 && world.step(); ++i) { }
+    CHECK(dark(200, 150) == whole);
 }
 
 CASE("nothing is shown again while nothing changes, but who waits for a frame gets it")

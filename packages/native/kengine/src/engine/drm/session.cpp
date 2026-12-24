@@ -235,6 +235,7 @@ void Session::release(dev_t device)
         m_releaseAfterAck = true;
         return;
     }
+    ++m_leaving[device];
     send("ReleaseDevice", m_path.c_str(), session, "uu", major(device), minor(device));
 }
 
@@ -273,7 +274,14 @@ int Session::signal(sd_bus_message *message, void *data, sd_bus_error *)
         if (sd_bus_message_read(message, "uus", &majorNumber, &minorNumber, &kind) > 0) {
             const auto pause = std::strcmp(kind, "pause") == 0 ? DevicePause::Requested :
                 std::strcmp(kind, "gone") == 0 ? DevicePause::Gone : DevicePause::Forced;
-            self.m_changes.push_back({Change::Pause, makedev(majorNumber, minorNumber), false, Fd(), pause});
+            const dev_t device = makedev(majorNumber, minorNumber);
+            if (const auto left = self.m_leaving.find(device); pause == DevicePause::Gone && left != self.m_leaving.end()) {
+                if (--left->second == 0) {
+                    self.m_leaving.erase(left);
+                }
+                return 0;
+            }
+            self.m_changes.push_back({Change::Pause, device, false, Fd(), pause});
         }
     } else if (sd_bus_message_is_signal(message, session, "ResumeDevice") > 0) {
         unsigned majorNumber = 0;

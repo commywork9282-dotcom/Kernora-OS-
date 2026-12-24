@@ -6,6 +6,9 @@
 #include <linux/input-event-codes.h>
 
 #include <algorithm>
+#include <functional>
+#include <numeric>
+#include <tuple>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -42,6 +45,14 @@ Nanoseconds blanking(const drmModeModeInfo &mode)
 bool usable(const drmModeModeInfo &mode)
 {
     return mode.hdisplay && mode.vdisplay && mode.hdisplay <= mode.htotal && mode.vdisplay <= mode.vtotal && refreshMillihertz(mode);
+}
+
+std::vector<size_t> bestCards(std::span<const CardChoice> cards)
+{
+    std::vector<size_t> order(cards.size());
+    std::iota(order.begin(), order.end(), size_t{0});
+    std::ranges::stable_sort(order, std::greater{}, [cards](size_t at) { return std::tuple(cards[at].draws && cards[at].screens, cards[at].draws, cards[at].internal, cards[at].screens); });
+    return order;
 }
 
 std::vector<std::optional<Pipeline>> assignScanout(std::span<const Route> routes, unsigned count,
@@ -161,6 +172,11 @@ std::vector<std::optional<unsigned>> assignCrtcs(std::span<const Route> routes, 
         result.push_back(pipeline ? std::optional<unsigned>(pipeline->crtc) : std::nullopt);
     }
     return result;
+}
+
+bool isBuiltIn(uint32_t connectorType)
+{
+    return connectorType == DRM_MODE_CONNECTOR_LVDS || connectorType == DRM_MODE_CONNECTOR_eDP || connectorType == DRM_MODE_CONNECTOR_DSI;
 }
 
 Turn standingTurn(std::string_view orientation)

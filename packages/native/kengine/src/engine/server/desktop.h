@@ -364,6 +364,8 @@ public:
     void forgetGreeter(uint32_t client);
     bool drawableLayer(LayerId layer) const;
     Sight sight(LayerId layer) const;
+    uint32_t pacing(LayerId layer) const;
+    void setDark(uint32_t screen, bool dark);
     size_t cursorStart(const Frame &frame) const;
     Frame pointerPicture(const View &view) const;
     bool lockLayer(LayerId layer) const;
@@ -882,6 +884,7 @@ private:
     std::map<WindowId, Kept> m_recalled;
     bool m_changingScreens = false;
     uint32_t m_activeScreen = 0;
+    std::set<uint32_t> m_dark;
     float m_finest = 1;
     std::map<int32_t, uint32_t> m_fingerScreens;
     uint32_t m_publishedActive = 0;

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "check.h"
 #include "drm/choices.h"
+#include "drm/plain.h"
 #include "drm/drm.h"
 
 #include <drm_fourcc.h>
@@ -37,6 +38,27 @@ void write(std::vector<std::byte> &bytes, size_t offset, const T &value)
 CASE("DRM backend factory is linked without opening hardware")
 {
     CHECK(makeDrmBackend() != nullptr);
+}
+
+CASE("the picture is drawn by the card with the built-in screen, then by the one with more screens, then by the first")
+{
+    const auto best = [](std::vector<CardChoice> cards) { return bestCards(cards); };
+    CHECK(best({}).empty());
+    CHECK((best({{true, 0, 1}, {true, 0, 1}}) == std::vector<size_t>{0, 1}));
+    CHECK((best({{true, 0, 0}, {true, 0, 1}}) == std::vector<size_t>{1, 0}));
+    CHECK((best({{true, 0, 2}, {true, 1, 1}}) == std::vector<size_t>{1, 0}));
+    CHECK((best({{true, 0, 1}, {true, 0, 2}}) == std::vector<size_t>{1, 0}));
+    CHECK((best({{false, 1, 1}, {true, 0, 0}}) == std::vector<size_t>{1, 0}));
+    CHECK((best({{false, 0, 0}, {false, 0, 1}}) == std::vector<size_t>{1, 0}));
+    CHECK((best({{false, 0, 1}, {true, 0, 1}, {true, 0, 0}}) == std::vector<size_t>{1, 2, 0}));
+}
+
+CASE("colours from the graphics card change places on the way to a second card")
+{
+    const std::vector<uint32_t> from{0xff0000ff, 0x80112233, 0x00ff8040};
+    std::vector<uint32_t> to(3);
+    swapRedAndBlue(from, to);
+    CHECK((to == std::vector<uint32_t>{0xffff0000, 0x80332211, 0x004080ff}));
 }
 
 CASE("refresh uses pixel timing and rounds to the nearest millihertz")

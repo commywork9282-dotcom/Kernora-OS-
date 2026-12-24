@@ -28,9 +28,17 @@ struct Pipeline {
     size_t plane;
 };
 
+struct CardChoice {
+    bool draws = false;
+    int internal = 0;
+    int screens = 0;
+};
+
+std::vector<size_t> bestCards(std::span<const CardChoice> cards);
 std::vector<std::optional<Pipeline>> assignScanout(std::span<const Route> routes, unsigned count,
                                                   std::span<const uint32_t> planeMasks);
 std::vector<std::optional<unsigned>> assignCrtcs(std::span<const Route> routes, unsigned count);
+bool isBuiltIn(uint32_t connectorType);
 Turn standingTurn(std::string_view orientation);
 std::optional<std::vector<uint64_t>> parseModifiers(std::span<const std::byte> blob, uint32_t format);
 class Beat

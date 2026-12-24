@@ -246,6 +246,27 @@ Sight Desktop::sight(LayerId layer) const
     return drawableLayer(layer) ? Sight::Shown : Sight::Hidden;
 }
 
+void Desktop::setDark(uint32_t screen, bool dark)
+{
+    if (dark) {
+        m_dark.insert(screen);
+    } else {
+        m_dark.erase(screen);
+    }
+}
+
+uint32_t Desktop::pacing(LayerId layer) const
+{
+    const Screen *screen = nullptr;
+    const auto path = m_scene.path(layer);
+    if (const auto root = std::ranges::find_if(path, [this](LayerId step) { return m_roots.contains(step); }); root != path.end()) {
+        screen = goalOf(*find(m_roots.at(*root)));
+    } else if (const auto bounds = m_scene.bounds(layer, frameTime())) {
+        screen = screenUnder(*bounds);
+    }
+    return screen && !m_dark.contains(screen->name) ? screen->name : 0;
+}
+
 size_t Desktop::cursorStart(const Frame &frame) const
 {
     const auto cursor = std::ranges::find(frame.tops, m_cursorSpace, &std::pair<LayerId, size_t>::first);
@@ -720,6 +741,7 @@ void Desktop::removeScreen(uint32_t name)
         changeScreens([&] { removeScreen(name); });
         return;
     }
+    m_dark.erase(name);
     stopSlide();
     std::vector<Window *> tiled;
     for (const auto &[id, window] : m_windows) {
