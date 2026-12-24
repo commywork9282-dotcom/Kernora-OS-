@@ -2957,13 +2957,16 @@ void Desktop::recallPlace(Window &window)
     const bool partly = window.states & partlyMaximised && !(window.states & FullScreen);
     const Size natural = naturalSize(window);
     if (partly || natural.width > 0) {
-        const Point at = firstPlace(window, natural.width > 0 ? natural : sizeOf(window));
+        const Size size = natural.width > 0 ? natural : sizeOf(window);
+        const Point at = firstPlace(window, size);
         if (natural.width > 0) {
             window.normal = {at.x, at.y, natural.width, natural.height};
         } else if (window.states & MaximisedAcross) {
             window.normal.y = at.y;
+            window.normal.height = size.height;
         } else {
             window.normal.x = at.x;
+            window.normal.width = size.width;
         }
     } else if (window.normal.empty()) {
         const Screen *screen = homeOf(window);

@@ -61,6 +61,7 @@ public:
     uint32_t transaction() const;
     void commit(std::vector<Link<FrameAnswer>> answers, bool hidden);
     void after(std::function<void()> done);
+    void afterReading(std::function<void()> done);
 
     uint32_t makeLayer();
     void flush();
@@ -115,5 +116,6 @@ private:
     std::map<uint32_t, std::vector<Link<FrameAnswer>>> m_waiting;
     std::vector<Link<FrameAnswer>> m_held;
     std::map<uint32_t, std::function<void()>> m_questions;
+    std::vector<std::function<void()>> m_afterReading;
 };
 }

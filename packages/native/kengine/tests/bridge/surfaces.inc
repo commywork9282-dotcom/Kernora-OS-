@@ -446,10 +446,28 @@ void destruction(World &world)
     } while (std::next_permutation(order.begin(), order.end()));
 }
 
+void firstSize(World &world)
+{
+    Client client(&world);
+    Window window(client);
+    xdg_toplevel_set_maximized(window.toplevel);
+    window.configure(client);
+    client.sync();
+    CHECK(window.configures == 1);
+    CHECK(window.state(XDG_TOPLEVEL_STATE_MAXIMIZED) && window.w > 0 && window.h > 0);
+    Buffer picture(client, window.w, window.h, redWord);
+    painted(client, window.surface, picture);
+    client.wait([&] { return window.state(XDG_TOPLEVEL_STATE_ACTIVATED); });
+    client.sync();
+    CHECK(window.configures == 2);
+}
+
 void surfaces()
 {
     World world;
     windows(world);
+    world.clean();
+    firstSize(world);
     world.clean();
     sharedMemory(world);
     world.clean();

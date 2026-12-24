@@ -260,9 +260,17 @@ void Client::read()
 {
     const bool open = m_display->dispatch();
     m_seat->finishFrames();
+    for (const auto &done : std::exchange(m_afterReading, {})) {
+        done();
+    }
     if (!open) {
         lost();
     }
+}
+
+void Client::afterReading(std::function<void()> done)
+{
+    m_afterReading.push_back(std::move(done));
 }
 
 void Client::flush()

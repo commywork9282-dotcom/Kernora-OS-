@@ -373,6 +373,25 @@ CASE("what a window was last is remembered when it closes at once")
     CHECK((room.told() == Changes{{"a", "above", "true"}}));
 }
 
+CASE("a window filled one way by a rule chooses its other side itself")
+{
+    for (const auto &[text, asked, across] : {std::tuple{"maximizevertrule=2\nmaximizevert=true\n", Size{0, 800}, false}, std::tuple{"maximizehorizrule=3\nmaximizehoriz=true\n", Size{1000, 0}, true}}) {
+        Ruled room(text);
+        Owner owner;
+        const LayerId root = room.layer(0, 0, 0, 0);
+        const WindowId window = room.desktop.open(owner, 1, root, WindowKind::Normal);
+        room.desktop.setApp(window, "app");
+        room.desktop.setLimits(window, {200, 150}, {});
+        room.desktop.committed(owner);
+        CHECK((owner.last("configure").size == asked));
+        const Size own{across ? 1000.0f : 400.0f, across ? 300.0f : 800.0f};
+        room.size(root, own.width, own.height);
+        room.obey(owner, window);
+        CHECK((owner.last("configure").size == own));
+        CHECK(room.at(window, across ? 0 : 300, across ? 250 : 0, own.width, own.height));
+    }
+}
+
 CASE("a rule remembers the size a window has had and not one it was only asked for")
 {
     Ruled room("positionrule=4\nposition=100,50\nsizerule=4\nsize=500,350\n");

@@ -854,6 +854,7 @@ void ShellSurface::shut()
         }
     }
     m_sent.clear();
+    m_order.reset();
     m_states = 0;
     m_lastSent = 0;
     m_forwarded = 0;
@@ -1059,14 +1060,27 @@ void ShellSurface::configure(uint32_t serial, float width, float height, uint32_
     if (m_surface) {
         m_surface->prefer(scale);
     }
-    if (m_toplevel) {
-        m_toplevel->configure(whole(width), whole(height), states);
-    } else if (m_popup) {
+    if (m_popup) {
         m_popup->configure(whole(width), whole(height));
+        send(serial);
+    } else if (!std::exchange(m_order, Order{serial, whole(width), whole(height)})) {
+        m_client.afterReading([self = link()] {
+            if (self) {
+                self->pass();
+            }
+        });
     }
-    send(serial);
     if (states & Focused && !(before & Focused)) {
         ping(false);
+    }
+}
+
+void ShellSurface::pass()
+{
+    const auto order = std::exchange(m_order, std::nullopt);
+    if (order && m_toplevel) {
+        m_toplevel->configure(order->width, order->height, m_states);
+        send(order->serial);
     }
 }
 

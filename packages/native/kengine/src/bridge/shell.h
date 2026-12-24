@@ -94,7 +94,14 @@ public:
     void answered(uint32_t sign);
 
 private:
+    struct Order {
+        uint32_t serial = 0;
+        int32_t width = 0;
+        int32_t height = 0;
+    };
+
     void open();
+    void pass();
     void send(uint32_t serial);
     void sendIcon();
     void sendColours();
@@ -119,6 +126,7 @@ private:
     uint32_t m_states = 0;
     std::deque<uint32_t> m_sent;
     uint32_t m_lastSent = 0;
+    std::optional<Order> m_order;
     uint32_t m_forwarded = 0;
     std::optional<uint32_t> m_answer;
     bool m_answered = false;
