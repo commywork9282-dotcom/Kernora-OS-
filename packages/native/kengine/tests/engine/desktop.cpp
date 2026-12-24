@@ -3613,3 +3613,99 @@ CASE("a pointer with places of its own reaches every screen")
     CHECK(room.desktop.pointer().x == 1200 && room.desktop.pointer().y == 160);
     CHECK(room.desktop.activeScreen() == 2);
 }
+
+CASE("Meta with a button moves, turns over and stretches a window and leaves the keys where they are")
+{
+    constexpr uint32_t meta = 1 << 6;
+    constexpr uint32_t shift = 1;
+    constexpr uint32_t right = 0x111;
+    constexpr uint32_t middle = 0x112;
+    Room room;
+    Owner back;
+    Owner front;
+    const LayerId low = room.layer(0, 0, 400, 400);
+    const LayerId high = room.layer(0, 0, 400, 400);
+    const WindowId below = room.window(back, low);
+    const WindowId above = room.window(front, high);
+    room.desktop.setPlace(below, {100, 100});
+    room.desktop.setPlace(above, {300, 300});
+    const auto click = [&](uint32_t button) {
+        room.desktop.pointerButton(room.now, button, true);
+        room.desktop.pointerButton(room.now, button, false);
+    };
+    const auto onTop = [&](WindowId window) {
+        Owner &owner = window == below ? back : front;
+        room.point(5, 5);
+        const auto before = owner.count("enter");
+        room.point(400, 400);
+        return owner.count("enter") > before;
+    };
+    CHECK(room.desktop.focused() == above && onTop(above));
+    room.desktop.setModifiers({.depressed = meta});
+
+    room.point(150, 150);
+    room.press();
+    CHECK(room.desktop.focused() == above);
+    room.point(160, 170);
+    room.release();
+    CHECK(room.at(below, 110, 120, 400, 400));
+    CHECK(room.desktop.focused() == above && onTop(below));
+    CHECK(back.count("press") == 0 && back.count("release") == 0);
+
+    click(middle);
+    CHECK(onTop(above) && room.desktop.focused() == above);
+    click(middle);
+    CHECK(onTop(below) && room.desktop.focused() == above);
+    CHECK(back.count("press") == 0 && front.count("press") == 0 && back.count("release") == 0 && front.count("release") == 0);
+
+    room.point(690, 690);
+    room.desktop.pointerButton(room.now, right, true);
+    CHECK(front.last("configure").states & Resizing);
+    room.desktop.pointerButton(room.now, right, false);
+    CHECK(onTop(above));
+
+    room.desktop.setLimits(above, {400, 400}, {400, 400});
+    front.told.clear();
+    room.point(690, 690);
+    click(right);
+    CHECK(front.count("configure") == 0 && front.count("press") == 0 && front.count("release") == 0);
+
+    room.desktop.setModifiers({.depressed = meta | shift});
+    room.point(150, 150);
+    room.press();
+    CHECK(back.count("press") == 1 && room.desktop.focused() == below);
+    room.release();
+    room.desktop.setModifiers({.latched = meta});
+    room.press();
+    room.release();
+    CHECK(back.count("press") == 1);
+}
+
+CASE("over the desktop Meta lets only the left button through")
+{
+    Room room;
+    Owner shell;
+    Owner owner;
+    const LayerId ground = room.layer(0, 0, 1000, 800);
+    const WindowId desktop = room.desktop.open(shell, 1, ground, WindowKind::Docked);
+    room.desktop.setLevel(desktop, DesktopLevel);
+    room.desktop.setKeys(desktop, Keys::OnClick);
+    room.desktop.setDock(desktop, {.edges = allEdges, .reserve = -1});
+    room.obey(shell, desktop);
+    const WindowId window = room.window(owner, room.layer(0, 0, 200, 200));
+    CHECK(room.desktop.focused() == window);
+    room.desktop.setModifiers({.depressed = 1 << 6});
+    room.point(50, 50);
+    shell.told.clear();
+    for (const uint32_t button : {0x111u, 0x112u}) {
+        room.desktop.pointerButton(room.now, button, true);
+        room.desktop.pointerButton(room.now, button, false);
+    }
+    CHECK(shell.count("press") == 0 && shell.count("release") == 0);
+    room.press();
+    CHECK(shell.count("press") == 1 && room.desktop.focused() == window);
+    room.release();
+    CHECK(shell.count("release") == 1);
+    room.point(60, 60);
+    CHECK(room.at(desktop, 0, 0, 1000, 800));
+}

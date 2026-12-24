@@ -4662,6 +4662,7 @@ bool Desktop::grab(Window &window, uint32_t edges, Point from, std::optional<int
             configure(window, size);
         }
     }
+    raise(window);
     changed();
     return true;
 }
@@ -5207,7 +5208,14 @@ void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
     if (first) {
         m_pressed = m_pointer;
     }
-    if (first && m_grip) {
+    const std::optional<bool> passed = first ? pressWithMeta(button) : std::nullopt;
+    if (passed == false) {
+        if (!m_grab) {
+            m_buttons.erase(button);
+        }
+        return;
+    }
+    if (first && m_grip && !passed) {
         const Grip grip = *m_grip;
         touchWindow(grip.window);
         if (button == leftButton) {
@@ -5221,15 +5229,8 @@ void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
     if (!m_under) {
         return;
     }
-    if (first) {
-        const WindowId base = baseOf(m_under->window);
-        touchWindow(base);
-        if (Window *window = find(base); window && !shortcutsBlocked() && m_modifiers.depressed & metaKey && (button == leftButton || button == rightButton)
-            && window->kind == WindowKind::Normal && window->level != DesktopLevel) {
-            grab(*window, button == leftButton ? 0 : nearestEdges(m_pointer, {window->at.x, window->at.y, sizeOf(*window).width, sizeOf(*window).height}), m_pointer,
-                 std::nullopt);
-            return;
-        }
+    if (first && !passed) {
+        touchWindow(baseOf(m_under->window));
     }
     if (WindowOwner *owner = m_under ? ownerOf(*m_under) : nullptr) {
         if (Window *window = find(baseOf(m_under->window)); window && window->id == baseOf(m_focused)) {
@@ -5237,6 +5238,31 @@ void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
         }
         owner->pointerButton(number, time, button, true);
     }
+}
+
+std::optional<bool> Desktop::pressWithMeta(uint32_t button)
+{
+    constexpr uint32_t combining = shiftBit | controlKey | altKey | metaKey;
+    const uint32_t held = m_modifiers.depressed | m_modifiers.latched | m_modifiers.locked;
+    Window *window = find(m_under ? m_under->window : m_grip ? m_grip->window : 0);
+    if ((held & combining) != metaKey || (button != leftButton && button != middleButton && button != rightButton) || !window || window->hints & x11Hints
+        || m_constrainedPointer || locked() || m_keyHold == KeyHold::Everything) {
+        return std::nullopt;
+    }
+    const bool plain = window->kind == WindowKind::Normal && window->level != DesktopLevel;
+    const bool resting = window->type == WindowType::Splash || window->type == WindowType::Toolbar;
+    if (button == leftButton) {
+        if (!plain || (special(window->type) && !resting) || window->type == WindowType::AppletPopup) {
+            return true;
+        }
+        grab(*window, 0, m_pointer, std::nullopt);
+    } else if (button == middleButton) {
+        askOrder(window->id, StackOrder::Opposite, 0, StackAsker::Tool);
+    } else if (plain && !special(window->type) && !resting && infoOf(*window).states & Resizable) {
+        const Size size = sizeOf(*window);
+        grab(*window, nearestEdges(m_pointer, {window->at.x, window->at.y, size.width, size.height}), m_pointer, std::nullopt);
+    }
+    return false;
 }
 
 void Desktop::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source, bool inverted)
