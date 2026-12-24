@@ -143,7 +143,7 @@ struct DmaFeedback final : kengine::DmaBufImporter {
 
 struct World {
     explicit World(bool dmaFeedback = false, std::string cursorTheme = "default", std::string lockProgram = {}, std::optional<float> fixedScale = 1.0f, uint32_t roles = 0, bool pretendsGpu = false, bridge::Forbearance forbearance = {})
-        : engine(loop, screen, {directory.path, {"evdev", "pc105", "us", "", ""}, fixedScale, {0, 0, 0, 1}, [this] { return now; }, std::move(cursorTheme)})
+        : engine(loop, screen, checked({directory.path, {"evdev", "pc105", "us", "", ""}, fixedScale, {0, 0, 0, 1}, [this] { return now; }, std::move(cursorTheme)}))
     {
         CHECK(setenv("XDG_RUNTIME_DIR", directory.path.c_str(), 1) == 0);
         CHECK(setenv("WAYLAND_DISPLAY", "wayland-test", 1) == 0);
@@ -192,6 +192,12 @@ struct World {
     {
         CHECK(eventfd_write(quit.get(), 1) == 0);
         worker.join();
+        CHECK(engine.oldPixels() == 0);
+    }
+    static kengine::Engine::Options checked(kengine::Engine::Options options)
+    {
+        options.drawing = kengine::Engine::Drawing::Checked;
+        return options;
     }
     void turn(bool present = true)
     {

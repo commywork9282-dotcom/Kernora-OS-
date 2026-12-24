@@ -100,7 +100,7 @@ struct Watch : kengine::DeskWatcher {
 
 struct World {
     World()
-        : engine(loop, screen, {directory.path, {"evdev", "pc105", "us", "", ""}, 1.5f, {0, 0, 0, 1}, [this] { return time; }})
+        : engine(loop, screen, checked({directory.path, {"evdev", "pc105", "us", "", ""}, 1.5f, {0, 0, 0, 1}, [this] { return time; }}))
     {
         CHECK(engine.start());
         engine.desktop().watch(watch);
@@ -142,6 +142,12 @@ struct World {
         CHECK(!std::filesystem::exists("/tmp/.X" + display.substr(1) + "-lock"));
         CHECK(!std::filesystem::exists("/tmp/.X11-unix/X" + display.substr(1)));
         engine.desktop().unwatch(watch);
+        CHECK(engine.oldPixels() == 0);
+    }
+    static kengine::Engine::Options checked(kengine::Engine::Options options)
+    {
+        options.drawing = kengine::Engine::Drawing::Checked;
+        return options;
     }
 
     pid_t child() const

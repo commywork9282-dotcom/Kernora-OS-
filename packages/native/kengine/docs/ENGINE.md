@@ -64,6 +64,13 @@ item up, because the framebuffer holds the finished picture and not what is behi
 filters and the lens are drawn whole, and so is a new scale, size, background, brightness or warmth. After a failed
 `present` nothing is known, so the next frame is whole.
 
+A buffer that comes with `set_changed` follows the one before it: `Buffer::steps` holds the parts that differ from
+each of the last four contents of its layer. `Damage` marks just these parts, and the texture of the content before,
+once nobody shows it, is taken over and only the parts are sent to the GPU.
+
+`KENGINE_DRAWING=checked` draws each frame a second time as a whole and tells about every pixel that differs;
+`KENGINE_DRAWING=whole` draws nothing in parts. Nearly all tests run checked.
+
 The result has to be the same picture bit by bit. `engine-render` draws random frames both ways and compares them,
 `engine-server` compares the screen with a picture taken of it.
 

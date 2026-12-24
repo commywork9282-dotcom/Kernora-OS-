@@ -15,6 +15,7 @@ namespace
 {
 constexpr size_t longest = 4;
 constexpr size_t mostBoxes = 16;
+constexpr size_t mostParts = 8;
 
 Box boxOf(const Rect &rect)
 {
@@ -35,10 +36,50 @@ bool sameClips(const std::vector<Clip> &old, int before, const std::vector<Clip>
     return before < 0 && after < 0;
 }
 
+Box joint(const Box &one, const Box &other)
+{
+    return {std::max(one.left, other.left), std::max(one.top, other.top), std::min(one.right, other.right), std::min(one.bottom, other.bottom)};
+}
+
+const Region *partsSince(const Item &item, const std::weak_ptr<Buffer> &before, uint64_t revision)
+{
+    if (!item.buffer || item.part.width <= 0 || item.part.height <= 0) {
+        return nullptr;
+    }
+    const auto step = std::ranges::find_if(item.buffer->steps(), [&](const Buffer::Step &entry) {
+        return entry.revision == revision && sameOwner(entry.from, before);
+    });
+    return step == item.buffer->steps().end() ? nullptr : &step->parts;
+}
+
+void addParts(Region &region, const Item &item, const Region &parts, const Box &within)
+{
+    const auto width = static_cast<float>(item.buffer->width());
+    const auto height = static_cast<float>(item.buffer->height());
+    const float across = item.rect.width / (item.part.width * width);
+    const float along = item.rect.height / (item.part.height * height);
+    const float left = item.rect.x - item.part.x * width * across;
+    const float top = item.rect.y - item.part.y * height * along;
+    const auto add = [&](const Box &part) {
+        const Rect shown{left + static_cast<float>(part.left - 1) * across - 1, top + static_cast<float>(part.top - 1) * along - 1,
+                         static_cast<float>(part.right - part.left + 2) * across + 2, static_cast<float>(part.bottom - part.top + 2) * along + 2};
+        const Rect limit{static_cast<float>(within.left), static_cast<float>(within.top), static_cast<float>(within.right - within.left),
+                         static_cast<float>(within.bottom - within.top)};
+        region.add(boxOf(shown.intersected(limit)));
+    };
+    if (parts.boxes().size() > mostParts) {
+        add(parts.bounds());
+        return;
+    }
+    for (const Box &part : parts.boxes()) {
+        add(part);
+    }
+}
+
 bool touches(const Region &region, const Box &box)
 {
     return std::ranges::any_of(region.boxes(), [&box](const Box &piece) {
-        return piece.left < box.right && box.left < piece.right && piece.top < box.bottom && box.top < piece.bottom;
+        return !joint(piece, box).empty();
     });
 }
 
@@ -101,18 +142,15 @@ Damage::Print Damage::printOf(const Frame &frame, const Sheet &sheet)
     return print;
 }
 
-bool Damage::same(const Print &old, const Mark &before, const Print &now, const Mark &after)
+bool Damage::alike(const Print &old, const Mark &before, const Print &now, const Mark &after)
 {
-    if (before.revision != after.revision || before.buffer.owner_before(after.buffer) || after.buffer.owner_before(before.buffer) || !(before.item == after.item)) {
-        return false;
-    }
-    if ((before.body < 0) != (after.body < 0) || (before.body >= 0 && old.bodies[before.body] != now.bodies[after.body])) {
+    if (!(before.item == after.item) || (before.body < 0) != (after.body < 0) || (before.body >= 0 && old.bodies[before.body] != now.bodies[after.body])) {
         return false;
     }
     return sameClips(old.clips, before.clip, now.clips, after.clip);
 }
 
-Region Damage::between(const Print &old, const Print &now)
+Region Damage::between(const Print &old, const Print &now, const Frame &frame)
 {
     if (old.special || now.special || old.sheet != now.sheet || old.scale != now.scale) {
         return Box{0, 0, now.sheet.width, now.sheet.height};
@@ -124,7 +162,8 @@ Region Damage::between(const Print &old, const Print &now)
     Region region;
     std::vector<bool> met(old.marks.size());
     size_t next = 0;
-    for (const Mark &mark : now.marks) {
+    for (size_t order = 0; order < now.marks.size(); ++order) {
+        const Mark &mark = now.marks[order];
         const auto found = places.find(mark.item.layer);
         if (found == places.end() || found->second.empty()) {
             region.add(mark.box);
@@ -136,8 +175,16 @@ Region Damage::between(const Print &old, const Print &now)
         const Mark &before = old.marks[at];
         const bool below = at < next;
         next = std::max(next, at + 1);
-        if (below || !same(old, before, now, mark)) {
+        if (below || !alike(old, before, now, mark)) {
             region.add(before.box);
+            region.add(mark.box);
+        } else if (!sameOwner(before.buffer, mark.buffer)) {
+            if (const Region *parts = partsSince(frame.items[order], before.buffer, before.revision)) {
+                addParts(region, frame.items[order], *parts, mark.box);
+            } else {
+                region.add(mark.box);
+            }
+        } else if (before.revision != mark.revision) {
             region.add(mark.box);
         }
     }
@@ -153,7 +200,7 @@ Region Damage::next(const Frame &frame, const Sheet &sheet, int age)
 {
     const Box whole{0, 0, sheet.width, sheet.height};
     Print print = printOf(frame, sheet);
-    m_past.push_front(m_last ? between(*m_last, print) : Region(whole));
+    m_past.push_front(m_last ? between(*m_last, print, frame) : Region(whole));
     m_last = std::move(print);
     if (m_past.size() > longest) {
         m_past.pop_back();

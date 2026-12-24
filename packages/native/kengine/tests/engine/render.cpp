@@ -49,6 +49,10 @@ struct Picture : Buffer {
         m_data[at + 3] = std::byte{alpha};
         ++m_revision;
     }
+    void copy(const Picture &from, uint32_t x, uint32_t y)
+    {
+        std::copy_n(&from.m_data[size_t(y) * from.m_stride + x * 4], 4, &m_data[size_t(y) * m_stride + x * 4]);
+    }
     void ignoreAlpha()
     {
         m_pixels.opaque = true;
@@ -460,6 +464,32 @@ CASE("shared textures are reused with fresh pixels and idle pool entries expire"
         loop.turn(deadline - monotonicNow());
     }
     CHECK(renderer.freeTextureCount() == 0 && renderer.freeTextureBytes() == 0);
+}
+
+CASE("of a picture that follows another only the changed parts are sent to the GPU")
+{
+    Renderer renderer(gpu());
+    Item item = box({0, 0, 32, 32}, {});
+    auto first = std::make_shared<Picture>(32, 32);
+    first->set(5, 5, 255, 0, 0, 255);
+    item.buffer = first;
+    shoot(renderer, of({item}), 32, 32);
+    CHECK(renderer.uploadedBytes() == 32 * 32 * 4);
+    auto second = std::make_shared<Picture>(32, 32);
+    second->set(5, 5, 0, 0, 255, 255);
+    second->set(20, 21, 0, 255, 0, 255);
+    second->follow(first, Box{20, 20, 24, 22});
+    first.reset();
+    item.buffer = second;
+    const Shot shot = shoot(renderer, of({item}), 32, 32);
+    CHECK(renderer.uploadedBytes() == 32 * 32 * 4 + 4 * 2 * 4);
+    CHECK((shot.at(5, 5) == std::array<int, 4>{255, 0, 0, 255}) && (shot.at(20, 21) == std::array<int, 4>{0, 255, 0, 255}));
+    auto third = std::make_shared<Picture>(32, 32);
+    third->follow(second, Box{0, 0, 1, 1});
+    item.buffer = third;
+    const Shot kept = shoot(renderer, of({item}), 32, 32);
+    CHECK(renderer.uploadedBytes() == 2 * 32 * 32 * 4 + 4 * 2 * 4);
+    CHECK((kept.at(5, 5) == std::array<int, 4>{0, 0, 0, 255}));
 }
 
 CASE("the shared texture pool enforces count and byte limits")
@@ -937,6 +967,27 @@ CASE("a picture drawn piece by piece is the picture drawn whole")
                     print(*pictures[size_t(below(6))]);
                 } else if (what == 13) {
                     item->buffer = pictures[size_t(below(6))];
+                } else if (item->buffer && below(3)) {
+                    const auto old = std::static_pointer_cast<Picture>(item->buffer);
+                    const auto next = std::make_shared<Picture>(old->width(), old->height());
+                    Region parts;
+                    for (int spots = 1 + below(3); spots > 0; --spots) {
+                        const int x = below(int(old->width()));
+                        const int y = below(int(old->height()));
+                        parts.add(Box{x, y, x + 1 + below(int(old->width()) - x), y + 1 + below(int(old->height()) - y)});
+                    }
+                    print(*next);
+                    for (uint32_t y = 0; y < old->height(); ++y) {
+                        for (uint32_t x = 0; x < old->width(); ++x) {
+                            if (!parts.contains(int(x), int(y))) {
+                                next->copy(*old, x, y);
+                            }
+                        }
+                    }
+                    if (below(6)) {
+                        next->follow(old, parts);
+                    }
+                    item->buffer = next;
                 } else if (what == 14 && below(2)) {
                     frame.clips[size_t(below(2))].rect = {float(below(50)), float(below(50)), float(100 + below(100)), float(50 + below(100))};
                 } else if (what == 15) {

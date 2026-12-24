@@ -459,6 +459,9 @@ void Scene::apply(const std::vector<Change> &changes, Nanoseconds now)
                        },
                        [&](const SetBuffer &set) {
                            if (Layer *layer = find(set.layer)) {
+                               if (set.buffer && set.changed) {
+                                   set.buffer->follow(layer->buffer, *set.changed);
+                               }
                                layer->buffer = set.buffer;
                                layer->bufferScale = set.scale;
                                for (Layer *above = layer; above; above = above->parent) {

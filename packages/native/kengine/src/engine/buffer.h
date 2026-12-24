@@ -2,12 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "region.h"
 #include "wire.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
+#include <vector>
 
 namespace kengine
 {
@@ -41,7 +44,18 @@ public:
 class Buffer
 {
 public:
+    struct Step {
+        std::weak_ptr<const Buffer> from;
+        uint64_t revision = 0;
+        Region parts;
+    };
+
     virtual ~Buffer() = default;
+    void follow(const std::shared_ptr<const Buffer> &last, const Region &parts);
+    const std::vector<Step> &steps() const
+    {
+        return m_steps;
+    }
     virtual uint32_t width() const = 0;
     virtual uint32_t height() const = 0;
     virtual uint64_t revision() const
@@ -60,5 +74,13 @@ public:
     {
         return nullptr;
     }
+
+private:
+    std::vector<Step> m_steps;
 };
+
+inline bool sameOwner(const std::weak_ptr<const Buffer> &one, const std::weak_ptr<const Buffer> &other)
+{
+    return !one.owner_before(other) && !other.owner_before(one);
+}
 }

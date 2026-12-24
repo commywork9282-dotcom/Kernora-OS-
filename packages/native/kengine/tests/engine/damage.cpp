@@ -110,6 +110,41 @@ CASE("new content counts, whether in another buffer or in the same one")
     CHECK(is(damage.next(frame, page, 1), {seen(frame.items[1].rect)}));
 }
 
+CASE("a buffer that follows another marks the parts that differ, however large it is shown")
+{
+    Damage damage;
+    Frame frame = three();
+    const auto first = std::make_shared<Plain>();
+    frame.items[1].rect = {40, 40, 100, 50};
+    frame.items[1].buffer = first;
+    damage.next(frame, page, 1);
+    const auto second = std::make_shared<Plain>();
+    second->follow(first, Box{4, 2, 6, 3});
+    frame.items[1].buffer = second;
+    CHECK(is(damage.next(frame, page, 1), {{69, 44, 111, 61}}));
+    const auto third = std::make_shared<Plain>();
+    third->follow(second, Box{0, 0, 1, 1});
+    const auto fourth = std::make_shared<Plain>();
+    fourth->follow(third, Box{9, 9, 10, 10});
+    CHECK(fourth->steps().size() == 3 && fourth->steps()[2].parts.area() == 4);
+    frame.items[1].buffer = fourth;
+    frame.items[1].part = {0, 0.5f, 1, 0.5f};
+    damage.next(frame, page, 1);
+    const auto fifth = std::make_shared<Plain>();
+    fifth->follow(fourth, Box{5, 7, 6, 8});
+    frame.items[1].buffer = fifth;
+    CHECK(is(damage.next(frame, page, 1), {{79, 49, 111, 81}}));
+    const auto sixth = std::make_shared<Plain>();
+    sixth->follow(fifth, {});
+    frame.items[1].buffer = sixth;
+    CHECK(damage.next(frame, page, 1).empty());
+    ++sixth->turn;
+    const auto seventh = std::make_shared<Plain>();
+    seventh->follow(sixth, {});
+    frame.items[1].buffer = seventh;
+    CHECK(is(damage.next(frame, page, 1), {seen(frame.items[1].rect)}));
+}
+
 CASE("what comes, goes or changes its height in the pile is drawn again")
 {
     Damage damage;

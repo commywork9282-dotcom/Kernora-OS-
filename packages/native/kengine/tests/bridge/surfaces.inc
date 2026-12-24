@@ -18,6 +18,41 @@ void painted(Client &client, wl_surface *surface, Buffer &buffer)
     frame.wait(client);
 }
 
+void changes(World &world, bool sealed)
+{
+    Client client(&world);
+    Window window(client);
+    window.configure(client);
+    Buffer first(client, 60, 40, redWord, sealed);
+    painted(client, window.surface, first);
+    const auto place = world.focused();
+    const int x = static_cast<int>(place.x);
+    const int y = static_cast<int>(place.y);
+    Buffer second(client, 60, 40, greenWord, sealed);
+    const auto put = [&](Buffer &buffer, const auto &tell) {
+        Frame frame(client, window.surface);
+        wl_surface_attach(window.surface, buffer.proxy, 0, 0);
+        tell();
+        wl_surface_commit(window.surface);
+        frame.wait(client);
+    };
+    put(second, [&] { wl_surface_damage_buffer(window.surface, 10, 10, 20, 5); });
+    pixel(world, x + 10, y + 10, green);
+    pixel(world, x + 29, y + 14, green);
+    pixel(world, x + 30, y + 14, red);
+    pixel(world, x + 9, y + 10, red);
+    pixel(world, x + 10, y + 15, red);
+    client.wait([&] { return first.releases == 1; });
+    put(first, [&] { wl_surface_damage(window.surface, 0, 0, 12, 12); });
+    pixel(world, x + 11, y + 11, red);
+    pixel(world, x + 12, y + 11, green);
+    client.wait([&] { return second.releases == 1; });
+    put(second, [] {});
+    pixel(world, x, y, green);
+    pixel(world, x + 59, y + 39, green);
+
+}
+
 void windows(World &world)
 {
     Client client(&world);
@@ -311,4 +346,7 @@ void surfaces()
     subsurfaces(world);
     world.clean();
     destruction(world);
+    world.clean();
+    changes(world, true);
+    changes(world, false);
 }

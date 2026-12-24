@@ -70,6 +70,7 @@ struct SetBuffer {
     LayerId layer;
     std::shared_ptr<Buffer> buffer;
     float scale;
+    std::optional<Region> changed{};
 };
 struct SetCrop {
     LayerId layer;

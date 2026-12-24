@@ -67,6 +67,7 @@ public:
     const DmaBufImporter &dmabufs() const;
     size_t freeTextureCount() const;
     size_t freeTextureBytes() const;
+    uint64_t uploadedBytes() const;
     std::vector<std::shared_ptr<Buffer>> draw(const Frame &frame, GLuint framebuffer, int width, int height, const Color &background, const Region *region = nullptr);
     void tint(GLuint framebuffer, int width, int height, const Gains &gains, const Region *region = nullptr);
 
@@ -114,6 +115,7 @@ private:
         std::weak_ptr<Buffer> buffer;
         SharedTexture texture;
         uint64_t revision = 0;
+        Region stale;
     };
     struct Canvas {
         std::vector<Texture> levels;
@@ -146,8 +148,8 @@ private:
     void pass(const Program &program, const Texture &from, const Texture &to, float step, float alpha);
     GLuint textureFor(const std::shared_ptr<Buffer> &buffer, Nanoseconds now);
     void upload(Kept &kept, const Buffer &buffer);
-    SharedTexture takeTexture(const Buffer &buffer);
-    void recycle(SharedTexture texture);
+    Kept takeKept(const Buffer &buffer);
+    void recycle(Kept kept);
     void collect(Nanoseconds now);
     void planCollection();
 
@@ -156,7 +158,8 @@ private:
     DmaBufGraphics m_dmabufs;
     uint64_t m_collection = 0;
     size_t m_freeBytes = 0;
-    std::vector<SharedTexture> m_free;
+    uint64_t m_uploaded = 0;
+    std::vector<Kept> m_free;
 
     Program m_fill;
     Program m_shrink;

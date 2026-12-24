@@ -25,6 +25,7 @@ namespace kengine
 {
 namespace
 {
+constexpr uint32_t colourMask = 0x00ffffff;
 constexpr Nanoseconds developInterval = 1000000;
 
 double plain(float value)
@@ -585,6 +586,46 @@ Gains Engine::light(Head &head)
     return gains;
 }
 
+long long Engine::oldPixels() const
+{
+    return m_oldPixels;
+}
+
+void Engine::prove(const Head &head, const Frame &frame, const Sheet &sheet, uint32_t framebuffer)
+{
+    const Texture whole(sheet.width, sheet.height, GL_RGBA8);
+    m_renderer->draw(frame, whole.framebuffer(), sheet.width, sheet.height, sheet.background);
+    if (sheet.gains != Gains{1, 1, 1}) {
+        m_renderer->tint(whole.framebuffer(), sheet.width, sheet.height, sheet.gains);
+    }
+    const auto read = [&sheet](uint32_t from) {
+        std::vector<uint32_t> pixels(size_t(sheet.width) * static_cast<size_t>(sheet.height));
+        glBindFramebuffer(GL_FRAMEBUFFER, from);
+        glReadPixels(0, 0, sheet.width, sheet.height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        return pixels;
+    };
+    const auto shown = read(framebuffer);
+    const auto wanted = read(whole.framebuffer());
+    long long count = 0;
+    Box area{sheet.width, sheet.height, 0, 0};
+    const uint32_t *mine = shown.data();
+    const uint32_t *right = wanted.data();
+    const size_t total = shown.size();
+    for (size_t at = 0; at < total; ++at) {
+        if ((mine[at] ^ right[at]) & colourMask) {
+            const int x = static_cast<int>(at % static_cast<size_t>(sheet.width));
+            const int y = static_cast<int>(at / static_cast<size_t>(sheet.width));
+            ++count;
+            area = {std::min(area.left, x), std::min(area.top, y), std::max(area.right, x + 1), std::max(area.bottom, y + 1)};
+        }
+    }
+    if (count) {
+        m_oldPixels += count;
+        std::fprintf(stderr, "kengine: %lld old pixels in %d,%d %d,%d of %s\n", count, area.left, area.top, area.right, area.bottom, head.output->monitor().connector.c_str());
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+}
+
 Nanoseconds Engine::aim(const Head &head) const
 {
     const Nanoseconds interval = intervalOf(head.screen.refresh);
@@ -707,10 +748,13 @@ void Engine::draw(uint32_t id)
         changed();
     }
     const Sheet sheet{head.output->width(), head.output->height(), epoch ? Color{0, 0, 0, 1} : m_options.background, light(head)};
-    const Region region = head.damage.next(frame, sheet, head.output->age());
+    const Region region = head.damage.next(frame, sheet, m_options.drawing == Drawing::Whole ? 0 : head.output->age());
     auto sampled = m_renderer->draw(frame, framebuffer, sheet.width, sheet.height, sheet.background, &region);
     if (sheet.gains != Gains{1, 1, 1}) {
         m_renderer->tint(framebuffer, sheet.width, sheet.height, sheet.gains, &region);
+    }
+    if (m_options.drawing == Drawing::Checked) {
+        prove(head, frame, sheet, framebuffer);
     }
     auto fence = !sampled.empty() || head.output->needsFrameFence() ? m_backend.gpu().frameFence() : kdp::UniqueFd{};
     head.pendingLock = epoch;

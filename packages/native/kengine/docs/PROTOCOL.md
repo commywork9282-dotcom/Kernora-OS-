@@ -50,6 +50,11 @@ in nanoseconds of the monotonic clock.
 * Shared memory must be a memfd sealed with `F_SEAL_SHRINK`. Anything else is error 5.
 * The content belongs to the engine from the `commit` that uses the buffer until
   `released`. Setting the buffer again, also the same one, means its content changed.
+* `set_changed`, after `set_buffer` for the same layer in the same transaction, says where the new content
+  differs from what the layer has shown before: up to 64 rectangles of the buffer, four i32 each (x, y, width,
+  height). None at all means that nothing differs. Only these parts are read and drawn. It is worth nothing when
+  the layer had no buffer or one of another size: then everything is new. Without `set_changed` everything counts
+  as changed. Error 8 when there is no buffer to speak of.
 * When the graphics driver can use dma-bufs of clients, `dmabuf` follows `welcome`.
   `device` is the `dev_t` of the render device. `table` is a sealed memfd with
   `count` entries of 16 bytes: u32 format, u32 zero, u64 modifier, the same as in

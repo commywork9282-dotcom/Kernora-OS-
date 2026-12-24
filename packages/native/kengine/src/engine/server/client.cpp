@@ -13,10 +13,12 @@
 #include <drm_fourcc.h>
 
 #include <algorithm>
+#include <array>
 #include <set>
 #include <cmath>
 #include <cstring>
 #include <fcntl.h>
+#include <ranges>
 #include <span>
 #include <sys/epoll.h>
 #include <sys/socket.h>
@@ -60,6 +62,7 @@ constexpr float mostTone = 100;
 constexpr uint32_t coolest = 25000;
 constexpr size_t mostChanges = 16384;
 constexpr size_t mostPanes = 1024;
+constexpr size_t mostParts = 64;
 static_assert(sizeof(Rect) == 4 * sizeof(float) && std::is_trivially_copyable_v<Rect>);
 constexpr size_t mostWaiting = 4096;
 constexpr size_t mostSharedBytes = size_t{512} << 20;
@@ -493,6 +496,41 @@ struct Client::TransactionObject final : Object, kdp::TransactionRequests {
                 return;
             }
             areas.push_back(std::move(*area));
+        }
+    }
+    void set_changed(uint32_t layer, std::span<const std::byte> rects) override
+    {
+        if (!known(layer)) {
+            return;
+        }
+        std::vector<std::array<int32_t, 4>> parts(rects.size() / sizeof(std::array<int32_t, 4>));
+        if (!parts.empty()) {
+            std::memcpy(parts.data(), rects.data(), parts.size() * sizeof parts[0]);
+        }
+        if (rects.size() % sizeof(std::array<int32_t, 4>) || parts.size() > mostParts
+            || !std::ranges::all_of(parts, [](const std::array<int32_t, 4> &part) { return part[2] >= 0 && part[3] >= 0; })) {
+            client.fail(id, BadValue, "bad changed parts");
+            return;
+        }
+        SetBuffer *picture = nullptr;
+        for (Change &change : changes | std::views::reverse) {
+            if (auto *set = std::get_if<SetBuffer>(&change); set && set->layer == client.global(layer)) {
+                picture = set;
+                break;
+            }
+        }
+        if (!picture || !picture->buffer) {
+            client.fail(id, WrongOrder, "changed parts without a buffer");
+            return;
+        }
+        picture->changed.emplace();
+        for (const auto &[x, y, width, height] : parts) {
+            const auto side = [](int64_t value, uint32_t most) {
+                return static_cast<int>(std::clamp<int64_t>(value, 0, most));
+            };
+            const uint32_t across = picture->buffer->width();
+            const uint32_t along = picture->buffer->height();
+            picture->changed->add(Box{side(x, across), side(y, along), side(int64_t{x} + width, across), side(int64_t{y} + height, along)});
         }
     }
 

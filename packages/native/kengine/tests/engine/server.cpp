@@ -50,17 +50,22 @@ struct Directory {
 };
 
 struct World {
-    explicit World(const Headless::Shape &shape = {400, 300, 60000}, std::optional<float> scale = 1.0f, std::string displays = {}, const char *layout = "us")
+    explicit World(const Headless::Shape &shape = {400, 300, 60000}, std::optional<float> scale = 1.0f, std::string displays = {}, const char *layout = "us", bool checked = true)
         : screen(shape, Headless::Clock::Stepped)
-        , engine(loop, screen, options(scale, std::move(displays), layout))
+        , engine(loop, screen, options(scale, std::move(displays), layout, checked && shape.width * shape.height < 300000))
     {
         CHECK(engine.start());
         rest();
     }
-    Engine::Options options(std::optional<float> scale, std::string displays, const char *layout)
+    ~World()
+    {
+        CHECK(engine.oldPixels() == 0);
+    }
+    Engine::Options options(std::optional<float> scale, std::string displays, const char *layout, bool checked)
     {
         Engine::Options made{directory.path, {"evdev", "pc105", layout, "", ""}, scale, {0, 0, 0, 1}, [this] { return now; }};
         made.displays = std::move(displays);
+        made.drawing = checked ? Engine::Drawing::Checked : Engine::Drawing::Parts;
         made.keepDisplays = [this](const std::string &text) { kept = text; };
         return made;
     }
@@ -1264,6 +1269,35 @@ CASE("a mistake ends only the client that made it")
              const std::vector<float> panes(4 * 1025, 1);
              kdp::transaction::set_panes(p.channel, p.transaction(), p.layer(), std::as_bytes(std::span(panes)));
          }},
+        {"half a changed part", 5, [](Peer &p) {
+             const std::array<int32_t, 3> part{1, 2, 3};
+             const uint32_t change = p.transaction();
+             const uint32_t layer = p.layer();
+             kdp::transaction::set_buffer(p.channel, change, layer, p.buffer(4, 4, 0), 1);
+             kdp::transaction::set_changed(p.channel, change, layer, std::as_bytes(std::span(part)));
+         }},
+        {"a changed part turned inside out", 5, [](Peer &p) {
+             const std::array<int32_t, 4> part{1, 1, -1, 2};
+             const uint32_t change = p.transaction();
+             const uint32_t layer = p.layer();
+             kdp::transaction::set_buffer(p.channel, change, layer, p.buffer(4, 4, 0), 1);
+             kdp::transaction::set_changed(p.channel, change, layer, std::as_bytes(std::span(part)));
+         }},
+        {"too many changed parts", 5, [](Peer &p) {
+             const std::vector<int32_t> parts(4 * 65, 1);
+             const uint32_t change = p.transaction();
+             const uint32_t layer = p.layer();
+             kdp::transaction::set_buffer(p.channel, change, layer, p.buffer(4, 4, 0), 1);
+             kdp::transaction::set_changed(p.channel, change, layer, std::as_bytes(std::span(parts)));
+         }},
+        {"changed parts of no buffer", 8, [](Peer &p) { kdp::transaction::set_changed(p.channel, p.transaction(), p.layer(), {}); }},
+        {"changed parts of a buffer taken away", 8, [](Peer &p) {
+             const uint32_t change = p.transaction();
+             const uint32_t layer = p.layer();
+             kdp::transaction::set_buffer(p.channel, change, layer, p.buffer(4, 4, 0), 1);
+             kdp::transaction::set_buffer(p.channel, change, layer, 0, 1);
+             kdp::transaction::set_changed(p.channel, change, layer, {});
+         }},
         {"edges on both sides", 5, [](Peer &p) { kdp::window::begin_resize(p.channel, p.window(p.layer()), 1, 5); }},
         {"an endless popup", 5, [](Peer &p) {
              const uint32_t parent = p.window(p.layer());
@@ -1733,7 +1767,7 @@ CASE("the lock role is exclusive and can only unlock in order")
 
 CASE("idle watches report one transition and only visible inhibitors apply")
 {
-    World world;
+    World world({400, 300, 60000}, 1.0f, {}, "us", false);
     Peer watch(world);
     const auto id = watch.idle();
     kdp::idle::watch(watch.channel, id, 25, 0);
@@ -3858,6 +3892,57 @@ CASE("input helper settings follow atomic replacement while keeping pressed inpu
     } else {
         CHECK(unsetenv("XDG_CONFIG_HOME") == 0);
     }
+}
+
+CASE("of a buffer that says what has changed only that is drawn and read")
+{
+    World world;
+    Shown program(world, 100, 80);
+    world.rest();
+    const Rect place = *world.engine.desktop().place(newest(world));
+    const int x = static_cast<int>(place.x);
+    const int y = static_cast<int>(place.y);
+    Peer &peer = program.peer;
+    uint32_t serial = 1;
+    const auto put = [&](uint32_t color, std::optional<std::vector<std::array<int32_t, 4>>> parts) {
+        kdp::transaction::set_buffer(peer.channel, program.change, program.root, peer.buffer(100, 80, color), 1);
+        if (parts) {
+            kdp::transaction::set_changed(peer.channel, program.change, program.root, std::as_bytes(std::span(*parts)));
+        }
+        kdp::transaction::commit(peer.channel, program.change, ++serial);
+    };
+    put(0xff0000, std::vector<std::array<int32_t, 4>>{{0, 0, 1, 1}});
+    peer.talk();
+    world.rest();
+    CHECK(is(world, x + 20, y + 60, {255, 0, 0}));
+    put(0x00ff00, std::vector<std::array<int32_t, 4>>{{10, 20, 30, 10}, {-5, 70, 20, 1000}});
+    peer.talk();
+    world.rest();
+    CHECK(is(world, x + 10, y + 20, {0, 255, 0}) && is(world, x + 39, y + 29, {0, 255, 0}) && is(world, x + 14, y + 79, {0, 255, 0}));
+    CHECK(is(world, x + 9, y + 20, {255, 0, 0}) && is(world, x + 40, y + 29, {255, 0, 0}) && is(world, x + 15, y + 79, {255, 0, 0}) && is(world, x + 10, y + 30, {255, 0, 0}));
+    put(0x0000ff, std::vector<std::array<int32_t, 4>>{{60, 0, 10, 10}});
+    put(0xffffff, std::vector<std::array<int32_t, 4>>{{80, 0, 10, 10}});
+    peer.talk();
+    world.rest();
+    CHECK(is(world, x + 65, y + 5, {255, 255, 255}) && is(world, x + 85, y + 5, {255, 255, 255}) && is(world, x + 75, y + 5, {255, 0, 0}) && is(world, x + 20, y + 25, {0, 255, 0}));
+    put(0x0000ff, std::vector<std::array<int32_t, 4>>{});
+    peer.talk();
+    world.rest();
+    CHECK(is(world, x + 65, y + 5, {255, 255, 255}) && is(world, x + 75, y + 5, {255, 0, 0}));
+    put(0x0000ff, std::nullopt);
+    peer.talk();
+    world.rest();
+    CHECK(is(world, x + 65, y + 5, {0, 0, 255}) && is(world, x + 75, y + 5, {0, 0, 255}));
+    kdp::transaction::set_buffer(peer.channel, program.change, program.root, 0, 1);
+    kdp::transaction::commit(peer.channel, program.change, ++serial);
+    peer.talk();
+    peer.talk();
+    world.rest();
+    put(0x00ffff, std::vector<std::array<int32_t, 4>>{{0, 0, 1, 1}});
+    peer.talk();
+    world.rest();
+    CHECK(is(world, x + 75, y + 5, {0, 255, 255}));
+    CHECK(peer.count("error") == 0);
 }
 
 CASE("the screen shows what a picture of the desktop drawn anew shows, whatever has changed")

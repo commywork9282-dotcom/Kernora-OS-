@@ -25,6 +25,7 @@ constexpr size_t mostCanvases = 8;
 constexpr float waveDensity = 1.2f;
 constexpr float sparkleStrength = 0.3f;
 constexpr size_t mostFreeTextures = 8;
+constexpr size_t mostParts = 16;
 constexpr size_t mostFreeBytes = 64 * 1024 * 1024;
 constexpr Nanoseconds textureLifetime = 5000000000;
 
@@ -465,8 +466,8 @@ Renderer::~Renderer()
     for (const auto &[buffer, kept] : m_textures) {
         glDeleteTextures(1, &kept.texture.name);
     }
-    for (const auto &texture : m_free) {
-        glDeleteTextures(1, &texture.name);
+    for (const Kept &kept : m_free) {
+        glDeleteTextures(1, &kept.texture.name);
     }
     for (const auto &[buffer, icon] : m_icons) {
         glDeleteTextures(1, &icon.name);
@@ -687,10 +688,17 @@ void Renderer::upload(Kept &kept, const Buffer &buffer)
     glBindTexture(GL_TEXTURE_2D, kept.texture.name);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, static_cast<GLint>(pixels.stride / 4));
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, static_cast<GLsizei>(buffer.width()), static_cast<GLsizei>(buffer.height()), GL_RGBA, GL_UNSIGNED_BYTE,
-                    pixels.data.data());
+    if (kept.stale.boxes().size() > mostParts) {
+        kept.stale = Region(kept.stale.bounds());
+    }
+    for (const Box &part : kept.stale.boxes()) {
+        glTexSubImage2D(GL_TEXTURE_2D, 0, part.left, part.top, part.right - part.left, part.bottom - part.top, GL_RGBA, GL_UNSIGNED_BYTE,
+                        pixels.data.data() + size_t(part.top) * pixels.stride + size_t(part.left) * 4);
+        m_uploaded += Region(part).area() * 4;
+    }
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     kept.revision = buffer.revision();
+    kept.stale.clear();
 }
 
 const DmaBufImporter &Renderer::dmabufs() const
@@ -708,16 +716,34 @@ size_t Renderer::freeTextureBytes() const
     return m_freeBytes;
 }
 
-Renderer::SharedTexture Renderer::takeTexture(const Buffer &buffer)
+uint64_t Renderer::uploadedBytes() const
 {
-    const auto found = std::ranges::find_if(m_free, [&](const SharedTexture &texture) {
-        return texture.width == buffer.width() && texture.height == buffer.height() && texture.opaque == buffer.pixels()->opaque;
-    });
-    if (found != m_free.end()) {
-        const SharedTexture texture = *found;
-        m_freeBytes -= texture.bytes();
-        m_free.erase(found);
-        return texture;
+    return m_uploaded;
+}
+
+Renderer::Kept Renderer::takeKept(const Buffer &buffer)
+{
+    const Region whole(Box{0, 0, static_cast<int>(buffer.width()), static_cast<int>(buffer.height())});
+    const auto fits = [&](const Kept &kept) {
+        return kept.texture.width == buffer.width() && kept.texture.height == buffer.height() && kept.texture.opaque == buffer.pixels()->opaque;
+    };
+    const auto take = [this](std::vector<Kept>::iterator at, const Region &stale) {
+        Kept kept = std::move(*at);
+        kept.stale.add(stale);
+        m_freeBytes -= kept.texture.bytes();
+        m_free.erase(at);
+        return kept;
+    };
+    for (const Buffer::Step &step : buffer.steps()) {
+        const auto found = std::ranges::find_if(m_free, [&](const Kept &kept) {
+            return fits(kept) && kept.revision == step.revision && sameOwner(kept.buffer, step.from);
+        });
+        if (found != m_free.end()) {
+            return take(found, step.parts);
+        }
+    }
+    if (const auto found = std::ranges::find_if(m_free, fits); found != m_free.end()) {
+        return take(found, whole);
     }
     SharedTexture texture{0, buffer.width(), buffer.height(), buffer.pixels()->opaque};
     glGenTextures(1, &texture.name);
@@ -727,7 +753,7 @@ Renderer::SharedTexture Renderer::takeTexture(const Buffer &buffer)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_BLUE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, texture.opaque ? GL_ONE : GL_ALPHA);
-    return texture;
+    return {{}, texture, 0, whole};
 }
 
 GLuint Renderer::textureFor(const std::shared_ptr<Buffer> &buffer, Nanoseconds now)
@@ -741,35 +767,39 @@ GLuint Renderer::textureFor(const std::shared_ptr<Buffer> &buffer, Nanoseconds n
     auto [at, inserted] = m_textures.try_emplace(buffer.get());
     Kept &kept = at->second;
     if (inserted) {
+        kept = takeKept(*buffer);
         kept.buffer = buffer;
-        kept.texture = takeTexture(*buffer);
+    } else if (kept.revision != buffer->revision()) {
+        kept.stale = Box{0, 0, static_cast<int>(buffer->width()), static_cast<int>(buffer->height())};
     }
-    if (inserted || kept.revision != buffer->revision()) {
+    if (!kept.stale.empty()) {
         upload(kept, *buffer);
     }
+    kept.revision = buffer->revision();
     kept.texture.used = now;
     return kept.texture.name;
 }
 
-void Renderer::recycle(SharedTexture texture)
+void Renderer::recycle(Kept kept)
 {
-    if (m_free.size() >= mostFreeTextures || texture.bytes() > mostFreeBytes - m_freeBytes) {
-        glDeleteTextures(1, &texture.name);
-        return;
+    m_freeBytes += kept.texture.bytes();
+    m_free.push_back(std::move(kept));
+    while (m_free.size() > mostFreeTextures || m_freeBytes > mostFreeBytes) {
+        glDeleteTextures(1, &m_free.front().texture.name);
+        m_freeBytes -= m_free.front().texture.bytes();
+        m_free.erase(m_free.begin());
     }
-    m_freeBytes += texture.bytes();
-    m_free.push_back(texture);
 }
 
 void Renderer::collect(Nanoseconds now)
 {
     const auto expired = [now](const SharedTexture &texture) { return now - texture.used >= textureLifetime; };
-    std::erase_if(m_free, [&](const SharedTexture &texture) {
-        if (!expired(texture)) {
+    std::erase_if(m_free, [&](const Kept &kept) {
+        if (!expired(kept.texture)) {
             return false;
         }
-        glDeleteTextures(1, &texture.name);
-        m_freeBytes -= texture.bytes();
+        glDeleteTextures(1, &kept.texture.name);
+        m_freeBytes -= kept.texture.bytes();
         return true;
     });
     std::erase_if(m_canvases, [now](const Canvas &canvas) {
@@ -787,16 +817,13 @@ void Renderer::collect(Nanoseconds now)
         glDeleteTextures(1, &entry.second.name);
         return true;
     });
-    std::erase_if(m_textures, [&](const auto &entry) {
-        const auto &kept = entry.second;
+    std::erase_if(m_textures, [&](auto &entry) {
+        Kept &kept = entry.second;
         if (!kept.buffer.expired()) {
             return false;
         }
-        if (expired(kept.texture)) {
-            glDeleteTextures(1, &kept.texture.name);
-        } else {
-            recycle(kept.texture);
-        }
+        kept.texture.used = now;
+        recycle(std::move(kept));
         return true;
     });
 }
@@ -807,8 +834,8 @@ void Renderer::planCollection()
         return;
     }
     Nanoseconds oldest = std::numeric_limits<Nanoseconds>::max();
-    for (const SharedTexture &texture : m_free) {
-        oldest = std::min(oldest, texture.used);
+    for (const Kept &kept : m_free) {
+        oldest = std::min(oldest, kept.texture.used);
     }
     for (const Canvas &canvas : m_canvases) {
         oldest = std::min(oldest, canvas.used);

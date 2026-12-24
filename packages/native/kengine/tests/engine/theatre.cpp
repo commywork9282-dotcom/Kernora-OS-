@@ -51,15 +51,15 @@ struct World final : Stage {
         theatre.furnish(std::move(props));
     }
 
-    Player &add(PlayerId id, const Box &place, const std::string &app = "org.kde.kate")
+    Player &add(PlayerId id, const effects::Box &place, const std::string &app = "org.kde.kate")
     {
         Player player;
         player.id = id;
         player.layer = id;
         player.picture = id;
         player.place = place;
-        player.screen = Box(0, 0, 1000, 800);
-        player.room = Box(0, 0, 1000, 752);
+        player.screen = effects::Box(0, 0, 1000, 800);
+        player.room = effects::Box(0, 0, 1000, 752);
         player.framed = app != "plasmashell";
         player.visible = true;
         player.app = app;
@@ -121,13 +121,13 @@ struct World final : Stage {
     {
         return pointer;
     }
-    Box home() const override
+    effects::Box home() const override
     {
-        return Box(0, 0, 1000, 752);
+        return effects::Box(0, 0, 1000, 752);
     }
-    Box placeFor(Extent size) const override
+    effects::Box placeFor(Extent size) const override
     {
-        return Box(Spot((1000 - size.width()) / 2, (752 - size.height()) / 2), size);
+        return effects::Box(Spot((1000 - size.width()) / 2, (752 - size.height()) / 2), size);
     }
     LayerId emptyLayer() override
     {
@@ -175,7 +175,7 @@ const Group *groupOf(const Frame &frame, LayerId layer)
 CASE("a new window rises into its place and then is left alone")
 {
     World world;
-    world.add(1, Box(100, 100, 400, 300));
+    world.add(1, effects::Box(100, 100, 400, 300));
     world.theatre.entered(1);
     Frame frame = world.draw(1000);
     const Group *group = groupOf(frame, 1);
@@ -199,7 +199,7 @@ CASE("without a speed nothing plays")
 {
     World world;
     world.speed = 0;
-    world.add(1, Box(100, 100, 400, 300));
+    world.add(1, effects::Box(100, 100, 400, 300));
     world.theatre.entered(1);
     CHECK(world.draw(0).groups.empty() && !world.moving);
     world.take(1);
@@ -210,7 +210,7 @@ CASE("a slower desk takes longer")
 {
     World world;
     world.speed = 2;
-    world.add(1, Box(100, 100, 400, 300));
+    world.add(1, effects::Box(100, 100, 400, 300));
     world.theatre.entered(1);
     world.draw(0);
     NEAR(groupOf(world.draw(200), 1)->pose.windowAlpha, 0.5, 1e-5);
@@ -220,9 +220,9 @@ CASE("a slower desk takes longer")
 CASE("a closed window leaves a picture between its neighbours and the picture goes away")
 {
     World world;
-    world.add(1, Box(0, 0, 200, 200));
-    world.add(2, Box(100, 100, 400, 300));
-    world.add(3, Box(50, 50, 200, 200));
+    world.add(1, effects::Box(0, 0, 200, 200));
+    world.add(2, effects::Box(100, 100, 400, 300));
+    world.add(3, effects::Box(50, 50, 200, 200));
     world.rearrange();
     world.take(2);
     Frame frame = world.draw(0);
@@ -240,10 +240,10 @@ CASE("a closed window leaves a picture between its neighbours and the picture go
 CASE("a picture stays above the window below when that one goes too")
 {
     World world;
-    world.add(1, Box(0, 0, 200, 200));
-    world.add(2, Box(10, 0, 200, 200));
-    world.add(3, Box(20, 0, 200, 200));
-    world.add(4, Box(30, 0, 200, 200));
+    world.add(1, effects::Box(0, 0, 200, 200));
+    world.add(2, effects::Box(10, 0, 200, 200));
+    world.add(3, effects::Box(20, 0, 200, 200));
+    world.add(4, effects::Box(30, 0, 200, 200));
     world.rearrange();
     world.take(3);
     world.take(2);
@@ -257,9 +257,9 @@ CASE("a window from the dock closes into its icon, another one sinks to the edge
     for (const bool docked : {true, false}) {
         World world;
         world.dock = docked ? "org.kde.kate" : "none";
-        Player &panel = world.add(1, Box(0, 752, 1000, 48), "plasmashell");
+        Player &panel = world.add(1, effects::Box(0, 752, 1000, 48), "plasmashell");
         panel.type = WindowType::Dock;
-        world.add(2, Box(100, 100, 400, 300));
+        world.add(2, effects::Box(100, 100, 400, 300));
         world.theatre.setArt(2, std::make_shared<Plain>());
         world.theatre.setIconPlaces(2, 1, Rect{300, 2, 40, 44});
         world.rearrange();
@@ -280,8 +280,8 @@ CASE("a window from the dock closes into its icon, another one sinks to the edge
 CASE("minimising goes to the icon and coming back starts there")
 {
     World world;
-    world.add(1, Box(0, 752, 1000, 48), "plasmashell").type = WindowType::Dock;
-    world.add(2, Box(100, 100, 400, 300));
+    world.add(1, effects::Box(0, 752, 1000, 48), "plasmashell").type = WindowType::Dock;
+    world.add(2, effects::Box(100, 100, 400, 300));
     world.theatre.setIconPlaces(2, 1, Rect{300, 2, 40, 44});
     world.rearrange();
     world.hide(2);
@@ -305,9 +305,9 @@ CASE("minimising goes to the icon and coming back starts there")
 CASE("the dock's splash is taken over by the window it was made for")
 {
     World world;
-    world.add(1, Box(0, 0, 1000, 800), "plasmashell").type = WindowType::Desktop;
+    world.add(1, effects::Box(0, 0, 1000, 800), "plasmashell").type = WindowType::Desktop;
     world.rearrange();
-    world.theatre.prepare("org.kde.kate.desktop", Box(480, 750, 40, 40), std::make_shared<Plain>());
+    world.theatre.prepare("org.kde.kate.desktop", effects::Box(480, 750, 40, 40), std::make_shared<Plain>());
     Frame frame = world.draw(0);
     CHECK(frame.groups.size() == 1 && frame.groups[0].items == 0 && world.moving);
     CHECK(frame.groups[0].pose.icon && frame.groups[0].pose.windowAlpha == 0 && frame.groups[0].pose.fill == (Color{0, 1, 0, 1}));
@@ -315,7 +315,7 @@ CASE("the dock's splash is taken over by the window it was made for")
     NEAR(frame.groups[0].pose.scale, 1, 1e-5);
     NEAR(frame.groups[0].pose.crop.width, 820, 0.5);
 
-    Player &window = world.add(2, Box(200, 100, 400, 300));
+    Player &window = world.add(2, effects::Box(200, 100, 400, 300));
     world.rearrange();
     world.theatre.entered(2);
     frame = world.draw(500);
@@ -332,7 +332,7 @@ CASE("the dock's splash is taken over by the window it was made for")
 CASE("a splash nobody answers gives up after six seconds")
 {
     World world;
-    world.theatre.prepare("slow", Box(480, 750, 40, 40), std::make_shared<Plain>());
+    world.theatre.prepare("slow", effects::Box(480, 750, 40, 40), std::make_shared<Plain>());
     world.draw(0);
     CHECK(world.draw(5990).groups.size() == 1);
     CHECK(world.draw(6010).groups.size() == 1);
@@ -343,22 +343,22 @@ CASE("a splash nobody answers gives up after six seconds")
 CASE("an application that is already open gets no splash")
 {
     World world;
-    world.add(1, Box(100, 100, 400, 300));
-    world.theatre.prepare("org.kde.kate", Box(480, 750, 40, 40), std::make_shared<Plain>());
+    world.add(1, effects::Box(100, 100, 400, 300));
+    world.theatre.prepare("org.kde.kate", effects::Box(480, 750, 40, 40), std::make_shared<Plain>());
     CHECK(world.draw(0).groups.empty());
 }
 
 CASE("the splash is as large as the window was the last time")
 {
     World world;
-    world.add(1, Box(100, 100, 444, 333));
+    world.add(1, effects::Box(100, 100, 444, 333));
     world.theatre.entered(1);
     CHECK(world.frames.find("[org.kde.kate]") != std::string::npos && world.frames.find("Opened=444,333") != std::string::npos);
     world.take(1);
     world.draw(0);
     world.draw(1000);
     world.draw(1016);
-    world.theatre.prepare("org.kde.kate", Box(480, 750, 40, 40), std::make_shared<Plain>());
+    world.theatre.prepare("org.kde.kate", effects::Box(480, 750, 40, 40), std::make_shared<Plain>());
     world.draw(2000);
     const Frame frame = world.draw(2500);
     CHECK(frame.groups.size() == 1);
@@ -370,7 +370,7 @@ CASE("a menu grows from the pointer, a hint only fades")
 {
     World world;
     world.pointer = {120, 90};
-    Player &menu = world.add(1, Box(100, 100, 200, 300));
+    Player &menu = world.add(1, effects::Box(100, 100, 200, 300));
     menu.framed = false;
     menu.popup = true;
     menu.grabbing = true;
@@ -387,7 +387,7 @@ CASE("a menu grows from the pointer, a hint only fades")
     CHECK(world.draw(300).groups.size() == 1);
     CHECK(world.draw(600).groups.size() == 1 && world.draw(616).groups.empty());
 
-    Player &hint = world.add(2, Box(100, 100, 200, 30));
+    Player &hint = world.add(2, effects::Box(100, 100, 200, 30));
     hint.framed = false;
     hint.popup = true;
     world.theatre.entered(2);
@@ -400,7 +400,7 @@ CASE("a menu grows from the pointer, a hint only fades")
 CASE("a menu that closes while it opens fades from where it was")
 {
     World world;
-    Player &menu = world.add(1, Box(100, 100, 200, 300));
+    Player &menu = world.add(1, effects::Box(100, 100, 200, 300));
     menu.framed = false;
     menu.popup = true;
     menu.grabbing = true;
@@ -418,9 +418,9 @@ CASE("a menu that closes while it opens fades from where it was")
 CASE("a modal dialog darkens its window and gives the light back")
 {
     World world;
-    world.add(1, Box(0, 0, 500, 500));
+    world.add(1, effects::Box(0, 0, 500, 500));
     world.draw(0);
-    Player &dialog = world.add(2, Box(100, 100, 200, 100));
+    Player &dialog = world.add(2, effects::Box(100, 100, 200, 100));
     dialog.type = WindowType::Dialog;
     dialog.traits = Modal;
     dialog.parent = 1;
@@ -447,10 +447,10 @@ CASE("a modal dialog darkens its window and gives the light back")
 CASE("the password window darkens everything but panels' popups")
 {
     World world;
-    world.add(1, Box(0, 0, 500, 500));
-    world.add(2, Box(0, 752, 1000, 48), "plasmashell").type = WindowType::Dock;
-    world.add(3, Box(600, 0, 300, 100), "plasmashell").type = WindowType::Notification;
-    world.add(4, Box(300, 300, 200, 100), "org.kde.polkit-kde-authentication-agent-1");
+    world.add(1, effects::Box(0, 0, 500, 500));
+    world.add(2, effects::Box(0, 752, 1000, 48), "plasmashell").type = WindowType::Dock;
+    world.add(3, effects::Box(600, 0, 300, 100), "plasmashell").type = WindowType::Notification;
+    world.add(4, effects::Box(300, 300, 200, 100), "org.kde.polkit-kde-authentication-agent-1");
     world.rearrange();
     world.theatre.entered(4);
     world.draw(0);
@@ -463,9 +463,9 @@ CASE("the password window darkens everything but panels' popups")
 CASE("showing the desktop hides the windows and brings back only those")
 {
     World world;
-    world.add(1, Box(0, 0, 1000, 800), "plasmashell").type = WindowType::Desktop;
-    world.add(2, Box(100, 100, 400, 300));
-    world.add(3, Box(200, 200, 400, 300)).minimised = true;
+    world.add(1, effects::Box(0, 0, 1000, 800), "plasmashell").type = WindowType::Desktop;
+    world.add(2, effects::Box(100, 100, 400, 300));
+    world.add(3, effects::Box(200, 200, 400, 300)).minimised = true;
     world.all.at(3).visible = false;
     world.rearrange();
     world.theatre.showingDesktop(true);
@@ -479,11 +479,11 @@ CASE("showing the desktop hides the windows and brings back only those")
 CASE("maximising carries a veil from the old place to the new one")
 {
     World world;
-    Player &window = world.add(1, Box(100, 100, 400, 300));
+    Player &window = world.add(1, effects::Box(100, 100, 400, 300));
     world.theatre.setArt(1, std::make_shared<Plain>());
     world.theatre.reshaping(1, false);
     world.draw(0);
-    window.place = Box(0, 0, 1000, 752);
+    window.place = effects::Box(0, 0, 1000, 752);
     window.maximised = true;
     world.layOut(window);
     world.theatre.reshaped(1);
@@ -498,14 +498,14 @@ CASE("maximising carries a veil from the old place to the new one")
     CHECK(world.draw(549).groups.size() == 1 && world.draw(560).groups.empty());
 
     world.theatre.reshaping(1, false);
-    window.place = Box(100, 100, 400, 300);
+    window.place = effects::Box(100, 100, 400, 300);
     world.layOut(window);
     world.draw(1300);
     world.theatre.reshaped(1);
     CHECK(world.draw(1316).groups.empty());
     window.held = true;
     world.theatre.reshaping(1, false);
-    window.place = Box(0, 0, 400, 300);
+    window.place = effects::Box(0, 0, 400, 300);
     world.theatre.reshaped(1);
     CHECK(world.draw(1332).groups.empty());
 }
@@ -513,7 +513,7 @@ CASE("maximising carries a veil from the old place to the new one")
 CASE("the shell's own unframed windows stand still")
 {
     World world;
-    world.add(1, Box(0, 752, 1000, 48), "plasmashell").framed = false;
+    world.add(1, effects::Box(0, 752, 1000, 48), "plasmashell").framed = false;
     world.theatre.entered(1);
     CHECK(world.draw(0).groups.empty());
     world.take(1);
@@ -523,8 +523,8 @@ CASE("the shell's own unframed windows stand still")
 CASE("the login picture fades and the desktop comes in")
 {
     World world;
-    world.add(1, Box(0, 752, 1000, 48), "plasmashell").type = WindowType::Dock;
-    world.add(2, Box(0, 0, 1000, 800), "ksplashqml").framed = false;
+    world.add(1, effects::Box(0, 752, 1000, 48), "plasmashell").type = WindowType::Dock;
+    world.add(2, effects::Box(0, 0, 1000, 800), "ksplashqml").framed = false;
     world.rearrange();
     world.take(2);
     const Frame frame = world.draw(0);
@@ -537,9 +537,9 @@ CASE("the login picture fades and the desktop comes in")
 CASE("the lock screen fades in, waits for the word and fades away while the windows come back")
 {
     World world;
-    world.add(1, Box(100, 100, 400, 300));
+    world.add(1, effects::Box(100, 100, 400, 300));
     world.theatre.locking(true);
-    world.add(2, Box(0, 0, 1000, 800), "kscreenlocker_greet").type = WindowType::LockScreen;
+    world.add(2, effects::Box(0, 0, 1000, 800), "kscreenlocker_greet").type = WindowType::LockScreen;
     world.theatre.entered(2);
     world.rearrange();
     Frame frame = world.draw(0);
@@ -576,7 +576,7 @@ CASE("the picture of a lock screen that fell goes away by itself")
 {
     World world;
     world.theatre.locking(true);
-    world.add(2, Box(0, 0, 1000, 800), "kscreenlocker_greet").type = WindowType::LockScreen;
+    world.add(2, effects::Box(0, 0, 1000, 800), "kscreenlocker_greet").type = WindowType::LockScreen;
     world.rearrange();
     world.take(2);
     CHECK(world.theatre.extras().size() == 1);

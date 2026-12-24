@@ -28,6 +28,11 @@ class Renderer;
 class Engine final : public BackendEvents, private PanelKeeper, public SeatActivity, public InputDeviceObserver
 {
 public:
+    enum class Drawing {
+        Parts,
+        Whole,
+        Checked,
+    };
     struct Options {
         std::string directory;
         Keyboard::Layout layout;
@@ -43,6 +48,7 @@ public:
         std::function<void(const std::string &)> keepDisplays{};
         std::function<void(Options &)> refresh{};
         std::string cursorPress{};
+        Drawing drawing = Drawing::Parts;
     };
 
     Engine(Loop &loop, Backend &backend, Options options);
@@ -51,6 +57,7 @@ public:
     bool start();
     Desktop &desktop();
     Server &server();
+    long long oldPixels() const;
 
 private:
     struct GpuRead;
@@ -118,6 +125,7 @@ private:
     std::vector<Panel> panels();
     void showPanels();
     Gains light(Head &head);
+    void prove(const Head &head, const Frame &frame, const Sheet &sheet, uint32_t framebuffer);
     float scaleFor(const Output &output) const;
     void arrange();
     Nanoseconds aim(const Head &head) const;
@@ -138,6 +146,7 @@ private:
     Loop &m_loop;
     Backend &m_backend;
     Options m_options;
+    long long m_oldPixels = 0;
     SeatInfo m_seat;
     std::unique_ptr<Keyboard> m_keyboard;
     std::unique_ptr<Renderer> m_renderer;

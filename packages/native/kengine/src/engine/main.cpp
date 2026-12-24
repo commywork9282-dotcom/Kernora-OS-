@@ -241,6 +241,11 @@ int main(int count, char **words)
     options.keepDisplays = keepDisplays;
     options.props = kengine::effects::taste();
     options.cursorPress = besideMe("kdp-cursors");
+    if (const std::string drawing = from("KENGINE_DRAWING"); drawing == "whole") {
+        options.drawing = kengine::Engine::Drawing::Whole;
+    } else if (drawing == "checked") {
+        options.drawing = kengine::Engine::Drawing::Checked;
+    }
     int code = 0;
     {
         kengine::Engine engine(loop, *backend, options);

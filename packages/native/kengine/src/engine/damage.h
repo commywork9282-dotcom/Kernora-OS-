@@ -47,8 +47,8 @@ private:
     };
 
     static Print printOf(const Frame &frame, const Sheet &sheet);
-    static bool same(const Print &old, const Mark &before, const Print &now, const Mark &after);
-    static Region between(const Print &old, const Print &now);
+    static bool alike(const Print &old, const Mark &before, const Print &now, const Mark &after);
+    static Region between(const Print &old, const Print &now, const Frame &frame);
 
     std::optional<Print> m_last;
     std::deque<Region> m_past;

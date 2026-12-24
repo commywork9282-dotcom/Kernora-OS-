@@ -10,6 +10,7 @@
 #include "pointer_extensions.h"
 
 #include <algorithm>
+#include <array>
 #include <alpha-modifier-v1-server.h>
 #include <cmath>
 #include <fractional-scale-v1-server.h>
@@ -638,11 +639,13 @@ bool Surface::applyState(std::vector<Link<FrameAnswer>> &answers)
 
     if (now.image) {
         uint32_t buffer = 0;
+        Box changed;
         if (Image *image = now.image->get()) {
             m_imageWidth = image->width();
             m_imageHeight = image->height();
+            changed = damaged(now, *image);
             if (image->copied()) {
-                m_copies.damage(damaged(now, *image));
+                m_copies.damage(changed);
                 buffer = m_copies.take(*image);
                 image->letGo();
             } else {
@@ -654,6 +657,11 @@ bool Surface::applyState(std::vector<Link<FrameAnswer>> &answers)
         }
         m_content = buffer != 0;
         kdp::transaction::set_buffer(m_client.change(), m_client.transaction(), m_picture, buffer, 1);
+        if (buffer && changed != Box::of(0, 0, m_imageWidth, m_imageHeight)) {
+            const std::array<int32_t, 4> part{static_cast<int32_t>(changed.left), static_cast<int32_t>(changed.top), static_cast<int32_t>(changed.width()),
+                                              static_cast<int32_t>(changed.height())};
+            kdp::transaction::set_changed(m_client.change(), m_client.transaction(), m_picture, std::as_bytes(std::span(part)));
+        }
     }
     const Extent before = m_size;
     if (!measure()) {
