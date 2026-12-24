@@ -401,6 +401,33 @@ CASE("the shape of a window is drawn as KWin does it, over its size in whole uni
     NEAR(shape({378, 126, 1120, 788}, {1120, 788}).height, 827.4 * 828 / 827.4, 0.01);
 }
 
+CASE("the shape of a window with a shadow of its own is stretched together with that shadow")
+{
+    const auto shape = [](const Rect &place, const Rect &surface, float scale) {
+        Scene scene;
+        box(scene, 1, place.x, place.y, place.width, place.height);
+        box(scene, 2, surface.x, surface.y, surface.width, surface.height);
+        scene.apply({SetParent{2, 1}, SetLooks{1, Looks{}, {place.width, place.height}}}, 0);
+        scene.showAtTop(1);
+        return scene.frame({{0, 0, 2000, 1100}, scale}, 0).bodies.at(0).rect;
+    };
+    const Rect plain = shape({1296, 150, 446, 800}, {0, 0, 446, 800}, 1.05f);
+    CHECK(plain.x == 1361 && plain.y == 158);
+    NEAR(plain.width, 468.3 * 468 / 468.3, 0.01);
+
+    const Rect shaded = shape({1296, 150, 446, 800}, {-23, -20, 492, 849}, 1.05f);
+    const double across = 516 / (492 * 1.05);
+    const double along = 891 / (849 * 1.05);
+    NEAR(shaded.x, 1337 + 23 * 1.05 * across, 0.01);
+    NEAR(shaded.width, 446 * 1.05 * across, 0.01);
+    NEAR(shaded.y, 137 + 20 * 1.05 * along, 0.01);
+    NEAR(shaded.height, 800 * 1.05 * along, 0.01);
+
+    const Rect even = shape({1296, 150, 446, 800}, {-23, -20, 492, 849}, 1);
+    CHECK((even == Rect{1296, 150, 446, 800}));
+    CHECK(shape({1296, 150, 446, 800}, {-0.0001f, 0, 446.0002f, 800}, 1.05f) == plain);
+}
+
 CASE("a moved window keeps its picture in step with its frame until it is drawn again")
 {
     Scene scene;

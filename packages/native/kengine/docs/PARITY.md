@@ -185,6 +185,11 @@ needs.
 * The absolute pointer of a virtual machine is stretched over one unit too much, so it is up
   to 1 px off there.
 
+## Different because we want it
+
+* A window without an icon has the logo of KDP (`data/kdp.svg`, `kdp` in the icon theme) where KWin shows the logo of
+  Wayland. An X11 window without one keeps the logo of X.
+
 ## How to compare
 
 `_build/kdp-vm`: `./kwin; ./scenario kwin; ./session; ./scenario kdp; ./pairs kwin kdp`. The
