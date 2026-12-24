@@ -3709,3 +3709,54 @@ CASE("over the desktop Meta lets only the left button through")
     room.point(60, 60);
     CHECK(room.at(desktop, 0, 0, 1000, 800));
 }
+
+CASE("windows of a removed desktop go to the one that takes its number, under the active window")
+{
+    Room room;
+    Owner owners[4];
+    const std::vector<VirtualDesktopInfo> three{{"one", "One"}, {"two", "Two"}, {"three", "Three"}};
+    CHECK(room.desktop.configureDesktops(three, 1, "one"));
+    const auto open = [&](Owner &owner) {
+        const WindowId window = room.window(owner, room.layer(0, 0, 300, 300));
+        room.desktop.setPlace(window, {100, 100});
+        return window;
+    };
+    Watched watcher;
+    room.desktop.watch(watcher);
+    const auto home = [&](WindowId window) {
+        room.desktop.publish();
+        return watcher.known.at(window).desktops;
+    };
+    const auto entered = [&](Owner &owner) {
+        room.point(5, 5);
+        const auto before = owner.count("enter");
+        room.point(200, 200);
+        return owner.count("enter") > before;
+    };
+    using Homes = std::vector<std::string>;
+    const WindowId first = open(owners[0]);
+    room.desktop.switchDesktop("three");
+    const WindowId last = open(owners[1]);
+    room.desktop.switchDesktop("two");
+    const WindowId middle = open(owners[2]);
+    room.desktop.switchDesktop("one");
+    CHECK(room.desktop.focused() == first);
+
+    CHECK(room.desktop.configureDesktops({{"one", "One"}, {"two", "Two"}}, 1, "one"));
+    CHECK(home(last) == Homes{"two"} && room.desktop.focused() == first);
+    room.desktop.switchDesktop("two");
+    CHECK(room.desktop.focused() == middle && entered(owners[1]));
+    room.desktop.switchDesktop("one");
+
+    CHECK(room.desktop.configureDesktops({{"one", "One"}}, 1, "one"));
+    CHECK(home(last) == Homes{"one"} && home(middle) == Homes{"one"} && home(first) == Homes{"one"});
+    CHECK(room.desktop.focused() == first && entered(owners[0]));
+
+    CHECK(room.desktop.configureDesktops(three, 1, "one"));
+    room.desktop.switchDesktop("two");
+    const WindowId lone = open(owners[3]);
+    CHECK(room.desktop.focused() == lone);
+    CHECK(room.desktop.configureDesktops({{"one", "One"}, {"three", "Three"}}, 1, "three"));
+    CHECK(home(lone) == Homes{"three"} && room.desktop.focused() != lone);
+    room.desktop.unwatch(watcher);
+}

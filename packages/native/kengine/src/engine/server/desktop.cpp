@@ -2289,6 +2289,19 @@ void Desktop::putBeside(const Window &window, WindowId sibling, bool above)
     }
 }
 
+void Desktop::putUnderActive(Window &window)
+{
+    const Window *active = find(baseOf(m_focused));
+    if (!active || active == &window || levelOf(*active) != levelOf(window)) {
+        raise(window);
+        return;
+    }
+    const auto lowest = std::ranges::find_if(m_stack, [&](WindowId other) {
+        return other != window.id && levelOf(*find(other)) == levelOf(window) && sameApplication(*find(other), *active);
+    });
+    putBeside(window, sameApplication(window, *active) || lowest == m_stack.end() ? active->id : *lowest, false);
+}
+
 void Desktop::askOrder(WindowId id, StackOrder order, WindowId sibling, StackAsker by)
 {
     Window *window = find(id);
@@ -4080,13 +4093,21 @@ bool Desktop::configureDesktops(std::vector<VirtualDesktopInfo> desktops, uint32
     }
     m_currentDesktop = current;
     m_desktopRows = rows;
-    m_desktops = std::move(desktops);
+    const std::vector<VirtualDesktopInfo> before = std::exchange(m_desktops, std::move(desktops));
+    const bool replaced = std::ranges::none_of(before, [this](const auto &desktop) { return hasDesktop(desktop.id); });
+    std::vector<std::pair<WindowId, std::string>> homeless;
     for (const auto &[id, window] : m_windows) {
-        if (!window->desktops.empty()) {
-            std::erase_if(window->desktops, [this](const auto &desktop) { return !hasDesktop(desktop); });
-            if (window->desktops.empty()) {
-                window->desktops.push_back(m_currentDesktop);
-            }
+        if (window->desktops.empty()) {
+            continue;
+        }
+        const std::string last = window->desktops.back();
+        std::erase_if(window->desktops, [this](const auto &desktop) { return !hasDesktop(desktop); });
+        if (window->desktops.empty() && replaced) {
+            window->desktops.push_back(m_currentDesktop);
+        } else if (window->desktops.empty()) {
+            window->desktops.push_back(last);
+            const auto place = static_cast<size_t>(std::ranges::find(before, last, &VirtualDesktopInfo::id) - before.begin());
+            homeless.emplace_back(id, m_desktops[std::min(place, m_desktops.size() - 1)].id);
         }
     }
     if (layoutChanged) {
@@ -4094,6 +4115,19 @@ bool Desktop::configureDesktops(std::vector<VirtualDesktopInfo> desktops, uint32
             tellDesktops(*watcher);
         }
         refreshDesktopVisibility(switching);
+    }
+    for (const auto &[id, desktop] : homeless) {
+        find(id)->desktops = {desktop};
+    }
+    for (const auto &[id, desktop] : homeless) {
+        Window &window = *find(id);
+        if (find(window.parent) || window.kind != WindowKind::Normal) {
+            continue;
+        }
+        onCurrentDesktop(window) ? putUnderActive(window) : raise(window);
+    }
+    if (!homeless.empty()) {
+        refreshDesktopVisibility();
     }
     return true;
 }

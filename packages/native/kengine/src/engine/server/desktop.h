@@ -619,6 +619,7 @@ private:
     std::optional<Grip> gripAt(Point point, WindowId below, WindowId ignored = 0) const;
     bool grab(Window &window, uint32_t edges, Point from, std::optional<int32_t> finger);
     std::optional<bool> pressWithMeta(uint32_t button);
+    void putUnderActive(Window &window);
     void touchWindow(WindowId window);
     WindowId modalOf(WindowId window) const;
     void giveKeys(WindowId window);
