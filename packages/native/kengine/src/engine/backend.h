@@ -28,6 +28,10 @@ public:
     virtual int height() const = 0;
     virtual uint32_t refreshMillihertz() const = 0;
     virtual uint32_t beginFrame() = 0;
+    virtual int age() const
+    {
+        return 0;
+    }
     virtual bool needsFrameFence() const
     {
         return false;

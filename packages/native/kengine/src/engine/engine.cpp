@@ -314,6 +314,7 @@ void Engine::outputReplaced(Output &output)
     Head &head = at->second;
     head.output = &output;
     head.inFlight = false;
+    head.damage = {};
     head.dirty = true;
     head.shown = 0;
     head.shownLock = 0;
@@ -568,7 +569,7 @@ void Engine::setWarmth(int kelvin, Nanoseconds duration)
     changed();
 }
 
-void Engine::light(Head &head, uint32_t framebuffer)
+Gains Engine::light(Head &head)
 {
     Light &light = m_lights[head.panel];
     const bool gliding = light.advance(head.screen.refresh);
@@ -576,14 +577,12 @@ void Engine::light(Head &head, uint32_t framebuffer)
     for (float &gain : gains) {
         gain *= light.gain();
     }
-    if (gains != Gains{1, 1, 1}) {
-        m_renderer->tint(framebuffer, head.output->width(), head.output->height(), gains);
-    }
     if (light.backlight() != Backlight::None && head.told != light.level()) {
         head.told = light.level();
         m_server.panels().light(head.panel, light.level());
     }
     head.dirty = head.dirty || gliding || m_warmth.moving(head.aimed);
+    return gains;
 }
 
 Nanoseconds Engine::aim(const Head &head) const
@@ -707,8 +706,12 @@ void Engine::draw(uint32_t id)
     if (m_desktop.theatre().sweep()) {
         changed();
     }
-    auto sampled = m_renderer->draw(frame, framebuffer, head.output->width(), head.output->height(), epoch ? Color{0, 0, 0, 1} : m_options.background);
-    light(head, framebuffer);
+    const Sheet sheet{head.output->width(), head.output->height(), epoch ? Color{0, 0, 0, 1} : m_options.background, light(head)};
+    const Region region = head.damage.next(frame, sheet, head.output->age());
+    auto sampled = m_renderer->draw(frame, framebuffer, sheet.width, sheet.height, sheet.background, &region);
+    if (sheet.gains != Gains{1, 1, 1}) {
+        m_renderer->tint(framebuffer, sheet.width, sheet.height, sheet.gains, &region);
+    }
     auto fence = !sampled.empty() || head.output->needsFrameFence() ? m_backend.gpu().frameFence() : kdp::UniqueFd{};
     head.pendingLock = epoch;
     head.inFlight = head.output->present(fence.get());
@@ -728,6 +731,7 @@ void Engine::draw(uint32_t id)
     if (head.inFlight) {
         m_server.frameDrawn(id);
     } else {
+        head.damage.lose();
         head.dirty = true;
         retry(head, id);
     }

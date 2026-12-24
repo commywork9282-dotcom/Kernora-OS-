@@ -205,6 +205,8 @@ struct Frame {
     Size room;
     float scale = 1;
     bool moving = false;
+
+    Rect seen(const Item &item, float width, float height) const;
 };
 
 struct View {

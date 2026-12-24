@@ -52,6 +52,21 @@ beside `kengine`. It writes to its output, for each folder, the number of frames
 it ten seconds and checks everything; until the answer is there, and when there is none, the pictures of the theme
 are used. A picture (Xcursor) is shown at max(1, nominal / wanted) pixels per dp, like in KWin.
 
+## Drawing only what has changed
+
+`Damage` (`src/engine/damage.h`) keeps, for each screen, an impression of the last frame: every item with its clips,
+its body and the identity and revision of its buffer. The next frame is compared with it item by item; what has
+changed is marked where it was and where it is, what has changed its height in the pile counts as changed. The last
+four differences are kept, and a framebuffer of age N gets the last N of them.
+
+Glass looks at a wide area around itself. When anything changes there, the whole area is drawn again from the lowest
+item up, because the framebuffer holds the finished picture and not what is behind the glass. Poses, the wave, colour
+filters and the lens are drawn whole, and so is a new scale, size, background, brightness or warmth. After a failed
+`present` nothing is known, so the next frame is whole.
+
+The result has to be the same picture bit by bit. `engine-render` draws random frames both ways and compares them,
+`engine-server` compares the screen with a picture taken of it.
+
 ## Backend
 
 `src/engine/backend.h` is the line between the engine and the hardware.
@@ -62,6 +77,9 @@ are used. A picture (Xcursor) is shown at max(1, nominal / wanted) pixels per dp
   `width` x `height`, row 0 at the top, and leaves the context current. It returns 0
   when no frame can be drawn now (a flip is still pending, the session is not
   active).
+* `age` tells how many shown pictures ago that framebuffer was on the screen: 1 is the
+  last one, 0 means that nothing is known about its content. Only the parts that have
+  changed since then are drawn.
 * `present` shows what was drawn. Exactly one `framePresented` follows, with the
   time of the vertical blank on the monotonic clock. `present` returning false means
   no `framePresented` will come.

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kernora Developers
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "check.h"
+#include "damage.h"
 #include "effects/ripple.h"
 #include "loop.h"
 #include "render/dmabuf.h"
@@ -12,6 +13,8 @@
 #include <algorithm>
 #include <array>
 #include <drm_fourcc.h>
+#include <random>
+#include <string>
 #include <vector>
 
 using namespace kengine;
@@ -840,6 +843,131 @@ CASE("every card can share its memory, also one that does not name its layouts")
                                          {2, 0, DRM_FORMAT_MOD_INVALID}, {2, 0, DRM_FORMAT_MOD_LINEAR}};
     CHECK((modifiersToAllocate(offered, 1) == List{7, DRM_FORMAT_MOD_LINEAR}));
     CHECK(modifiersToAllocate(offered, 2).empty());
+}
+
+CASE("a picture drawn piece by piece is the picture drawn whole")
+{
+    constexpr int width = 240;
+    constexpr int height = 180;
+    std::mt19937 random(23);
+    const auto below = [&random](int limit) {
+        return static_cast<int>(random() % static_cast<unsigned>(limit));
+    };
+    const auto part = [&random] {
+        return static_cast<float>(random() % 1000) / 999;
+    };
+    const auto place = [&] {
+        const float across = float(below(280) - 30) + (below(2) ? 0.4f : 0);
+        const float along = float(below(220) - 30) + (below(2) ? 0.7f : 0);
+        return Rect{across, along, float(4 + below(75)), float(4 + below(60))};
+    };
+    const auto color = [&] {
+        return Color{part(), part(), part(), below(3) ? 1 : part()};
+    };
+    const auto print = [&](Picture &picture) {
+        for (uint32_t y = 0; y < picture.height(); ++y) {
+            for (uint32_t x = 0; x < picture.width(); ++x) {
+                const int alpha = 128 + below(128);
+                picture.set(x, y, uint8_t(below(alpha)), uint8_t(below(alpha)), uint8_t(below(alpha)), uint8_t(alpha));
+            }
+        }
+    };
+    Renderer renderer(gpu());
+    const Texture whole(width, height, GL_RGBA8);
+    const auto read = [&](const Texture &from) {
+        std::vector<uint8_t> data(size_t(width) * height * 4);
+        glBindFramebuffer(GL_FRAMEBUFFER, from.framebuffer());
+        glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, data.data());
+        return data;
+    };
+    int partial = 0;
+    for (const size_t count : {1, 2, 3}) {
+        std::vector<Texture> screens;
+        for (size_t i = 0; i < count; ++i) {
+            screens.emplace_back(width, height, GL_RGBA8);
+        }
+        Damage damage;
+        Sheet sheet{width, height, {0.1f, 0.2f, 0.3f, 1}, {1, 1, 1}};
+        Frame frame;
+        frame.items.push_back(box({0, 0, float(width), float(height)}, {0.4f, 0.5f, 0.6f, 1}));
+        frame.clips.push_back({{20, 15, 150, 100}, {20, 20, 20, 20}, -1});
+        frame.clips.push_back({{50, 30, 170, 140}, {9, 0, 0, 9}, 0});
+        frame.bodies.push_back({{30, 30, 100, 75}, look(12, 1, 0.16f, 40, 0.5f)});
+        LayerId last = 0;
+        std::vector<std::shared_ptr<Picture>> pictures;
+        for (int i = 0; i < 6; ++i) {
+            pictures.push_back(std::make_shared<Picture>(uint32_t(8 + below(40)), uint32_t(8 + below(40))));
+            print(*pictures.back());
+        }
+        for (int turn = 0; turn < 160; ++turn) {
+            for (int steps = below(4); steps > 0; --steps) {
+                const size_t at = 1 + size_t(below(std::max(1, int(frame.items.size()) - 1)));
+                Item *item = at < frame.items.size() ? &frame.items[at] : nullptr;
+                const int what = below(20);
+                if (what < 3 || !item) {
+                    if (frame.items.size() < 14) {
+                        Item fresh = box(place(), color(), {part() * 20, part() * 20, part() * 20, part() * 20});
+                        fresh.layer = ++last;
+                        if (below(2)) {
+                            fresh.buffer = pictures[size_t(below(6))];
+                        }
+                        fresh.clip = below(3) - 1;
+                        if (below(5) == 0) {
+                            fresh.blur = part() * 50;
+                            fresh.color.alpha = 0.3f;
+                            fresh.zoom = below(2) ? 1 : 0.9f;
+                        }
+                        if (below(4) == 0) {
+                            fresh.body = 0;
+                            fresh.paint = Paint(below(4));
+                        }
+                        frame.items.insert(frame.items.begin() + 1 + below(int(frame.items.size())), fresh);
+                    }
+                } else if (what < 5) {
+                    frame.items.erase(frame.items.begin() + long(at));
+                } else if (what < 9) {
+                    item->rect = place();
+                } else if (what == 9) {
+                    item->alpha = part();
+                } else if (what == 10) {
+                    item->dim = part() / 2;
+                } else if (what == 11) {
+                    std::swap(*item, frame.items[1 + size_t(below(int(frame.items.size()) - 1))]);
+                } else if (what == 12) {
+                    print(*pictures[size_t(below(6))]);
+                } else if (what == 13) {
+                    item->buffer = pictures[size_t(below(6))];
+                } else if (what == 14 && below(2)) {
+                    frame.clips[size_t(below(2))].rect = {float(below(50)), float(below(50)), float(100 + below(100)), float(50 + below(100))};
+                } else if (what == 15) {
+                    frame.bodies[0].rect = {float(below(60)), float(below(40)), float(90 + below(80)), float(80 + below(60))};
+                    frame.bodies[0].core = frame.bodies[0].rect;
+                } else if (what == 16 && below(6) == 0) {
+                    sheet.gains = below(2) ? Gains{1, 1, 1} : Gains{1, 0.8f, 0.6f};
+                } else if (what == 17 && below(6) == 0) {
+                    frame.tone.negative = !frame.tone.negative;
+                } else if (what == 18) {
+                    item->negative = !item->negative;
+                } else if (what == 19) {
+                    item->clip = below(3) - 1;
+                }
+            }
+            const Texture &screen = screens[size_t(turn) % count];
+            const Region region = damage.next(frame, sheet, turn < int(count) ? 0 : int(count));
+            renderer.draw(frame, screen.framebuffer(), width, height, sheet.background, &region);
+            renderer.draw(frame, whole.framebuffer(), width, height, sheet.background);
+            if (sheet.gains != Gains{1, 1, 1}) {
+                renderer.tint(screen.framebuffer(), width, height, sheet.gains, &region);
+                renderer.tint(whole.framebuffer(), width, height, sheet.gains);
+            }
+            partial += !region.covers({0, 0, width, height});
+            if (read(screen) != read(whole)) {
+                check::fail(__FILE__, __LINE__, "piece by piece differs in turn " + std::to_string(turn) + " with " + std::to_string(count) + " buffers");
+                break;
+            }
+        }
+    }
+    CHECK(partial > 130);
 }
 
 CHECK_MAIN

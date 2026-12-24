@@ -3859,3 +3859,104 @@ CASE("input helper settings follow atomic replacement while keeping pressed inpu
         CHECK(unsetenv("XDG_CONFIG_HOME") == 0);
     }
 }
+
+CASE("the screen shows what a picture of the desktop drawn anew shows, whatever has changed")
+{
+    constexpr int width = 400;
+    constexpr int height = 300;
+    World world;
+    Trusted trusted(world, 4);
+    Peer &peer = trusted.peer;
+    const uint32_t camera = peer.capture();
+    kdp::UniqueFd memory(memfd_create("shot", MFD_CLOEXEC | MFD_ALLOW_SEALING));
+    CHECK(ftruncate(memory.get(), width * height * 4) == 0);
+    fcntl(memory.get(), F_ADD_SEALS, F_SEAL_SHRINK);
+    const std::string path = world.directory.path + "/screen.pam";
+    const auto shown = [&] {
+        CHECK(world.screen.save(path));
+        std::ifstream file(path, std::ios::binary);
+        std::string line;
+        while (std::getline(file, line) && line != "ENDHDR") { }
+        std::vector<uint8_t> pixels(size_t(width) * height * 4);
+        file.read(reinterpret_cast<char *>(pixels.data()), static_cast<std::streamsize>(pixels.size()));
+        CHECK(file.gcount() == static_cast<std::streamsize>(pixels.size()));
+        return pixels;
+    };
+    uint32_t number = 0;
+    const auto anew = [&] {
+        kdp::capture::area(peer.channel, camera, ++number, kdp::UniqueFd(fcntl(memory.get(), F_DUPFD_CLOEXEC, 0)), width, height, width * 4, 0, 0, 1, 1);
+        peer.talk();
+        for (int i = 0; i < 200 && peer.last("captured").a != number; ++i) {
+            world.loop.turn(5);
+            peer.talk();
+        }
+        CHECK(peer.last("captured").a == number);
+        std::vector<uint8_t> pixels(size_t(width) * height * 4);
+        CHECK(pread(memory.get(), pixels.data(), pixels.size(), 0) == static_cast<ssize_t>(pixels.size()));
+        return pixels;
+    };
+    const auto differing = [&] {
+        const std::vector<uint8_t> screen = shown();
+        const std::vector<uint8_t> whole = anew();
+        int count = 0;
+        for (size_t at = 0; at < screen.size(); at += 4) {
+            count += screen[at] != whole[at + 2] || screen[at + 1] != whole[at + 1] || screen[at + 2] != whole[at];
+        }
+        return count;
+    };
+    std::mt19937 random(5);
+    const auto below = [&random](int limit) {
+        return static_cast<int>(random() % static_cast<unsigned>(limit));
+    };
+    struct Program {
+        Program(World &world, float across, float along, Color color)
+            : shown(world, across, along, color)
+            , pane(shown.peer.layer())
+        {
+            kdp::transaction::set_parent(shown.peer.channel, shown.change, pane, shown.root);
+            shown.peer.colored(shown.change, pane, 40, 30, {0.2f, 0.9f, 0.4f, 0.6f});
+            kdp::transaction::commit(shown.peer.channel, shown.change, 2);
+            shown.peer.talk();
+        }
+        Shown shown;
+        uint32_t pane;
+    };
+    std::vector<std::unique_ptr<Program>> programs;
+    uint32_t serial = 10;
+    for (int turn = 0; turn < 90; ++turn) {
+        const int what = below(8);
+        if (programs.empty() || (what == 0 && programs.size() < 4)) {
+            programs.push_back(std::make_unique<Program>(world, float(80 + below(160)), float(60 + below(120)), Color{float(below(2)), 0.5f, float(below(2)), 1}));
+        } else if (what == 1 && programs.size() > 1) {
+            programs.erase(programs.begin() + below(static_cast<int>(programs.size())));
+        } else if (what < 4) {
+            world.screen.input().pointerPlaced(world.now, float(below(width)) / width, float(below(height)) / height);
+            if (what == 3) {
+                world.screen.input().pointerButton(world.now, BTN_LEFT, true);
+                world.screen.input().pointerButton(world.now, BTN_LEFT, false);
+            }
+        } else {
+            Program &program = *programs[size_t(below(static_cast<int>(programs.size())))];
+            Peer &owner = program.shown.peer;
+            const uint32_t change = program.shown.change;
+            if (what == 4) {
+                kdp::transaction::set_property(owner.channel, change, program.pane, 1, float(below(150)));
+                kdp::transaction::set_property(owner.channel, change, program.pane, 2, float(below(100)));
+            } else if (what == 5) {
+                kdp::transaction::animate_spring(owner.channel, change, program.pane, 1, float(below(150)), 800, 1, 0, 0, 0);
+            } else if (what == 6) {
+                kdp::transaction::set_property(owner.channel, change, program.pane, 5, float(below(3) * 10));
+            } else {
+                kdp::transaction::set_buffer(owner.channel, change, program.pane, owner.buffer(uint32_t(10 + below(60)), uint32_t(10 + below(60)), random()), 1);
+            }
+            kdp::transaction::commit(owner.channel, change, ++serial);
+            owner.talk();
+        }
+        for (int i = 0; i < 120 && world.step(); ++i) { }
+        if (const int count = differing()) {
+            check::fail(__FILE__, __LINE__, std::to_string(count) + " pixels are old after turn " + std::to_string(turn) + ", change " + std::to_string(what));
+            break;
+        }
+    }
+    CHECK(serial > 40 && number == 90);
+}

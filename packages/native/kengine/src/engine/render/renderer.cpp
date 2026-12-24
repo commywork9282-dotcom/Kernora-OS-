@@ -4,7 +4,7 @@
 
 #include "../loop.h"
 #include "gpu.h"
-#include "kawase.h"
+#include "glass.h"
 #include "wave.h"
 
 #include <algorithm>
@@ -20,8 +20,6 @@ namespace kengine
 namespace
 {
 constexpr double fullStrengthRadius = 10;
-constexpr float glassGrid = 32;
-constexpr float glassMargin = 64;
 constexpr int stageGrid = 128;
 constexpr size_t mostCanvases = 8;
 constexpr float waveDensity = 1.2f;
@@ -342,14 +340,9 @@ Color premultiplied(const Color &color)
     return {color.red * color.alpha, color.green * color.alpha, color.blue * color.alpha, color.alpha};
 }
 
-Rect around(const Item &item, float margin, float grid)
+Rect rectOf(const Box &box)
 {
-    const float outside = (1 / item.zoom - 1) / 2;
-    const float dx = margin + item.rect.width * outside;
-    const float dy = margin + item.rect.height * outside;
-    const float left = std::round(std::floor((item.rect.x - dx) / grid) * grid);
-    const float top = std::round(std::floor((item.rect.y - dy) / grid) * grid);
-    return {left, top, std::round(std::ceil((item.rect.right() + dx) / grid) * grid) - left, std::round(std::ceil((item.rect.bottom() + dy) / grid) * grid) - top};
+    return {static_cast<float>(box.left), static_cast<float>(box.top), static_cast<float>(box.right - box.left), static_cast<float>(box.bottom - box.top)};
 }
 
 void setUpSampling(GLenum wrap)
@@ -492,13 +485,11 @@ bool Renderer::valid() const
 Renderer::ClipList Renderer::clipsFor(const Frame &frame, const Item &item, int width, int height) const
 {
     ClipList list;
-    list.bounds = Rect{std::floor(item.rect.x) - 1, std::floor(item.rect.y) - 1, std::ceil(item.rect.width) + 3, std::ceil(item.rect.height) + 3}
-                      .intersected({0, 0, float(width), float(height)});
+    list.bounds = frame.seen(item, float(width), float(height));
     for (int at = item.clip; at >= 0; at = frame.clips[at].outer) {
         const Clip &clip = frame.clips[at];
-        list.bounds = list.bounds.intersected({std::floor(clip.rect.x), std::floor(clip.rect.y), std::ceil(clip.rect.width) + 1, std::ceil(clip.rect.height) + 1});
         if (list.count == maxClips) {
-            continue;
+            break;
         }
         const float box[] = {clip.rect.x, clip.rect.y, clip.rect.width, clip.rect.height};
         std::ranges::copy(box, list.boxes + list.count * 4);
@@ -531,15 +522,8 @@ void Renderer::fill(const Item &item, const ClipList &clips, const Color &tint, 
 {
     GLint view[4];
     glGetIntegerv(GL_VIEWPORT, view);
-    const auto across = [&](float x) {
-        return x / view[2] * 2 - 1;
-    };
-    const auto along = [&](float y) {
-        return y / view[3] * 2 - 1;
-    };
     const Color color = premultiplied(tint);
     glUseProgram(m_fill.id);
-    glUniform4f(m_fillAt.area, across(clips.bounds.x), along(clips.bounds.y), across(clips.bounds.right()), along(clips.bounds.bottom()));
     glUniform4f(m_fillAt.box, item.rect.x, item.rect.y, item.rect.width, item.rect.height);
     glUniform4fv(m_fillAt.corners, 1, item.corners.data());
     glUniform4f(m_fillAt.tint, color.red, color.green, color.blue, color.alpha);
@@ -565,7 +549,31 @@ void Renderer::fill(const Item &item, const ClipList &clips, const Color &tint, 
         glUniform4f(m_fillAt.shade, shade.red, shade.green, shade.blue, shade.alpha);
     }
     glBindTexture(GL_TEXTURE_2D, image);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    cover(m_fillAt.area, clips.bounds, view[2], view[3]);
+}
+
+bool Renderer::touched(const Rect &area) const
+{
+    return !m_region || std::ranges::any_of(m_region->boxes(), [&area](const Box &box) {
+        return !area.intersected(rectOf(box)).empty();
+    });
+}
+
+void Renderer::cover(GLint place, const Rect &area, int width, int height) const
+{
+    const auto draw = [&](const Rect &part) {
+        if (!part.empty()) {
+            glUniform4f(place, part.x / width * 2 - 1, part.y / height * 2 - 1, part.right() / width * 2 - 1, part.bottom() / height * 2 - 1);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        }
+    };
+    if (!m_region) {
+        draw(area);
+        return;
+    }
+    for (const Box &box : m_region->boxes()) {
+        draw(area.intersected(rectOf(box)));
+    }
 }
 
 std::vector<Texture> *Renderer::canvas(int width, int height, int levels, Nanoseconds now)
@@ -622,7 +630,7 @@ void Renderer::glass(const Item &item, const ClipList &clips, float scale, GLuin
     if (kawase.passes < 1) {
         return;
     }
-    const Rect wide = around(item, std::max(static_cast<float>(kawase.reach()), glassMargin * scale), glassGrid * scale).intersected({0, 0, float(width), float(height)});
+    const Rect wide = behindGlass(item, kawase, scale, float(width), float(height));
     const int across = static_cast<int>(wide.width);
     const int along = static_cast<int>(wide.height);
     if (across <= 0 || along <= 0) {
@@ -665,17 +673,11 @@ void Renderer::glass(const Item &item, const ClipList &clips, float scale, GLuin
     glUniform4fv(m_glassAt.clipBox, maxClips, clips.boxes);
     glUniform4fv(m_glassAt.clipCorners, maxClips, clips.corners);
     glBindTexture(GL_TEXTURE_2D, levels[1].texture());
-    const auto cover = [&](const Rect &area) {
-        if (!area.empty()) {
-            glUniform4f(m_glassAt.area, area.x / width * 2 - 1, area.y / height * 2 - 1, area.right() / width * 2 - 1, area.bottom() / height * 2 - 1);
-            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-        }
-    };
     if (item.panes.empty()) {
-        cover(clips.bounds);
+        cover(m_glassAt.area, clips.bounds, width, height);
     }
     for (const Rect &pane : item.panes) {
-        cover(pane.intersected(clips.bounds));
+        cover(m_glassAt.area, pane.intersected(clips.bounds), width, height);
     }
 }
 
@@ -829,7 +831,7 @@ void Renderer::paint(const Frame &frame, size_t first, size_t count, GLuint fram
 {
     for (const Item &item : std::span(frame.items).subspan(first, count)) {
         const ClipList clips = clipsFor(frame, item, width, height);
-        if (clips.empty) {
+        if (clips.empty || !touched(clips.bounds)) {
             continue;
         }
         const Body *body = item.body < 0 ? nullptr : &frame.bodies[item.body];
@@ -1105,7 +1107,7 @@ void Renderer::develop(const Frame &frame, const Texture &picture, GLuint frameb
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 }
 
-std::vector<std::shared_ptr<Buffer>> Renderer::draw(const Frame &frame, GLuint framebuffer, int width, int height, const Color &background)
+std::vector<std::shared_ptr<Buffer>> Renderer::draw(const Frame &frame, GLuint framebuffer, int width, int height, const Color &background, const Region *region)
 {
     const Nanoseconds now = monotonicNow();
     collect(now);
@@ -1122,6 +1124,7 @@ std::vector<std::shared_ptr<Buffer>> Renderer::draw(const Frame &frame, GLuint f
             height = static_cast<int>(std::round(room.height));
         }
     }
+    m_region = picture || frame.wave || !frame.groups.empty() ? nullptr : region;
     glBindVertexArray(m_vertices);
     glActiveTexture(GL_TEXTURE0);
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
@@ -1129,7 +1132,16 @@ std::vector<std::shared_ptr<Buffer>> Renderer::draw(const Frame &frame, GLuint f
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_DITHER);
     glClearColor(background.red * background.alpha, background.green * background.alpha, background.blue * background.alpha, background.alpha);
-    glClear(GL_COLOR_BUFFER_BIT);
+    if (m_region) {
+        glEnable(GL_SCISSOR_TEST);
+        for (const Box &box : m_region->boxes()) {
+            glScissor(box.left, box.top, box.right - box.left, box.bottom - box.top);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
+        glDisable(GL_SCISSOR_TEST);
+    } else {
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
@@ -1164,12 +1176,14 @@ std::vector<std::shared_ptr<Buffer>> Renderer::draw(const Frame &frame, GLuint f
     }
     glBindTexture(GL_TEXTURE_2D, 0);
     glUseProgram(0);
+    m_region = nullptr;
     planCollection();
     return sampled;
 }
 
-void Renderer::tint(GLuint framebuffer, int width, int height, const Gains &gains)
+void Renderer::tint(GLuint framebuffer, int width, int height, const Gains &gains, const Region *region)
 {
+    m_region = region;
     Item all;
     all.rect = {0, 0, static_cast<float>(width), static_cast<float>(height)};
     ClipList clips;
@@ -1185,5 +1199,6 @@ void Renderer::tint(GLuint framebuffer, int width, int height, const Gains &gain
     fill(all, clips, {0, 0, 0, 1}, 0, nullptr);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glUseProgram(0);
+    m_region = nullptr;
 }
 }

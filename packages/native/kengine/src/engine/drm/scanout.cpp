@@ -413,6 +413,7 @@ public:
         bool setPower(bool on) override;
         size_t prepareBlack();
         uint32_t beginFrame() override;
+        int age() const override;
         bool needsFrameFence() const override
         {
             return fenceProperty && card.gpu->hasNativeFence();
@@ -432,6 +433,8 @@ public:
         uint32_t fbProperty = 0;
         uint32_t fenceProperty = 0;
         std::array<std::unique_ptr<Buffer>, 3> buffers;
+        std::array<uint64_t, 3> turns{};
+        uint64_t turn = 0;
         int front = 0;
         int drawing = -1;
         int queued = -1;
@@ -548,6 +551,7 @@ size_t Scanout::Card::Screen::prepareBlack()
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);
+    turns.fill(0);
     return blank;
 }
 
@@ -560,6 +564,11 @@ uint32_t Scanout::Card::Screen::beginFrame()
         drawing = (front + 1) % buffers.size();
     }
     return buffers[drawing]->fbo;
+}
+
+int Scanout::Card::Screen::age() const
+{
+    return drawing < 0 || !turns[drawing] ? 0 : static_cast<int>(turn - turns[drawing] + 1);
 }
 
 bool Scanout::Card::Screen::present(int fence)
@@ -592,6 +601,7 @@ bool Scanout::Card::Screen::present(int fence)
         return false;
     }
     queued = next;
+    turns[next] = ++turn;
     card.loop.cancel(std::exchange(failure, 0));
     return true;
 }

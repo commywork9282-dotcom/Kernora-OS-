@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <chrono>
 #include <cmath>
 #include <functional>
 #include <iostream>
@@ -41,8 +42,14 @@ inline int run(int count, char **words)
             continue;
         }
         const int before = failures;
+        const auto begun = std::chrono::steady_clock::now();
         body();
-        std::cerr << (failures == before ? "ok   " : "FAIL ") << name << '\n';
+        const auto spent = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - begun).count();
+        std::cerr << (failures == before ? "ok   " : "FAIL ") << name;
+        if (spent > 500) {
+            std::cerr << "  [" << spent << " ms]";
+        }
+        std::cerr << '\n';
     }
     return failures ? 1 : 0;
 }

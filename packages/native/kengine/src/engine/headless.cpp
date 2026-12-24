@@ -66,9 +66,14 @@ public:
     {
         return !m_powered || m_waiting ? 0 : m_back.framebuffer();
     }
+    int age() const override
+    {
+        return m_presented < 2 ? 0 : 2;
+    }
     bool present(int) override
     {
         m_waiting = true;
+        ++m_presented;
         if (m_headless.m_clock == Clock::Real) {
             const Nanoseconds interval = Nanoseconds{1000000000000} / m_shape.refresh;
             const Nanoseconds now = monotonicNow();
@@ -104,6 +109,7 @@ private:
     Monitor m_monitor;
     Texture m_front;
     Texture m_back;
+    uint64_t m_presented = 0;
     bool m_waiting = false;
     bool m_powered = true;
     bool m_blanked = false;

@@ -4,6 +4,7 @@
 
 #include "backend.h"
 #include "cursor_press.h"
+#include "damage.h"
 #include "keyboard.h"
 #include "input_helpers.h"
 #include "projector.h"
@@ -62,6 +63,7 @@ private:
         uint32_t power = 0;
         std::optional<uint32_t> pendingPower;
         std::optional<float> told;
+        Damage damage;
         bool dirty = false;
         bool planned = false;
         bool inFlight = false;
@@ -115,7 +117,7 @@ private:
     uint32_t panelOf(const std::string &connector);
     std::vector<Panel> panels();
     void showPanels();
-    void light(Head &head, uint32_t framebuffer);
+    Gains light(Head &head);
     float scaleFor(const Output &output) const;
     void arrange();
     Nanoseconds aim(const Head &head) const;

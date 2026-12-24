@@ -527,6 +527,16 @@ void Scene::apply(const std::vector<Change> &changes, Nanoseconds now)
     }
 }
 
+Rect Frame::seen(const Item &item, float width, float height) const
+{
+    Rect bounds = Rect{std::floor(item.rect.x) - 1, std::floor(item.rect.y) - 1, std::ceil(item.rect.width) + 3, std::ceil(item.rect.height) + 3}.intersected({0, 0, width, height});
+    for (int at = item.clip; at >= 0; at = clips[at].outer) {
+        const Rect &rect = clips[at].rect;
+        bounds = bounds.intersected({std::floor(rect.x), std::floor(rect.y), std::ceil(rect.width) + 1, std::ceil(rect.height) + 1});
+    }
+    return bounds;
+}
+
 Frame Scene::frame(const View &view, Nanoseconds now, const Guard &guard)
 {
     Frame frame;

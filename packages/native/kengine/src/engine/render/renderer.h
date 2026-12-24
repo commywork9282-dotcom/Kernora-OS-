@@ -3,6 +3,7 @@
 #pragma once
 
 #include "../lights.h"
+#include "../region.h"
 #include "../scene.h"
 #include "dmabuf.h"
 
@@ -66,8 +67,8 @@ public:
     const DmaBufImporter &dmabufs() const;
     size_t freeTextureCount() const;
     size_t freeTextureBytes() const;
-    std::vector<std::shared_ptr<Buffer>> draw(const Frame &frame, GLuint framebuffer, int width, int height, const Color &background);
-    void tint(GLuint framebuffer, int width, int height, const Gains &gains);
+    std::vector<std::shared_ptr<Buffer>> draw(const Frame &frame, GLuint framebuffer, int width, int height, const Color &background, const Region *region = nullptr);
+    void tint(GLuint framebuffer, int width, int height, const Gains &gains, const Region *region = nullptr);
 
 private:
     static constexpr int maxClips = 4;
@@ -138,6 +139,8 @@ private:
     static const Texture *stage(Canvas &kept, int width, int height, Nanoseconds now);
     GLuint iconFor(const std::shared_ptr<Buffer> &buffer);
     void fill(const Item &item, const ClipList &clips, const Color &tint, GLuint image, const Body *body);
+    bool touched(const Rect &area) const;
+    void cover(GLint place, const Rect &area, int width, int height) const;
     void glass(const Item &item, const ClipList &clips, float scale, GLuint framebuffer, int width, int height);
     std::vector<Texture> *canvas(int width, int height, int levels, Nanoseconds now);
     void pass(const Program &program, const Texture &from, const Texture &to, float step, float alpha);
@@ -172,6 +175,7 @@ private:
     FillPlaces m_fillAt{};
     GlassPlaces m_glassAt{};
     GLuint m_vertices = 0;
+    const Region *m_region = nullptr;
     std::vector<Canvas> m_canvases;
     std::unordered_map<const Buffer *, Kept> m_textures;
 };
