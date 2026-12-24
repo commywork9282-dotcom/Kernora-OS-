@@ -47,6 +47,16 @@ void changes(World &world, bool sealed)
     pixel(world, x + 11, y + 11, red);
     pixel(world, x + 12, y + 11, green);
     client.wait([&] { return second.releases == 1; });
+    put(second, [&] {
+        wl_surface_damage_buffer(window.surface, 0, 30, 5, 5);
+        wl_surface_damage_buffer(window.surface, 50, 0, 5, 5);
+    });
+    pixel(world, x, y + 30, green);
+    pixel(world, x + 4, y + 34, green);
+    pixel(world, x + 50, y, green);
+    pixel(world, x + 54, y + 4, green);
+    pixel(world, x + 25, y + 20, red);
+    client.wait([&] { return first.releases == 2; });
     put(second, [] {});
     pixel(world, x, y, green);
     pixel(world, x + 59, y + 39, green);

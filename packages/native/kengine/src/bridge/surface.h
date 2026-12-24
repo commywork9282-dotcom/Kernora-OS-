@@ -84,8 +84,8 @@ struct State {
     std::optional<std::shared_ptr<Image>> image;
     int32_t shiftX = 0;
     int32_t shiftY = 0;
-    Box surfaceDamage;
-    Box imageDamage;
+    std::vector<Box> surfaceDamage;
+    std::vector<Box> imageDamage;
     std::optional<std::optional<std::vector<Box>>> input;
     std::optional<int32_t> scale;
     std::optional<int32_t> transform;
@@ -211,7 +211,7 @@ private:
     const std::vector<Surface *> &nextOrCurrent() const;
     void sendInput();
     void sendOrigin();
-    Box damaged(const State &state, const Image &image) const;
+    std::vector<Box> damaged(const State &state, const Image &image) const;
 
     wl_resource *m_resource;
     Client &m_client;

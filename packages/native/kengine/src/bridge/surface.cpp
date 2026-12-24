@@ -276,6 +276,31 @@ void bindPlain(wl_client *client, void *, uint32_t version, uint32_t id)
 {
     makePlain(client, Interface, &Calls, static_cast<int>(version), id);
 }
+
+constexpr size_t mostParts = 16;
+
+Box joined(const std::vector<Box> &parts)
+{
+    Box all;
+    for (const Box &part : parts) {
+        all = all.joined(part);
+    }
+    return all;
+}
+
+void note(std::vector<Box> &parts, const Box &part)
+{
+    const auto holds = [&part](const Box &there) {
+        return there.cut(part) == part;
+    };
+    if (part.empty() || std::ranges::any_of(parts, holds)) {
+        return;
+    }
+    parts.push_back(part);
+    if (parts.size() > mostParts) {
+        parts = {joined(parts)};
+    }
+}
 }
 
 void State::take(State newer)
@@ -288,8 +313,12 @@ void State::take(State newer)
     }
     shiftX += newer.shiftX;
     shiftY += newer.shiftY;
-    surfaceDamage = surfaceDamage.joined(newer.surfaceDamage);
-    imageDamage = imageDamage.joined(newer.imageDamage);
+    for (const Box &part : newer.surfaceDamage) {
+        note(surfaceDamage, part);
+    }
+    for (const Box &part : newer.imageDamage) {
+        note(imageDamage, part);
+    }
     if (newer.input) {
         input = std::move(newer.input);
     }
@@ -527,7 +556,7 @@ void Surface::attach(wl_resource *buffer, int32_t x, int32_t y)
 
 void Surface::damage(int32_t x, int32_t y, int32_t width, int32_t height)
 {
-    m_pending.surfaceDamage = m_pending.surfaceDamage.joined(Box::of(x, y, width, height));
+    note(m_pending.surfaceDamage, Box::of(x, y, width, height));
 }
 
 void Surface::frame(uint32_t callback)
@@ -567,7 +596,7 @@ void Surface::set_buffer_scale(int32_t scale)
 
 void Surface::damage_buffer(int32_t x, int32_t y, int32_t width, int32_t height)
 {
-    m_pending.imageDamage = m_pending.imageDamage.joined(Box::of(x, y, width, height));
+    note(m_pending.imageDamage, Box::of(x, y, width, height));
 }
 
 void Surface::offset(int32_t x, int32_t y)
@@ -639,13 +668,13 @@ bool Surface::applyState(std::vector<Link<FrameAnswer>> &answers)
 
     if (now.image) {
         uint32_t buffer = 0;
-        Box changed;
+        std::vector<Box> changed;
         if (Image *image = now.image->get()) {
             m_imageWidth = image->width();
             m_imageHeight = image->height();
             changed = damaged(now, *image);
             if (image->copied()) {
-                m_copies.damage(changed);
+                m_copies.damage(joined(changed));
                 buffer = m_copies.take(*image);
                 image->letGo();
             } else {
@@ -657,10 +686,15 @@ bool Surface::applyState(std::vector<Link<FrameAnswer>> &answers)
         }
         m_content = buffer != 0;
         kdp::transaction::set_buffer(m_client.change(), m_client.transaction(), m_picture, buffer, 1);
-        if (buffer && changed != Box::of(0, 0, m_imageWidth, m_imageHeight)) {
-            const std::array<int32_t, 4> part{static_cast<int32_t>(changed.left), static_cast<int32_t>(changed.top), static_cast<int32_t>(changed.width()),
-                                              static_cast<int32_t>(changed.height())};
-            kdp::transaction::set_changed(m_client.change(), m_client.transaction(), m_picture, std::as_bytes(std::span(part)));
+        if (buffer && changed != std::vector{Box::of(0, 0, m_imageWidth, m_imageHeight)}) {
+            std::vector<int32_t> rects;
+            rects.reserve(changed.size() * 4);
+            for (const Box &part : changed) {
+                for (const auto side : {part.left, part.top, part.width(), part.height()}) {
+                    rects.push_back(static_cast<int32_t>(side));
+                }
+            }
+            kdp::transaction::set_changed(m_client.change(), m_client.transaction(), m_picture, std::as_bytes(std::span(rects)));
         }
     }
     const Extent before = m_size;
@@ -713,17 +747,23 @@ bool Surface::applyState(std::vector<Link<FrameAnswer>> &answers)
     return true;
 }
 
-Box Surface::damaged(const State &state, const Image &image) const
+std::vector<Box> Surface::damaged(const State &state, const Image &image) const
 {
     const Box whole = Box::of(0, 0, image.width(), image.height());
     if (state.surfaceDamage.empty() && state.imageDamage.empty()) {
-        return whole;
+        return {whole};
     }
     if (!state.surfaceDamage.empty() && (m_source || m_destination || m_transform)) {
-        return whole;
+        return {whole};
     }
-    const Box &own = state.surfaceDamage;
-    return state.imageDamage.joined({own.left * m_scale, own.top * m_scale, own.right * m_scale, own.bottom * m_scale}).cut(whole);
+    std::vector<Box> parts;
+    for (const Box &own : state.surfaceDamage) {
+        note(parts, Box{own.left * m_scale, own.top * m_scale, own.right * m_scale, own.bottom * m_scale}.cut(whole));
+    }
+    for (const Box &own : state.imageDamage) {
+        note(parts, own.cut(whole));
+    }
+    return parts;
 }
 
 bool Surface::measure()
