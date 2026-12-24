@@ -32,6 +32,11 @@ enum State : uint32_t {
     NotResponding = 262144,
     MaximisedAcross = 524288,
     MaximisedAlong = 1048576,
+    NotClosable = 2097152,
+    NotMovable = 4194304,
+    NotMinimisable = 8388608,
+    NotMaximisable = 16777216,
+    NotFullScreenable = 33554432,
 };
 inline constexpr uint32_t anyMaximised = Maximised | MaximisedAcross | MaximisedAlong;
 inline constexpr uint32_t tileShift = 8;
@@ -80,6 +85,7 @@ class Window : public QObject
     Q_PROPERTY(QString caption READ caption NOTIFY captionChanged)
     Q_PROPERTY(QString resourceName READ resourceName NOTIFY windowClassChanged)
     Q_PROPERTY(QString resourceClass READ resourceClass NOTIFY windowClassChanged)
+    Q_PROPERTY(QString windowRole READ windowRole NOTIFY windowRoleChanged)
     Q_PROPERTY(QString desktopFileName READ desktopFileName NOTIFY desktopFileNameChanged)
     Q_PROPERTY(QIcon icon READ icon NOTIFY iconChanged)
     Q_PROPERTY(bool active READ isActive NOTIFY activeChanged)
@@ -95,8 +101,8 @@ class Window : public QObject
     Q_PROPERTY(bool managed READ isManaged CONSTANT)
     Q_PROPERTY(bool dialog READ isDialog CONSTANT)
     Q_PROPERTY(int windowType READ windowType CONSTANT)
-    Q_PROPERTY(bool closeable READ isCloseable CONSTANT)
-    Q_PROPERTY(bool minimizable READ isMinimizable CONSTANT)
+    Q_PROPERTY(bool closeable READ isCloseable NOTIFY closeableChanged)
+    Q_PROPERTY(bool minimizable READ isMinimizable NOTIFY minimizeableChanged)
     Q_PROPERTY(bool maximizable READ isMaximizable NOTIFY resizableChanged)
     Q_PROPERTY(bool resizeable READ isResizable NOTIFY resizableChanged)
     Q_PROPERTY(bool moveable READ isMovable NOTIFY fullScreenChanged)
@@ -160,6 +166,8 @@ public:
     bool unresponsive() const;
     QString resourceName() const;
     QString resourceClass() const;
+    QString windowRole() const;
+    QString clientMachine() const;
     QString desktopFileName() const;
     QIcon icon() const;
     const desk::WindowIcon &chosenIcon() const;
@@ -254,6 +262,7 @@ public:
     void update(uint32_t level, uint32_t hints);
     void setCaption(const QString &caption);
     void setApp(const QString &app);
+    void setClass(const QString &name, const QString &className, const QString &role, const QString &machine);
     void setIconName(const QString &name);
     void setIconPictures(const QList<QImage> &pictures);
     QString colours() const;
@@ -268,6 +277,9 @@ Q_SIGNALS:
     void captionNormalChanged();
     void unresponsiveChanged(bool unresponsive);
     void windowClassChanged();
+    void windowRoleChanged();
+    void closeableChanged(bool closeable);
+    void minimizeableChanged(bool minimizeable);
     void desktopFileNameChanged();
     void iconChanged();
     void coloursChanged();
@@ -308,7 +320,10 @@ private:
     uint32_t m_hints;
     uint32_t m_states = desk::Unseen;
     uint32_t m_parent = 0;
-    QString m_program;
+    QString m_name;
+    QString m_class;
+    QString m_role;
+    QString m_machine;
     QString m_app;
     QString m_caption;
     desk::WindowIcon chooseIcon() const;

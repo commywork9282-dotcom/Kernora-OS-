@@ -92,9 +92,6 @@ Window::Window(desk::Desk *desk, uint32_t number, uint32_t process, uint32_t lev
     , m_hints(hints)
 {
     m_icon = chooseIcon();
-    if (process) {
-        m_program = QFileInfo(QFileInfo(QStringLiteral("/proc/%1/exe").arg(process)).symLinkTarget()).fileName();
-    }
 }
 
 uint32_t Window::number() const
@@ -130,12 +127,22 @@ bool Window::unresponsive() const
 
 QString Window::resourceName() const
 {
-    return m_program;
+    return m_name;
 }
 
 QString Window::resourceClass() const
 {
-    return m_app.isEmpty() ? resourceName() : m_app;
+    return m_class;
+}
+
+QString Window::windowRole() const
+{
+    return m_role;
+}
+
+QString Window::clientMachine() const
+{
+    return m_machine;
 }
 
 QString Window::desktopFileName() const
@@ -391,7 +398,7 @@ void Window::setNoBorder(bool on)
 
 bool Window::isFullScreenable() const
 {
-    return !isSpecialWindow();
+    return !isSpecialWindow() && !(m_states & desk::NotFullScreenable);
 }
 
 bool Window::isResizing() const
@@ -453,17 +460,17 @@ bool Window::isCriticalNotification() const
 
 bool Window::isCloseable() const
 {
-    return !isSpecialWindow();
+    return !isSpecialWindow() && !(m_states & desk::NotClosable);
 }
 
 bool Window::isMinimizable() const
 {
-    return !isSpecialWindow();
+    return !isSpecialWindow() && !(m_states & desk::NotMinimisable);
 }
 
 bool Window::isMaximizable() const
 {
-    return isResizable();
+    return isResizable() && !(m_states & desk::NotMaximisable);
 }
 
 bool Window::isResizable() const
@@ -473,7 +480,7 @@ bool Window::isResizable() const
 
 bool Window::isMovable() const
 {
-    return !isSpecialWindow() && !isFullScreen();
+    return !isSpecialWindow() && !isFullScreen() && !(m_states & desk::NotMovable);
 }
 
 bool Window::isNormalWindow() const
@@ -703,9 +710,20 @@ void Window::setApp(const QString &app)
         return;
     }
     m_app = app;
-    Q_EMIT windowClassChanged();
     Q_EMIT desktopFileNameChanged();
     refreshIcon();
+}
+
+void Window::setClass(const QString &name, const QString &className, const QString &role, const QString &machine)
+{
+    m_machine = machine;
+    const bool renamed = std::exchange(m_name, name) != name;
+    if (std::exchange(m_class, className) != className || renamed) {
+        Q_EMIT windowClassChanged();
+    }
+    if (std::exchange(m_role, role) != role) {
+        Q_EMIT windowRoleChanged();
+    }
 }
 
 void Window::setIconName(const QString &name)
@@ -824,8 +842,14 @@ void Window::setStates(uint32_t states)
         const std::unique_ptr<SideTile> before = std::exchange(m_side, tileEdges() ? std::make_unique<SideTile>(this) : nullptr);
         Q_EMIT tileChanged(this->tile());
     }
-    if (changed & desk::Resizable) {
+    if (changed & (desk::Resizable | desk::NotMaximisable)) {
         Q_EMIT resizableChanged();
+    }
+    if (changed & desk::NotClosable) {
+        Q_EMIT closeableChanged(isCloseable());
+    }
+    if (changed & desk::NotMinimisable) {
+        Q_EMIT minimizeableChanged(isMinimizable());
     }
     if (changed) {
         Q_EMIT statesChanged();

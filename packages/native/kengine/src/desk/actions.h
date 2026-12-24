@@ -6,6 +6,7 @@
 #include "effects.h"
 #include "message.h"
 #include "nightlight.h"
+#include "rule_keeper.h"
 #include "switcher.h"
 #include "workspace.h"
 
@@ -31,6 +32,7 @@ class Actions final : public QObject, protected QDBusContext
 public:
     Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBox, Effects &effects, Accelerator &accelerator, Message &message, Desktops &desktops);
     ~Actions() override;
+    RuleKeeper &rules() { return m_rules; }
 
     bool showingDesktop() const;
     void onMenu(const std::function<void(KWin::Window *, const QPoint &)> &open) { m_openMenu = open; }
@@ -66,6 +68,7 @@ private:
     Effects &m_effects;
     Accelerator &m_accelerator;
     Message &m_message;
+    RuleKeeper m_rules;
     QDBusServiceWatcher m_peeker;
     std::function<void(KWin::Window *)> m_picking;
     std::function<void(KWin::Window *, const QPoint &)> m_openMenu;

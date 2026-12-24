@@ -5,6 +5,7 @@
 #include "engine.h"
 #include "headless.h"
 #include "loop.h"
+#include "settings.h"
 #include "x11/server.h"
 
 #include <source_location>
@@ -1811,6 +1812,56 @@ void overhears(World &world, X &x)
     }
 }
 
+void ruled(World &world, X &x)
+{
+    auto &desktop = world.engine.desktop();
+    const std::string file = world.directory.path + "/kwinrulesrc";
+    CHECK(bool(std::ofstream(file) << "[General]\nrules=a,b\n[a]\nwmclass=instance ExampleEditor\nwmclassmatch=1\nwmclasscomplete=true\nwindowrole=chosen\n"
+                                      "windowrolematch=1\npositionrule=3\nposition=30,24\nsizerule=3\nsize=80,64\naboverule=2\nabove=true\n"
+                                      "[b]\nclientmachine=elsewhere\nclientmachinematch=1\nbelowrule=2\nbelow=true\n"));
+    desktop.setRules(kengine::RuleBook::read(kengine::Settings::read({file})));
+    std::filesystem::remove(file);
+    const auto open = [&](std::string_view title, std::string_view role, std::string_view machine) {
+        const auto id = x.make(0, 0, 96, 72);
+        const auto text = [&](xcb_atom_t name, std::string_view value) {
+            xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, name, XCB_ATOM_STRING, 8, static_cast<uint32_t>(value.size()), value.data());
+        };
+        text(XCB_ATOM_WM_NAME, title);
+        text(XCB_ATOM_WM_CLASS, std::string_view("instance\0ExampleEditor", 23));
+        text(x.atom("WM_WINDOW_ROLE"), role);
+        text(XCB_ATOM_WM_CLIENT_MACHINE, machine);
+        x.map(id);
+        xcb_flush(x.connection);
+        world.until([&] {
+            const auto known = world.watch.title(title);
+            return known && desktop.place(known);
+        });
+        return std::pair{id, world.watch.title(title)};
+    };
+    const auto [chosen, first] = open("Chosen", "chosen", "here");
+    const auto [plain, second] = open("Plain", "other", "elsewhere");
+    const auto &info = world.watch.windows;
+    CHECK((info.at(first).identity == kengine::WindowClass{"instance", "ExampleEditor", "chosen", "here"}));
+    CHECK((info.at(second).identity == kengine::WindowClass{"instance", "ExampleEditor", "other", "elsewhere"}));
+    CHECK((info.at(first).states & kengine::anyKeeping) == kengine::KeptAbove && (info.at(second).states & kengine::anyKeeping) == kengine::KeptBelow);
+    const kengine::Rect &frame = info.at(first).place;
+    CHECK(std::abs(frame.x - 30) < 0.01f && std::abs(frame.y - 24) < 0.01f && std::abs(frame.width - 80) < 1 && std::abs(frame.height - 64) < 1);
+    const auto inside = desktop.place(first);
+    const auto own = x.geometry(chosen);
+    CHECK(own && inside && std::abs(own->width - inside->width * 1.5f) <= 1 && std::abs(own->height - inside->height * 1.5f) <= 1);
+
+    constexpr std::string_view role = "chosen";
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, plain, x.atom("WM_WINDOW_ROLE"), XCB_ATOM_STRING, 8, role.size(), role.data());
+    xcb_flush(x.connection);
+    world.until([&, known = second] { return world.watch.windows.at(known).identity.role == "chosen" && world.watch.windows.at(known).states & kengine::KeptAbove; });
+    desktop.setRules({});
+    for (const auto id : {chosen, plain}) {
+        xcb_destroy_window(x.connection, id);
+    }
+    xcb_flush(x.connection);
+    world.until([&] { return !world.watch.title("Chosen") && !world.watch.title("Plain"); });
+}
+
 int main()
 {
     std::signal(SIGPIPE, SIG_IGN);
@@ -1823,6 +1874,7 @@ int main()
     pointers(world, x);
     overhears(world, x);
     hangs(world, x);
+    ruled(world, x);
     processes(world, x);
     selections(world, x);
     restart(world, x);

@@ -176,9 +176,9 @@ QVariantMap about(const KWin::Window &window, const QStringList &desktops)
         {QStringLiteral("resourceClass"), window.resourceClass()},
         {QStringLiteral("resourceName"), window.resourceName()},
         {QStringLiteral("desktopFile"), window.desktopFileName()},
-        {QStringLiteral("role"), QString()},
+        {QStringLiteral("role"), window.windowRole()},
         {QStringLiteral("caption"), window.caption()},
-        {QStringLiteral("clientMachine"), QString()},
+        {QStringLiteral("clientMachine"), window.clientMachine()},
         {QStringLiteral("localhost"), true},
         {QStringLiteral("type"), window.windowType()},
         {QStringLiteral("x"), place.x()},
@@ -221,6 +221,7 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
 {
     Desk &desk = m_desk;
     desk.reloadScreenEdges();
+    connect(&desk, &Desk::ruleChanged, &m_rules, &RuleKeeper::change);
     connect(&desk, &Desk::desktopShownChanged, this, &Actions::showingDesktopChanged);
     connect(&desk, &Desk::windowPicked, this, [this](KWin::Window *window) {
         if (const auto done = std::exchange(m_picking, nullptr)) {
@@ -472,6 +473,7 @@ QAction *Actions::add(const QString &name, const QString &defaults, const QStrin
 
 void Actions::reconfigure()
 {
+    m_rules.save();
     m_desk.reloadScreenEdges();
     m_effects.reconfigure();
     m_tabBox.reconfigure();

@@ -65,8 +65,8 @@ void Desktop::setPlacing(Placing placing)
 
 WindowClass Desktop::classOf(const Window &window) const
 {
-    if (window.identity != WindowClass{}) {
-        return window.identity;
+    if (window.identity) {
+        return *window.identity;
     }
     if (!window.program && window.owner) {
         window.program = programOf(window.process());

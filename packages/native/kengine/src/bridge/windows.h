@@ -114,6 +114,8 @@ private:
     void tile(uint32_t, uint32_t) override {}
     void tile_pulled(uint32_t, uint32_t, float, float) override {}
     void active_screen(uint32_t) override {}
+    void class_of(uint32_t, std::string_view, std::string_view, std::string_view, std::string_view) override {}
+    void rule_changed(std::string_view, std::string_view, std::string_view) override {}
 
     kdp::Display &m_engine;
     Programs &m_programs;

@@ -81,7 +81,7 @@ struct Desktop::Window {
     std::string title;
     std::string app;
     std::string givenApp;
-    WindowClass identity;
+    std::optional<WindowClass> identity;
     Rulings rulings;
     bool ruled = false;
     bool invited = false;

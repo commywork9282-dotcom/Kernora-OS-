@@ -128,6 +128,8 @@ public:
             Q_EMIT client->maximizeableChanged(isMaximizeable());
             Q_EMIT client->resizeableChanged(isResizeable());
         });
+        connect(&m_window, &KWin::Window::closeableChanged, client, &KDecoration3::DecoratedWindow::closeableChanged);
+        connect(&m_window, &KWin::Window::minimizeableChanged, client, &KDecoration3::DecoratedWindow::minimizeableChanged);
         connect(&m_window, &KWin::Window::frameGeometryChanged, client, [client, this](const QRectF &before) {
             const QSizeF frame = m_window.frameGeometry().size();
             if (before.width() != frame.width()) {

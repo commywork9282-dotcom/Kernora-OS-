@@ -170,7 +170,7 @@ void Window::read()
         }
         for (const auto atom : {Atom::_NET_WM_NAME, Atom::_KDE_NET_WM_DESKTOP_FILE, Atom::_KDE_NET_WM_COLOR_SCHEME, Atom::_GTK_APPLICATION_ID, Atom::WM_PROTOCOLS, Atom::_MOTIF_WM_HINTS,
                                 Atom::_NET_WM_STATE, Atom::_NET_WM_ICON, Atom::_NET_WM_PID, Atom::_NET_STARTUP_ID, Atom::_NET_WM_DESKTOP,
-                                Atom::_GTK_FRAME_EXTENTS, Atom::_NET_WM_USER_TIME, Atom::_NET_WM_USER_TIME_WINDOW}) {
+                                Atom::_GTK_FRAME_EXTENTS, Atom::_NET_WM_USER_TIME, Atom::_NET_WM_USER_TIME_WINDOW, Atom::WM_WINDOW_ROLE}) {
             property(m_manager.atom(atom));
         }
     }
@@ -197,7 +197,7 @@ void Window::property(xcb_atom_t name)
         && name != XCB_ATOM_WM_NORMAL_HINTS && name != XCB_ATOM_WM_HINTS && name != XCB_ATOM_WM_CLIENT_MACHINE && name != atom(Atom::_NET_WM_NAME) && name != atom(Atom::_NET_WM_PID)
         && name != atom(Atom::_KDE_NET_WM_DESKTOP_FILE) && name != atom(Atom::_KDE_NET_WM_COLOR_SCHEME) && name != atom(Atom::_GTK_APPLICATION_ID) && name != atom(Atom::WM_PROTOCOLS)
         && name != atom(Atom::_NET_STARTUP_ID) && name != atom(Atom::_MOTIF_WM_HINTS) && name != atom(Atom::_NET_WM_WINDOW_TYPE) && name != atom(Atom::_NET_WM_STATE)
-        && name != atom(Atom::_GTK_FRAME_EXTENTS) && name != atom(Atom::_NET_WM_USER_TIME) && name != atom(Atom::_NET_WM_USER_TIME_WINDOW)) {
+        && name != atom(Atom::_GTK_FRAME_EXTENTS) && name != atom(Atom::_NET_WM_USER_TIME) && name != atom(Atom::_NET_WM_USER_TIME_WINDOW) && name != atom(Atom::WM_WINDOW_ROLE)) {
         return;
     }
     if (icon && m_iconPending) {
@@ -260,6 +260,10 @@ void Window::got(xcb_atom_t name, const xcb_get_property_reply_t *data)
     } else if (name == XCB_ATOM_WM_CLIENT_MACHINE) {
         m_machine = string();
         setProcess();
+        setClass();
+    } else if (name == atom(Atom::WM_WINDOW_ROLE)) {
+        m_role = string();
+        setClass();
     } else if (name == XCB_ATOM_WM_CLASS) {
         m_class.clear();
         m_instance.clear();
@@ -273,6 +277,7 @@ void Window::got(xcb_atom_t name, const xcb_get_property_reply_t *data)
             }
         }
         callOut();
+        setClass();
         setApp();
     } else if (name == atom(Atom::_KDE_NET_WM_DESKTOP_FILE) || name == atom(Atom::_GTK_APPLICATION_ID)) {
         (name == atom(Atom::_KDE_NET_WM_DESKTOP_FILE) ? m_app : m_gtkApp) = string();
@@ -398,6 +403,7 @@ void Window::open()
     client.display().listen(m_window, static_cast<kdp::WindowEvents *>(this));
     kdp::connection::create_window(client.channel(), Client::home, m_window, m_surface->surface().node(), 1);
     setTitle();
+    setClass();
     setApp();
     setProcess();
     if (m_opacity != 1) {
@@ -565,6 +571,13 @@ void Window::setApp()
             setManner();
         }
         kdp::window::set_app(m_manager.client().channel(), m_window, m_classed ? m_class : name);
+    }
+}
+
+void Window::setClass()
+{
+    if (m_window && !m_unmanaged) {
+        kdp::window::set_class(m_manager.client().channel(), m_window, m_instance, m_class, m_role, m_machine);
     }
 }
 

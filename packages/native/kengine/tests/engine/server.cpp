@@ -5,6 +5,7 @@
 #include "engine.h"
 #include "headless.h"
 #include "loop.h"
+#include "settings.h"
 #include "vision.h"
 
 #include <algorithm>
@@ -380,6 +381,14 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     void active_screen(uint32_t output) override
     {
         note({.what = "active screen", .a = output});
+    }
+    void class_of(uint32_t window_id, std::string_view name, std::string_view class_name, std::string_view role, std::string_view machine) override
+    {
+        note({.what = "class", .text = std::string(name) + '|' + std::string(class_name) + '|' + std::string(role) + '|' + std::string(machine), .a = window_id});
+    }
+    void rule_changed(std::string_view rule, std::string_view key, std::string_view value) override
+    {
+        note({.what = "rule", .text = std::string(rule) + '|' + std::string(key) + '|' + std::string(value)});
     }
     void colours(uint32_t window_id, std::string_view scheme) override
     {
@@ -1235,6 +1244,8 @@ CASE("a mistake ends only the client that made it")
         {"a wish for a place without the role", 6, [](Peer &p) { kdp::window::ask_place(p.channel, p.window(p.layer()), 9, 9, 9, 9, 3, 3); }},
         {"a token that is easy to guess", 5, [](Peer &p) { kdp::window::share(p.channel, p.window(p.layer()), "short"); }},
         {"a token with a space", 5, [](Peer &p) { kdp::window::join(p.channel, p.window(p.layer()), "0123456789 abcdef"); }},
+        {"a class without an end", 5, [](Peer &p) { kdp::window::set_class(p.channel, p.window(p.layer()), "", std::string(4097, 'a'), "", ""); }},
+        {"a machine without an end", 5, [](Peer &p) { kdp::window::set_class(p.channel, p.window(p.layer()), "", "", "", std::string(4097, 'a')); }},
         {"a token without an end", 5, [](Peer &p) { kdp::window::join(p.channel, p.window(p.layer()), std::string(129, 'a')); }},
         {"a token of another window", 5,
          [](Peer &p) {
@@ -3373,6 +3384,39 @@ std::vector<std::byte> shapes(std::initializer_list<uint32_t> values)
 {
     const auto data = std::as_bytes(std::span(values.begin(), values.size()));
     return {data.begin(), data.end()};
+}
+
+CASE("the class of a window and what its rules leave behind reach the shell")
+{
+    World world;
+    Trusted trusted(world);
+    Peer &shell = trusted.peer;
+    shell.desk();
+    const std::string file = world.directory.path + "/rules";
+    CHECK(bool(std::ofstream(file) << "[General]\nrules=a\n[a]\naboverule=5\nabove=true\nbelowrule=4\nbelow=true\n"));
+    world.engine.desktop().setRules(RuleBook::read(Settings::read({file})));
+    std::filesystem::remove(file);
+    Shown shown(world);
+    shell.talk();
+    const uint32_t number = world.engine.desktop().focused();
+    const auto told = [&] {
+        std::vector<std::string> all;
+        for (const Heard &one : shell.heard) {
+            if (one.what == "rule") {
+                all.push_back(one.text);
+            }
+        }
+        return all;
+    };
+    CHECK(shell.last("class").a == number && shell.last("class").text.starts_with("test-server|") && shell.last("class").text.ends_with("||"));
+    CHECK(told() == std::vector<std::string>{"a|aboverule|"});
+    kdp::window::set_class(shown.peer.channel, shown.window, "one", "One", "main", "work");
+    shown.peer.talk();
+    world.engine.desktop().setState(number, KeptBelow, false);
+    world.step();
+    shell.talk();
+    CHECK(shell.last("class").text == "one|One|main|work" && shell.count("class") == 2);
+    CHECK((told() == std::vector<std::string>{"a|aboverule|", "a|below|false"}));
 }
 
 CASE("the icons of a window reach the shell, and only the shell chooses the ones of the task bar")

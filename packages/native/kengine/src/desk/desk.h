@@ -130,6 +130,7 @@ Q_SIGNALS:
     void keyGiven(uint32_t code, bool pressed);
     void modifiersGiven(uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group);
     void keysHeld(bool on, const QList<uint32_t> &pressed);
+    void ruleChanged(const QString &rule, const QString &key, const QString &value);
 
 private:
     QHash<uint32_t, QStringList> m_windowDesktops;
@@ -189,6 +190,8 @@ private:
     void tile(uint32_t window, uint32_t tile) override;
     void tile_pulled(uint32_t tile, uint32_t edges, float x, float y) override;
     void active_screen(uint32_t output) override { m_activeScreen = output; }
+    void class_of(uint32_t window, std::string_view name, std::string_view class_name, std::string_view role, std::string_view machine) override;
+    void rule_changed(std::string_view rule, std::string_view key, std::string_view value) override;
     void removeScreenEdgeCallbacks(QObject *owner);
     void publishScreenEdges();
 

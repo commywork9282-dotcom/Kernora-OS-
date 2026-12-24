@@ -634,6 +634,12 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
             client.m_desktop.setApp(window, std::string(app));
         }
     }
+    void set_class(std::string_view name, std::string_view class_name, std::string_view role, std::string_view machine) override
+    {
+        if (text(name) && text(class_name) && text(role) && text(machine)) {
+            client.m_desktop.setClass(window, {std::string(name), std::string(class_name), std::string(role), std::string(machine)});
+        }
+    }
     void set_parent(uint32_t parent) override
     {
         const WindowObject *above = client.find<WindowObject>(parent);
@@ -1933,6 +1939,9 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         if (!before || before->app != now.app) {
             kdp::desk_event::app(channel, id, window, now.app);
         }
+        if (!before || before->identity != now.identity) {
+            kdp::desk_event::class_of(channel, id, window, now.identity.name, now.identity.className, now.identity.role, now.identity.machine);
+        }
         if (!before || before->parent != now.parent) {
             kdp::desk_event::parent(channel, id, window, now.parent);
         }
@@ -1982,6 +1991,11 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     void desktopShown(bool on) override
     {
         kdp::desk_event::desktop_shown(client.m_channel, id, on ? 1 : 0);
+        client.send();
+    }
+    void ruleChanged(const RuleChange &change) override
+    {
+        kdp::desk_event::rule_changed(client.m_channel, id, change.group, change.key, change.value);
         client.send();
     }
     void activeScreenChanged(uint32_t screen) override

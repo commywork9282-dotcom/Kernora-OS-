@@ -163,6 +163,9 @@ down. Durations and delays are in microseconds, times in nanoseconds of the mono
   docked window after its first `set_dock`. Width or height 0 means: choose yourself. The window appears with
   the first commit after its first `ack_configure`.
 * `set_title`, `set_app`, `set_colours` and `set_icon` take a text of at most 4096 bytes; more is error 5.
+* `set_class` tells how an X11 window calls itself: the name and the class of its WM_CLASS, its role and the
+  machine of its program, each at most 4096 bytes (error 5). A window that never says so has the name of the
+  file its process runs, and its `set_app` as the class. The window rules look at this.
 * `set_parent` makes a window the child of another window, or without a parent for 0. An unknown parent is
   error 2. A popup ignores it, and a parent that would make a cycle is ignored.
 * `set_limits` sets the least and the most content width and height of a window. Each value is 0 to 2^20, else
@@ -300,11 +303,12 @@ These need the role shell (error 6).
 The list of windows. `get_desk` needs the shell or bridge role (error 6). A connection has one at most.
 
 * `opened` comes when a window that is not a popup is shown for the first time, and for all that are there
-  when the desk is made. Then follow `title`, `app`, `parent`, `states`, `place` and again whenever they
-  change. `process` is the process of its client. `opened` comes again with the same number when the level or
+  when the desk is made. Then follow `title`, `app`, `class_of` (see `window.set_class`), `parent`, `states`,
+  `place` and again whenever they change. `process` is the process of its client. `opened` comes again with the same number when the level or
   the hints change. Bit 8 of its hints says that the window is docked. Numbers are not used twice.
-* `states` has more bits for the shell: 32 can be resized, 64 asks for a frame, 128 was not shown yet. A
-  connection that offers frames hears of windows with bit 64 already before they are shown.
+* `states` has more bits for the shell: 32 can be resized, 64 asks for a frame, 128 was not shown yet. What a
+  window rule forbids: 2097152 to close, 4194304 to move, 8388608 to minimise, 16777216 to maximise, 33554432
+  to fill the screen. A connection that offers frames hears of windows with bit 64 already before they are shown.
 * `stack` has the numbers of all shown windows, u32 each, the lowest first.
 * `icon` reports what the window asked for: a theme name; it clears previous pictures. `icon_pictures`
   transfers the same file format as `set_icon_pictures`. The events follow a new entry and subsequent changes.
@@ -348,6 +352,9 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
   through 39 to screen 0 through 7. A window keeps its place relative to the middle of the room, and its
   dialogs follow. 64 more than one of these screen commands does not touch the window: it makes that screen
   the active one, counted from the one that was active.
+* `rule_changed` tells what to write into the file of the window rules (`kwinrulesrc`): the rule by the name
+  of its group, a key and its new value. An empty value of a key that ends in "rule" means that this part of
+  the rule is used up, an empty key that the whole rule is.
 * `active_screen` names the screen where new windows open: the one the pointer was moved to last, a finger has
   touched, a window has been focused on, or that a command has chosen. It comes with the first news and on
   every change.

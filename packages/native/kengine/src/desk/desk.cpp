@@ -333,6 +333,18 @@ void Desk::app(uint32_t number, std::string_view app)
     }
 }
 
+void Desk::class_of(uint32_t number, std::string_view name, std::string_view class_name, std::string_view role, std::string_view machine)
+{
+    if (KWin::Window *found = window(number)) {
+        found->setClass(QString::fromUtf8(name), QString::fromUtf8(class_name), QString::fromUtf8(role), QString::fromUtf8(machine));
+    }
+}
+
+void Desk::rule_changed(std::string_view rule, std::string_view key, std::string_view value)
+{
+    Q_EMIT ruleChanged(QString::fromUtf8(rule), QString::fromUtf8(key), QString::fromUtf8(value));
+}
+
 void Desk::parent(uint32_t number, uint32_t parent)
 {
     if (KWin::Window *found = window(number)) {

@@ -198,6 +198,7 @@ struct WindowListener : WindowRequests {
     void ask_order(uint32_t, uint32_t, uint32_t) override { ++calls; }
     void share(std::string_view) override { ++calls; }
     void join(std::string_view) override { ++calls; }
+    void set_class(std::string_view, std::string_view, std::string_view, std::string_view) override { ++calls; }
 };
 
 struct ConnectionRequestsLog : ConnectionRequests {

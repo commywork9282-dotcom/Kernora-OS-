@@ -69,6 +69,7 @@ from the eye. The engine runs them.
 | Layouts, repeat, pointer and touchpad settings from `kxkbrc`, `kcminputrc` | Settings | engine | works |
 | `org.kde.KWin`: `/KWin`, `/Effects`, `/Scripting`, `/VirtualDesktopManager`, `/org/kde/KWin/InputDevice`, `ScreenShot2`, `NightLight` | Settings, screenshot, notifications | desk | works |
 | `kde_output_management_v2`, `kde_output_device_v2` | Settings, KScreen | engine; bridge | works |
+| Window rules of `kwinrulesrc` and `[Windows] Placement`: the file dialog, the groups of the dock, rules of the user | Settings, the window menu | engine; desk writes what a rule remembers | works, see below |
 | `kernora-android-place` | Android apps | engine rule for new windows | works |
 
 ## Everything else
@@ -217,6 +218,18 @@ needs.
   programs end. KWin is back after about a second, KEngine after half a second. A locked screen comes back locked. After
   the fourth crash in a row KEngine hands over to KWin (`RESCUE.md`); KWin goes on for ever.
 
+* Window rules (KWin 6.3.6). The rules are looked for when a window tells its first state, before it has a picture, and
+  again when its class or a title that some rule minds changes. The first rule that says anything about a property
+  decides it, also when it says "do not touch". "Force", "Apply now" and "Force temporarily" always count, "Apply
+  initially" and "Remember" only for a new window. A place off every screen does not count. A forced place is not moved
+  by the mouse, a forced size not resized, forced states ignore the program and the title bar, whose buttons go. Opacity
+  comes with the focus. A rule for once is used up and leaves the file, a rule with nothing left goes altogether; what
+  a window was last is written a second later. Not used here: shading, activities, tab groups, tearing, adaptive sync,
+  focus stealing levels, the shortcut of a window (it waits for "Setup Window Shortcut").
+* A new window on another desktop takes the user there when it gets the focus.
+* A Wayland window has the file name of its program as its name and the app id as its class; an X11 window has both
+  from WM_CLASS. Rules, scripts, the exceptions of the title bar and `getWindowInfo` compare with these.
+
 ## Seen in KWin and left out on purpose
 
 * The row of pixels between a maximised window and the panel gets darker with every repaint.
@@ -225,6 +238,9 @@ needs.
   to 1 px off there.
 * At a scale with a remainder KWin rounds the size of a window twice, with its title bar and without. Every pull at one
   edge can take 1 or 2 px from the other direction, so a maximised window pulled at its right edge no longer reaches the panel.
+
+* The rule "Screen" does nothing for a new Wayland window in KWin. Here the window opens on that screen.
+* Below a maximised window KWin leaves one row of the wallpaper when the panel hides. Here the window reaches the edge.
 
 ## Different because we want it
 

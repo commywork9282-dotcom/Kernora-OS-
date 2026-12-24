@@ -61,6 +61,7 @@ private:
     void setOpacity();
     uint32_t process() const;
     void setApp();
+    void setClass();
     void callOut();
     void setHints();
     void setLimits();
@@ -159,6 +160,7 @@ private:
     std::string m_gtkApp;
     std::string m_class;
     std::string m_instance;
+    std::string m_role;
     std::shared_ptr<const Pictures> m_icon;
     std::shared_ptr<const Pictures> m_pixmapIcon;
     std::shared_ptr<const Pictures> m_sentIcon;

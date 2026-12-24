@@ -108,8 +108,9 @@ void WindowMenu::build()
     }, true);
     m_more->addSeparator();
     add(*m_more, said("Set Window Short&cut\u2026"), "configure-shortcuts", "Setup Window Shortcut", [](KWin::Window &) {});
-    const auto rules = [](const QStringList &more) {
-        return [more](KWin::Window &window) {
+    const auto rules = [this](const QStringList &more) {
+        return [this, more](KWin::Window &window) {
+            m_actions.rules().save();
             QProcess::startDetached(QStringLiteral("kcmshell6"),
                                     QStringList{QStringLiteral("kcm_kwinrules"), QStringLiteral("--args"), (QStringList{QStringLiteral("uuid=") + window.internalId().toString()} + more).join(QLatin1Char(' '))});
         };

@@ -114,6 +114,7 @@ interface window {
   request ask_order(order: u32, sibling: object? window, by: u32);
   request share(token: string);
   request join(token: string);
+  request set_class(name: string, class_name: string, role: string, machine: string);
 
   event configure(serial: u32, width: f32, height: f32, states: u32, scale: f32);
   event close();
@@ -290,6 +291,8 @@ interface desk {
   event task_pictures(window: u32, memory: fd, sizes: bytes);
   event task_title(window: u32, title: string);
   event active_screen(output: u32);
+  event class_of(window: u32, name: string, class_name: string, role: string, machine: string);
+  event rule_changed(rule: string, key: string, value: string);
 }
 
 interface capture {
