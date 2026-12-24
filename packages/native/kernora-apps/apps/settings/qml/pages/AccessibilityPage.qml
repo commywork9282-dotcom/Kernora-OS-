@@ -21,6 +21,11 @@ SettingsPage {
     function reconfigureKWin(): void {
         DBus.call("session", "org.kde.KWin", "/KWin", "org.kde.KWin", "reconfigure", [], null);
     }
+    function setEffect(name: string, on: bool): void {
+        for (const call of on ? ["loadEffect", "reconfigureEffect"] : ["unloadEffect"]) {
+            DBus.call("session", "org.kde.KWin", "/Effects", "org.kde.kwin.Effects", call, [{ type: "s", value: name }], null);
+        }
+    }
     function isOn(entry: var): bool {
         return entry.value === true || entry.value === "true";
     }
@@ -64,6 +69,7 @@ SettingsPage {
             onToggled: on => {
                 zoom.value = on;
                 page.reconfigureKWin();
+                page.setEffect("zoom", on);
             }
         }
         ChoiceItem {
@@ -110,6 +116,7 @@ SettingsPage {
                     filterMode.value = value;
                 }
                 page.reconfigureKWin();
+                page.setEffect("colorblindnesscorrection", value >= 0);
             }
         }
         ListItem {
@@ -132,8 +139,7 @@ SettingsPage {
         Config.write("kernorarc", "Accessibility", "ReduceBlur", on, true);
         reconfigureKWin();
         for (const effect of ["kernorablur", "contrast"]) {
-            DBus.call("session", "org.kde.KWin", "/Effects", "org.kde.kwin.Effects", on ? "unloadEffect" : "loadEffect",
-                      [{ type: "s", value: effect }], null);
+            setEffect(effect, !on);
         }
     }
     ConfigEntry { id: visibleBell; file: "kaccessrc"; group: "Bell"; key: "VisibleBell"; defaultValue: false }

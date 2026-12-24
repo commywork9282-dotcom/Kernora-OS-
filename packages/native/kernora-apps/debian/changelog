@@ -3,6 +3,8 @@ kernora-apps (1.1.106) UNRELEASED; urgency=medium
   * Settings, System, Early access: a switch for the experimental mode, in
     which KEngine draws the screen instead of KWin. It is there when demo
     updates are on.
+  * Settings, Accessibility: Zoom, Colour filter and Shake the pointer to
+    find it work at once instead of after the next login.
 
  -- Kernora Developers <developers@kernora.invalid>  Wed, 23 Dec 2026 21:00:00 -0800
 

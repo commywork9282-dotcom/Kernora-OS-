@@ -25,6 +25,12 @@ SettingsPage {
     function reconfigureKWin(): void {
         DBus.call("session", "org.kde.KWin", "/KWin", "org.kde.KWin", "reconfigure", [], null);
     }
+    function setShakeCursor(on: bool): void {
+        shakeCursor.value = on;
+        reconfigureKWin();
+        DBus.call("session", "org.kde.KWin", "/Effects", "org.kde.kwin.Effects", on ? "loadEffect" : "unloadEffect",
+                  [{ type: "s", value: "shakecursor" }], null);
+    }
     function milliseconds(values: var): var {
         return values.map(v => ({ value: v, label: i18n("%1 ms", v) }));
     }
@@ -153,7 +159,7 @@ SettingsPage {
             iconStyle: "plain"
             checkable: true
             checked: page.isOn(shakeCursor)
-            onToggled: on => { shakeCursor.value = on; page.reconfigureKWin(); }
+            onToggled: on => page.setShakeCursor(on)
         }
     }
 
