@@ -6,6 +6,7 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
 for how in crash sleep gives-up; do
   : > "$state/enabled"
+  : > "$XDG_RUNTIME_DIR/kdp-protected"
   printf '0\n' > "$state/attempts"
   : > "$events"
   KDP_FAKE_ENGINE=$how KDP_FAKE_ENGINE_SECONDS=0.5 KDP_FAKE_ENGINE_STATUS=139 /usr/bin/timeout 10 "$session_dir/kdp-session" || fail "kdp-session failed"
@@ -16,10 +17,9 @@ for how in crash sleep gives-up; do
 done
 
 : > "$state/enabled"
-: > "$XDG_RUNTIME_DIR/kdp-protected"
 printf '0\n' > "$state/attempts"
 : > "$events"
-if KDP_FAKE_ENGINE=crash /usr/bin/timeout 10 "$session_dir/kdp-session"; then
+if KDP_FAKE_LOCKED=1 KDP_FAKE_ENGINE=crash /usr/bin/timeout 10 "$session_dir/kdp-session"; then
   fail "locked failure returned as a clean logout"
 fi
 happened 'plasma\nengine'

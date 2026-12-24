@@ -69,6 +69,7 @@ EOF
 cat > "$fakebin/kdp-supervise" <<'EOF'
 #!/bin/sh
 printf 'engine\n' >> "$KDP_TEST_EVENTS"
+[ -z "${KDP_FAKE_LOCKED:-}" ] || : > "$XDG_RUNTIME_DIR/kdp-protected"
 case "${KDP_FAKE_ENGINE:-ok}" in
   crash) exit 1 ;;
   gives-up) printf 'failed\n' > "$XDG_RUNTIME_DIR/kdp-failed"; exit 1 ;;

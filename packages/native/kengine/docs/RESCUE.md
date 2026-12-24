@@ -117,6 +117,7 @@ starts in immediate lock mode, which requires authentication.
 
 The session engine records an acquired lock in
 `$XDG_RUNTIME_DIR/kdp-protected` and removes the marker on clean unlock.
+A new login forgets a marker that an earlier session left.
 A restarted KEngine reads the marker before bringing up outputs. If the
 engine cannot restart in the same session, the launcher ends the failed
 login while the marker is set. The next login starts KWin after display

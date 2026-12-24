@@ -40,7 +40,7 @@ attempts() {
 }
 
 take_place() {
-  rm -f "$runtime/kdp-failed"
+  rm -f "$runtime/kdp-failed" "$runtime/kdp-protected"
   mkfifo -m 600 "$runtime/kdp-failed" &&
     mkdir -p "$place" &&
     printf '%s\n' "${XDG_SESSION_ID:-}" > "$runtime/kdp-session" &&
