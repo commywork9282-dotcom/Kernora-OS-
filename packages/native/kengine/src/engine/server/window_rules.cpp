@@ -294,7 +294,9 @@ void Desktop::rememberFor(const Window &window)
         return;
     }
     const uint32_t states = window.states;
-    if (!(states & FullScreen)) {
+    const Size size = sizeOf(window);
+    const bool changing = !(window.traits & Exact) && window.sent > window.seen && window.asked.width > 0 && (window.asked.width != size.width || window.asked.height != size.height);
+    if (!(states & FullScreen) && !changing) {
         Rect place = aimOf(window);
         if (filledAcross(states)) {
             place.x = window.normal.x;

@@ -373,6 +373,35 @@ CASE("what a window was last is remembered when it closes at once")
     CHECK((room.told() == Changes{{"a", "above", "true"}}));
 }
 
+CASE("a rule remembers the size a window has had and not one it was only asked for")
+{
+    Ruled room("positionrule=4\nposition=100,50\nsizerule=4\nsize=500,350\n");
+    Owner owner, framer;
+    room.desktop.offerFrames(framer, {{0, 48, 0, 0}, 8, 20});
+    const LayerId root = room.layer(0, 0, 400, 300);
+    const WindowId window = room.desktop.open(owner, 1, root, WindowKind::Normal);
+    room.desktop.setApp(window, "app");
+    room.desktop.setFramed(window, true);
+    room.desktop.committed(owner);
+    CHECK(owner.last("configure").size.height == 302);
+    room.size(root, 500, 302);
+    CHECK(room.desktop.setFrame(framer, window, room.layer(0, 0, 500, 48)));
+    room.obey(owner, window);
+    CHECK(room.info(window).place.height == 350 && room.told().empty());
+
+    room.desktop.setRect(window, {100, 50, 600, 450});
+    CHECK(room.told().empty());
+    room.size(root, 600, 402);
+    room.obey(owner, window);
+    CHECK((room.told() == Changes{{"a", "size", "600,450"}}));
+
+    room.desktop.setFramed(window, false);
+    CHECK(owner.last("configure").size.height == 402);
+    CHECK(room.told().empty());
+    room.desktop.closeWindow(window);
+    CHECK(room.told().empty());
+}
+
 CASE("a rule for now goes when the window closes")
 {
     Ruled room("aboverule=6\nabove=true\nfullscreenrule=3\n");
