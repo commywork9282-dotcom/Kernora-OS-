@@ -109,9 +109,7 @@ struct Desktop::Window {
     std::optional<std::pair<LayerId, Rect>> kept;
     std::vector<std::string> desktops;
     LayerId attachment = 0;
-    LayerId slideLayer = 0;
-    LayerId slideCopyLayer = 0;
-    LayerId slideCopy = 0;
+    bool sliding = false;
 
     uint32_t process() const
     {

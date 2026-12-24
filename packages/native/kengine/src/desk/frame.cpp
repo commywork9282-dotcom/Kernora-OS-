@@ -20,6 +20,9 @@ namespace
 constexpr uint32_t leftEdge = 1;
 constexpr uint32_t rightEdge = 4;
 constexpr uint32_t xProperty = 1;
+constexpr uint32_t leftButton = 0x110;
+constexpr uint32_t rightButton = 0x111;
+constexpr uint32_t middleButton = 0x112;
 constexpr int leastStretch = 3;
 
 struct Columns {
@@ -202,21 +205,21 @@ void Frame::press(uint32_t serial, Qt::MouseButton button, Qt::MouseButtons butt
         m_lastClick.invalidate();
         return;
     }
-    if (button == Qt::RightButton) {
-        Q_EMIT m_decorations.menuWanted(&m_window, onScreen(m_at).toPoint());
-    }
-    if (button != Qt::LeftButton) {
-        return;
-    }
-    if (m_lastClick.isValid() && !m_lastClick.hasExpired(QGuiApplication::styleHints()->mouseDoubleClickInterval())) {
+    if (button == Qt::LeftButton && m_lastClick.isValid() && !m_lastClick.hasExpired(QGuiApplication::styleHints()->mouseDoubleClickInterval())) {
         m_lastClick.invalidate();
         m_decorations.titleBarPressedTwice(m_window);
         return;
     }
-    m_desk.activate(m_window);
-    m_lastClick.start();
-    m_pressed = {serial, m_at};
-    m_hold.start(QGuiApplication::styleHints()->startDragTime(), this);
+    if (const uint32_t code = button == Qt::LeftButton ? leftButton : button == Qt::RightButton ? rightButton : button == Qt::MiddleButton ? middleButton : 0) {
+        const QPointF at = onScreen(m_at);
+        kdp::desk::press_bar(m_desk.channel(), m_desk.id(), m_window.number(), code, serial, static_cast<float>(at.x()), static_cast<float>(at.y()));
+        m_desk.flushLater();
+    }
+    if (button == Qt::LeftButton) {
+        m_lastClick.start();
+        m_pressed = {serial, m_at};
+        m_hold.start(QGuiApplication::styleHints()->startDragTime(), this);
+    }
 }
 
 void Frame::release(Qt::MouseButton button, Qt::MouseButtons buttons)

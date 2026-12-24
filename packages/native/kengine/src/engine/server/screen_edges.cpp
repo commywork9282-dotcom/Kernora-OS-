@@ -213,16 +213,13 @@ Point Desktop::crossDesktop(Point at, uint32_t sides, size_t target, bool moving
     const bool vertical = target / columns != static_cast<size_t>(current) / columns;
     const std::string &destination = m_desktops[target].id;
     if (moving) {
-        moveGrabToDesktop(destination);
+        moveAlong(m_grab->window, destination);
     }
     switchDesktop(destination);
 
-    Rect layout;
-    for (const auto &[name, output] : m_screens) {
-        layout = layout.united(output.area);
-    }
-    const Point opposite{!horizontal ? at.x : sides & LeftEdge ? layout.right() - 3 : layout.x + 2,
-                         !vertical ? at.y : sides & TopEdge ? layout.bottom() - 3 : layout.y + 2};
+    const Rect all = layout();
+    const Point opposite{!horizontal ? at.x : sides & LeftEdge ? all.right() - 3 : all.x + 2,
+                         !vertical ? at.y : sides & TopEdge ? all.bottom() - 3 : all.y + 2};
     const Screen *landing = screenNear(opposite);
     return {std::clamp(opposite.x, landing->area.x, landing->area.right() - 1 / landing->scale),
             std::clamp(opposite.y, landing->area.y, landing->area.bottom() - 1 / landing->scale)};

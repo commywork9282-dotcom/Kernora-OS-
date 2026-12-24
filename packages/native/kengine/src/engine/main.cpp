@@ -181,6 +181,7 @@ void refresh(kengine::Engine::Options &options)
     options.cursorSize = pointer.size;
     const auto windows = kengine::Settings::read(kengine::Settings::places("kwinrc"));
     options.snapping = readSnapping(windows, kengine::Settings::read(kengine::Settings::places("kdeglobals")));
+    options.manners = kengine::Manners::read(windows);
     options.ornament = kengine::Ornament::read(windows);
     options.placing = kengine::placingOf(windows);
     options.rules = [] {

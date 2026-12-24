@@ -131,6 +131,13 @@ struct AnimateCurve {
 };
 using Change = std::variant<SetParent, SetOrder, SetBuffer, SetCrop, SetColor, SetCorners, SetClip, SetInput, SetLooks, SetHold, SetPanes, SetOpaque, SetProperty, AnimateSpring, AnimateCurve>;
 
+struct Showing {
+    Point by;
+    Rect within;
+
+    bool operator==(const Showing &) const = default;
+};
+
 struct Clip {
     Rect rect;
     Corners corners;
@@ -247,6 +254,7 @@ public:
     void setNegative(LayerId id, bool on);
     void setLoose(LayerId id, bool on);
     void setTrimmed(LayerId id, bool on);
+    void setShowings(LayerId id, std::optional<std::vector<Showing>> showings);
     void setBlurs(bool on);
     Frame frame(const View &view, Nanoseconds now, const Guard &guard = {});
     Frame picture(const std::vector<LayerId> &layers, const View &view, Nanoseconds now, bool bare = false) const;
@@ -267,6 +275,7 @@ private:
     static void sort(Layer &parent);
     static Rect reach(const Layer &layer, const Place &place, Nanoseconds now);
     static void collect(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
+    static void collectShowings(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
     static void collectPosed(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
     static void collectPlain(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
     Layer *copyOf(const Layer &layer);

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace kengine
 {
@@ -11,6 +12,9 @@ namespace
 {
 constexpr double nanosecondsPerSecond = 1e9;
 constexpr double settledSpeedFactor = 62.5;
+constexpr double longestStep = 0.01;
+constexpr double steadyStep = 0.5;
+constexpr double longestGlide = 10;
 
 double bezier(double t, double first, double second)
 {
@@ -166,5 +170,57 @@ double Motion::target() const
 void Motion::finish()
 {
     jump(m_target);
+}
+
+Glide::Glide(const Spring &spring)
+{
+    set(spring);
+}
+
+void Glide::set(const Spring &spring)
+{
+    m_spring = spring;
+    m_step = std::min(longestStep, steadyStep / std::sqrt(spring.stiffness));
+}
+
+void Glide::start(double from, double target)
+{
+    m_after = {from, now().velocity};
+    m_share = 1;
+    m_target = target;
+}
+
+void Glide::advance(Nanoseconds passed)
+{
+    const double seconds = std::clamp(static_cast<double>(passed) / nanosecondsPerSecond, 0.0, longestGlide);
+    for (m_share += seconds / m_step; m_share > 1; m_share -= 1) {
+        m_before = std::exchange(m_after, next());
+    }
+}
+
+Sample Glide::now() const
+{
+    return {std::lerp(m_before.value, m_after.value, m_share), std::lerp(m_before.velocity, m_after.velocity, m_share)};
+}
+
+bool Glide::arrived(double near) const
+{
+    const Sample sample = now();
+    return std::abs(sample.value - m_target) <= near && std::abs(sample.velocity) <= near;
+}
+
+Sample Glide::next() const
+{
+    const double friction = 2 * std::sqrt(m_spring.stiffness) * m_spring.dampingRatio;
+    const double away = m_after.value - m_target;
+    const double speed = m_after.velocity;
+    const auto push = [&](double time, double pushed) {
+        return -m_spring.stiffness * (away + speed * time) - friction * (speed + pushed * time);
+    };
+    const double first = push(0, 0);
+    const double second = push(m_step / 2, first);
+    const double third = push(m_step / 2, second);
+    const double fourth = push(m_step, third);
+    return {m_after.value + speed * m_step, speed + (first + 2 * second + 2 * third + fourth) * m_step / 6};
 }
 }

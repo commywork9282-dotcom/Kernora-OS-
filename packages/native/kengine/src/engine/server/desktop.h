@@ -21,6 +21,7 @@
 #include "../turn.h"
 #include "art.h"
 #include "dock.h"
+#include "manners.h"
 #include "ornament.h"
 #include "popup.h"
 #include "rules.h"
@@ -420,6 +421,7 @@ public:
     void withdrawFrames(WindowOwner &framer);
     bool setFrame(const WindowOwner &framer, WindowId window, LayerId bar);
     bool beginMove(const WindowOwner &framer, WindowId window, uint32_t serial);
+    void pressBar(const WindowOwner &framer, WindowId window, uint32_t button, uint32_t serial, Point at);
     bool acknowledge(WindowId window, uint32_t serial);
     void emptying(LayerId root);
     void committed(WindowOwner &owner);
@@ -431,6 +433,7 @@ public:
     void take(WindowId window, bool resize);
     void setBare(WindowId window, bool bare);
     void setSnapping(const Snapping &snapping);
+    void setManners(const Manners &manners);
     void setPlacing(Placing placing);
     void setRules(RuleBook rules);
     void setOrnament(Ornament ornament);
@@ -470,6 +473,7 @@ public:
     void showDesktop(bool on);
     bool configureDesktops(std::vector<VirtualDesktopInfo> desktops, uint32_t rows, std::string_view current);
     void switchDesktop(std::string_view id);
+    void carry(WindowId window, std::string_view desktop);
     void setDesktopSlide(uint32_t duration, uint32_t horizontalGap, uint32_t verticalGap, bool background);
     void previewDesktop(std::string_view id, Point direction, float progress);
     bool advanceSlide(Nanoseconds now);
@@ -555,13 +559,13 @@ private:
     void refreshDesktopVisibility(bool restoreFocus = false);
     void adopt(WindowId window, WindowId parent);
     void tellDesktops(DeskWatcher &watcher) const;
-    bool beginSlide(std::string_view id, Point direction);
-    void settleSlide(bool commit);
+    Size grid() const;
+    Point gridPlace(std::string_view desktop) const;
+    Rect layout() const;
+    void startSlide(Point from, WindowId with);
     void stopSlide();
-    int slideSide(const Window &window) const;
-    void clearSlideLayers(Window &window);
-    LayerId slideLayer(Window &window, int side, std::vector<Change> &changes);
-    void placeSlide(Window &window, int side, std::vector<Change> &changes) const;
+    bool slides(const Window &window) const;
+    std::vector<Showing> showingsOf(const Window &window) const;
     struct Hit {
         LayerId layer = 0;
         WindowId window = 0;
@@ -666,11 +670,23 @@ private:
     void showOverdue();
     std::optional<Grip> gripAt(Point point, WindowId below, WindowId ignored = 0) const;
     bool grab(Window &window, uint32_t edges, Point from, std::optional<int32_t> finger);
-    std::optional<bool> pressWithMeta(uint32_t button);
+    bool perform(Act act, WindowId window, Point at, std::optional<int32_t> finger);
+    bool pull(Window &window, bool resize, Point at, std::optional<int32_t> finger);
+    Act barAct(const Window &window, uint32_t button) const;
+    void pressGrip(const Grip &grip, uint32_t button, Point at, Nanoseconds time, std::optional<int32_t> finger);
+    std::optional<bool> pressWithKey(uint32_t button);
+    bool commanding() const;
+    bool turnOver(float value, int32_t steps);
+    void follow(bool walked);
+    void followOverdue();
+    Rect placeOf(const Window &window) const;
+    WindowId windowAt(Point point) const;
+    bool covered(const Window &window) const;
+    void bring(WindowId window, bool keys);
     void putUnderActive(Window &window);
     void touchWindow(WindowId window);
-    void pressWindow(WindowId window);
-    void letWindowGo(WindowId window);
+    bool pressWindow(WindowId window, uint32_t button, Point at, std::optional<int32_t> finger);
+    void letWindowGo(WindowId window, uint32_t button);
     WindowId modalOf(WindowId window) const;
     void giveKeys(WindowId window);
     WindowOwner *ownerOf(WindowId window) const;
@@ -789,7 +805,7 @@ private:
     Point screenEdge(Nanoseconds time, Point at);
     std::optional<size_t> desktopAcross(uint32_t sides) const;
     Point crossDesktop(Point at, uint32_t sides, size_t target, bool moving);
-    void moveGrabToDesktop(const std::string &desktop);
+    void moveAlong(WindowId window, const std::string &desktop);
     Point panelEdge(Nanoseconds time, Point at);
     bool panelTouchDown(int32_t finger, Point point);
     bool panelTouchUp(int32_t finger, const std::optional<Point> &point);
@@ -802,7 +818,7 @@ private:
     std::optional<PanelSegment> panelSegment(WindowId id, uint32_t edge) const;
     Point pulledTo(Size size) const;
     void drag(Point to);
-    void holdGrip(const Grip &grip, Point at, Nanoseconds time, std::optional<int32_t> finger);
+    bool holdGrip(const Grip &grip, Point at, Nanoseconds time, std::optional<int32_t> finger, bool pulls);
     void pullGrip(Nanoseconds time, Point to);
     void fill(Window &window, uint32_t edges);
     void endGrab();
@@ -828,6 +844,7 @@ private:
     std::map<uint32_t, Screen> m_screens;
     std::map<WindowId, std::unique_ptr<Window>> m_windows;
     std::vector<WindowId> m_stack;
+    std::vector<WindowId> m_pile;
     std::vector<WindowId> m_order;
     std::vector<WindowId> m_used;
     std::map<uint32_t, Rect> m_rooms;
@@ -844,6 +861,13 @@ private:
     DeskWatcher *m_tiler = nullptr;
     bool m_homeless = false;
     Snapping m_snapping;
+    Manners m_manners;
+    WindowId m_followed = 0;
+    std::optional<std::pair<WindowId, Nanoseconds>> m_focusDue;
+    std::optional<std::pair<WindowId, Nanoseconds>> m_raiseDue;
+    std::pair<float, int32_t> m_barTurn;
+    std::optional<uint32_t> m_spentPress;
+    WindowId m_carried = 0;
     Placing m_placing = Placing::Centred;
     RuleBook m_rules;
     std::vector<RuleChange> m_ruleChanges;
@@ -904,12 +928,12 @@ private:
     Size m_slideGaps{45, 20};
     bool m_slideBackground = true;
     struct Slide {
-        std::string from;
-        std::string to;
-        Point distance;
-        Motion motion;
-        float progress = 0;
+        Point at;
+        Glide across;
+        Glide along;
+        std::optional<Nanoseconds> drawn;
         bool preview = true;
+        WindowId with = 0;
     };
     std::optional<Slide> m_slide;
     LayerId m_windowSpace = 0;

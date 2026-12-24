@@ -71,6 +71,7 @@ from the eye. The engine runs them.
 | Tablet mode: `/org/kde/KWin`, `org.kde.KWin.TabletModeManager`, `[Input] TabletMode` | the tray, the shade, notifications (`Kirigami.Settings.tabletMode`) | engine tells devices and the switch, desk decides | works |
 | `kde_output_management_v2`, `kde_output_device_v2` | Settings, KScreen | engine; bridge | works |
 | Window rules of `kwinrulesrc` and `[Windows] Placement`: the file dialog, the groups of the dock, rules of the user | Settings, the window menu | engine; desk writes what a rule remembers | works, see below |
+| Mouse and focus settings: `[MouseBindings]`, `[Windows] FocusPolicy`, `ClickRaise`, `AutoRaise`, `NextFocusPrefersMouse`, `ActivationDesktopPolicy` | Settings, "Window Behaviour" | engine (`server/manners.cpp`, `server/clicks.cpp`) | compared, see below |
 | `kernora-android-place` | Android apps | engine rule for new windows | works |
 | The last picture of the login screen (`/var/lib/kernora/greeter-cover`), which lies over everything until the first window comes and then fades | every login | engine (`cover.cpp`, `server/covers.cpp`) | works |
 
@@ -243,6 +244,23 @@ needs.
 * **After a crash of the compositor** programs that can connect again keep their windows, the shell starts again, X11
   programs end. KWin is back after about a second, KEngine after half a second. A locked screen comes back locked. After
   the fourth crash in a row KEngine hands over to KWin (`RESCUE.md`); KWin goes on for ever.
+* **The slide of the desktops** (`Glide`, `Desktop::startSlide`) is a spring of 300 with a damping of 1.1, reckoned in
+  steps of 10 ms: half the way takes 0.1 s, the last pixels 0.7 s. The animation speed divides the spring. The desktops
+  lie in a grid with 45 and 20 between them, and every switch starts from where the picture is, with its speed. So a
+  jump over a desktop passes it, and turning back halfway does not jump. Each desktop is cut at the edge of its
+  screen. Panels stay in front, also of a full-screen window. What the mouse holds, and a window taken along, stands
+  still. The way round the end is taken only with "Navigation wraps around" and when it is shorter.
+* **Clicks on windows** follow `[MouseBindings]`. Of an inactive window the program gets the press only with "… and pass
+  click"; of an active one always. A title bar has its own actions for left, middle and right, active and not. A left
+  press on it can start a move with every action that does not lower, minimise or open the menu. The wheel over a title
+  bar counts whole notches of 15.
+* **Focus that follows the mouse** gives a window the keys `DelayFocusInterval` after the pointer came over it, not over
+  its title bar. "Focus follows mouse" wants a movement for that: a window that opens below the pointer waits for one.
+  The two "under mouse" policies do not. Over the desktop and the panels nothing changes. With `AutoRaise` a window
+  comes up after `AutoRaiseInterval`.
+* **A window taken to another desktop** keeps the keys if it had them. If not, nobody has them there. What the mouse
+  holds goes along with every switch.
+* **A minimised window** keeps its place in the order of the windows, which the shell and scripts see.
 
 * Window rules (KWin 6.3.6). The rules are looked for when a window tells its first state, before it has a picture, and
   again when its class or a title that some rule minds changes. The first rule that says anything about a property
@@ -278,6 +296,11 @@ needs.
 * "Remember" in KWin 6.3.6 lasts until the end of the session, because nothing brings the new values to the settings it
   writes. When the position is remembered as well, the size is lost before the window opens. Here both are kept.
 * When a rule changes the opacity of an open window, KWin shows it with the next picture of the program. Here at once.
+* With `ActivationDesktopPolicy=DoNothing` KWin gives the keys to a window that stands on another desktop and cannot be
+  seen. Here they stay where they are.
+* When the mouse decides the focus, Alt+Tab only raises the chosen window in KWin, and the keys come after the mouse has
+  moved. Here it gets them at once.
+* Shading a window is not there, so the actions "Shade" and "Unshade" do nothing.
 * Below a maximised window KWin leaves one row of the wallpaper when the panel hides. Here the window reaches the edge.
 
 ## Different because we want it

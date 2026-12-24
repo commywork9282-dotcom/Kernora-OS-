@@ -542,6 +542,37 @@ CASE("a grounded layer and its panes are rounded where they are on the screen")
     CHECK(shown(1057, grounded, 1000)[2].x == std::round(1063 * 1.05) - 1050);
 }
 
+CASE("a layer can be shown in several places, each cut to its own room")
+{
+    Scene scene;
+    CHECK(scene.create(1) && scene.create(2));
+    scene.apply({SetParent{2, 1}, SetHold{2, grounded}, SetColor{2, {1, 0, 0, 1}}, SetProperty{2, Property::Width, 101}, SetProperty{2, Property::Height, 40},
+                 SetProperty{1, Property::X, 10}, SetProperty{1, Property::Width, 101}, SetProperty{1, Property::Height, 40}}, 0);
+    scene.showAtTop(1);
+    const auto rects = [&](float scale) {
+        std::vector<std::pair<Rect, Rect>> all;
+        const Frame frame = scene.frame({{0, 0, 400, 100}, scale}, 0);
+        for (const Item &item : frame.items) {
+            all.emplace_back(item.rect, item.clip < 0 ? Rect{} : frame.clips[item.clip].rect);
+        }
+        return all;
+    };
+    const auto resting = rects(1.05f);
+    CHECK(resting.size() == 1 && resting.front().second.empty());
+    scene.setShowings(1, std::vector<Showing>{{{-50, 0}, {0, 0, 40, 100}}, {{300, 5}, {200, 0, 200, 100}}, {{900, 0}, {900, 0, 400, 100}}});
+    const auto twice = rects(1);
+    CHECK(twice.size() == 2);
+    CHECK((twice.front() == std::pair{Rect{-40, 0, 101, 40}, Rect{0, 0, 40, 100}}));
+    CHECK((twice.back() == std::pair{Rect{310, 5, 101, 40}, Rect{200, 0, 200, 100}}));
+    const auto scaled = rects(1.05f);
+    CHECK(scaled.size() == 2 && (scaled.back() == std::pair{Rect{326, 5, 106, 42}, Rect{210, 0, 210, 105}}));
+    CHECK((scene.bounds(1, 0) == Rect{10, 0, 101, 40}) && scene.picture({1}, {{0, 0, 400, 100}, 1}, 0).items.size() == 1);
+    scene.setShowings(1, std::vector<Showing>{});
+    CHECK(rects(1).empty());
+    scene.setShowings(1, std::nullopt);
+    CHECK(rects(1.05f) == resting);
+}
+
 CASE("programs cannot touch the light of a window")
 {
     CHECK(propertyFrom(clientPropertyCount) == Property::Zoom);

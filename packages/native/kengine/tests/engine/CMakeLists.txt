@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Kernora Developers
 # SPDX-License-Identifier: GPL-3.0-or-later
-foreach(name alone cover cursors damage displays easing edid habits lights magnifier motion night ornament pace region rules scene render desktop server settings shaker submissions theatre turn window_rules)
+foreach(name alone cover cursors damage displays easing edid habits lights magnifier manners motion night ornament pace region rules scene render desktop server settings shaker submissions theatre turn window_rules)
   add_executable(test-${name} ${name}.cpp)
   target_include_directories(test-${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../support)
   target_link_libraries(test-${name} PRIVATE kengine_core)
@@ -17,6 +17,7 @@ target_link_libraries(test-render PRIVATE kengine_render PkgConfig::TEST_DRM)
 target_link_libraries(test-alone PRIVATE kengine_render PkgConfig::TEST_DRM)
 target_link_libraries(test-cover PRIVATE kengine_server)
 target_link_libraries(test-desktop PRIVATE kengine_server)
+target_link_libraries(test-manners PRIVATE kengine_server)
 target_link_libraries(test-ornament PRIVATE kengine_server)
 target_link_libraries(test-rules PRIVATE kengine_server)
 target_link_libraries(test-window_rules PRIVATE kengine_server)

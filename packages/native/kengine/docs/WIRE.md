@@ -251,8 +251,10 @@ edges. The corner offset is in desktop units. Only the reserving shell desk
 receives `screen_edge`, with the zero-based border number and a touch flag.
 The reservation ends when the desk object is destroyed.
 
-The shell configures slide duration in milliseconds and gaps in desktop units.
-A zero duration disables the effect. `preview_desktop` previews an adjacent
+The shell configures the slide of the desktops: its pace as a duration in
+milliseconds, where 300 is the usual one, and the gaps in desktop units. The
+engine moves them on a spring, so the last pixels take longer than that number.
+Zero disables the effect. `preview_desktop` previews an adjacent
 desktop in a cardinal direction at a progress between zero and one. An empty
 ID cancels the preview. A switch to the previewed desktop continues from the
 preview position.

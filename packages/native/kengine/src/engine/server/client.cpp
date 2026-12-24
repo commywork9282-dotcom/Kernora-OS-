@@ -1828,6 +1828,23 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         }
         client.m_desktop.setWindowShortcut(window, std::string(keys));
     }
+    void press_bar(uint32_t window, uint32_t button, uint32_t serial, float x, float y) override
+    {
+        if (!client.allowed(shellRole, id) || !placeOnScreen(x, y, 0, 0)) {
+            return;
+        }
+        if (!Manners::slotOf(button)) {
+            client.fail(id, BadValue, "bad button");
+            return;
+        }
+        client.m_desktop.pressBar(client, window, button, serial, {x, y});
+    }
+    void carry(uint32_t window, std::string_view desktop) override
+    {
+        if (client.allowed(shellRole, id) && validDesktopId(desktop)) {
+            client.m_desktop.carry(window, desktop);
+        }
+    }
     void set_task_pictures(uint32_t window, kdp::UniqueFd memory, std::span<const std::byte> sizes) override
     {
         if (!client.allowed(shellRole, id)) {

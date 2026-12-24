@@ -209,6 +209,28 @@ struct Room {
     Desktop desktop;
 };
 
+struct FramedRoom : Room {
+    FramedRoom()
+    {
+        desktop.offerFrames(framer, {{0, 48, 0, 0}, 8, 20});
+    }
+    WindowId framed(Owner &owner, LayerId root, uint32_t object = 1)
+    {
+        const WindowId id = desktop.open(owner, object, root, WindowKind::Normal);
+        desktop.setFramed(id, true);
+        obey(owner, id);
+        return id;
+    }
+    LayerId bar(WindowId window)
+    {
+        const LayerId id = layer(5, 6, 10, 10);
+        CHECK(desktop.setFrame(framer, window, id));
+        return id;
+    }
+
+    Owner framer;
+};
+
 class Watched final : public DeskWatcher
 {
 public:

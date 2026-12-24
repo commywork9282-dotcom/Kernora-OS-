@@ -256,6 +256,7 @@ struct Scene::Layer {
     bool negative = false;
     bool loose = false;
     bool trimmed = false;
+    std::optional<std::vector<Showing>> showings;
     uint64_t drawn = 0;
     mutable uint64_t settledAt = 0;
     mutable float settledFor = 0;
@@ -332,6 +333,7 @@ Scene::Layer *Scene::copyOf(const Layer &layer)
     copy->parent = nullptr;
     copy->children.clear();
     copy->input = Rect{};
+    copy->showings.reset();
     m_layers.emplace(copy->id, std::move(made));
     for (const Layer *child : layer.children) {
         Layer *below = copyOf(*child);
@@ -385,6 +387,13 @@ void Scene::setTrimmed(LayerId id, bool on)
 {
     if (Layer *layer = find(id)) {
         layer->trimmed = on;
+    }
+}
+
+void Scene::setShowings(LayerId id, std::optional<std::vector<Showing>> showings)
+{
+    if (Layer *layer = find(id)) {
+        layer->showings = std::move(showings);
     }
 }
 
@@ -639,10 +648,36 @@ Scene::Place Scene::placeOf(const View &view)
 
 void Scene::collect(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame)
 {
-    if (layer.pose && place.group < 0) {
+    if (layer.showings) {
+        collectShowings(layer, place, now, frame);
+    } else if (layer.pose && place.group < 0) {
         collectPosed(layer, place, now, frame);
     } else {
         collectPlain(layer, place, now, frame);
+    }
+}
+
+void Scene::collectShowings(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame)
+{
+    for (const Showing &showing : *layer.showings) {
+        const Rect &within = showing.within;
+        const float left = onGrid(place.x, place.scale * within.x);
+        const float top = onGrid(place.y, place.scale * within.y);
+        const Rect cut{left, top, onGrid(place.x, place.scale * within.right()) - left, onGrid(place.y, place.scale * within.bottom()) - top};
+        if (cut.intersected({0, 0, frame.room.width, frame.room.height}).empty()) {
+            continue;
+        }
+        Place at = place;
+        at.x += showing.by.x * place.scale;
+        at.y += showing.by.y * place.scale;
+        at.origin = {place.origin.x + showing.by.x, place.origin.y + showing.by.y};
+        at.clip = static_cast<int>(frame.clips.size());
+        frame.clips.push_back({cut, {}, place.clip});
+        if (layer.pose && place.group < 0) {
+            collectPosed(layer, at, now, frame);
+        } else {
+            collectPlain(layer, at, now, frame);
+        }
     }
 }
 

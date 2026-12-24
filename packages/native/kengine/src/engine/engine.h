@@ -45,6 +45,7 @@ public:
         std::string cursorTheme = "default";
         uint32_t cursorSize = 24;
         Snapping snapping{};
+        Manners manners{};
         Ornament ornament{};
         Placing placing = Placing::Centred;
         std::function<RuleBook()> rules{};

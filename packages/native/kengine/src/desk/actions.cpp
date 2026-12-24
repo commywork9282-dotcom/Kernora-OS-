@@ -586,10 +586,11 @@ void Actions::moveWindowToDesktop(KWin::Window &window, int desktop, bool follow
     if (id.isEmpty() || (follow && id == m_desktops.current())) {
         return;
     }
-    m_desk.setWindowDesktops(window.number(), {id});
     if (follow) {
-        m_desktops.setCurrent(id);
-        m_desk.activate(window);
+        kdp::desk::carry(m_desk.channel(), m_desk.id(), window.number(), id.toStdString());
+        m_desk.flushLater();
+    } else {
+        m_desk.setWindowDesktops(window.number(), {id});
     }
 }
 

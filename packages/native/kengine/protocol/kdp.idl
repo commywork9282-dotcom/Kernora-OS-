@@ -258,6 +258,8 @@ interface desk {
   request set_task_pictures(window: u32, memory: fd, sizes: bytes);
   request set_task_title(window: u32, title: string);
   request set_window_keys(window: u32, keys: string);
+  request press_bar(window: u32, button: u32, serial: u32, x: f32, y: f32);
+  request carry(window: u32, desktop: string);
 
   event opened(window: u32, process: u32, level: u32, hints: u32);
   event title(window: u32, title: string);

@@ -99,6 +99,7 @@ Engine::Engine(Loop &loop, Backend &backend, Options options)
     m_server.panels().keep(this);
     useDisplays(std::move(m_options.displays));
     m_desktop.setSnapping(m_options.snapping);
+    m_desktop.setManners(m_options.manners);
     m_desktop.setOrnament(m_options.ornament);
     m_desktop.setPlacing(m_options.placing);
     if (m_options.rules) {
@@ -848,6 +849,7 @@ void Engine::refresh()
     m_options.refresh(m_options);
     m_desktop.setCursorTheme(m_options.cursorTheme, m_options.cursorSize);
     m_desktop.setSnapping(m_options.snapping);
+    m_desktop.setManners(m_options.manners);
     m_desktop.setOrnament(m_options.ornament);
     m_desktop.setPlacing(m_options.placing);
     if (m_options.rules) {

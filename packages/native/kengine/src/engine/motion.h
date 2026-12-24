@@ -52,4 +52,26 @@ private:
     double m_target = 0;
     Nanoseconds m_start = 0;
 };
+
+class Glide
+{
+public:
+    explicit Glide(const Spring &spring = {});
+
+    void set(const Spring &spring);
+    void start(double from, double target);
+    void advance(Nanoseconds passed);
+    Sample now() const;
+    bool arrived(double near) const;
+
+private:
+    Sample next() const;
+
+    Spring m_spring;
+    double m_step = 0;
+    double m_share = 1;
+    double m_target = 0;
+    Sample m_before;
+    Sample m_after;
+};
 }

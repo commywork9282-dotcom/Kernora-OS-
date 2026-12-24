@@ -267,8 +267,9 @@ void Desktop::tabletInput(const TabletEvent &event)
             return;
         }
         focus.down = true;
-        if (!focus.mouse) {
-            pressWindow(focus.hit.window);
+        if (!focus.mouse && !pressWindow(focus.hit.window, BTN_LEFT, point, std::nullopt)) {
+            focus.down = false;
+            return;
         }
     } else if (event.phase == TabletPhase::Up) {
         if (!focus.down) {
@@ -276,10 +277,15 @@ void Desktop::tabletInput(const TabletEvent &event)
         }
         focus.down = false;
         if (!focus.mouse) {
-            letWindowGo(focus.hit.window);
+            letWindowGo(focus.hit.window, BTN_LEFT);
         }
-    } else if (event.phase == TabletPhase::Button && event.pressed && !focus.mouse) {
-        pressWindow(focus.hit.window);
+    } else if (event.phase == TabletPhase::Button && !focus.mouse) {
+        const uint32_t button = event.code == BTN_STYLUS ? BTN_MIDDLE : BTN_RIGHT;
+        if (!event.pressed) {
+            letWindowGo(focus.hit.window, button);
+        } else if (!pressWindow(focus.hit.window, button, point, std::nullopt)) {
+            return;
+        }
     }
 
     if (focus.mouse) {

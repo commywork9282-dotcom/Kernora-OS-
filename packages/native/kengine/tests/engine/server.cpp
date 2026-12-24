@@ -3871,6 +3871,55 @@ CASE("only a bridge listens in on keys, and it hears the special ones")
     }
 }
 
+CASE("the desk hands on a press on a title bar and takes a window along to another desktop")
+{
+    World world;
+    Trusted trusted(world);
+    Peer &shell = trusted.peer;
+    const uint32_t desk = shell.desk();
+    kdp::desk::offer_frames(shell.channel, desk, 0, 20, 0, 0, 8, 20);
+    shell.talk();
+    Shown shown(world, 100, 60, {1, 0, 0, 1});
+    const WindowId first = newest(world);
+    Shown other(world, 50, 30, {0, 1, 0, 1});
+    CHECK(world.engine.desktop().focused() == newest(world));
+    kdp::desk::press_bar(shell.channel, desk, first, 0x111, 7, 30, 40);
+    shell.talk();
+    CHECK(shell.last("menu_wanted").a == first && shell.last("menu_wanted").x == 30 && shell.last("menu_wanted").y == 40);
+    CHECK(world.engine.desktop().focused() != first);
+    kdp::desk::press_bar(shell.channel, desk, first, 0x110, 8, 30, 40);
+    shell.talk();
+    CHECK(world.engine.desktop().focused() == first && shell.count("menu_wanted") == 1);
+
+    Trusted second(world);
+    const uint32_t idle = second.peer.desk();
+    kdp::desk::press_bar(second.peer.channel, idle, newest(world), 0x110, 9, 0, 0);
+    second.peer.talk();
+    CHECK(world.engine.desktop().focused() == first && second.peer.open);
+
+    const std::string here = "6b647000-0000-4000-8000-000000000001";
+    const std::string there = "6b647000-0000-4000-8000-000000000002";
+    kdp::desk::stage_desktop(shell.channel, desk, here, "One");
+    kdp::desk::stage_desktop(shell.channel, desk, there, "Two");
+    kdp::desk::set_desktops(shell.channel, desk, 1, here);
+    kdp::desk::set_window_desktops(shell.channel, desk, first, here);
+    kdp::desk::carry(shell.channel, desk, first, there);
+    shell.talk();
+    CHECK(shell.open && world.engine.desktop().focused() == first);
+    for (const bool carries : {false, true}) {
+        Peer plain(world);
+        const uint32_t own = plain.desk();
+        if (carries) {
+            kdp::desk::carry(plain.channel, own, first, here);
+        } else {
+            kdp::desk::press_bar(plain.channel, own, first, 0x111, 1, 0, 0);
+        }
+        plain.talk();
+        CHECK(plain.last("error").a == 6);
+    }
+    CHECK(shell.count("menu_wanted") == 1);
+}
+
 CASE("wrong requests about manners, icons and launches end the connection")
 {
     World world;
@@ -3895,6 +3944,8 @@ CASE("wrong requests about manners, icons and launches end the connection")
         {"wrong pictures for the task bar", 5, [](Peer &p, uint32_t id) { kdp::desk::set_task_pictures(p.channel, id, 1, Peer::memory(8, 8, 0, sealed), shapes({8, 9, 1})); }},
         {"a long name for the task bar", 5, [](Peer &p, uint32_t id) { kdp::desk::set_task_icon(p.channel, id, 1, std::string(4097, 'a')); }},
         {"long keys of a window", 5, [](Peer &p, uint32_t id) { kdp::desk::set_window_keys(p.channel, id, 1, std::string(256, 'a')); }},
+        {"a side button on a title bar", 5, [](Peer &p, uint32_t id) { kdp::desk::press_bar(p.channel, id, 1, 0x113, 1, 0, 0); }},
+        {"a press on a title bar nowhere", 5, [](Peer &p, uint32_t id) { kdp::desk::press_bar(p.channel, id, 1, 0x110, 1, 1e30f, 0); }},
         {"a long title for the task bar", 5, [](Peer &p, uint32_t id) { kdp::desk::set_task_title(p.channel, id, 1, std::string(4097, 'a')); }},
         {"a picture that can change", 5, [](Peer &p, uint32_t id) { kdp::desk::set_art(p.channel, id, 1, Peer::memory(8, 8, 0, F_SEAL_SHRINK), 8); }},
         {"a picture of another size", 5, [](Peer &p, uint32_t id) { kdp::desk::set_art(p.channel, id, 1, Peer::memory(8, 8, 0, sealed), 9); }},

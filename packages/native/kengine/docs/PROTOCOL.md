@@ -315,7 +315,8 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
 * `states` has more bits for the shell: 32 can be resized, 64 asks for a frame, 128 was not shown yet. What a
   window rule forbids: 2097152 to close, 4194304 to move, 8388608 to minimise, 16777216 to maximise, 33554432
   to fill the screen. A connection that offers frames hears of windows with bit 64 already before they are shown.
-* `stack` has the numbers of all shown windows, u32 each, the lowest first.
+* `stack` has the numbers of all shown and minimised windows, u32 each, the lowest first. A minimised window
+  keeps its place among the others.
 * `icon` reports what the window asked for: a theme name; it clears previous pictures. `icon_pictures`
   transfers the same file format as `set_icon_pictures`. The events follow a new entry and subsequent changes.
 * `set_task_icon` and `set_task_pictures` publish the icon the shell has chosen for a window, in the same way,
@@ -337,8 +338,15 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
   gone the room stays free for the next one.
 * `begin_move` moves a window by its bar, with the serial of a button or finger that is still down on it. A
   maximised window gets its old size back and stays under the pointer.
-* `menu_wanted` gives a window and the point of `window.show_menu` on the desktop, to desks with the shell
-  role. Only ordinary windows have a menu.
+* `press_bar` hands on a press of the left, middle or right button (Linux codes) that nothing in the title bar
+  wanted, with its serial and the point on the desktop. The engine does what the group `[MouseBindings]` of
+  `kwinrc` says for this button on an active or inactive window. When that was the menu or minimising, a
+  `begin_move` with the same serial does nothing. Only the desk that offered the frames can use it.
+* `carry` goes to another desktop and takes the window along. The window stays where it is while everything
+  else slides, and keeps the keys if it had them.
+* `menu_wanted` gives a window and the point on the desktop where its menu should open, to desks with the shell
+  role: after `window.show_menu`, or when a press on the title bar or an edge asks for the menu. Only ordinary
+  windows have one.
 * `show_desktop` brings the desktop to the front until a window is activated or opened.
 * A shell desk can replace its entire shortcut table with `set_shortcuts`. Each row is four u32 words: kind,
   symbol, modifiers, token. Kinds are 1 XKB keysym, 2 modifier tap (XKB keysym), 3 Linux pointer button, 4

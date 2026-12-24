@@ -840,7 +840,7 @@ CASE("the desk hears of windows, their order and their end")
     room.desktop.setState(first, Minimised, true);
     room.desktop.publish();
     CHECK(watcher.known[first].states & Minimised);
-    CHECK((watcher.stack == std::vector<WindowId>{second}));
+    CHECK((watcher.stack == std::vector<WindowId>{second, first}));
     room.desktop.activate(first);
     CHECK(room.desktop.focused() == first);
     room.desktop.showDesktop(true);
@@ -850,31 +850,6 @@ CASE("the desk hears of windows, their order and their end")
     room.desktop.publish();
     CHECK(!watcher.known.contains(second));
     room.desktop.unwatch(watcher);
-}
-
-namespace
-{
-struct FramedRoom : Room {
-    FramedRoom()
-    {
-        desktop.offerFrames(framer, {{0, 48, 0, 0}, 8, 20});
-    }
-    WindowId framed(Owner &owner, LayerId root, uint32_t object = 1)
-    {
-        const WindowId id = desktop.open(owner, object, root, WindowKind::Normal);
-        desktop.setFramed(id, true);
-        obey(owner, id);
-        return id;
-    }
-    LayerId bar(WindowId window)
-    {
-        const LayerId id = layer(5, 6, 10, 10);
-        CHECK(desktop.setFrame(framer, window, id));
-        return id;
-    }
-
-    Owner framer;
-};
 }
 
 CASE("a framed window waits for its title bar and stands below it")
@@ -2890,47 +2865,256 @@ CASE("the picture of a window counts the place and the size of everything seen o
     CHECK((now->sheet == Size{1871, 81}) && nearest(now->frame.room.width) == 1869);
 }
 
-CASE("desktop slide follows preview and settles without translating docks or window capture")
+namespace
 {
-    Room room;
+struct Sliding : Room {
+    Sliding(std::vector<VirtualDesktopInfo> desktops, uint32_t rows)
+    {
+        CHECK(desktop.configureDesktops(std::move(desktops), rows, "one"));
+    }
+    WindowId on(LayerId root, const std::string &where, Point at)
+    {
+        const WindowId id = window(owner, root, ++number);
+        desktop.setPlace(id, at);
+        desktop.setWindowDesktops(id, {where});
+        return id;
+    }
+    std::vector<int> across(LayerId root)
+    {
+        return places(root, &Rect::x);
+    }
+    std::vector<int> down(LayerId root)
+    {
+        return places(root, &Rect::y);
+    }
+    std::vector<int> places(LayerId root, float Rect::*side)
+    {
+        std::vector<int> all;
+        const Frame frame = desktop.scene().frame({{0, 0, 1000, 800}, 1}, now);
+        for (const Item &item : frame.items) {
+            if (item.layer == root && !frame.seen(item, 1000, 800).empty()) {
+                all.push_back(static_cast<int>(item.rect.*side));
+            }
+        }
+        return all;
+    }
+    void pass(int milliseconds)
+    {
+        for (int step = 0; step < milliseconds; step += 10) {
+            now += 10000000;
+            desktop.advanceSlide(now);
+        }
+    }
+
     Owner owner;
-    Owner dockOwner;
-    CHECK(room.desktop.configureDesktops({{"one", "One"}, {"two", "Two"}}, 1, "one"));
-    const auto left = room.layer(0, 0, 300, 200);
-    const auto one = room.window(owner, left, 1);
-    room.desktop.setPlace(one, {300, 100});
-    const auto dock = room.layer(0, 0, 300, 40);
-    const auto panel = room.window(dockOwner, dock);
+    uint32_t number = 0;
+};
+
+using Places = std::vector<int>;
+constexpr int stride = 1045;
+}
+
+CASE("a desktop slide follows the fingers and settles without moving docks or a captured window")
+{
+    Sliding room({{"one", "One"}, {"two", "Two"}}, 1);
+    const LayerId left = room.layer(0, 0, 300, 200);
+    const LayerId right = room.layer(0, 0, 300, 200);
+    const LayerId dock = room.layer(0, 0, 300, 40);
+    room.on(left, "one", {300, 100});
+    const WindowId two = room.on(right, "two", {100, 100});
+    const WindowId panel = room.window(room.owner, dock, 9);
     room.desktop.setManner(panel, WindowType::Dock, 0);
     room.desktop.setPlace(panel, {20, 20});
-    room.desktop.switchDesktop("two");
-    const auto right = room.layer(0, 0, 300, 200);
-    const auto two = room.window(owner, right, 2);
-    room.desktop.setPlace(two, {100, 100});
-    room.desktop.switchDesktop("one");
     room.desktop.setDesktopSlide(300, 45, 20, false);
-    const View view{{0, 0, 1000, 800}, 1};
-    const auto position = [](const Frame &frame, LayerId layer) {
-        const auto item = std::ranges::find(frame.items, layer, &Item::layer);
-        return item != frame.items.end() ? item->rect.x : -10000;
-    };
-    const auto frame = [&] { return room.desktop.scene().frame(view, room.now); };
     room.desktop.previewDesktop("two", {1, 0}, 0.25f);
-    CHECK(std::abs(position(frame(), left) - 39) <= 1);
-    CHECK(position(frame(), dock) == 20);
+    CHECK(room.across(left) == Places{300 - stride / 4});
+    CHECK(room.across(dock) == Places{20});
     const auto portrait = room.desktop.portrait({.kind = StreamWish::Kind::Window, .window = two, .scale = 1}, room.now);
-    CHECK(portrait && position(portrait->frame, right) == 0);
+    CHECK(portrait && portrait->frame.items.size() == 1 && portrait->frame.items.front().rect.x == 0);
     room.desktop.previewDesktop("two", {1, 0}, 0.5f);
-    CHECK(std::abs(position(frame(), right) - 623) <= 1);
+    CHECK(room.across(right) == Places{100 + stride / 2});
     room.desktop.switchDesktop("two");
-    CHECK(std::abs(position(frame(), right) - 623) <= 1);
-    room.now += 150000000;
-    CHECK(room.desktop.advanceSlide(room.now));
-    CHECK(position(frame(), right) > 100 && position(frame(), right) < 623);
-    CHECK(position(frame(), dock) == 20);
-    room.now += 150000000;
+    CHECK(room.across(right) == Places{100 + stride / 2});
+    room.pass(100);
+    const Places middle = room.across(right);
+    CHECK(middle.size() == 1 && middle.front() > 200 && middle.front() < 500);
+    CHECK(room.across(dock) == Places{20});
+    room.pass(1500);
     CHECK(!room.desktop.advanceSlide(room.now));
-    CHECK(position(frame(), right) == 100 && position(frame(), left) == -10000);
+    CHECK(room.across(right) == Places{100} && room.across(left).empty());
+}
+
+CASE("a desktop slide moves like a spring and starts with the first picture")
+{
+    Sliding room({{"one", "One"}, {"two", "Two"}}, 1);
+    const LayerId right = room.layer(0, 0, 300, 200);
+    room.on(right, "two", {0, 100});
+    room.desktop.setDesktopSlide(300, 45, 20, false);
+    room.desktop.switchDesktop("two");
+    room.now += 400000000;
+    CHECK(room.desktop.advanceSlide(room.now));
+    CHECK(room.across(right).empty());
+    const std::vector<std::pair<int, int>> known{{50, 859}, {50, 551}, {50, 323}, {50, 181}, {100, 54}, {200, 4}, {200, 0}};
+    for (const auto &[wait, place] : known) {
+        room.pass(wait);
+        const Places seen = room.across(right);
+        CHECK(seen.size() == 1 && std::abs(seen.front() - place) <= 1);
+    }
+    CHECK(room.desktop.advanceSlide(room.now));
+    room.pass(100);
+    CHECK(room.desktop.advanceSlide(room.now));
+    room.pass(30);
+    CHECK(!room.desktop.advanceSlide(room.now));
+    room.desktop.setDesktopSlide(600, 45, 20, false);
+    room.desktop.switchDesktop("one");
+    room.desktop.advanceSlide(room.now);
+    room.pass(100);
+    const Places slow = room.across(right);
+    CHECK(slow.size() == 1 && std::abs(slow.front() - (1045 - 719)) <= 1);
+    room.desktop.setDesktopSlide(0, 45, 20, false);
+    CHECK(room.across(right).empty());
+}
+
+CASE("switching again goes on from where the desktops are")
+{
+    Sliding room({{"one", "One"}, {"two", "Two"}, {"three", "Three"}}, 1);
+    const LayerId first = room.layer(0, 0, 900, 200);
+    const LayerId second = room.layer(0, 0, 900, 200);
+    const LayerId third = room.layer(0, 0, 900, 200);
+    room.on(first, "one", {50, 100});
+    room.on(second, "two", {50, 100});
+    room.on(third, "three", {50, 100});
+    room.desktop.setDesktopSlide(300, 45, 20, false);
+    room.desktop.switchDesktop("two");
+    room.desktop.advanceSlide(room.now);
+    room.pass(100);
+    const Places before = room.across(second);
+    CHECK(before.size() == 1 && before.front() > 300);
+    room.desktop.switchDesktop("three");
+    CHECK(room.across(second) == before && room.across(third).empty());
+    room.pass(20);
+    CHECK(room.across(second).front() < before.front() - 100);
+    int passed = 0;
+    for (int step = 0; step < 30; ++step) {
+        room.pass(10);
+        const Places at = room.across(second);
+        passed += !at.empty() && at.front() < 0 && !room.across(third).empty();
+    }
+    CHECK(passed > 3);
+    room.pass(1500);
+    CHECK(room.across(third) == Places{50} && room.across(second).empty() && room.across(first).empty());
+    room.desktop.switchDesktop("one");
+    room.desktop.advanceSlide(room.now);
+    bool between = false;
+    for (int step = 0; step < 40; ++step) {
+        room.pass(10);
+        between = between || !room.across(second).empty();
+    }
+    CHECK(between);
+}
+
+CASE("desktops go round only when the setting says so")
+{
+    for (const bool wraps : {false, true}) {
+        Sliding room({{"one", "One"}, {"two", "Two"}, {"three", "Three"}}, 1);
+        const LayerId second = room.layer(0, 0, 900, 200);
+        const LayerId third = room.layer(0, 0, 900, 200);
+        room.on(second, "two", {50, 100});
+        room.on(third, "three", {50, 100});
+        room.desktop.setDesktopEdges(0, wraps, 75000000, 350000000, 1);
+        room.desktop.setDesktopSlide(300, 45, 20, false);
+        room.desktop.switchDesktop("three");
+        room.desktop.advanceSlide(room.now);
+        room.pass(100);
+        CHECK(room.across(second).empty() == wraps);
+        if (wraps) {
+            CHECK(room.across(third).front() < 50);
+        }
+        room.pass(1500);
+        CHECK(room.across(third) == Places{50});
+        room.desktop.previewDesktop("one", {1, 0}, 0.25f);
+        CHECK(room.across(third) == Places{wraps ? 50 - stride / 4 : 50});
+        room.desktop.previewDesktop("", {}, 0);
+        room.pass(1500);
+        CHECK(room.across(third) == Places{50} && !room.desktop.advanceSlide(room.now));
+    }
+}
+
+CASE("the wallpaper goes past with every desktop and rows slide up and down")
+{
+    Sliding room({{"one", "One"}, {"two", "Two"}, {"three", "Three"}}, 2);
+    const LayerId wall = room.layer(0, 0, 1000, 800);
+    const WindowId wallpaper = room.window(room.owner, wall, 9);
+    room.desktop.setManner(wallpaper, WindowType::Desktop, 0);
+    room.desktop.setPlace(wallpaper, {0, 0});
+    const LayerId wide = room.layer(0, 0, 900, 200);
+    room.desktop.setWindowDesktops(room.on(wide, "one", {900, 300}), {"one", "three"});
+    room.desktop.setDesktopSlide(300, 45, 20, true);
+    room.desktop.previewDesktop("three", {0, 1}, 0.5f);
+    CHECK((room.down(wall) == Places{-410, 410}) && (room.down(wide) == Places{-110, 710}));
+    room.desktop.previewDesktop("two", {1, 0}, 0.5f);
+    CHECK((room.across(wall) == Places{-522, 522}) && (room.across(wide) == Places{900 - 522}));
+    const Frame frame = room.desktop.scene().frame({{0, 0, 1000, 800}, 1}, room.now);
+    const auto cut = std::ranges::find(frame.items, wide, &Item::layer);
+    CHECK(cut != frame.items.end() && nearest(frame.seen(*cut, 1000, 800).right()) <= 480);
+    room.desktop.setDesktopSlide(300, 45, 20, false);
+    room.desktop.previewDesktop("two", {1, 0}, 0.5f);
+    CHECK(room.across(wall) == Places{0});
+}
+
+CASE("docks stay above full screen windows while the desktops slide")
+{
+    Sliding room({{"one", "One"}, {"two", "Two"}}, 1);
+    const LayerId dock = room.layer(0, 0, 300, 40);
+    const WindowId panel = room.window(room.owner, dock, 9);
+    room.desktop.setManner(panel, WindowType::Dock, 0);
+    room.desktop.setPlace(panel, {20, 20});
+    const LayerId film = room.layer(0, 0, 1000, 800);
+    const WindowId full = room.on(film, "one", {0, 0});
+    room.desktop.setState(full, FullScreen, true);
+    room.obey(room.owner, full);
+    room.desktop.activate(full);
+    room.desktop.setDesktopSlide(300, 45, 20, false);
+    const auto top = [&] {
+        LayerId last = 0;
+        for (const Item &item : room.desktop.scene().frame({{0, 0, 1000, 800}, 1}, room.now).items) {
+            last = item.layer == dock || item.layer == film ? item.layer : last;
+        }
+        return last;
+    };
+    CHECK(top() == film);
+    room.desktop.switchDesktop("two");
+    CHECK(top() == dock);
+    room.desktop.advanceSlide(room.now);
+    room.pass(100);
+    CHECK(top() == dock && room.across(film).size() == 1);
+    room.desktop.switchDesktop("one");
+    room.pass(100);
+    CHECK(top() == dock);
+    room.pass(1500);
+    CHECK(top() == film && room.across(film) == Places{0});
+}
+
+CASE("a window held by the mouse goes along to the other desktop")
+{
+    Sliding room({{"one", "One"}, {"two", "Two"}}, 1);
+    const LayerId held = room.layer(0, 0, 300, 200);
+    const LayerId left = room.layer(0, 0, 300, 200);
+    room.on(left, "one", {600, 400});
+    const WindowId id = room.on(held, "one", {100, 100});
+    room.desktop.setDesktopSlide(300, 45, 20, false);
+    room.point(150, 150);
+    room.press();
+    CHECK(room.desktop.beginMove(id, room.owner.last("press").serial));
+    room.desktop.switchDesktop("two");
+    room.desktop.advanceSlide(room.now);
+    room.pass(100);
+    CHECK(room.across(held) == Places{100} && room.across(left).front() < 500);
+    room.point(170, 150);
+    CHECK(room.across(held) == Places{120});
+    room.release();
+    room.pass(1500);
+    CHECK(room.across(held) == Places{120} && room.across(left).empty());
 }
 
 namespace
