@@ -248,6 +248,52 @@ void viewport(World &world)
     pixel(world, x + 6, y + 8, black);
 }
 
+void viewportDamage(World &world)
+{
+    Client client(&world);
+    Window window(client);
+    window.configure(client);
+    Buffer first(client, 40, 40, redWord);
+    auto *view = client.keep(wp_viewporter_get_viewport(client.viewporter, window.surface));
+    wp_viewport_set_source(view, wl_fixed_from_int(0), wl_fixed_from_int(0), wl_fixed_from_int(20), wl_fixed_from_int(20));
+    wp_viewport_set_destination(view, 40, 40);
+    painted(client, window.surface, first);
+    const auto area = world.focused();
+    const int x = static_cast<int>(area.x);
+    const int y = static_cast<int>(area.y);
+    Buffer second(client, 40, 40, greenWord);
+    Frame frame(client, window.surface);
+    wl_surface_attach(window.surface, second.proxy, 0, 0);
+    wl_surface_damage(window.surface, 0, 0, 10, 10);
+    wl_surface_commit(window.surface);
+    frame.wait(client);
+    pixel(world, x + 5, y + 5, green);
+    pixel(world, x + 30, y + 30, red);
+    client.wait([&] { return first.releases == 1; });
+    Frame again(client, window.surface);
+    wl_surface_attach(window.surface, second.proxy, 0, 0);
+    wl_surface_commit(window.surface);
+    again.wait(client);
+    pixel(world, x + 5, y + 5, green);
+    pixel(world, x + 30, y + 30, green);
+
+    wp_viewport_set_source(view, wl_fixed_from_int(10), wl_fixed_from_int(10), wl_fixed_from_int(20), wl_fixed_from_int(20));
+    wp_viewport_set_destination(view, 10, 10);
+    Buffer third(client, 40, 40, blueWord);
+    painted(client, window.surface, third);
+    const auto small = world.focused();
+    const int left = static_cast<int>(small.x);
+    const int top = static_cast<int>(small.y);
+    Buffer fourth(client, 40, 40, redWord);
+    Frame shrunk(client, window.surface);
+    wl_surface_attach(window.surface, fourth.proxy, 0, 0);
+    wl_surface_damage(window.surface, 5, 5, 5, 5);
+    wl_surface_commit(window.surface);
+    shrunk.wait(client);
+    pixel(world, left + 7, top + 7, red);
+    pixel(world, left + 2, top + 2, blue);
+}
+
 void subsurfaces(World &world)
 {
     Client client(&world);
@@ -352,6 +398,8 @@ void surfaces()
     sharedMemory(world);
     world.clean();
     viewport(world);
+    world.clean();
+    viewportDamage(world);
     world.clean();
     subsurfaces(world);
     world.clean();

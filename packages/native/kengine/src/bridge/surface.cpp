@@ -753,12 +753,23 @@ std::vector<Box> Surface::damaged(const State &state, const Image &image) const
     if (state.surfaceDamage.empty() && state.imageDamage.empty()) {
         return {whole};
     }
-    if (!state.surfaceDamage.empty() && (m_source || m_destination || m_transform)) {
+    if (!state.surfaceDamage.empty() && m_transform) {
         return {whole};
     }
+    const auto across = [&](int64_t at, bool wide, int out) {
+        const double shown = static_cast<double>(wide ? image.width() : image.height()) / m_scale;
+        const double start = m_source ? (wide ? m_source->x : m_source->y) : 0;
+        const double length = m_source ? (wide ? m_source->width : m_source->height) : shown;
+        const double drawn = m_destination ? (wide ? m_destination->width : m_destination->height) : length;
+        const double place = (start + static_cast<double>(at) * length / drawn) * m_scale;
+        return static_cast<int64_t>(std::clamp((out < 0 ? std::floor(place) : std::ceil(place)) + out, -1e6, 1e6));
+    };
     std::vector<Box> parts;
     for (const Box &own : state.surfaceDamage) {
-        note(parts, Box{own.left * m_scale, own.top * m_scale, own.right * m_scale, own.bottom * m_scale}.cut(whole));
+        const Box part = m_source || m_destination
+            ? Box{across(own.left, true, -1), across(own.top, false, -1), across(own.right, true, 1), across(own.bottom, false, 1)}
+            : Box{own.left * m_scale, own.top * m_scale, own.right * m_scale, own.bottom * m_scale};
+        note(parts, part.cut(whole));
     }
     for (const Box &own : state.imageDamage) {
         note(parts, own.cut(whole));
