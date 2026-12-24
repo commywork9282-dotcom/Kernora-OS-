@@ -2142,6 +2142,44 @@ CASE("the shape of a window counts with whole units, except when its size is in 
     NEAR(shape().width, 933, 0.001);
 }
 
+CASE("the title bar of a window that counts in pixels has a whole number of them, and its shape is drawn for the full bar")
+{
+    Dressed room;
+    kengine::Screen screen{1, {0, 0, 1829, 1029}, 1.05f, 60000};
+    screen.whole = {1828.5714f, 1028.5714f};
+    room.desktop.addScreen(screen);
+    Owner owner;
+    Owner framer;
+    Watched watcher;
+    room.desktop.offerFrames(framer, {{0, 48, 0, 0}, 8, 20});
+    room.desktop.watch(watcher);
+    const LayerId root = room.layer(0, 0, 67 / 1.05f, 52 / 1.05f);
+    const WindowId window = room.desktop.open(owner, 1, root, WindowKind::Normal);
+    room.desktop.setFramed(window, true);
+    room.desktop.setManner(window, WindowType::Normal, Exact);
+    room.obey(owner, window);
+    room.desktop.setPlace(window, {926 / 1.05f, 488 / 1.05f});
+    const LayerId bar = room.layer(0, 0, 10, 10);
+    CHECK(room.desktop.setFrame(framer, window, bar));
+    CHECK(room.body(root));
+    const Rect place = watcher.known.at(window).place;
+    NEAR(place.height, 102 / 1.05, 0.001);
+    const Frame frame = room.desktop.scene().frame({{0, 0, 1920, 1080}, 1.05f}, room.now);
+    const Rect shape = frame.bodies.at(0).rect;
+    NEAR(shape.y, 488, 0.001);
+    NEAR(shape.width, 67, 0.001);
+    NEAR(shape.height, 102 * 102 / 102.4, 0.001);
+
+    room.desktop.setManner(window, WindowType::Normal, 0);
+    room.desktop.setState(window, Maximised, true);
+    room.obey(owner, window);
+    room.desktop.setState(window, Maximised, false);
+    room.obey(owner, window);
+    room.desktop.publish();
+    NEAR(watcher.known.at(window).place.height, 52 / 1.05 + 48, 0.001);
+    room.desktop.unwatch(watcher);
+}
+
 CASE("a window without frame around it has no look when it is large, in a row or special")
 {
     Dressed room;

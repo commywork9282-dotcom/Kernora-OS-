@@ -565,6 +565,7 @@ private:
     const Screen *beside(const Screen &screen, uint32_t side) const;
     Size contentOf(const Window &window) const;
     Size sizeOf(const Window &window) const;
+    Borders paintedBorders(const Window &window) const;
     Borders bordersOf(const Window &window) const;
     void setBorders(Window &window, const Borders &borders);
     void arrangeFrame(Window &window);

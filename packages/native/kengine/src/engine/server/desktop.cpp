@@ -842,10 +842,20 @@ Size Desktop::sizeOf(const Window &window) const
     return {content.width + window.borders.left + window.borders.right, content.height + window.borders.top + window.borders.bottom};
 }
 
-Borders Desktop::bordersOf(const Window &window) const
+Borders Desktop::paintedBorders(const Window &window) const
 {
     const bool shows = window.framed && !window.bare && m_offer && window.kind == WindowKind::Normal && !(window.states & FullScreen);
     return shows ? m_offer->borders : Borders{};
+}
+
+Borders Desktop::bordersOf(const Window &window) const
+{
+    const Borders full = paintedBorders(window);
+    if (!(window.traits & Exact)) {
+        return full;
+    }
+    const auto pixels = [&](float border) { return nearest(border * window.scale) / window.scale; };
+    return {pixels(full.left), pixels(full.top), pixels(full.right), pixels(full.bottom)};
 }
 
 void Desktop::setBorders(Window &window, const Borders &borders)
@@ -1421,6 +1431,9 @@ void Desktop::setManner(WindowId id, WindowType type, uint32_t traits)
     }
     window->type = type;
     window->traits = traits;
+    if (!window->shown && window->framed) {
+        setBorders(*window, bordersOf(*window));
+    }
     refreshDesktopVisibility();
     m_theatre.traitsChanged();
 }
@@ -1702,8 +1715,9 @@ void Desktop::configure(Window &window, Size size)
     if (!window.owner) {
         return;
     }
-    const Borders target = bordersOf(window);
     const Screen *screen = homeOf(window);
+    window.scale = screen ? screen->scale : 1;
+    const Borders target = bordersOf(window);
     if (screen && window.kind == WindowKind::Normal) {
         const Rect screenRoom = room(screen->name);
         const Size space{std::max(screenRoom.width - target.left - target.right, 1.0f), std::max(screenRoom.height - target.top - target.bottom, 1.0f)};
@@ -1721,7 +1735,6 @@ void Desktop::configure(Window &window, Size size)
     }
     const Size content{size.width > 0 ? std::max(size.width - target.left - target.right, 1.0f) : 0,
                        size.height > 0 ? std::max(size.height - target.top - target.bottom, 1.0f) : 0};
-    window.scale = screen ? screen->scale : 1;
     window.owner->configure(window.object, window.sent, content, window.states, window.scale);
 }
 
@@ -3113,7 +3126,9 @@ void Desktop::dress()
         const auto &[window, place] = candidates[i];
         const std::optional<Looks> looks = plain[i] ? std::nullopt : std::optional(m_ornament.looks);
         const Borders &borders = window->borders;
-        const Size whole = window->traits & Exact ? Size{place.width, place.height}
+        const Borders full = paintedBorders(*window);
+        const Size whole = window->traits & Exact ? Size{place.width - borders.left - borders.right + full.left + full.right,
+                                                         place.height - borders.top - borders.bottom + full.top + full.bottom}
                                                   : Size{std::round(place.width - borders.left - borders.right) + borders.left + borders.right,
                                                          std::round(place.height - borders.top - borders.bottom) + borders.top + borders.bottom};
         if (window->looks != looks || (looks && window->whole != whole)) {

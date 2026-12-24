@@ -137,7 +137,8 @@ needs.
 * **The line around a window is counted over whole units.** The corners effect stretches its
   shape over the frame together with the surface, and the surface of a Wayland window has whole
   units. Where these are more than the frame has, the line ends up to half a pixel further in
-  (`bodyLength`). X11 windows count in pixels (trait `Exact`). Both ends are rounded on their
+  (`bodyLength`). X11 windows count in pixels (trait `Exact`), and their title bar has a whole number of pixels, but
+  the shape is drawn for the full 48 units of the bar. Both ends are rounded on their
   own, so a window that is not a whole number of pixels high can lose its lower line in one
   place and have it in another.
 * **The menu of a window** opens with the right button on the title bar, at the pointer, and with
