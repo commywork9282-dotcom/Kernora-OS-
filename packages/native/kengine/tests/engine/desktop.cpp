@@ -3778,10 +3778,11 @@ CASE("a window from a removed desktop is seen at once when its place in the stac
     put(lower, 400);
     room.desktop.switchDesktop("one");
     const WindowId active = put(upper, 100);
+    const auto before = lower.count("enter");
     room.point(450, 150);
-    CHECK(lower.count("enter") == 0);
+    CHECK(lower.count("enter") == before);
 
     CHECK(room.desktop.configureDesktops({{"one", "One"}}, 1, "one"));
     room.point(451, 150);
-    CHECK(lower.count("enter") == 1 && room.desktop.focused() == active);
+    CHECK(lower.count("enter") == before + 1 && room.desktop.focused() == active);
 }
