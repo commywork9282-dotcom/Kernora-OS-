@@ -231,10 +231,9 @@ void keepDisplays(const std::string &text)
     std::error_code problem;
     std::filesystem::create_directories(std::filesystem::path(place).parent_path(), problem);
     const std::string fresh = place + ".new";
-    std::ofstream file(fresh, std::ios::binary | std::ios::trunc);
-    file << text;
-    file.close();
-    if (!file || std::rename(fresh.c_str(), place.c_str()) != 0) {
+    kdp::UniqueFd file(open(fresh.c_str(), O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, 0644));
+    const bool kept = file && write(file.get(), text.data(), text.size()) == static_cast<ssize_t>(text.size()) && fsync(file.get()) == 0;
+    if (!kept || std::rename(fresh.c_str(), place.c_str()) != 0) {
         std::fprintf(stderr, "kengine: could not keep the screen settings in %s\n", place.c_str());
         std::filesystem::remove(fresh, problem);
     }
