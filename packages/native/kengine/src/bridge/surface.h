@@ -87,6 +87,7 @@ struct State {
     std::vector<Box> surfaceDamage;
     std::vector<Box> imageDamage;
     std::optional<std::optional<std::vector<Box>>> input;
+    std::optional<std::vector<Box>> opaque;
     std::optional<int32_t> scale;
     std::optional<int32_t> transform;
     std::optional<std::optional<Part>> source;
@@ -211,6 +212,8 @@ private:
     const std::vector<Surface *> &nextOrCurrent() const;
     void sendInput();
     void sendOrigin();
+    void sendOpaque();
+    double onImage(double at, bool wide) const;
     std::vector<Box> damaged(const State &state, const Image &image) const;
 
     wl_resource *m_resource;
@@ -238,6 +241,8 @@ private:
     std::optional<Part> m_source;
     std::optional<Extent> m_destination;
     std::optional<std::vector<Box>> m_input;
+    std::vector<Box> m_opaque;
+    std::vector<int32_t> m_solid;
     Extent m_size;
     Part m_crop;
     double m_alpha = 1;

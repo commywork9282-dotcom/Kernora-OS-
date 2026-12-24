@@ -238,11 +238,11 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
         kdp::connection::create_layer(channel, home, id);
         return id;
     }
-    uint32_t buffer(uint32_t width, uint32_t height, uint32_t color, uint32_t format = xrgb)
+    uint32_t buffer(uint32_t width, uint32_t height, uint32_t color, uint32_t format = xrgb, std::optional<uint32_t> colored = std::nullopt)
     {
         const uint32_t id = ++ids;
         kinds.emplace(id, Kind::Buffer);
-        kdp::connection::create_shm_buffer(channel, home, id, memory(width, height, color, F_SEAL_SHRINK), 0, width, height, width * 4, format);
+        kdp::connection::create_shm_buffer(channel, home, id, memory(width, height, color, F_SEAL_SHRINK, colored.value_or(width)), 0, width, height, width * 4, format);
         return id;
     }
     uint32_t dmaBuffer(uint32_t width, uint32_t height, uint32_t planes, uint64_t modifier = linear, uint32_t format = xrgb)
@@ -252,10 +252,15 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
         kdp::connection::create_dmabuf_buffer(channel, home, id, width, height, format, modifier, planes);
         return id;
     }
-    static kdp::UniqueFd memory(uint32_t width, uint32_t height, uint32_t color, int seals)
+    static kdp::UniqueFd memory(uint32_t width, uint32_t height, uint32_t color, int seals, uint32_t colored = std::numeric_limits<uint32_t>::max())
     {
         kdp::UniqueFd file(memfd_create("test", MFD_CLOEXEC | MFD_ALLOW_SEALING));
-        const std::vector<uint32_t> pixels(size_t(width) * height, color);
+        std::vector<uint32_t> pixels(size_t(width) * height, color);
+        for (size_t at = 0; at < pixels.size(); ++at) {
+            if (at % width >= colored) {
+                pixels[at] = 0;
+            }
+        }
         CHECK(write(file.get(), pixels.data(), pixels.size() * 4) == static_cast<ssize_t>(pixels.size() * 4));
         if (seals) {
             fcntl(file.get(), F_ADD_SEALS, seals);
@@ -1306,6 +1311,19 @@ CASE("a mistake ends only the client that made it")
              kdp::transaction::set_buffer(p.channel, change, layer, p.buffer(4, 4, 0), 1);
              kdp::transaction::set_changed(p.channel, change, layer, std::as_bytes(std::span(parts)));
          }},
+        {"half an opaque part", 5, [](Peer &p) {
+             const std::array<int32_t, 5> part{1, 2, 3, 4, 5};
+             kdp::transaction::set_opaque(p.channel, p.transaction(), p.layer(), std::as_bytes(std::span(part)));
+         }},
+        {"an opaque part turned inside out", 5, [](Peer &p) {
+             const std::array<int32_t, 4> part{1, 1, 2, -1};
+             kdp::transaction::set_opaque(p.channel, p.transaction(), p.layer(), std::as_bytes(std::span(part)));
+         }},
+        {"too many opaque parts", 5, [](Peer &p) {
+             const std::vector<int32_t> parts(4 * 65, 1);
+             kdp::transaction::set_opaque(p.channel, p.transaction(), p.layer(), std::as_bytes(std::span(parts)));
+         }},
+        {"opaque parts of a layer that is not there", 2, [](Peer &p) { kdp::transaction::set_opaque(p.channel, p.transaction(), 4000, {}); }},
         {"changed parts of no buffer", 8, [](Peer &p) { kdp::transaction::set_changed(p.channel, p.transaction(), p.layer(), {}); }},
         {"changed parts of a buffer taken away", 8, [](Peer &p) {
              const uint32_t change = p.transaction();
@@ -4213,6 +4231,7 @@ CASE("the screen shows what a picture of the desktop drawn anew shows, whatever 
     };
     std::vector<std::unique_ptr<Program>> programs;
     uint32_t serial = 10;
+    int halves = 0;
     for (int turn = 0; turn < 90; ++turn) {
         const int what = below(8);
         if (programs.empty() || (what == 0 && programs.size() < 4)) {
@@ -4237,7 +4256,16 @@ CASE("the screen shows what a picture of the desktop drawn anew shows, whatever 
             } else if (what == 6) {
                 kdp::transaction::set_property(owner.channel, change, program.pane, 5, float(below(3) * 10));
             } else {
-                kdp::transaction::set_buffer(owner.channel, change, program.pane, owner.buffer(uint32_t(10 + below(60)), uint32_t(10 + below(60)), random()), 1);
+                const auto wide = static_cast<uint32_t>(10 + below(60));
+                const auto high = static_cast<uint32_t>(10 + below(60));
+                const uint32_t color = random() | 0xff000000;
+                const bool halved = below(3) > 0;
+                const uint32_t buffer = owner.buffer(wide, high, color, halved ? argb : xrgb, halved ? wide / 2 : wide);
+                kdp::transaction::set_buffer(owner.channel, change, program.pane, buffer, 1);
+                kdp::transaction::set_color(owner.channel, change, program.pane, 0, 0, 0, 0);
+                const std::array<int32_t, 4> solid{0, 0, static_cast<int32_t>(wide / 2), static_cast<int32_t>(high)};
+                kdp::transaction::set_opaque(owner.channel, change, program.pane, halved ? std::as_bytes(std::span(solid)) : std::span<const std::byte>{});
+                halves += halved;
             }
             kdp::transaction::commit(owner.channel, change, ++serial);
             owner.talk();
@@ -4248,5 +4276,5 @@ CASE("the screen shows what a picture of the desktop drawn anew shows, whatever 
             break;
         }
     }
-    CHECK(serial > 40 && number == 90);
+    CHECK(serial > 40 && number == 90 && halves > 2);
 }

@@ -498,17 +498,35 @@ struct Client::TransactionObject final : Object, kdp::TransactionRequests {
             areas.push_back(std::move(*area));
         }
     }
+    void set_opaque(uint32_t layer, std::span<const std::byte> rects) override
+    {
+        if (!known(layer)) {
+            return;
+        }
+        const auto parts = partsOf(rects);
+        if (!parts) {
+            client.fail(id, BadValue, "bad opaque parts");
+            return;
+        }
+        SetOpaque set{client.global(layer), {}};
+        const auto side = [](int64_t value) {
+            return static_cast<int>(std::clamp<int64_t>(value, 0, 1 << 20));
+        };
+        for (const auto &[x, y, width, height] : *parts) {
+            const Box part{side(x), side(y), side(int64_t{x} + width), side(int64_t{y} + height)};
+            if (!part.empty()) {
+                set.parts.push_back(part);
+            }
+        }
+        add(std::move(set));
+    }
     void set_changed(uint32_t layer, std::span<const std::byte> rects) override
     {
         if (!known(layer)) {
             return;
         }
-        std::vector<std::array<int32_t, 4>> parts(rects.size() / sizeof(std::array<int32_t, 4>));
-        if (!parts.empty()) {
-            std::memcpy(parts.data(), rects.data(), parts.size() * sizeof parts[0]);
-        }
-        if (rects.size() % sizeof(std::array<int32_t, 4>) || parts.size() > mostParts
-            || !std::ranges::all_of(parts, [](const std::array<int32_t, 4> &part) { return part[2] >= 0 && part[3] >= 0; })) {
+        const auto given = partsOf(rects);
+        if (!given) {
             client.fail(id, BadValue, "bad changed parts");
             return;
         }
@@ -524,7 +542,7 @@ struct Client::TransactionObject final : Object, kdp::TransactionRequests {
             return;
         }
         picture->changed.emplace();
-        for (const auto &[x, y, width, height] : parts) {
+        for (const auto &[x, y, width, height] : *given) {
             const auto side = [](int64_t value, uint32_t most) {
                 return static_cast<int>(std::clamp<int64_t>(value, 0, most));
             };
@@ -540,6 +558,19 @@ struct Client::TransactionObject final : Object, kdp::TransactionRequests {
     size_t paneCount = 0;
 
 private:
+    using Part = std::array<int32_t, 4>;
+
+    static std::optional<std::vector<Part>> partsOf(std::span<const std::byte> bytes)
+    {
+        std::vector<Part> parts(bytes.size() / sizeof(Part));
+        if (!parts.empty()) {
+            std::memcpy(parts.data(), bytes.data(), parts.size() * sizeof(Part));
+        }
+        if (bytes.size() % sizeof(Part) || parts.size() > mostParts || !std::ranges::all_of(parts, [](const Part &part) { return part[2] >= 0 && part[3] >= 0; })) {
+            return std::nullopt;
+        }
+        return parts;
+    }
     bool known(uint32_t layer)
     {
         if (!client.find<LayerObject>(layer)) {

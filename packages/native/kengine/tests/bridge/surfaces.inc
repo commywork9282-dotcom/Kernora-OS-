@@ -248,6 +248,62 @@ void viewport(World &world)
     pixel(world, x + 6, y + 8, black);
 }
 
+void opaqueParts(World &world)
+{
+    using Parts = std::vector<kengine::Box>;
+    Client client(&world);
+    Window window(client);
+    window.configure(client);
+    Buffer buffer(client, 60, 40, redWord);
+    const auto told = [&] {
+        const auto frame = world.engine.desktop().scene().frame({{0, 0, width, height}, 1}, world.now);
+        const auto item = std::ranges::find_if(frame.items, [](const kengine::Item &one) { return one.buffer && one.buffer->width() == 60 && one.buffer->height() == 40; });
+        CHECK(item != frame.items.end());
+        return item == frame.items.end() ? Parts{} : item->opaque;
+    };
+    const auto say = [&](const Parts &boxes) {
+        wl_region *region = wl_compositor_create_region(client.compositor);
+        for (const kengine::Box &box : boxes) {
+            wl_region_add(region, box.left, box.top, box.right - box.left, box.bottom - box.top);
+        }
+        wl_surface_set_opaque_region(window.surface, region);
+        wl_region_destroy(region);
+    };
+    painted(client, window.surface, buffer);
+    CHECK(told().empty());
+    say({{5, 5, 55, 35}, {-10, 30, 20, 130}});
+    CHECK(told().empty());
+    painted(client, window.surface, buffer);
+    CHECK((told() == Parts{{5, 5, 55, 30}, {20, 30, 55, 35}, {0, 30, 20, 40}}));
+    wl_surface_set_buffer_scale(window.surface, 2);
+    painted(client, window.surface, buffer);
+    CHECK((told() == Parts{{10, 10, 60, 40}}));
+    wl_surface_set_buffer_scale(window.surface, 1);
+    auto *view = client.keep(wp_viewporter_get_viewport(client.viewporter, window.surface));
+    wp_viewport_set_destination(view, 40, 40);
+    say({{5, 5, 27, 30}});
+    painted(client, window.surface, buffer);
+    CHECK((told() == Parts{{8, 5, 40, 30}}));
+    wp_viewport_set_source(view, wl_fixed_from_int(10), wl_fixed_from_int(20), wl_fixed_from_int(40), wl_fixed_from_int(20));
+    painted(client, window.surface, buffer);
+    CHECK((told() == Parts{{15, 23, 37, 35}}));
+    client.forget(view);
+    wp_viewport_destroy(view);
+    Parts many;
+    for (int at = 0; at < 70; ++at) {
+        const int x = at % 10 * 6;
+        const int y = at / 10 * 5;
+        many.push_back({x, y, x + (at < 6 ? 1 : 3), y + 3});
+    }
+    say(many);
+    painted(client, window.surface, buffer);
+    const Parts kept = told();
+    CHECK(kept.size() == 64 && std::ranges::all_of(kept, [](const kengine::Box &box) { return box.right - box.left == 3; }));
+    wl_surface_set_opaque_region(window.surface, nullptr);
+    painted(client, window.surface, buffer);
+    CHECK(told().empty());
+}
+
 void viewportDamage(World &world)
 {
     Client client(&world);
@@ -400,6 +456,7 @@ void surfaces()
     viewport(world);
     world.clean();
     viewportDamage(world);
+    opaqueParts(world);
     world.clean();
     subsurfaces(world);
     world.clean();

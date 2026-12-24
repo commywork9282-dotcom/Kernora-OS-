@@ -35,6 +35,8 @@ an order below or above 0 as `place_below` and `place_above` say.
 * The node of a window is the root layer of the KDP window. Its size is the window
   geometry, the picture lies at minus the origin of that geometry. Shadows that a
   client draws itself hang over the edge and are not part of the window.
+* The opaque region of a surface is counted in pixels of its buffer, rounded inwards, and passed on with `set_opaque`; of more than 64
+  parts the largest. A turned buffer has none.
 * `org_kde_kwin_blur_manager` puts glass under a surface: a clipping layer with the corners and in it a
   layer with the blur. A region without marks is blurred as it is. Kernora's shell adds up to three
   rectangles far outside (x from 2^20 on) that carry the strength, the corner and the full height; the

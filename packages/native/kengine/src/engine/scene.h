@@ -105,6 +105,10 @@ struct SetPanes {
     LayerId layer;
     std::vector<Rect> panes;
 };
+struct SetOpaque {
+    LayerId layer;
+    std::vector<Box> parts;
+};
 struct SetProperty {
     LayerId layer;
     Property property;
@@ -125,7 +129,7 @@ struct AnimateCurve {
     Curve curve;
     Nanoseconds delay;
 };
-using Change = std::variant<SetParent, SetOrder, SetBuffer, SetCrop, SetColor, SetCorners, SetClip, SetInput, SetLooks, SetHold, SetPanes, SetProperty, AnimateSpring, AnimateCurve>;
+using Change = std::variant<SetParent, SetOrder, SetBuffer, SetCrop, SetColor, SetCorners, SetClip, SetInput, SetLooks, SetHold, SetPanes, SetOpaque, SetProperty, AnimateSpring, AnimateCurve>;
 
 struct Clip {
     Rect rect;
@@ -169,6 +173,7 @@ struct Item {
     int group = -1;
     bool negative = false;
     bool inward = false;
+    std::vector<Box> opaque{};
 
     bool operator==(const Item &) const = default;
 };

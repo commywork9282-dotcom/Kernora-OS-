@@ -77,6 +77,7 @@ interface transaction {
   request commit(serial: u32);
   request update_pointer_constraint(layer: object layer, number: u32, rects: bytes, hint: u32, x: f32, y: f32);
   request set_changed(layer: object layer, rects: bytes);
+  request set_opaque(layer: object layer, rects: bytes);
 
   event presented(serial: u32, time: u64, refresh: u32);
   event finished(layer: u32, property: u32, value: f32);

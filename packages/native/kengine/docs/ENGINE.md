@@ -72,8 +72,8 @@ When nothing has changed and no program waits for a frame, the screen is not swi
 
 What lies under a solid layer is not drawn. `sharesOf` (`src/engine/render/shares.h`) goes through the items from the
 top down and gives each only the part of the changed region that nothing solid covers; solid is what has no opacity of
-its own, an opaque colour or picture, and lies inside its rounded corners, its clips and its window. Glass gives the
-area it looks at back to everything below it.
+its own, an opaque colour, picture or part of a picture (`set_opaque`), and lies inside its rounded corners, its clips
+and its window. Glass gives the area it looks at back to everything below it.
 
 ## The pointer apart from the picture
 

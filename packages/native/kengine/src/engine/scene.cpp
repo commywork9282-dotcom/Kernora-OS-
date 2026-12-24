@@ -241,6 +241,7 @@ struct Scene::Layer {
     int32_t order = 0;
     uint32_t hold = 0;
     std::vector<Rect> panes;
+    std::vector<Box> opaque;
     bool clip = false;
     Corners corners{};
     Color color;
@@ -508,6 +509,11 @@ void Scene::apply(const std::vector<Change> &changes, Nanoseconds now)
                        [&](const SetPanes &set) {
                            if (Layer *layer = find(set.layer)) {
                                layer->panes = set.panes;
+                           }
+                       },
+                       [&](const SetOpaque &set) {
+                           if (Layer *layer = find(set.layer)) {
+                               layer->opaque = set.parts;
                            }
                        },
                        [&](const SetProperty &set) {
@@ -790,7 +796,8 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
     const float dim = layer.value(Property::Dim, now);
     if (sight != Sight::Hidden && !rect.empty() && (layer.buffer || layer.color.alpha > 0 || blur > 0 || dim > 0)) {
         frame.items.push_back({layer.id, rect, corners, layer.color, layer.buffer, alpha, blur, layer.value(Property::Zoom, now), dim, place.clip, layer.part(), place.body,
-                               Paint::Whole, blur > 0 ? panesOf(layer, inside) : std::vector<Rect>{}, inside.light, inside.group, inside.negative});
+                               Paint::Whole, blur > 0 ? panesOf(layer, inside) : std::vector<Rect>{}, inside.light, inside.group, inside.negative, false,
+                               layer.buffer ? layer.opaque : std::vector<Box>{}});
     }
     if (layer.clip) {
         frame.clips.push_back({rect, corners, place.clip});

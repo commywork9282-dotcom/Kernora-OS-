@@ -942,6 +942,53 @@ CASE("what lies under a solid layer is left out")
     CHECK(shares(dressed).items[0].area() == 200 * 100);
 }
 
+CASE("the parts of a picture that are said to be opaque hide what lies under them")
+{
+    const Box screen{0, 0, 200, 100};
+    const Item floor = box({0, 0, 200, 100}, {0, 0, 0, 1});
+    const auto hides = [&](const Item &item, std::initializer_list<Box> holes) {
+        Region left(screen);
+        for (const Box &hole : holes) {
+            left.take(hole);
+        }
+        const Region under = sharesOf(of({floor, item}), Region(screen), 200, 100).items[0];
+        return under.area() == left.area() && std::ranges::all_of(left.boxes(), [&](const Box &piece) { return under.covers(piece); });
+    };
+    Item item = box({50, 20, 60, 40}, {0, 0, 0, 0});
+    item.opaque = {{5, 5, 55, 40}, {20, 0, 30, 10}};
+    CHECK(hides(item, {}));
+    item.buffer = std::make_shared<Picture>(60, 40);
+    CHECK(hides(item, {{55, 25, 105, 60}, {70, 20, 80, 30}}));
+    item.corners = {8, 8, 8, 8};
+    CHECK(hides(item, {{58, 25, 102, 60}, {55, 28, 105, 52}, {70, 20, 80, 30}}));
+    item.corners = {};
+    item.alpha = 0.5f;
+    CHECK(hides(item, {}));
+    item.alpha = 1;
+    item.paint = Paint::Around;
+    item.body = 0;
+    Frame dressed = of({floor, item});
+    dressed.bodies.push_back({item.rect, {}});
+    CHECK(sharesOf(dressed, Region(screen), 200, 100).items[0].area() == 200 * 100);
+    item.body = -1;
+    item.paint = Paint::Whole;
+
+    item.buffer = std::make_shared<Picture>(30, 20);
+    item.opaque = {{0, 2, 10, 20}};
+    CHECK(hides(item, {{50, 26, 68, 60}}));
+    item.buffer = std::make_shared<Picture>(120, 80);
+    item.part = {0.25f, 0.5f, 0.5f, 0.5f};
+    item.opaque = {{40, 50, 200, 200}, {0, 0, 120, 39}};
+    CHECK(hides(item, {{60, 30, 110, 60}}));
+    item.part = {0, 0, 1, 1};
+    item.buffer = std::make_shared<Picture>(60, 40);
+    item.rect.x = 50.5f;
+    item.opaque = {{5, 5, 55, 40}};
+    CHECK(hides(item, {{57, 25, 104, 60}}));
+    item.opaque = {{5, 5, 6, 40}};
+    CHECK(hides(item, {}));
+}
+
 CASE("a picture drawn piece by piece is the picture drawn whole")
 {
     constexpr int width = 240;

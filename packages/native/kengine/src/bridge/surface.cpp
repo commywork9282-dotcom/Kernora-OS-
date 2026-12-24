@@ -137,6 +137,7 @@ namespace
 constexpr uint32_t placeX = 1;
 constexpr uint32_t placeY = 2;
 constexpr uint32_t alphaProperty = 4;
+constexpr size_t mostOpaque = 64;
 
 const struct wl_surface_interface surfaceCalls = {
     .destroy = letGo,
@@ -321,6 +322,9 @@ void State::take(State newer)
     }
     if (newer.input) {
         input = std::move(newer.input);
+    }
+    if (newer.opaque) {
+        opaque = std::move(newer.opaque);
     }
     if (newer.scale) {
         scale = newer.scale;
@@ -567,8 +571,10 @@ void Surface::frame(uint32_t callback)
     }
 }
 
-void Surface::set_opaque_region(wl_resource *)
+void Surface::set_opaque_region(wl_resource *region)
 {
+    const Region *shape = from<Region>(region);
+    m_pending.opaque = shape ? shape->boxes() : std::vector<Box>{};
 }
 
 void Surface::set_input_region(wl_resource *region)
@@ -662,6 +668,9 @@ bool Surface::applyState(std::vector<Link<FrameAnswer>> &answers)
     if (now.input) {
         m_input = std::move(*now.input);
     }
+    if (now.opaque) {
+        m_opaque = std::move(*now.opaque);
+    }
     if (now.alpha && *now.alpha != m_alpha) {
         m_alpha = *now.alpha;
         kdp::transaction::set_property(m_client.change(), m_client.transaction(), m_picture, alphaProperty, static_cast<float>(m_alpha));
@@ -705,6 +714,7 @@ bool Surface::applyState(std::vector<Link<FrameAnswer>> &answers)
     if (newInput || (before != m_size && m_input)) {
         sendInput();
     }
+    sendOpaque();
     if (now.shiftX || now.shiftY) {
         if (m_kind == RoleKind::Cursor) {
             m_client.seat().shiftCursor(*this, now.shiftX, now.shiftY);
@@ -748,6 +758,15 @@ bool Surface::applyState(std::vector<Link<FrameAnswer>> &answers)
     return true;
 }
 
+double Surface::onImage(double at, bool wide) const
+{
+    const double shown = static_cast<double>(wide ? m_imageWidth : m_imageHeight) / m_scale;
+    const double start = m_source ? (wide ? m_source->x : m_source->y) : 0;
+    const double length = m_source ? (wide ? m_source->width : m_source->height) : shown;
+    const double drawn = m_destination ? (wide ? m_destination->width : m_destination->height) : length;
+    return (start + at * length / drawn) * m_scale;
+}
+
 std::vector<Box> Surface::damaged(const State &state, const Image &image) const
 {
     const Box whole = Box::of(0, 0, image.width(), image.height());
@@ -758,11 +777,7 @@ std::vector<Box> Surface::damaged(const State &state, const Image &image) const
         return {whole};
     }
     const auto across = [&](int64_t at, bool wide, int out) {
-        const double shown = static_cast<double>(wide ? image.width() : image.height()) / m_scale;
-        const double start = m_source ? (wide ? m_source->x : m_source->y) : 0;
-        const double length = m_source ? (wide ? m_source->width : m_source->height) : shown;
-        const double drawn = m_destination ? (wide ? m_destination->width : m_destination->height) : length;
-        const double place = (start + static_cast<double>(at) * length / drawn) * m_scale;
+        const double place = onImage(static_cast<double>(at), wide);
         return static_cast<int64_t>(std::clamp((out < 0 ? std::floor(place) : std::ceil(place)) + out, -1e6, 1e6));
     };
     std::vector<Box> parts;
@@ -815,6 +830,42 @@ bool Surface::measure()
         kdp::transaction::set_size(m_client.change(), m_client.transaction(), m_picture, size.width / scale, size.height / scale);
     }
     return true;
+}
+
+void Surface::sendOpaque()
+{
+    if (!m_content) {
+        return;
+    }
+    const Box whole = Box::of(0, 0, m_imageWidth, m_imageHeight);
+    const auto place = [this](int64_t at, bool wide, bool up) {
+        const double exact = std::clamp(onImage(static_cast<double>(at), wide), 0.0, 1e6);
+        const double near = std::round(exact);
+        return static_cast<int64_t>(std::abs(exact - near) < 1e-3 ? near : up ? std::ceil(exact) : std::floor(exact));
+    };
+    std::vector<Box> parts;
+    if (!m_transform) {
+        for (const Box &own : m_opaque) {
+            const Box part = Box{place(own.left, true, true), place(own.top, false, true), place(own.right, true, false), place(own.bottom, false, false)}.cut(whole);
+            if (!part.empty()) {
+                parts.push_back(part);
+            }
+        }
+    }
+    if (parts.size() > mostOpaque) {
+        std::ranges::partial_sort(parts, parts.begin() + mostOpaque, std::ranges::greater{}, [](const Box &part) { return part.width() * part.height(); });
+        parts.resize(mostOpaque);
+    }
+    std::vector<int32_t> rects;
+    for (const Box &part : parts) {
+        for (const auto side : {part.left, part.top, part.width(), part.height()}) {
+            rects.push_back(static_cast<int32_t>(side));
+        }
+    }
+    if (rects != m_solid) {
+        m_solid = std::move(rects);
+        kdp::transaction::set_opaque(m_client.change(), m_client.transaction(), m_picture, std::as_bytes(std::span(m_solid)));
+    }
 }
 
 void Surface::sendInput()

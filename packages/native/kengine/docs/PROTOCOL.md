@@ -55,6 +55,9 @@ in nanoseconds of the monotonic clock.
   height). None at all means that nothing differs. Only these parts are read and drawn. It is worth nothing when
   the layer had no buffer or one of another size: then everything is new. Without `set_changed` everything counts
   as changed. Error 8 when there is no buffer to speak of.
+* `set_opaque` names the parts of the buffer that let nothing through: up to 64 rectangles, four i32 each as in
+  `set_changed`. What lies under them is not drawn, so a wrong promise shows old pictures there. It stays with the layer until it is
+  told again, also when the buffer changes; none at all takes it back. Buffers without an alpha channel do not need it.
 * When the graphics driver can use dma-bufs of clients, `dmabuf` follows `welcome`.
   `device` is the `dev_t` of the render device. `table` is a sealed memfd with
   `count` entries of 16 bytes: u32 format, u32 zero, u64 modifier, the same as in

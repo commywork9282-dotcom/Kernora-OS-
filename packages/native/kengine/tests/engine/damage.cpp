@@ -182,6 +182,18 @@ CASE("a clip or a body that changes marks only what it shapes")
     CHECK(is(damage.next(frame, page, 1), {{40, 40, 91, 91}}));
 }
 
+CASE("a layer whose opaque parts change is drawn again with what lies under it")
+{
+    Damage damage;
+    Frame frame = three();
+    damage.next(frame, page, 1);
+    frame.items[1].opaque = {{0, 0, 5, 5}};
+    CHECK(is(damage.next(frame, page, 1), {seen(frame.items[1].rect)}));
+    CHECK(damage.next(frame, page, 1).empty());
+    frame.items[1].opaque.clear();
+    CHECK(is(damage.next(frame, page, 1), {seen(frame.items[1].rect)}));
+}
+
 CASE("glass is drawn with everything it looks at, and only when something changes there")
 {
     Damage damage;
