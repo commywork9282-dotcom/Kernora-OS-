@@ -3758,5 +3758,30 @@ CASE("windows of a removed desktop go to the one that takes its number, under th
     CHECK(room.desktop.focused() == lone);
     CHECK(room.desktop.configureDesktops({{"one", "One"}, {"three", "Three"}}, 1, "three"));
     CHECK(home(lone) == Homes{"three"} && room.desktop.focused() != lone);
+
+    CHECK(home(first) == Homes{"one"} && room.desktop.configureDesktops(three, 1, "three"));
+    CHECK(room.desktop.configureDesktops({{"two", "Two"}, {"three", "Three"}}, 1, "three"));
+    CHECK(home(first) == Homes{"two"});
     room.desktop.unwatch(watcher);
+}
+
+CASE("a window from a removed desktop is seen at once when its place in the stack stays")
+{
+    Room room;
+    Owner lower, upper;
+    CHECK(room.desktop.configureDesktops({{"one", "One"}, {"two", "Two"}}, 1, "two"));
+    const auto put = [&](Owner &owner, float x) {
+        const WindowId window = room.window(owner, room.layer(0, 0, 100, 100));
+        room.desktop.setPlace(window, {x, 100});
+        return window;
+    };
+    put(lower, 400);
+    room.desktop.switchDesktop("one");
+    const WindowId active = put(upper, 100);
+    room.point(450, 150);
+    CHECK(lower.count("enter") == 0);
+
+    CHECK(room.desktop.configureDesktops({{"one", "One"}}, 1, "one"));
+    room.point(451, 150);
+    CHECK(lower.count("enter") == 1 && room.desktop.focused() == active);
 }

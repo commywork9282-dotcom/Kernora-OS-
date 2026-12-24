@@ -201,6 +201,18 @@ needs.
   desk tells it the point whenever the mouse enters one of its windows (`Places::eventFilter`).
 * **Windows of the desk itself** (switcher, outline, messages) get no corners and no line,
   because the corners effect leaves out the windows of KWin.
+* **Meta and a button** (`Desktop::pressWithMeta`). Only Meta may be held, sticky and locked keys count too. Left
+  pulls the window without giving it the keys, right stretches it at the nearest edges, middle raises or lowers it.
+  Right over something that has no size to change does nothing at all. Left over the desktop, a panel or a menu goes to
+  the program. Every pull raises the window, with or without Meta.
+* **A window behind its dialog** is darker by 0.4^2.2. This dimming takes away only the black of the screen
+  (`screenBlack`), a window that can be seen through also the black of the source (`blackPoint`), so the two end in
+  different dark colours (`dimmed`, `settled` in `renderer.cpp`).
+* **A removed desktop.** When it was the current one, the focus first goes to a window of the next one. The windows then go to
+  the desktop that takes its number, or to the last one. They do not get the keys; on the current desktop they stand
+  under the windows of the active program, on another one on top (`Desktop::configureDesktops`).
+* **Effects of KWin start with `loadEffect`.** `reconfigure` alone only stores a switch until the next login there, here
+  it is enough.
 
 ## Seen in KWin and left out on purpose
 
@@ -219,6 +231,8 @@ needs.
   server. Here it is the arrow of the pointer theme.
 * An X11 program that hears Ctrl+D typed elsewhere hears the end of D also when Ctrl was let go first. Under KWin D
   stays pressed for it.
+* The colour filter "Greyscale" of the settings is grey. KWin 6.3.6 does not know this number and shows the filter for
+  protanopia.
 
 ## How to compare
 
