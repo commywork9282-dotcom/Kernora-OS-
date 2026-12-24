@@ -444,6 +444,11 @@ bool Window::isUnmanaged() const
     return m_hints & unmanagedHint;
 }
 
+bool Window::isX11() const
+{
+    return m_hints & exactHint;
+}
+
 bool Window::isManaged() const
 {
     return !isUnmanaged();

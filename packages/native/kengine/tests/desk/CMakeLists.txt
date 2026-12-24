@@ -116,6 +116,14 @@ add_test(NAME desk-desktops COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-
          $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins)
 set_tests_properties(desk-desktops PROPERTIES TIMEOUT 10 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 
+add_executable(test-desk-session session.cpp)
+set_target_properties(test-desk-session PROPERTIES AUTOMOC ON)
+target_include_directories(test-desk-session PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../support)
+target_link_libraries(test-desk-session PRIVATE kengine_engine Qt6::Core Qt6::DBus Qt6::Gui)
+add_test(NAME desk-session COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-session>
+         $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins $<TARGET_FILE:test-window>)
+set_tests_properties(desk-session PROPERTIES TIMEOUT 45 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=halt_on_error=1")
+
 add_executable(test-desk-keys window_keys.cpp)
 target_include_directories(test-desk-keys PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../support)
 target_link_libraries(test-desk-keys PRIVATE kengine_engine Qt6::Core Qt6::DBus Qt6::Gui)

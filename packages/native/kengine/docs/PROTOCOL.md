@@ -400,8 +400,8 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
 * `pick_window` lets the user choose a window: until then the pointer has the shape `cursor`, windows and
   shortcuts get neither buttons nor keys nor touches. The left button, Enter and Space choose, the right
   button and Escape do not, arrows move the pointer by 10, with Ctrl by 1. `picked` gives the window and the
-  point; window 0 if there is none, if the user or the lock screen has ended it, or if someone else is
-  choosing already. Shape 35 is `pirate`. `pointed` says once a frame where the pointer has moved to
+  point; window 0 if there is none, and window 0 with the point -1,-1 if the user or the lock screen has ended it,
+  or if someone else is choosing already. Shape 35 is `pirate`. `pointed` says once a frame where the pointer has moved to
   meanwhile.
 * `kill` asks the owner of a window to end its program at once: it gets `window.kill`. The bridge sends
   SIGTERM and cuts the connection after 5 s, for X11 windows at once.

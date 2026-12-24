@@ -6,6 +6,7 @@
 #include "effects.h"
 #include "message.h"
 #include "nightlight.h"
+#include "picker.h"
 #include "rule_keeper.h"
 #include "switcher.h"
 #include "workspace.h"
@@ -30,7 +31,7 @@ class Actions final : public QObject, protected QDBusContext
     Q_PROPERTY(bool showingDesktop READ showingDesktop NOTIFY showingDesktopChanged)
 
 public:
-    Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBox, Effects &effects, Accelerator &accelerator, Message &message, Desktops &desktops);
+    Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBox, Effects &effects, Accelerator &accelerator, Message &message, Picker &picker, Desktops &desktops);
     ~Actions() override;
     RuleKeeper &rules() { return m_rules; }
 
@@ -64,16 +65,15 @@ private:
     void moveWindowToDesktop(KWin::Window &window, int desktop, bool follow);
     void attention();
     void moveTablets();
-    void pick(uint32_t cursor, const std::function<void(KWin::Window *)> &done);
 
     Desk &m_desk;
     Desktops &m_desktops;
     Effects &m_effects;
     Accelerator &m_accelerator;
     Message &m_message;
+    Picker &m_picker;
     RuleKeeper m_rules;
     QDBusServiceWatcher m_peeker;
-    std::function<void(KWin::Window *)> m_picking;
     std::function<void(KWin::Window *, const QPoint &)> m_openMenu;
     std::function<void(KWin::Window &)> m_askKeys;
     std::function<QStringList(const QStringList &)> m_moveTablets;

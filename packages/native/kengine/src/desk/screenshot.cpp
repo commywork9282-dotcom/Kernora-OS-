@@ -3,7 +3,10 @@
 #include "screenshot.h"
 
 #include "camera.h"
+#include "picker.h"
 #include "programs.h"
+
+#include <KLocalizedString>
 
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -51,9 +54,10 @@ bool wants(const QVariantMap &options, const char *name)
 }
 }
 
-Screenshot::Screenshot(Desk &desk, Camera &camera)
+Screenshot::Screenshot(Desk &desk, Camera &camera, Picker &picker)
     : m_desk(desk)
     , m_camera(camera)
+    , m_picker(picker)
 {
 }
 
@@ -85,10 +89,10 @@ QVariantMap Screenshot::refuse(const char *name, const QString &why)
     return {};
 }
 
-std::function<void(const QImage &)> Screenshot::later(const QDBusUnixFileDescriptor &pipe, const QVariantMap &more)
+Screenshot::Reply Screenshot::later(const QDBusUnixFileDescriptor &pipe)
 {
     setDelayedReply(true);
-    return [call = message(), bus = connection(), pipe, more](const QImage &picture) {
+    return [call = message(), bus = connection(), pipe](const QImage &picture, const QVariantMap &more) {
         const int to = picture.isNull() ? -1 : fcntl(pipe.fileDescriptor(), F_DUPFD_CLOEXEC, 0);
         if (to < 0) {
             bus.send(call.createErrorReply(QLatin1String(own) + QLatin1String(".Error.Cancelled"), QStringLiteral("Screenshot got cancelled")));
@@ -110,6 +114,12 @@ std::function<void(const QImage &)> Screenshot::later(const QDBusUnixFileDescrip
 
 QVariantMap Screenshot::area(const QRectF &place, const QVariantMap &options, const QDBusUnixFileDescriptor &pipe, const QVariantMap &more)
 {
+    take(place, options, later(pipe), more);
+    return {};
+}
+
+void Screenshot::take(const QRectF &place, const QVariantMap &options, const Reply &reply, const QVariantMap &more)
+{
     qreal scale = 1;
     if (wants(options, "native-resolution")) {
         for (const auto &[name, screen] : m_desk.screens()) {
@@ -118,8 +128,7 @@ QVariantMap Screenshot::area(const QRectF &place, const QVariantMap &options, co
             }
         }
     }
-    m_camera.area(place, scale, wants(options, "include-cursor"), later(pipe, more));
-    return {};
+    m_camera.area(place, scale, wants(options, "include-cursor"), [reply, more](const QImage &picture) { reply(picture, more); });
 }
 
 QVariantMap Screenshot::window(const KWin::Window *window, const QVariantMap &options, const QDBusUnixFileDescriptor &pipe)
@@ -127,9 +136,15 @@ QVariantMap Screenshot::window(const KWin::Window *window, const QVariantMap &op
     if (!window) {
         return refuse("InvalidWindow", QStringLiteral("Invalid window requested"));
     }
-    const qreal scale = wants(options, "native-resolution") ? m_desk.screenOf(window->frameGeometry()).scale : 1;
-    m_camera.window(window->number(), window->frameGeometry().size(), scale, later(pipe, {{QStringLiteral("windowId"), window->internalId().toString()}}));
+    take(*window, options, later(pipe));
     return {};
+}
+
+void Screenshot::take(const KWin::Window &window, const QVariantMap &options, const Reply &reply)
+{
+    const qreal scale = wants(options, "native-resolution") ? m_desk.screenOf(window.frameGeometry()).scale : 1;
+    const QVariantMap more{{QStringLiteral("windowId"), window.internalId().toString()}};
+    m_camera.window(window.number(), window.frameGeometry().size(), scale, [reply, more](const QImage &picture) { reply(picture, more); });
 }
 
 QVariantMap Screenshot::CaptureWindow(const QString &handle, const QVariantMap &options, const QDBusUnixFileDescriptor &pipe)
@@ -185,10 +200,35 @@ QVariantMap Screenshot::CaptureActiveScreen(const QVariantMap &options, const QD
     if (!allowed()) {
         return {};
     }
-    const QList<KWin::Window *> all = m_desk.stack();
-    const auto active = std::ranges::find_if(all, &KWin::Window::isActive);
-    const QRectF place = active == all.end() ? QRectF() : (*active)->frameGeometry();
-    return area(m_desk.screenOf(place).area, options, pipe);
+    return CaptureScreen(m_desk.screenName(m_desk.activeScreen()), options, pipe);
+}
+
+QVariantMap Screenshot::CaptureInteractive(uint kind, const QVariantMap &options, const QDBusUnixFileDescriptor &pipe)
+{
+    if (m_picker.busy()) {
+        return refuse("Cancelled", QStringLiteral("Screenshot got cancelled"));
+    }
+    const bool screen = kind != 0;
+    const Reply reply = later(pipe);
+    m_picker.pick(Picker::Crosshair, [this, options, reply, screen](KWin::Window *window, const std::optional<QPointF> &at) {
+        if (!screen && window) {
+            take(*window, options, reply);
+        } else if (screen && at) {
+            m_picker.afterMessage([this, options, reply, at = *at] {
+                for (const auto &[number, there] : m_desk.screens()) {
+                    if (there.area.contains(at)) {
+                        take(there.area, options, reply, {{QStringLiteral("screen"), m_desk.screenName(number)}});
+                        return;
+                    }
+                }
+                reply({}, {});
+            });
+        } else {
+            reply({}, {});
+        }
+    }, screen ? ki18nd("kwin", "Create screen shot with left click or enter.\nEscape or right click to cancel.").toString()
+              : ki18nd("kwin", "Select window to screen shot with left click or enter.\nEscape or right click to cancel.").toString(), QStringLiteral("spectacle"));
+    return {};
 }
 
 QVariantMap Screenshot::CaptureWorkspace(const QVariantMap &options, const QDBusUnixFileDescriptor &pipe)

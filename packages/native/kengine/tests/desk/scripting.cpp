@@ -4,13 +4,16 @@
 #include "room.h"
 
 #include <QDBusMessage>
+#include <QDBusArgument>
 #include <QDBusPendingCallWatcher>
+#include <QDBusUnixFileDescriptor>
 #include <QGuiApplication>
 #include <QVariantMap>
 
 #include <algorithm>
 #include <linux/input-event-codes.h>
 #include <map>
+#include <unistd.h>
 
 class Notes final : public QObject
 {
@@ -367,6 +370,82 @@ int main(int argc, char **argv)
     CHECK(over(entered + 1, true));
     aim(info().place.right() - 45, info().place.y + 100);
     CHECK(over(entered + 1, false));
+
+    const auto board = [&] {
+        return std::ranges::any_of(watch.windows, [](const auto &each) { return each.second.level == kengine::OnScreenLevel; });
+    };
+    const auto colour = [&] {
+        return bus.asyncCall(QDBusMessage::createMethodCall(kwin, QStringLiteral("/ColorPicker"), QStringLiteral("org.kde.kwin.ColorPicker"), QStringLiteral("pick")));
+    };
+    const auto ended = [&](const QDBusPendingCall &pending) {
+        return session.until([&] { return pending.isFinished(); });
+    };
+    const auto picked = [](const QDBusPendingCall &pending) {
+        uint argb = 0;
+        const auto argument = pending.reply().arguments().value(0).value<QDBusArgument>();
+        CHECK(argument.currentSignature() == QStringLiteral("(u)"));
+        argument.beginStructure();
+        argument >> argb;
+        argument.endStructure();
+        return argb;
+    };
+    aim(100, 200);
+    const QDBusPendingCall refused = colour();
+    CHECK(session.until(board));
+    const QDBusPendingCall hasty = colour();
+    CHECK(ended(hasty) && hasty.error().type() == QDBusError::Failed && !refused.isFinished());
+    click(BTN_RIGHT);
+    CHECK(ended(refused) && refused.reply().errorName() == QStringLiteral("org.kde.kwin.ColorPicker.Error.Cancelled"));
+    CHECK(session.until([&] { return !board(); }));
+    const QDBusPendingCall green = colour();
+    CHECK(session.until(board));
+    click(BTN_LEFT);
+    CHECK(ended(green) && picked(green) == 0xff008000);
+    CHECK(session.until([&] { return !board(); }));
+    aim(200, 150);
+    const QDBusPendingCall below = colour();
+    CHECK(session.until(board));
+    click(BTN_LEFT);
+    CHECK(ended(below) && picked(below) == 0xff008000);
+    CHECK(session.until([&] { return !board(); }));
+
+    const auto shoot = [&](uint kind, uint32_t button) {
+        int ends[2];
+        CHECK(pipe2(ends, O_CLOEXEC | O_NONBLOCK) == 0);
+        auto request = QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin.ScreenShot2"), QStringLiteral("/org/kde/KWin/ScreenShot2"), QStringLiteral("org.kde.KWin.ScreenShot2"),
+                                                      QStringLiteral("CaptureInteractive"));
+        request.setArguments({kind, QVariantMap(), QVariant::fromValue(QDBusUnixFileDescriptor(ends[1]))});
+        const QDBusPendingCall pending = bus.asyncCall(request);
+        request = {};
+        close(ends[1]);
+        CHECK(session.until(board));
+        click(button);
+        CHECK(ended(pending));
+        const auto size = qdbus_cast<QVariantMap>(pending.reply().arguments().value(0));
+        const qsizetype whole = pending.isError() ? 0 : size.value(QStringLiteral("stride")).toInt() * size.value(QStringLiteral("height")).toInt();
+        QByteArray pixels;
+        CHECK(session.until([&] {
+            char part[65536];
+            for (ssize_t some = 0; (some = read(ends[0], part, sizeof(part))) > 0;) {
+                pixels.append(part, some);
+            }
+            return pixels.size() >= whole;
+        }));
+        close(ends[0]);
+        CHECK(session.until([&] { return !board(); }));
+        return std::pair{pending.reply(), pixels};
+    };
+    aim(100, 200);
+    CHECK(shoot(0, BTN_RIGHT).first.errorName() == QStringLiteral("org.kde.KWin.ScreenShot2.Error.Cancelled"));
+    const auto [ofWindow, windowPixels] = shoot(0, BTN_LEFT);
+    const auto aboutWindow = qdbus_cast<QVariantMap>(ofWindow.arguments().value(0));
+    CHECK(aboutWindow.value(QStringLiteral("windowId")) == about.value(QStringLiteral("uuid")) && aboutWindow.value(QStringLiteral("width")).toUInt() == 250);
+    CHECK(windowPixels.size() == aboutWindow.value(QStringLiteral("stride")).toInt() * aboutWindow.value(QStringLiteral("height")).toInt());
+    aim(200, 150);
+    const auto [ofScreen, screenPixels] = shoot(1, BTN_LEFT);
+    const auto aboutScreen = qdbus_cast<QVariantMap>(ofScreen.arguments().value(0));
+    CHECK(aboutScreen.value(QStringLiteral("screen")) == QStringLiteral("HEADLESS-1") && aboutScreen.value(QStringLiteral("width")).toUInt() == 400);
+    CHECK(screenPixels.size() == 400 * 300 * 4 && screenPixels.mid((150 * 400 + 200) * 4, 4) == QByteArray::fromHex("00800080"));
 
     call(QStringLiteral("/KWin"), kwin, QStringLiteral("killWindow"));
     CHECK(session.until(told));

@@ -17,6 +17,7 @@ namespace kengine
 {
 namespace
 {
+constexpr Point nowhere{-1, -1};
 constexpr int32_t cursorOrder = 1000000;
 constexpr float smallestWindow = 48;
 constexpr Nanoseconds longestWait = 250000000;
@@ -2521,7 +2522,7 @@ void Desktop::freePointer(const DeskWatcher &holder)
 void Desktop::pickWindow(DeskWatcher &asker, uint32_t cursor)
 {
     if (locked() || m_picking || m_grab || m_drag.active()) {
-        asker.windowPicked(0, m_pointer);
+        asker.windowPicked(0, nowhere);
         return;
     }
     for (const auto &[tool, focus] : m_tabletFocus) {
@@ -2557,7 +2558,7 @@ void Desktop::picked(std::optional<Point> at)
     refreshPointer(frameTime());
     placeCursor();
     changed();
-    asker.windowPicked(under ? baseOf(under->window) : 0, at.value_or(m_pointer));
+    asker.windowPicked(under ? baseOf(under->window) : 0, at.value_or(nowhere));
 }
 
 void Desktop::pickingKey(uint32_t code)

@@ -5,6 +5,7 @@
 #include "actions.h"
 #include "camera.h"
 #include "charging.h"
+#include "colour_picker.h"
 #include "decorations.h"
 #include "desk.h"
 #include "desktops.h"
@@ -16,10 +17,12 @@
 #include "message.h"
 #include "nightlight.h"
 #include "outline.h"
+#include "picker.h"
 #include "places.h"
 #include "scene.h"
 #include "screenshot.h"
 #include "scripting.h"
+#include "session.h"
 #include "switcher.h"
 #include "tablet_mode.h"
 #include "task_rows.h"
@@ -111,7 +114,8 @@ int main(int count, char **words)
     KWin::TabBox tabBox(stage, engine);
     desk::Effects effects(desk, engine);
     desk::Message message(stage, engine);
-    desk::Actions actions(stage, nightLight, tabBox, effects, *platform, message, desktops);
+    desk::Picker picker(desk, message);
+    desk::Actions actions(stage, nightLight, tabBox, effects, *platform, message, picker, desktops);
     QObject::connect(&actions, &desk::Actions::configReloaded, &desktops, &desk::Desktops::reload);
     desk::Scripting scripting(stage, engine);
     QObject::connect(&actions, &desk::Actions::configReloaded, &scripting, &desk::Scripting::start);
@@ -135,7 +139,8 @@ int main(int count, char **words)
     desk::Outline outline(desk, engine);
     desk::Charging charging(desk);
     effects.showScenes();
-    desk::Screenshot screenshot(desk, camera);
+    desk::Screenshot screenshot(desk, camera, picker);
+    desk::ColourPicker colourPicker(desk, camera, picker);
     QDBusConnection bus = QDBusConnection::sessionBus();
     desk::KeyboardLayouts keyboardLayouts(desk);
     keyboardLayouts.publish(bus);
@@ -157,9 +162,12 @@ int main(int count, char **words)
                        | QDBusConnection::ExportAllProperties | QDBusConnection::ExportAllSignals);
     bus.registerObject(desk::Effects::path(), &effects, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
     bus.registerObject(QStringLiteral("/org/kde/KWin/ScreenShot2"), &screenshot, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
+    bus.registerObject(desk::ColourPicker::path(), &colourPicker, QDBusConnection::ExportScriptableSlots);
     bus.registerObject(desk::NightLight::path(), &nightLight, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
     bus.registerObject(desk::Launch::path(), &launch, QDBusConnection::ExportAllSlots);
     bus.registerObject(desk::Charging::path(), &charging, QDBusConnection::ExportScriptableSlots);
+    desk::Session farewell(desk);
+    bus.registerObject(desk::Session::path(), &farewell, QDBusConnection::ExportAllSlots);
     for (const QString &name : {QStringLiteral("org.kde.KWin"), QStringLiteral("org.kde.KWin.ScreenShot2"), desk::NightLight::service()}) {
         if (!bus.registerService(name)) {
             qWarning() << "kdp-desk: the name" << name << "is taken";

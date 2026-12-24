@@ -27,7 +27,6 @@ namespace
 {
 constexpr uint32_t fullscreen = 4, minimised = 16, demandsAttention = 8192;
 constexpr uint32_t wheelUp = 1, wheelDown = 2, control = 2, meta = 8;
-constexpr uint32_t crosshairCursor = 8, pirateCursor = 35;
 constexpr uint32_t raise = 1, lower = 2, above = 3, below = 4, nextScreen = 5, previousScreen = 6, focusPointer = 7, centerPointer = 8;
 constexpr uint32_t leftScreen = 9, rightScreen = 10, upperScreen = 11, lowerScreen = 12, firstScreen = 32, switching = 64;
 struct Action {
@@ -209,12 +208,13 @@ QString textOf(const Action &action)
 }
 }
 
-Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBox, Effects &effects, Accelerator &accelerator, Message &message, Desktops &desktops)
+Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBox, Effects &effects, Accelerator &accelerator, Message &message, Picker &picker, Desktops &desktops)
     : m_desk(stage.desk())
     , m_desktops(desktops)
     , m_effects(effects)
     , m_accelerator(accelerator)
     , m_message(message)
+    , m_picker(picker)
     , m_peeker(QString(), QDBusConnection::sessionBus(), QDBusServiceWatcher::WatchForUnregistration)
     , m_tabBox(tabBox)
     , m_workspace(stage)
@@ -223,11 +223,6 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
     desk.reloadScreenEdges();
     connect(&desk, &Desk::ruleChanged, &m_rules, &RuleKeeper::change);
     connect(&desk, &Desk::desktopShownChanged, this, &Actions::showingDesktopChanged);
-    connect(&desk, &Desk::windowPicked, this, [this](KWin::Window *window) {
-        if (const auto done = std::exchange(m_picking, nullptr)) {
-            done(window);
-        }
-    });
     connect(&m_peeker, &QDBusServiceWatcher::serviceUnregistered, this, [this] {
         showDesktop(false);
     });
@@ -493,28 +488,13 @@ void Actions::showDesktop(bool show)
     m_peeker.setWatchedServices(show && calledFromDBus() ? QStringList{message().service()} : QStringList());
 }
 
-void Actions::pick(uint32_t cursor, const std::function<void(KWin::Window *)> &done)
-{
-    if (m_picking) {
-        done(nullptr);
-        return;
-    }
-    m_picking = done;
-    m_desk.pickWindow(cursor);
-}
-
 void Actions::killWindow()
 {
-    if (m_picking) {
-        return;
-    }
-    m_message.show(ki18nd("kwin", "Select window to force close with left click or enter.\nEscape or right click to cancel.").toString(), QStringLiteral("window-close"));
-    pick(pirateCursor, [this](KWin::Window *window) {
-        m_message.hide();
+    m_picker.pick(Picker::Pirate, [this](KWin::Window *window, const std::optional<QPointF> &) {
         if (window) {
             m_desk.kill(*window);
         }
-    });
+    }, ki18nd("kwin", "Select window to force close with left click or enter.\nEscape or right click to cancel.").toString(), QStringLiteral("window-close"));
 }
 
 void Actions::moveTablets()
@@ -537,7 +517,7 @@ QVariantMap Actions::queryWindowInfo()
         return {};
     }
     setDelayedReply(true);
-    pick(crosshairCursor, [this, request = message(), bus = connection()](KWin::Window *window) {
+    const auto done = [this, request = message(), bus = connection()](KWin::Window *window, const std::optional<QPointF> &) {
         if (!window) {
             bus.send(request.createErrorReply(QStringLiteral("org.kde.KWin.Error.UserCancel"), QStringLiteral("User cancelled the query")));
         } else if (window->isUnmanaged()) {
@@ -545,7 +525,10 @@ QVariantMap Actions::queryWindowInfo()
         } else {
             bus.send(request.createReply(about(*window, m_desk.windowDesktops(window->number()))));
         }
-    });
+    };
+    if (!m_picker.pick(Picker::Crosshair, done)) {
+        done(nullptr, std::nullopt);
+    }
     return {};
 }
 

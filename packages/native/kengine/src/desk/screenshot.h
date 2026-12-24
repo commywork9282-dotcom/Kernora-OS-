@@ -14,6 +14,7 @@
 namespace desk
 {
 class Camera;
+class Picker;
 
 class Screenshot final : public QObject, protected QDBusContext
 {
@@ -22,7 +23,7 @@ class Screenshot final : public QObject, protected QDBusContext
     Q_PROPERTY(uint Version READ version CONSTANT)
 
 public:
-    Screenshot(Desk &desk, Camera &camera);
+    Screenshot(Desk &desk, Camera &camera, Picker &picker);
     uint version() const;
 
 public Q_SLOTS:
@@ -31,17 +32,22 @@ public Q_SLOTS:
     QVariantMap CaptureArea(int x, int y, uint width, uint height, const QVariantMap &options, const QDBusUnixFileDescriptor &pipe);
     QVariantMap CaptureScreen(const QString &name, const QVariantMap &options, const QDBusUnixFileDescriptor &pipe);
     QVariantMap CaptureActiveScreen(const QVariantMap &options, const QDBusUnixFileDescriptor &pipe);
+    QVariantMap CaptureInteractive(uint kind, const QVariantMap &options, const QDBusUnixFileDescriptor &pipe);
     QVariantMap CaptureWorkspace(const QVariantMap &options, const QDBusUnixFileDescriptor &pipe);
 
 private:
     bool allowed();
     QVariantMap refuse(const char *name, const QString &why);
+    using Reply = std::function<void(const QImage &picture, const QVariantMap &more)>;
+
     QVariantMap area(const QRectF &place, const QVariantMap &options, const QDBusUnixFileDescriptor &pipe, const QVariantMap &more = {});
     QVariantMap window(const KWin::Window *window, const QVariantMap &options, const QDBusUnixFileDescriptor &pipe);
-    void answer(const QImage &picture, const QDBusUnixFileDescriptor &pipe, const QVariantMap &more);
-    std::function<void(const QImage &)> later(const QDBusUnixFileDescriptor &pipe, const QVariantMap &more);
+    void take(const QRectF &place, const QVariantMap &options, const Reply &reply, const QVariantMap &more);
+    void take(const KWin::Window &window, const QVariantMap &options, const Reply &reply);
+    Reply later(const QDBusUnixFileDescriptor &pipe);
 
     Desk &m_desk;
     Camera &m_camera;
+    Picker &m_picker;
 };
 }

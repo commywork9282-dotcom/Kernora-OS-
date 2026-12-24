@@ -2846,7 +2846,7 @@ CASE("the desk can have a window picked, and nothing else hears of it")
     button(BTN_LEFT, false);
     CHECK(peer.count("picked") == 0);
     button(BTN_RIGHT, false);
-    CHECK(peer.count("picked") == 1 && peer.last("picked").a == 0);
+    CHECK(peer.count("picked") == 1 && peer.last("picked").a == 0 && peer.last("picked").x == -1 && peer.last("picked").y == -1);
     ask();
     button(BTN_LEFT, true);
     button(BTN_LEFT, false);
@@ -2869,7 +2869,7 @@ CASE("the desk can have a window picked, and nothing else hears of it")
     ask();
     key(KEY_ESC, true);
     key(KEY_ESC, false);
-    CHECK(peer.count("picked") == 4 && peer.last("picked").a == 0);
+    CHECK(peer.count("picked") == 4 && peer.last("picked").a == 0 && peer.last("picked").x == -1);
     key(KEY_K, true);
     key(KEY_K, false);
     CHECK(peer.count("shortcut") == 2);
@@ -2882,6 +2882,7 @@ CASE("the desk can have a window picked, and nothing else hears of it")
     button(BTN_LEFT, true);
     button(BTN_LEFT, false);
     CHECK(peer.count("picked") == 5 && peer.last("picked").a == 0);
+    NEAR(peer.last("picked").x, 395, 0.01);
     ask();
     input.touchDown(world.now, 3, (place.x + 5) / 400, (place.y + 5) / 300);
     input.touchMoved(world.now, 3, (place.x + 9) / 400, (place.y + 5) / 300);
@@ -2895,7 +2896,7 @@ CASE("the desk can have a window picked, and nothing else hears of it")
     hear();
     CHECK(peer.count("picked") == 7 && peer.last("picked").a == 0);
     ask();
-    CHECK(peer.count("picked") == 8 && peer.last("picked").a == 0);
+    CHECK(peer.count("picked") == 8 && peer.last("picked").a == 0 && peer.last("picked").x == -1);
 }
 
 CASE("a desk that dies while a window is picked gives the pointer back")

@@ -189,6 +189,7 @@ public:
     bool isDialog() const;
     bool isModal() const;
     bool isUnmanaged() const;
+    bool isX11() const;
     bool isManaged() const;
     bool isClient() const;
     bool isNotification() const;
