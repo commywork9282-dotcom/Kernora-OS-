@@ -1428,6 +1428,103 @@ void announces(World &world, X &x)
     world.until([&] { return !world.watch.title("Free"); });
 }
 
+void legacyIcons(World &world, X &x)
+{
+    const auto id = x.make(0, 0, 96, 72);
+    const auto name = x.atom("_NET_WM_NAME");
+    const auto utf8 = x.atom("UTF8_STRING");
+    constexpr char title[] = "Legacy icon";
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, name, utf8, 8, sizeof(title) - 1, title);
+    x.map(id);
+    world.until([&] { return world.watch.title("Legacy icon") != 0; });
+    auto known = world.watch.title("Legacy icon");
+    world.until([&] { return !world.watch.windows.at(known).icon.pictures; });
+
+    const auto content = xcb_generate_id(x.connection);
+    const auto mask = xcb_generate_id(x.connection);
+    xcb_create_pixmap(x.connection, 24, content, x.root, 32, 32);
+    xcb_create_pixmap(x.connection, 1, mask, x.root, 32, 32);
+    const auto paint = [&](xcb_pixmap_t on, uint32_t colour, const xcb_rectangle_t &where) {
+        const auto pen = xcb_generate_id(x.connection);
+        xcb_create_gc(x.connection, pen, on, XCB_GC_FOREGROUND, &colour);
+        xcb_poly_fill_rectangle(x.connection, on, pen, 1, &where);
+        xcb_free_gc(x.connection, pen);
+    };
+    paint(content, 0x00ff8000, {0, 0, 32, 32});
+    paint(mask, 0, {0, 0, 32, 32});
+    paint(mask, 1, {0, 0, 16, 32});
+
+    const auto hints = x.atom("WM_HINTS");
+    uint32_t words[8] = {0};
+    words[0] = 4;
+    words[3] = content;
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, hints, hints, 32, 8, words);
+    xcb_flush(x.connection);
+    const auto point = [&](uint32_t column, uint32_t row) {
+        uint32_t value = 0;
+        const auto &shown = world.watch.windows.at(known).icon.pictures;
+        if (!shown || shown->sizes.size() != 1 || shown->sizes[0].width != 32 || shown->sizes[0].height != 32) {
+            return value;
+        }
+        CHECK(pread(shown->memory.get(), &value, sizeof(value), (row * 32 + column) * 4) == sizeof(value));
+        return value;
+    };
+    world.until([&] {
+        const auto &shown = world.watch.windows.at(known).icon.pictures;
+        return shown && shown->sizes.size() == 1 && shown->sizes[0].width == 32 && shown->sizes[0].height == 32;
+    });
+    CHECK(point(0, 0) == 0xffff8000);
+    CHECK(point(31, 0) == 0xffff8000);
+
+    words[0] = 4 | 32;
+    words[7] = mask;
+    words[3] = content;
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, hints, hints, 32, 8, words);
+    xcb_flush(x.connection);
+    world.until([&] { return point(31, 0) == 0 && point(0, 0) == 0xffff8000; });
+    CHECK(point(31, 0) == 0x00000000);
+
+    std::vector<uint32_t> icon{16, 16};
+    icon.resize(icon.size() + 16 * 16, 0xff102030);
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, x.atom("_NET_WM_ICON"), XCB_ATOM_CARDINAL, 32, icon.size(), icon.data());
+    xcb_flush(x.connection);
+    world.until([&] {
+        const auto &shown = world.watch.windows.at(known).icon.pictures;
+        return shown && shown->sizes.size() == 1 && shown->sizes[0].width == 16 && shown->sizes[0].height == 16;
+    });
+    uint32_t pixel = 0;
+    CHECK(pread(world.watch.windows.at(known).icon.pictures->memory.get(), &pixel, sizeof(pixel), 0) == sizeof(pixel));
+    CHECK(pixel == 0xff102030);
+
+    xcb_delete_property(x.connection, id, x.atom("_NET_WM_ICON"));
+    xcb_flush(x.connection);
+    world.until([&] {
+        const auto &shown = world.watch.windows.at(known).icon.pictures;
+        return shown && shown->sizes.size() == 1 && shown->sizes[0].width == 32 && shown->sizes[0].height == 32;
+    });
+    CHECK(point(0, 0) == 0xffff8000);
+    CHECK(point(31, 0) == 0x00000000);
+
+    xcb_unmap_window(x.connection, id);
+    xcb_flush(x.connection);
+    world.until([&] { return world.watch.title("Legacy icon") == 0; });
+    x.map(id);
+    world.until([&] { return world.watch.title("Legacy icon") != 0; });
+    known = world.watch.title("Legacy icon");
+    world.until([&] { return point(31, 0) == 0 && point(0, 0) == 0xffff8000; });
+
+    words[0] = 0;
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, hints, hints, 32, 8, words);
+    xcb_flush(x.connection);
+    world.until([&] { return !world.watch.windows.at(known).icon.pictures; });
+
+    xcb_destroy_window(x.connection, id);
+    xcb_free_pixmap(x.connection, content);
+    xcb_free_pixmap(x.connection, mask);
+    xcb_flush(x.connection);
+    world.until([&] { return world.watch.title("Legacy icon") == 0; });
+}
+
 void pointers(World &world, X &x)
 {
     auto &desktop = world.engine.desktop();
@@ -1667,6 +1764,7 @@ int main()
     windows(world, x);
     places(world, x);
     announces(world, x);
+    legacyIcons(world, x);
     pointers(world, x);
     overhears(world, x);
     hangs(world, x);

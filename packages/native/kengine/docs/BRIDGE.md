@@ -206,6 +206,7 @@ for the engine's focus check. The Plasma window list reports and clears
   64 dp at scale 1.5, preserving its pixel dimensions on that output. Outputs with a
   lower scale necessarily sample that buffer at their own pixel density.
 * `_NET_WM_ICON` supplies the pictures nearest to 16, 32, 48, 64 and 128 dp at the X11 scale, and the largest one.
+  Programs without it are asked for the pixmap and the mask in `WM_HINTS`.
   The Wayland icon protocol supplies a name and all pictures with their scales; the preferred size is 96.
   Both reach the desk, which chooses the icon in the order KWin does: a Wayland window has its own name, its own
   pictures, the icon of its program or the logo of KDP (`kdp` in the icon theme); an X11 window has the icon of its

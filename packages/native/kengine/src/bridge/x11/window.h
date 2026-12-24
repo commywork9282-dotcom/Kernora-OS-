@@ -66,6 +66,9 @@ private:
     void setLimits();
     void setFraming();
     void setIcon(const xcb_get_property_reply_t &reply);
+    void setPixmap(xcb_pixmap_t pixmap, xcb_pixmap_t mask, uint32_t token);
+    void readPixmap(xcb_pixmap_t pixmap, xcb_pixmap_t mask, uint32_t token, uint32_t width, uint32_t height);
+    void readMask(xcb_pixmap_t mask, const std::shared_ptr<std::vector<uint32_t>> &points, const PictureSize &size);
     void sendIcon();
     void sendColours();
     void setState(uint32_t state, bool on);
@@ -156,6 +159,9 @@ private:
     std::string m_class;
     std::string m_instance;
     std::shared_ptr<const Pictures> m_icon;
+    std::shared_ptr<const Pictures> m_pixmapIcon;
+    std::shared_ptr<const Pictures> m_sentIcon;
+    uint32_t m_pixmapToken = 0;
     std::optional<std::array<float, 2>> m_contentPlace;
     std::optional<uint32_t> m_requestedDesktop;
     std::optional<std::string> m_desktop;

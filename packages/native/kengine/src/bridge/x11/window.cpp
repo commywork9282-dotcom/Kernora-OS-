@@ -305,6 +305,10 @@ void Window::got(xcb_atom_t name, const xcb_get_property_reply_t *data)
         if (!m_loaded && value.size() >= 3 && (value[0] & 2) && value[2] == 3) {
             m_wanted |= minimised;
         }
+        const uint32_t token = ++m_pixmapToken;
+        const xcb_pixmap_t pixmap = value.size() >= 4 && (value[0] & 4) ? static_cast<xcb_pixmap_t>(value[3]) : static_cast<xcb_pixmap_t>(XCB_PIXMAP_NONE);
+        const xcb_pixmap_t mask = value.size() >= 8 && (value[0] & 32) ? static_cast<xcb_pixmap_t>(value[7]) : static_cast<xcb_pixmap_t>(XCB_PIXMAP_NONE);
+        setPixmap(pixmap, mask, token);
         setHints();
     } else if (name == atom(Atom::WM_PROTOCOLS)) {
         const auto protocols = words(reply, XCB_ATOM_ATOM);
@@ -401,6 +405,7 @@ void Window::open()
     setHints();
     setManner();
     setFraming();
+    m_sentIcon.reset();
     sendIcon();
     sendColours();
     activateStartup();
@@ -712,17 +717,156 @@ void Window::sendColours()
     }
 }
 
+void Window::setPixmap(xcb_pixmap_t pixmap, xcb_pixmap_t mask, uint32_t token)
+{
+    m_pixmapIcon.reset();
+    if (pixmap == XCB_PIXMAP_NONE) {
+        sendIcon();
+        return;
+    }
+    const auto query = xcb_get_geometry(m_manager.connection(), pixmap);
+    m_manager.await(query.sequence, [manager = &m_manager, xid = m_xid, generation = m_generation, pixmap, mask, token](const void *data) {
+        auto *window = manager->find(xid);
+        if (!window || window->generation() != generation || window->m_pixmapToken != token) {
+            return;
+        }
+        const auto *geo = static_cast<const xcb_get_geometry_reply_t *>(data);
+        if (!geo || !geo->width || !geo->height || geo->width > largestPicture || geo->height > largestPicture || (geo->depth != 1 && geo->depth != 24 && geo->depth != 32)) {
+            window->sendIcon();
+            return;
+        }
+        window->readPixmap(pixmap, mask, token, geo->width, geo->height);
+    });
+}
+
+void Window::readPixmap(xcb_pixmap_t pixmap, xcb_pixmap_t mask, uint32_t token, uint32_t width, uint32_t height)
+{
+    const auto planes = xcb_get_image(m_manager.connection(), XCB_IMAGE_FORMAT_Z_PIXMAP, pixmap, 0, 0, static_cast<uint16_t>(width), static_cast<uint16_t>(height), UINT32_MAX);
+    m_manager.await(planes.sequence, [manager = &m_manager, xid = m_xid, generation = m_generation, mask, token, width, height](const void *data) {
+        auto *window = manager->find(xid);
+        if (!window || window->generation() != generation || window->m_pixmapToken != token) {
+            return;
+        }
+        if (!data) {
+            window->sendIcon();
+            return;
+        }
+        const auto &reply = *static_cast<const xcb_get_image_reply_t *>(data);
+        const int depth = reply.depth;
+        if (depth != 1 && depth != 24 && depth != 32) {
+            window->sendIcon();
+            return;
+        }
+        const size_t count = size_t{width} * height;
+        const size_t needed = depth == 1 ? ((width + 31) / 32) * 4 * height : count * 4;
+        if (static_cast<size_t>(xcb_get_image_data_length(&reply)) < needed) {
+            window->sendIcon();
+            return;
+        }
+        const auto *content = reinterpret_cast<const uint8_t *>(xcb_get_image_data(&reply));
+        auto points = std::make_shared<std::vector<uint32_t>>(count);
+        if (depth == 1) {
+            const size_t stride = ((width + 31) / 32) * 4;
+            for (uint32_t y = 0; y < height; ++y) {
+                for (uint32_t x = 0; x < width; ++x) {
+                    const bool set = content[y * stride + x / 8] & (1u << (x & 7));
+                    (*points)[size_t{y} * width + x] = set ? 0xff000000 : 0xffffffff;
+                }
+            }
+        } else {
+            std::memcpy(points->data(), content, needed);
+            if (depth == 24) {
+                for (auto &point : *points) {
+                    point |= 0xff000000;
+                }
+            }
+        }
+        if (mask != XCB_PIXMAP_NONE) {
+            window->readMask(mask, points, PictureSize{width, height});
+            return;
+        }
+        auto pictures = std::make_shared<Pictures>();
+        pictures->sizes.push_back(PictureSize{width, height});
+        pictures->memory = sealedMemory(std::as_bytes(std::span(*points)));
+        if (pictures->memory) {
+            window->m_pixmapIcon = std::move(pictures);
+            window->sendIcon();
+        }
+    });
+}
+
+void Window::readMask(xcb_pixmap_t mask, const std::shared_ptr<std::vector<uint32_t>> &points, const PictureSize &size)
+{
+    const uint32_t token = m_pixmapToken;
+    const auto publish = [manager = &m_manager, xid = m_xid, generation = m_generation, token, points, size]() {
+        auto *window = manager->find(xid);
+        if (!window || window->generation() != generation || window->m_pixmapToken != token) {
+            return;
+        }
+        window->m_pixmapIcon.reset();
+        auto pictures = std::make_shared<Pictures>();
+        pictures->sizes.push_back(size);
+        pictures->memory = sealedMemory(std::as_bytes(std::span(*points)));
+        if (pictures->memory) {
+            window->m_pixmapIcon = std::move(pictures);
+            window->sendIcon();
+        }
+    };
+    const auto query = xcb_get_geometry(m_manager.connection(), mask);
+    m_manager.await(query.sequence, [manager = &m_manager, xid = m_xid, generation = m_generation, mask, points, size, publish](const void *data) {
+        auto *window = manager->find(xid);
+        if (!window || window->generation() != generation || !data) {
+            publish();
+            return;
+        }
+        const auto &geo = *static_cast<const xcb_get_geometry_reply_t *>(data);
+        if (geo.depth != 1 || geo.width != size.width || geo.height != size.height) {
+            publish();
+            return;
+        }
+        const auto bits = xcb_get_image(manager->connection(), XCB_IMAGE_FORMAT_Z_PIXMAP, mask, 0, 0, static_cast<uint16_t>(size.width), static_cast<uint16_t>(size.height), UINT32_MAX);
+        manager->await(bits.sequence, [manager, xid, generation, points, size, publish](const void *bitsData) {
+            auto *owner = manager->find(xid);
+            if (!owner || owner->generation() != generation) {
+                return;
+            }
+            const auto *reply = static_cast<const xcb_get_image_reply_t *>(bitsData);
+            const size_t stride = ((size.width + 31) / 32) * 4;
+            if (!reply || reply->depth != 1 || static_cast<size_t>(xcb_get_image_data_length(reply)) < stride * size.height) {
+                publish();
+                return;
+            }
+            const auto *content = reinterpret_cast<const uint8_t *>(xcb_get_image_data(reply));
+            for (uint32_t y = 0; y < size.height; ++y) {
+                for (uint32_t x = 0; x < size.width; ++x) {
+                    if (!(content[y * stride + x / 8] & (1u << (x & 7)))) {
+                        (*points)[size_t{y} * size.width + x] = 0;
+                    }
+                }
+            }
+            publish();
+        });
+    });
+}
+
 void Window::sendIcon()
 {
     if (!m_window) {
         return;
     }
     auto &channel = m_manager.client().channel();
-    if (!m_icon) {
-        kdp::window::set_icon(channel, m_window, "");
-    } else if (kdp::UniqueFd memory = m_icon->copy()) {
-        kdp::window::set_icon_pictures(channel, m_window, std::move(memory), m_icon->shapes());
+    const std::shared_ptr<const Pictures> &shown = m_icon ? m_icon : m_pixmapIcon;
+    if (shown == m_sentIcon) {
+        return;
     }
+    if (!shown) {
+        kdp::window::set_icon(channel, m_window, "");
+    } else if (kdp::UniqueFd memory = shown->copy()) {
+        kdp::window::set_icon_pictures(channel, m_window, std::move(memory), shown->shapes());
+    } else {
+        return;
+    }
+    m_sentIcon = shown;
 }
 
 void Window::setState(uint32_t state, bool on)
