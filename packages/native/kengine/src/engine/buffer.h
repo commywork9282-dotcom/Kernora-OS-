@@ -39,6 +39,7 @@ class DmaTexture
 {
 public:
     virtual ~DmaTexture() = default;
+    mutable std::shared_ptr<void> scanout;
 };
 
 class Buffer

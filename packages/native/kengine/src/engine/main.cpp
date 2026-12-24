@@ -281,6 +281,7 @@ int main(int count, char **words)
     options.props = kengine::effects::taste();
     options.cursorPress = besideMe("kdp-cursors");
     options.pointerPlane = from("KENGINE_POINTER") != "drawn";
+    options.direct = from("KENGINE_SCANOUT") != "drawn";
     if (const std::string drawing = from("KENGINE_DRAWING"); drawing == "whole") {
         options.drawing = kengine::Engine::Drawing::Whole;
     } else if (drawing == "checked") {

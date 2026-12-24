@@ -54,6 +54,7 @@ public:
         std::string cursorPress{};
         Drawing drawing = Drawing::Parts;
         bool pointerPlane = true;
+        bool direct = true;
     };
 
     Engine(Loop &loop, Backend &backend, Options options);
@@ -63,6 +64,7 @@ public:
     Desktop &desktop();
     Server &server();
     long long oldPixels() const;
+    long long directFrames() const;
 
 private:
     struct GpuRead;
@@ -155,6 +157,7 @@ private:
     void plan(uint32_t id);
     static void unplan(Loop &loop, Head &head);
     void draw(uint32_t id);
+    bool presentAlone(Head &head, const Frame &frame, const Sheet &sheet);
     void retry(Head &head, uint32_t id);
     bool watchRead(uint32_t id, kdp::UniqueFd &fence, const std::vector<std::shared_ptr<Buffer>> &buffers, Nanoseconds began);
     void pollRead(uint32_t id);
@@ -166,6 +169,7 @@ private:
     Backend &m_backend;
     Options m_options;
     long long m_oldPixels = 0;
+    long long m_directFrames = 0;
     SeatInfo m_seat;
     std::unique_ptr<Keyboard> m_keyboard;
     std::unique_ptr<Renderer> m_renderer;

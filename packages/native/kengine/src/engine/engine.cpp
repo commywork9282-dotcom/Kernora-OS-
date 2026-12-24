@@ -6,6 +6,7 @@
 #include "habits.h"
 #include "json.h"
 #include "loop.h"
+#include "render/alone.h"
 #include "render/gpu.h"
 #include "render/renderer.h"
 
@@ -910,6 +911,14 @@ void Engine::draw(uint32_t id)
         m_projector.wake();
         return;
     }
+    if (presentAlone(head, frame, sheet)) {
+        head.pendingLock = epoch;
+        m_server.animationsFinished(frame.finished);
+        m_desktop.coverGone(frame.finished);
+        m_projector.wake();
+        m_server.frameDrawn(id, head.aimed);
+        return;
+    }
     auto sampled = m_renderer->draw(frame, framebuffer, sheet.width, sheet.height, sheet.background, &region);
     if (sheet.gains != Gains{1, 1, 1}) {
         m_renderer->tint(framebuffer, sheet.width, sheet.height, sheet.gains, &region);
@@ -945,6 +954,26 @@ void Engine::draw(uint32_t id)
         head.dirty = true;
         retry(head, id);
     }
+}
+
+bool Engine::presentAlone(Head &head, const Frame &frame, const Sheet &sheet)
+{
+    if (!m_options.direct || sheet.gains != Gains{1, 1, 1}) {
+        return false;
+    }
+    const std::shared_ptr<Buffer> picture = aloneOn(frame, sheet.width, sheet.height);
+    if (!picture || !head.output->presentPicture(picture)) {
+        return false;
+    }
+    head.inFlight = true;
+    head.pendingDma = {picture};
+    ++m_directFrames;
+    return true;
+}
+
+long long Engine::directFrames() const
+{
+    return m_directFrames;
 }
 
 void Engine::retry(Head &head, uint32_t id)

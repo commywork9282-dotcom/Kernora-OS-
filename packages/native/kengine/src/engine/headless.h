@@ -27,6 +27,7 @@ public:
         bool refuses = false;
         int pointer = 64;
         std::optional<Nanoseconds> handover{};
+        bool direct = false;
     };
     enum class Clock {
         Real,
@@ -43,6 +44,7 @@ public:
 
     BackendEvents &input();
     bool waiting() const;
+    const Buffer *directPicture() const;
     void show(Nanoseconds time);
     void plug(const Shape &shape);
     void unplug();

@@ -218,6 +218,8 @@ needs.
 * **Frames.** Both begin a frame late, so that programs which answer the last one are still in it, and tell a program
   that its picture is drawn before it is on the screen. In the VM two programs that draw all the time get 59 frames
   in a second each, under KWin 58 and 44.
+* **A window that fills the screen** is shown by the card without drawing on both sides. Here a clear dot of one pixel
+  above it, which some programs keep there, does not end it.
 * **Effects of KWin start with `loadEffect`.** `reconfigure` alone only stores a switch until the next login there, here
   it is enough.
 * **After a crash of the compositor** programs that can connect again keep their windows, the shell starts again, X11

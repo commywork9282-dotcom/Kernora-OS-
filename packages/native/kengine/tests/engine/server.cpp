@@ -1573,6 +1573,67 @@ CASE("programs that answer a frame one after the other are all in the next one")
     CHECK(first.peer.last("presented").a == 20 && second.peer.last("presented").a == 30);
 }
 
+CASE("a picture that fills the screen is shown without drawing, and drawing goes on after it")
+{
+    struct Film final : Buffer {
+        uint32_t width() const override { return 400; }
+        uint32_t height() const override { return 300; }
+        const DmaBuffer *dma() const override { return &picture; }
+        const DmaTexture *dmaTexture() const override { return &texture; }
+        DmaBuffer picture{400, 300, xrgb, 0, 1};
+        DmaTexture texture;
+    };
+    Headless::Shape shape{400, 300, 60000};
+    shape.direct = true;
+    World world(shape);
+    Shown shown(world);
+    world.rest();
+    Desktop &desktop = world.engine.desktop();
+    constexpr LayerId layer = 1u << 30;
+    auto one = std::make_shared<Film>();
+    auto two = std::make_shared<Film>();
+    const auto put = [&](const std::shared_ptr<Buffer> &buffer) {
+        desktop.scene().apply({SetBuffer{layer, buffer, 1}}, world.now);
+        desktop.changed();
+    };
+    CHECK(desktop.scene().create(layer));
+    desktop.scene().showAtTop(layer);
+    desktop.scene().apply({SetOrder{layer, 1000}}, world.now);
+    CHECK(world.engine.directFrames() == 0 && !world.screen.directPicture());
+
+    put(one);
+    CHECK(world.step());
+    CHECK(world.screen.directPicture() == one.get() && world.engine.directFrames() == 1);
+    CHECK(!world.step());
+    put(two);
+    world.settle();
+    CHECK(world.screen.waiting() && one.use_count() == 2);
+    CHECK(world.step());
+    CHECK(world.screen.directPicture() == two.get() && world.engine.directFrames() == 2);
+    CHECK(one.use_count() == 1 && two.use_count() > 1);
+
+    kdp::transaction::commit(shown.peer.channel, shown.change, 9);
+    shown.peer.talk();
+    world.step();
+    shown.peer.talk();
+    CHECK(shown.peer.last("presented").a == 9 && world.screen.directPicture() == two.get());
+
+    desktop.scene().destroy(layer);
+    shown.peer.colored(shown.change, shown.root, 200, 100, {0, 1, 0, 1});
+    kdp::transaction::commit(shown.peer.channel, shown.change, 10);
+    shown.peer.talk();
+    CHECK(world.step());
+    CHECK(!world.screen.directPicture());
+    CHECK(is(world, 150, 120, {0, 255, 0}) && is(world, 20, 20, {0, 0, 0}));
+    world.rest();
+    CHECK(two.use_count() == 1);
+    const long long direct = world.engine.directFrames();
+    kdp::transaction::commit(shown.peer.channel, shown.change, 11);
+    shown.peer.talk();
+    CHECK(world.step());
+    CHECK(is(world, 150, 120, {0, 255, 0}) && world.engine.directFrames() == direct);
+}
+
 CASE("a console switch stops drawing and everything is drawn after it")
 {
     World world;

@@ -201,6 +201,77 @@ struct Buffer {
     GLuint colour = 0;
 };
 
+struct Borrowed {
+    explicit Borrowed(int deviceFd) : fd(deviceFd) {}
+    ~Borrowed() { drop(); }
+    Borrowed(const Borrowed &) = delete;
+    Borrowed &operator=(const Borrowed &) = delete;
+
+    void drop()
+    {
+        if (fb) {
+            drmModeRmFB(fd, std::exchange(fb, 0));
+        }
+        if (bo) {
+            gbm_bo_destroy(std::exchange(bo, nullptr));
+        }
+    }
+    void take(gbm_device *device, const DmaBuffer &picture, bool addModifiers);
+
+    int fd;
+    gbm_bo *bo = nullptr;
+    uint32_t fb = 0;
+    std::map<uint32_t, bool> planes;
+};
+
+uint32_t solidFormat(uint32_t kind)
+{
+    switch (kind) {
+    case DRM_FORMAT_ARGB8888: return DRM_FORMAT_XRGB8888;
+    case DRM_FORMAT_ABGR8888: return DRM_FORMAT_XBGR8888;
+    case DRM_FORMAT_ARGB2101010: return DRM_FORMAT_XRGB2101010;
+    case DRM_FORMAT_ABGR2101010: return DRM_FORMAT_XBGR2101010;
+    default: return kind;
+    }
+}
+
+void Borrowed::take(gbm_device *device, const DmaBuffer &picture, bool addModifiers)
+{
+    const bool fits = addModifiers ? picture.modifier != DRM_FORMAT_MOD_INVALID : picture.modifier == DRM_FORMAT_MOD_LINEAR || picture.modifier == DRM_FORMAT_MOD_INVALID;
+    if (picture.count < 1 || picture.count > picture.planes.size() || !fits) {
+        return;
+    }
+    gbm_import_fd_modifier_data source{};
+    source.width = picture.width;
+    source.height = picture.height;
+    source.format = picture.format;
+    source.num_fds = picture.count;
+    source.modifier = picture.modifier;
+    for (uint32_t plane = 0; plane < picture.count; ++plane) {
+        source.fds[plane] = picture.planes[plane].fd.get();
+        source.strides[plane] = static_cast<int>(picture.planes[plane].stride);
+        source.offsets[plane] = static_cast<int>(picture.planes[plane].offset);
+    }
+    bo = gbm_bo_import(device, GBM_BO_IMPORT_FD_MODIFIER, &source, GBM_BO_USE_SCANOUT);
+    if (!bo) {
+        return;
+    }
+    std::array<uint32_t, 4> handles{}, pitches{}, offsets{};
+    std::array<uint64_t, 4> layout{};
+    for (uint32_t plane = 0; plane < picture.count; ++plane) {
+        handles[plane] = gbm_bo_get_handle_for_plane(bo, static_cast<int>(plane)).u32;
+        pitches[plane] = picture.planes[plane].stride;
+        offsets[plane] = picture.planes[plane].offset;
+        layout[plane] = picture.modifier;
+    }
+    const uint32_t kind = solidFormat(picture.format);
+    if (addModifiers) {
+        drmModeAddFB2WithModifiers(fd, picture.width, picture.height, kind, handles.data(), pitches.data(), offsets.data(), layout.data(), &fb, DRM_MODE_FB_MODIFIERS);
+    } else {
+        drmModeAddFB2(fd, picture.width, picture.height, kind, handles.data(), pitches.data(), offsets.data(), &fb, 0);
+    }
+}
+
 class PointerSheet
 {
 public:
@@ -478,6 +549,11 @@ public:
             return fenceProperty && card.gpu->hasNativeFence();
         }
         bool present(int fence) override;
+        bool presentPicture(const std::shared_ptr<kengine::Buffer> &picture) override;
+        uint32_t current() const
+        {
+            return direct ? direct->fb : buffers[front]->fb;
+        }
         std::optional<Nanoseconds> handover() const override
         {
             return drm::blanking(mode) + commitTime;
@@ -501,6 +577,8 @@ public:
         int front = 0;
         int drawing = -1;
         int queued = -1;
+        std::shared_ptr<Borrowed> direct;
+        std::shared_ptr<Borrowed> coming;
         std::optional<Nanoseconds> completed;
         bool removed = false;
         bool powered = true;
@@ -516,8 +594,18 @@ public:
         Beat beat;
     };
 
+    ~Card()
+    {
+        for (const std::weak_ptr<Borrowed> &each : borrowed) {
+            if (const auto picture = each.lock()) {
+                picture->drop();
+            }
+        }
+    }
+
     bool start();
     void stop(bool restoreState);
+    std::shared_ptr<Borrowed> borrow(const kengine::Buffer &picture);
     bool makeCurrent() const;
     bool rebuild(bool force);
     std::optional<Layout> layout() const;
@@ -554,6 +642,7 @@ public:
     int pointerRoom = 0;
     Snapshot saved;
     std::map<uint32_t, LegacyState> legacy;
+    std::vector<std::weak_ptr<Borrowed>> borrowed;
     std::vector<std::unique_ptr<Screen>> screens;
     std::vector<std::function<void(bool)>> waiters;
 };
@@ -607,6 +696,7 @@ bool Scanout::Card::Screen::setPower(bool on)
         return false;
     }
     if (on) {
+        direct.reset();
         front = static_cast<int>(blank);
         drawing = -1;
     }
@@ -736,6 +826,47 @@ bool Scanout::Card::Screen::present(int fence)
     turns[next] = ++turn;
     card.loop.cancel(std::exchange(failure, 0));
     return true;
+}
+
+bool Scanout::Card::Screen::presentPicture(const std::shared_ptr<kengine::Buffer> &picture)
+{
+    if (!card.atomic || !card.active || card.dirty || removed || !powered || queued >= 0 || static_cast<int>(picture->width()) != width() || static_cast<int>(picture->height()) != height()) {
+        return false;
+    }
+    const std::shared_ptr<Borrowed> next = card.borrow(*picture);
+    if (!next || !next->fb) {
+        return false;
+    }
+    Transaction request(card.fd);
+    request.add(plane, fbProperty, next->fb);
+    const auto [fit, unknown] = next->planes.try_emplace(plane, false);
+    if (unknown) {
+        fit->second = request.commit(DRM_MODE_ATOMIC_TEST_ONLY);
+    }
+    if (!fit->second || !request.commit(DRM_MODE_ATOMIC_NONBLOCK | DRM_MODE_PAGE_FLIP_EVENT, this)) {
+        return false;
+    }
+    coming = next;
+    queued = front;
+    ++turn;
+    card.loop.cancel(std::exchange(failure, 0));
+    return true;
+}
+
+std::shared_ptr<Borrowed> Scanout::Card::borrow(const kengine::Buffer &picture)
+{
+    const DmaTexture *texture = picture.dmaTexture();
+    if (!texture || !picture.dma()) {
+        return {};
+    }
+    if (!texture->scanout) {
+        const auto made = std::make_shared<Borrowed>(fd);
+        made->take(gbm.get(), *picture.dma(), addModifiers);
+        std::erase_if(borrowed, [](const std::weak_ptr<Borrowed> &each) { return each.expired(); });
+        borrowed.push_back(made);
+        texture->scanout = made;
+    }
+    return std::static_pointer_cast<Borrowed>(texture->scanout);
 }
 
 void Scanout::Card::Screen::failedFlip()
@@ -931,7 +1062,7 @@ bool Scanout::Card::commitAtomic(const Layout &layout, const std::vector<Screen 
             continue;
         }
         auto &screen = *target->second;
-        request.set(object, "FB_ID", screen.buffers[screen.front]->fb);
+        request.set(object, "FB_ID", screen.current());
         request.set(object, "CRTC_ID", screen.crtc);
         request.set(object, "SRC_X", 0);
         request.set(object, "SRC_Y", 0);
@@ -1300,6 +1431,7 @@ bool Scanout::Card::resume()
         }
         for (auto *screen : current) {
             screen->front = static_cast<int>(screen->prepareBlack());
+            screen->direct.reset();
         }
         glFinish();
         if (!(atomic ? commitAtomic(*state, current) : commitLegacy(*state, current))) {
@@ -1345,6 +1477,8 @@ void Scanout::Card::flip(Screen &screen, unsigned seconds, unsigned micros)
         return;
     }
     screen.front = std::exchange(screen.queued, -1);
+    screen.direct = std::move(screen.coming);
+    screen.coming.reset();
     Nanoseconds time = Nanoseconds{seconds} * 1000000000 + Nanoseconds{micros} * 1000;
     if (!monotonic) {
         timespec real{};

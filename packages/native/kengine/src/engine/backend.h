@@ -37,6 +37,10 @@ public:
         return false;
     }
     virtual bool present(int fence = -1) = 0;
+    virtual bool presentPicture(const std::shared_ptr<Buffer> &)
+    {
+        return false;
+    }
     virtual std::optional<Nanoseconds> handover() const
     {
         return {};

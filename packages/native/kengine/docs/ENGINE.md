@@ -75,6 +75,17 @@ top down and gives each only the part of the changed region that nothing solid c
 its own, an opaque colour, picture or part of a picture (`set_opaque`), and lies inside its rounded corners, its clips
 and its window. Glass gives the area it looks at back to everything below it.
 
+## A picture alone on the screen
+
+When all that is seen of a frame is one picture of the GPU, in the size of the screen, with nothing to see through and
+nothing to change in it, the card shows that picture itself and nothing is drawn: a game or a film that fills the
+screen. `aloneOn` (`src/engine/render/alone.h`) decides it from the finished frame, `Output::presentPicture` hands it
+over. The card is asked once for each picture whether it can (`DRM_MODE_ATOMIC_TEST_ONLY`); if not, the frame is drawn
+as always. The program gets its buffer back when the next picture is on the screen.
+
+A pointer that is not on its own plane, brightness, warmth, a colour filter or anything above the window end it with
+the next frame. `KENGINE_SCANOUT=drawn` switches it off.
+
 ## The pointer apart from the picture
 
 An output that is also a `PointerPlane` shows the pointer on a plane of the graphics card. The engine draws the

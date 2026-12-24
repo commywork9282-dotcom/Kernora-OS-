@@ -69,9 +69,14 @@ public:
     }
     int age() const override
     {
-        return m_presented < 2 ? 0 : 2;
+        return m_backAt ? static_cast<int>(m_presented - m_backAt) + 1 : 0;
     }
     bool present(int) override
+    {
+        m_backAt = m_presented + 1;
+        return send();
+    }
+    bool send()
     {
         m_waiting = true;
         ++m_presented;
@@ -85,6 +90,18 @@ public:
             });
         }
         return true;
+    }
+    bool presentPicture(const std::shared_ptr<Buffer> &picture) override
+    {
+        if (!m_shape.direct || !m_powered || m_waiting) {
+            return false;
+        }
+        m_coming = picture.get();
+        return send();
+    }
+    const Buffer *direct() const
+    {
+        return m_direct;
     }
     std::optional<Nanoseconds> handover() const override
     {
@@ -138,7 +155,11 @@ public:
         m_waiting = false;
         m_blanked = false;
         m_last = time;
-        std::swap(m_front, m_back);
+        m_direct = std::exchange(m_coming, nullptr);
+        if (!m_direct) {
+            std::swap(m_front, m_back);
+            std::swap(m_frontAt, m_backAt);
+        }
         m_headless.m_events->framePresented(*this, time);
     }
     bool waiting() const
@@ -161,6 +182,10 @@ private:
     int m_pointerX = 0;
     int m_pointerY = 0;
     uint64_t m_presented = 0;
+    uint64_t m_frontAt = 0;
+    uint64_t m_backAt = 0;
+    const Buffer *m_direct = nullptr;
+    const Buffer *m_coming = nullptr;
     bool m_waiting = false;
     bool m_powered = true;
     bool m_blanked = false;
@@ -208,6 +233,11 @@ BackendEvents &Headless::input()
 bool Headless::waiting() const
 {
     return m_panel && m_panel->waiting();
+}
+
+const Buffer *Headless::directPicture() const
+{
+    return m_panel ? m_panel->direct() : nullptr;
 }
 
 void Headless::show(Nanoseconds time)
