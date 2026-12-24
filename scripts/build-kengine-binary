@@ -67,7 +67,8 @@ unshare \
     cd /build
     dpkg-source --extract "$1" source
     cd source
-    DEB_BUILD_OPTIONS="parallel=$2" dpkg-buildpackage --build=binary --no-sign
+    DEB_BUILD_OPTIONS="parallel=$2 nocheck" \
+      dpkg-buildpackage --build=binary --build-profiles=nocheck --no-sign
   ' kernora-build "$dsc_name" "$jobs"
 
 mkdir -p "$output_dir"

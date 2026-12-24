@@ -3,4 +3,4 @@ kengine (0.1.0) UNRELEASED; urgency=medium
   * First version of the Kernora display engine and the Kernora Display
     Protocol. Experimental, off by default.
 
- -- Kernora Developers <developers@kernora.invalid>  Mon, 21 Dec 2026 19:30:00 -0800
+ -- Kernora Developers <developers@kernora.invalid>  Thu, 24 Dec 2026 14:00:00 -0800

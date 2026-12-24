@@ -1,5 +1,55 @@
 [
   {
+    "id": "2026-12-24-1",
+    "date": "2026-12-24",
+    "items": [
+      {
+        "icon": "preferences-desktop-effects",
+        "title": {
+          "en": "KEngine, our own display engine",
+          "ru": "KEngine — наш собственный движок экрана"
+        },
+        "text": {
+          "en": "Kernora can now draw the screen itself, without KWin. For now everything looks the same as before; the new design comes later. It is an experiment, so it stays off until you turn it on: Settings, System, Experimental mode.",
+          "ru": "Kernora теперь умеет рисовать экран сама, без KWin. Пока всё выглядит так же, как раньше, новый дизайн будет позже. Это эксперимент, поэтому он выключен, пока вы его не включите: Настройки, Система, «Экспериментальный режим»."
+        }
+      },
+      {
+        "icon": "system-reboot",
+        "title": {
+          "en": "A way back that always works",
+          "ru": "Вернуться можно всегда"
+        },
+        "text": {
+          "en": "If something goes wrong in the experimental mode, press Ctrl+Alt+Shift+F12, even when the screen does not respond. Kernora saves the logs, goes back to the usual mode and restarts the computer, so save your files when you can.",
+          "ru": "Если в экспериментальном режиме что-то пошло не так, нажмите Ctrl+Alt+Shift+F12, даже если экран не отвечает. Kernora сохранит логи, вернёт обычный режим и перезагрузит компьютер, поэтому по возможности сохраните свои файлы."
+        }
+      },
+      {
+        "icon": "preferences-desktop-wallpaper",
+        "title": {
+          "en": "Wallpaper on the second screen",
+          "ru": "Обои на втором экране"
+        },
+        "text": {
+          "en": "A newly connected screen gets the wallpaper of the first one instead of staying black.",
+          "ru": "Новый подключённый экран получает обои первого, а не остаётся чёрным."
+        }
+      },
+      {
+        "icon": "zoom-in",
+        "title": {
+          "en": "Zoom and colour filters work at once",
+          "ru": "Увеличение и цветовые фильтры — сразу"
+        },
+        "text": {
+          "en": "Zoom, the colour filter and shaking the pointer to find it now switch on without logging in again.",
+          "ru": "Увеличение, цветовой фильтр и поиск указателя встряхиванием теперь включаются без повторного входа в систему."
+        }
+      }
+    ]
+  },
+  {
     "id": "2026-12-21-1",
     "date": "2026-12-21",
     "items": [

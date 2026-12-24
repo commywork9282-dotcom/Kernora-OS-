@@ -5,7 +5,7 @@ kernora-desktop (1.4.97) UNRELEASED; urgency=medium
   * A second screen shows the wallpaper of the first one. It used to stay
     black, because Plasma looked for a wallpaper that Kernora does not have.
 
- -- Kernora Developers <developers@kernora.invalid>  Wed, 23 Dec 2026 21:00:00 -0800
+ -- Kernora Developers <developers@kernora.invalid>  Thu, 24 Dec 2026 14:00:00 -0800
 
 kernora-desktop (1.4.96) UNRELEASED; urgency=medium
 

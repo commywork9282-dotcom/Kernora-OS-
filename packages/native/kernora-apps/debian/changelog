@@ -5,8 +5,9 @@ kernora-apps (1.1.106) UNRELEASED; urgency=medium
     updates are on.
   * Settings, Accessibility: Zoom, Colour filter and Shake the pointer to
     find it work at once instead of after the next login.
+  * What's new tells about the experimental mode and the way back from it.
 
- -- Kernora Developers <developers@kernora.invalid>  Wed, 23 Dec 2026 21:00:00 -0800
+ -- Kernora Developers <developers@kernora.invalid>  Thu, 24 Dec 2026 14:00:00 -0800
 
 kernora-apps (1.1.105) UNRELEASED; urgency=medium
 
