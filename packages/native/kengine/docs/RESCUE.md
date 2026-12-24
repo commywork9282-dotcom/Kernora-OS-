@@ -69,7 +69,8 @@ between KEngine and `startplasma-wayland`:
 ## kdp-mode
 
 `session/kdp-mode on|off|attempt|healthy|status [REASON]`, POSIX sh, runs as root
-through polkit (`org.kernora.kdp.mode.*`). The only program that writes the state
+through polkit (`org.kernora.kdp.mode.*`); `status` needs no rights. It prints `on` or `off`, `attempts N`, `running`
+when the session of the caller runs on KEngine, and `last` with the line of `last-rescue`. The only program that writes the state
 besides `kernora-rescue`. `on` enables and starts `kernora-rescue.service` first and
 refuses to turn the mode on if the service is not running; it also sets `attempts`
 to 0, and the login screen starts the experimental session next. `off` disables the service for the next start of the computer and lets it run

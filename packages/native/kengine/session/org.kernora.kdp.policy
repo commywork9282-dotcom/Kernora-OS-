@@ -56,17 +56,4 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/kernora/kdp-mode</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">healthy</annotate>
   </action>
-  <action id="org.kernora.kdp.mode.status">
-    <description>Read the state of the experimental Kernora display engine</description>
-    <description xml:lang="ru">Прочитать состояние экспериментального движка дисплея Kernora</description>
-    <message>Authentication is required to read the state of the experimental Kernora display engine</message>
-    <message xml:lang="ru">Требуется проверка подлинности для чтения состояния экспериментального движка дисплея Kernora</message>
-    <defaults>
-      <allow_any>no</allow_any>
-      <allow_inactive>no</allow_inactive>
-      <allow_active>yes</allow_active>
-    </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/kernora/kdp-mode</annotate>
-    <annotate key="org.freedesktop.policykit.exec.argv1">status</annotate>
-  </action>
 </policyconfig>

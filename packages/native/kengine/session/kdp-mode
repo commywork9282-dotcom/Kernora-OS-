@@ -7,7 +7,7 @@ if [ -n "${KDP_TEST_ROOT:-}" ] && [ "$(id -u)" -ne 0 ]; then
   prefix=$KDP_TEST_ROOT
   systemctl_cmd=systemctl
 else
-  if [ "$(id -u)" -ne 0 ]; then
+  if [ "$(id -u)" -ne 0 ] && [ "${1:-}" != status ]; then
     echo "kdp-mode must be run as root" >&2
     exit 1
   fi
@@ -175,8 +175,12 @@ Session=kernora-kdp
     fi
     read_attempts
     echo "attempts $attempt_value"
+    mark=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kdp-session
+    if [ -f "$mark" ] && [ "$(cat "$mark")" = "${XDG_SESSION_ID:-}" ]; then
+      echo "running"
+    fi
     if [ -f "$state/last-rescue" ]; then
-      cat "$state/last-rescue"
+      echo "last $(cat "$state/last-rescue")"
     fi
     ;;
   *)

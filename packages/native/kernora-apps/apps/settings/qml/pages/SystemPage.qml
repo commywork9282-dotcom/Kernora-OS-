@@ -25,6 +25,28 @@ SettingsPage {
     property bool channelBusy: false
     property bool channelWanted: false
     readonly property bool demo: channel === "demo"
+    readonly property string engineTool: "/usr/libexec/kernora/kdp-mode"
+    property bool engineHere: false
+    property bool engineOn: false
+    property bool engineRuns: false
+    property string engineEnd: ""
+    property bool engineAsking: false
+    property bool engineBusy: false
+    property bool engineWanted: false
+    readonly property string engineHint: {
+        if (engineOn) {
+            return engineRuns ? i18n("KEngine draws the screen. If something goes wrong, press Ctrl+Alt+Shift+F12")
+                              : i18n("KEngine starts after a restart");
+        }
+        if (engineRuns) {
+            return i18n("KEngine stops after a restart");
+        }
+        if (engineEnd === "crash") {
+            return i18n("KEngine did not start and was turned off");
+        }
+        return engineEnd === "keys" ? i18n("KEngine was turned off with Ctrl+Alt+Shift+F12")
+                                    : i18n("KEngine, the new display engine of Kernora. It is still being tested and can have bugs");
+    }
 
     function readChannel(done: var): void {
         Process.run(page.channelTool, ["status"], (code, output) => {
@@ -48,11 +70,39 @@ SettingsPage {
         });
     }
 
+    function readEngine(done: var): void {
+        Process.run(page.engineTool, ["status"], (code, output) => {
+            const lines = output.split("\n");
+            page.engineHere = code === 0;
+            page.engineOn = lines[0] === "on";
+            page.engineRuns = lines.includes("running");
+            page.engineEnd = (lines.find(line => line.startsWith("last ")) || "").split(" ")[2] || "";
+            if (done) {
+                done();
+            }
+        });
+    }
+
+    function setEngine(on: bool): void {
+        page.engineWanted = on;
+        page.engineAsking = false;
+        page.engineBusy = true;
+        Process.run("pkexec", [page.engineTool, on ? "on" : "off"], () => {
+            page.readEngine(() => {
+                page.engineBusy = false;
+                if (page.engineOn === on && page.engineRuns !== on) {
+                    restartDialog.open();
+                }
+            });
+        });
+    }
+
     Component.onCompleted: {
         DBus.getProperty("system", "org.freedesktop.timedate1", "/org/freedesktop/timedate1", "org.freedesktop.timedate1", "Timezone",
                          (ok, value) => page.timezone = ok ? value : "");
         if (!SystemInfo.live) {
             readChannel(null);
+            readEngine(null);
         }
     }
 
@@ -119,6 +169,25 @@ SettingsPage {
             enabled: !page.channelBusy && !page.updating
             onToggled: on => page.setDemo(on)
         }
+        ListItem {
+            title: i18n("Experimental mode")
+            subtitle: page.engineHint
+            icon: "preferences-desktop-effects"
+            iconStyle: "plain"
+            visible: page.engineHere && (page.demo || page.engineOn || page.engineRuns)
+            checkable: true
+            checked: page.engineAsking || page.engineBusy ? page.engineWanted : page.engineOn
+            enabled: !page.engineBusy
+            onToggled: on => {
+                if (on) {
+                    page.engineWanted = true;
+                    page.engineAsking = true;
+                    engineDialog.open();
+                } else {
+                    page.setEngine(false);
+                }
+            }
+        }
     }
 
     Group {
@@ -155,5 +224,25 @@ SettingsPage {
             chevron: true
             onClicked: page.app.openCategory("about", "", {})
         }
+    }
+
+    Dialog {
+        id: engineDialog
+        icon: "preferences-desktop-effects"
+        title: i18n("Turn on the experimental mode?")
+        text: i18n("KEngine, the new display engine of Kernora, will draw the screen instead of KWin. It is still being tested, so something may look wrong or stop working.\n\nIf the screen stops responding, press Ctrl+Alt+Shift+F12. Kernora goes back to the usual mode and restarts.")
+        acceptText: i18n("Turn on")
+        onAccepted: page.setEngine(true)
+        onClosed: page.engineAsking = false
+    }
+
+    Dialog {
+        id: restartDialog
+        icon: "system-reboot"
+        title: i18n("Restart now?")
+        text: page.engineOn ? i18n("The experimental mode starts after a restart.") : i18n("The usual mode comes back after a restart.")
+        acceptText: i18n("Restart")
+        rejectText: i18n("Later")
+        onAccepted: DBus.call("session", "org.kde.LogoutPrompt", "/LogoutPrompt", "org.kde.LogoutPrompt", "promptReboot", [], null)
     }
 }

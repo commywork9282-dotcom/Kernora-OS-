@@ -768,6 +768,67 @@ msgstr "Демо-обновления"
 msgid "early access beta testing new versions demo"
 msgstr "ранний доступ бета тестирование новые версии демо"
 
+#: apps/settings/qml/components/Catalog.qml:116
+#: apps/settings/qml/pages/SystemPage.qml:173
+msgid "Experimental mode"
+msgstr "Экспериментальный режим"
+
+#: apps/settings/qml/components/Catalog.qml:116
+msgid "early access kengine kdp display engine compositor testing"
+msgstr "ранний доступ kengine kdp движок экран композитор тестирование kwin"
+
+#: apps/settings/qml/pages/SystemPage.qml:38
+msgid "KEngine draws the screen. If something goes wrong, press Ctrl+Alt+Shift+F12"
+msgstr "Экран рисует KEngine. Если что-то пойдёт не так, нажмите Ctrl+Alt+Shift+F12"
+
+#: apps/settings/qml/pages/SystemPage.qml:39
+msgid "KEngine starts after a restart"
+msgstr "KEngine включится после перезагрузки"
+
+#: apps/settings/qml/pages/SystemPage.qml:42
+msgid "KEngine stops after a restart"
+msgstr "KEngine выключится после перезагрузки"
+
+#: apps/settings/qml/pages/SystemPage.qml:45
+msgid "KEngine did not start and was turned off"
+msgstr "KEngine не запустился и был выключен"
+
+#: apps/settings/qml/pages/SystemPage.qml:47
+msgid "KEngine was turned off with Ctrl+Alt+Shift+F12"
+msgstr "KEngine выключен сочетанием Ctrl+Alt+Shift+F12"
+
+#: apps/settings/qml/pages/SystemPage.qml:48
+msgid "KEngine, the new display engine of Kernora. It is still being tested and can have bugs"
+msgstr "KEngine — новый графический движок Kernora. Он ещё тестируется, возможны ошибки"
+
+#: apps/settings/qml/pages/SystemPage.qml:232
+msgid "Turn on the experimental mode?"
+msgstr "Включить экспериментальный режим?"
+
+#: apps/settings/qml/pages/SystemPage.qml:233
+msgid "KEngine, the new display engine of Kernora, will draw the screen instead of KWin. It is still being tested, so something may look wrong or stop working.\n\nIf the screen stops responding, press Ctrl+Alt+Shift+F12. Kernora goes back to the usual mode and restarts."
+msgstr "Вместо KWin экран будет рисовать KEngine — новый графический движок Kernora. Он ещё тестируется: что-то может выглядеть не так или перестать работать.\n\nЕсли экран перестанет отвечать, нажмите Ctrl+Alt+Shift+F12. Kernora вернёт обычный режим и перезагрузится."
+
+#: apps/settings/qml/pages/SystemPage.qml:232
+msgid "Turn on"
+msgstr "Включить"
+
+#: apps/settings/qml/pages/SystemPage.qml:242
+msgid "Restart now?"
+msgstr "Перезагрузить сейчас?"
+
+#: apps/settings/qml/pages/SystemPage.qml:243
+msgid "The experimental mode starts after a restart."
+msgstr "Экспериментальный режим включится после перезагрузки."
+
+#: apps/settings/qml/pages/SystemPage.qml:243
+msgid "The usual mode comes back after a restart."
+msgstr "Обычный режим вернётся после перезагрузки."
+
+#: apps/settings/qml/pages/SystemPage.qml:245
+msgid "Later"
+msgstr "Позже"
+
 #: apps/settings/qml/components/Catalog.qml:100
 #: apps/settings/qml/pages/AndroidPage.qml:502
 #: apps/settings/qml/pages/StoragePage.qml:20
@@ -3979,9 +4040,6 @@ msgstr "Настройки"
 
 #~ msgid "Android"
 #~ msgstr "Android"
-
-#~ msgid "Turn on"
-#~ msgstr "Включить"
 
 #~ msgid "Running"
 #~ msgstr "Работает"

@@ -15,6 +15,7 @@ foreach(test
   test_path_spaces
   test_other_session
   test_no_services
+  test_status
 )
   add_test(NAME session.${test}
     COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/${test}.sh")
