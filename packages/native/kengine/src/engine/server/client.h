@@ -103,6 +103,7 @@ public:
     void tabletTool(const TabletTool &tool) override;
     void tabletInput(uint32_t serial, LayerId layer, const TabletEvent &event) override;
     void showVirtualKeyboard(bool shown) override;
+    void touching(bool on) override;
     void overheardKey(uint32_t serial, Nanoseconds time, uint32_t code, bool pressed) override;
     void overheardModifiers(uint32_t serial, const Modifiers &modifiers) override;
     void overheardButton(uint32_t serial, Nanoseconds time, uint32_t button, bool pressed) override;

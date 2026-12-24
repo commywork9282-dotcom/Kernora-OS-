@@ -52,6 +52,7 @@ private:
                 float scale, uint32_t refresh) override;
     void output_gone(uint32_t name) override;
     void virtual_keyboard_visibility(uint32_t shown) override;
+    void touching(uint32_t on) override;
     void monitor_code(uint32_t name, std::string_view code) override;
     void output_turn(uint32_t name, uint32_t turn) override;
     void overheard_key(uint32_t serial, uint64_t time, uint32_t key, uint32_t pressed) override;

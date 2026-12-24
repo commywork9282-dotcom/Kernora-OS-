@@ -211,6 +211,7 @@ void Desktop::tabletInput(const TabletEvent &event)
     if (!m_pointerSessionActive || device == m_tabletDevices.end()) {
         return;
     }
+    setTouching(true);
     if (event.phase == TabletPhase::PadButton || event.phase == TabletPhase::PadRing || event.phase == TabletPhase::PadStrip) {
         if (!m_picking && (device->second.kind & TabletPadDevice)) {
             tabletPadInput(event, device->second);

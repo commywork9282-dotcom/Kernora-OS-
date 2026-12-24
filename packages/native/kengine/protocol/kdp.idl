@@ -41,6 +41,7 @@ interface connection {
   event overheard_modifiers(serial: u32, depressed: u32, latched: u32, locked: u32, group: u32);
   event overheard_button(serial: u32, time: u64, button: u32, pressed: u32);
   event output_turn(name: u32, turn: u32);
+  event touching(on: u32);
 }
 
 interface activation {
@@ -263,6 +264,7 @@ interface desk {
   request press_bar(window: u32, button: u32, serial: u32, x: f32, y: f32);
   request carry(window: u32, desktop: string);
   request follow_pointer(on: u32);
+  request blend(delay: u32);
 
   event opened(window: u32, process: u32, level: u32, hints: u32);
   event title(window: u32, title: string);

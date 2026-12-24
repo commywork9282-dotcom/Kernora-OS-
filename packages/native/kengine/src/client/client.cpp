@@ -337,6 +337,13 @@ void Display::virtual_keyboard_visibility(uint32_t shown)
     }
 }
 
+void Display::touching(uint32_t on)
+{
+    if (connection_listener_) {
+        connection_listener_->touching(on);
+    }
+}
+
 void Display::monitor_code(uint32_t name, std::string_view code)
 {
     if (connection_listener_) {

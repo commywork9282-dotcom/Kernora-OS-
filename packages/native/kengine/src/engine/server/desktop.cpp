@@ -59,6 +59,8 @@ float around(float at, float length)
     return at - std::floor(at / length) * length;
 }
 constexpr float farthestPart = 256;
+constexpr double blendTime = 400e6;
+constexpr uint32_t touchState = 16;
 constexpr uint32_t typeShift = 16;
 constexpr uint32_t traitShift = 24;
 
@@ -2313,11 +2315,31 @@ void Desktop::virtualKeyboardState(WindowOwner &owner, uint32_t mask)
     if (m_virtualKeyboardOwner && m_virtualKeyboardOwner != &owner) {
         return;
     }
-    m_virtualKeyboardOwner = &owner;
+    if (std::exchange(m_virtualKeyboardOwner, &owner) != &owner && m_touching) {
+        owner.touching(true);
+    }
     if (std::exchange(m_virtualKeyboardState, mask) != mask) {
         for (auto *watcher : m_watchers) {
-            watcher->virtualKeyboardState(mask);
+            watcher->virtualKeyboardState(virtualKeyboardState());
         }
+    }
+}
+
+uint32_t Desktop::virtualKeyboardState() const
+{
+    return m_virtualKeyboardState | (m_touching ? touchState : 0);
+}
+
+void Desktop::setTouching(bool on)
+{
+    if (std::exchange(m_touching, on) == on) {
+        return;
+    }
+    if (m_virtualKeyboardOwner) {
+        m_virtualKeyboardOwner->touching(on);
+    }
+    for (auto *watcher : m_watchers) {
+        watcher->virtualKeyboardState(virtualKeyboardState());
     }
 }
 
@@ -3351,6 +3373,62 @@ void Desktop::moveSplit(const Window &window, Point to)
         split.y = std::clamp((edge + to.y - m_grab->from.y - space.y) / space.height, leastSplit, 1 - leastSplit);
     }
     arrangeTiles(screen->name);
+}
+
+void Desktop::setKeeper(Keeper keeper)
+{
+    m_keeper = std::move(keeper);
+}
+
+void Desktop::blend(Nanoseconds delay)
+{
+    const Nanoseconds now = frameTime();
+    const double pace = m_theatre.pace();
+    if (!m_keeper || locked() || m_theatre.quiet() || pace <= 0 || now < m_blended) {
+        return;
+    }
+    std::vector<std::pair<LayerId, Veil>> veils;
+    for (const WindowId id : m_order) {
+        const Window &window = *find(id);
+        const Screen *screen = homeOf(window);
+        if (window.states & FullScreen || !screen || !drawableLayer(window.root)) {
+            continue;
+        }
+        if (Veil veil = oldLook(window, *screen, now); veil.picture) {
+            veils.emplace_back(window.frame, std::move(veil));
+        }
+    }
+    const Nanoseconds from = frameTime() + delay;
+    const auto lasting = static_cast<Nanoseconds>(blendTime * pace);
+    for (auto &[layer, veil] : veils) {
+        veil.from = from;
+        veil.lasting = lasting;
+        m_scene.setVeil(layer, std::move(veil));
+    }
+    m_blended = from + lasting;
+    changed();
+}
+
+Veil Desktop::oldLook(const Window &window, const Screen &screen, Nanoseconds now) const
+{
+    Point corner;
+    const Frame frame = m_scene.look(window.frame, {screen.area, screen.scale}, now, corner);
+    const Size body = sizeOf(window);
+    const Rect shown{corner.x, corner.y, nearest(body.width * screen.scale), nearest(body.height * screen.scale)};
+    Rect whole = shown;
+    for (const Item &item : frame.items) {
+        whole = whole.united(item.rect);
+    }
+    whole = whole.intersected({shown.x - farthestPart, shown.y - farthestPart, shown.width + 2 * farthestPart, shown.height + 2 * farthestPart});
+    if (frame.items.empty() || shown.empty()) {
+        return {};
+    }
+    const float left = std::floor(whole.x);
+    const float top = std::floor(whole.y);
+    const float width = std::ceil(whole.right()) - left;
+    const float height = std::ceil(whole.bottom()) - top;
+    std::shared_ptr<Buffer> picture = m_keeper(frame.part(0, frame.items.size(), {-left, -top}), static_cast<int>(width), static_cast<int>(height));
+    return {std::move(picture), {left - shown.x, top - shown.y, width, height}, {shown.width, shown.height}, body};
 }
 
 void Desktop::setCamera(std::function<void(Shot)> camera)
@@ -4520,6 +4598,11 @@ void Desktop::publish()
     snapOverdue();
     followOverdue();
     dress();
+    if (frameTime() < m_blended) {
+        for (const WindowId id : m_order) {
+            m_scene.fitVeil(find(id)->frame, sizeOf(*find(id)));
+        }
+    }
     m_drag.refresh(frameTime());
     if (m_picking && std::exchange(m_picking->moved, false)) {
         m_picking->asker->pointed(m_picking->pen.value_or(m_pointer));
@@ -5186,6 +5269,7 @@ void Desktop::movePointer(Nanoseconds time, Point to, bool hardware)
 
 void Desktop::pointerMoved(Nanoseconds time, float dx, float dy, std::optional<Point> raw)
 {
+    setTouching(false);
     showPointer(true);
     m_tabletCursorMode = false;
     movePointer(time, {m_pointer.x + dx, m_pointer.y + dy}, true);
@@ -5200,6 +5284,7 @@ void Desktop::pointerMoved(Nanoseconds time, float dx, float dy, std::optional<P
 
 void Desktop::pointerPlaced(Nanoseconds time, float across, float along)
 {
+    setTouching(false);
     showPointer(true);
     if (!m_screens.empty()) {
         m_tabletCursorMode = false;
@@ -5275,6 +5360,7 @@ void Desktop::giveKeys(WindowId id)
 
 void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
 {
+    setTouching(false);
     showPointer(true);
     if (!pressed && m_overheard.erase(button)) {
         m_listener->overheardButton(serial(), time, button, false);
@@ -5383,6 +5469,7 @@ void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
 
 void Desktop::pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source, bool inverted)
 {
+    setTouching(false);
     showPointer(true);
     if (m_picking) {
         return;
@@ -5432,6 +5519,7 @@ void Desktop::inhibitShortcuts(LayerId layer, bool on)
 
 void Desktop::key(Nanoseconds time, uint32_t code, bool pressed)
 {
+    setTouching(false);
     if (pressed) {
         noteUse();
     } else if (m_overheard.erase(code)) {
@@ -5506,6 +5594,7 @@ void Desktop::setModifiers(const Modifiers &modifiers)
 
 void Desktop::touchDown(Nanoseconds time, int32_t finger, float across, float along, Size panel, std::string_view output)
 {
+    setTouching(true);
     showPointer(false);
     noteUse();
     m_shortcuts.interrupt();
@@ -5554,6 +5643,7 @@ void Desktop::touchDown(Nanoseconds time, int32_t finger, float across, float al
 
 void Desktop::touchMoved(Nanoseconds time, int32_t finger, float across, float along)
 {
+    setTouching(true);
     const auto place = m_fingerPlaces.find(finger);
     if (m_screens.empty() || place == m_fingerPlaces.end()) {
         return;
@@ -5585,6 +5675,7 @@ void Desktop::touchMoved(Nanoseconds time, int32_t finger, float across, float a
 
 void Desktop::touchUp(Nanoseconds time, int32_t finger)
 {
+    setTouching(true);
     const auto last = m_fingerPlaces.extract(finger);
     m_fingerScreens.erase(finger);
     if (m_panelSwipe && m_panelSwipe->finger == finger && panelTouchUp(finger, last ? std::optional(last.mapped()) : std::nullopt)) {

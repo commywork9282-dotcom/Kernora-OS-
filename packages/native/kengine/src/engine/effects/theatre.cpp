@@ -78,6 +78,11 @@ void Theatre::quieten(bool on)
     m_quiet = on;
 }
 
+bool Theatre::quiet() const
+{
+    return m_quiet;
+}
+
 std::optional<Player> Theatre::find(PlayerId id) const
 {
     std::optional<Player> player = m_stage.player(id);

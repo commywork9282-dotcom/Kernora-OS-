@@ -128,6 +128,13 @@ void Desk::followPointer()
     }
 }
 
+void Desk::blend(uint32_t delay)
+{
+    kdp::desk::blend(channel(), m_desk, delay);
+    flushLater();
+    m_display->roundtrip(patience);
+}
+
 void Desk::pointer_at(float x, float y)
 {
     m_pointer = {x, y};

@@ -120,6 +120,9 @@ Engine::Engine(Loop &loop, Backend &backend, Options options)
     m_desktop.setCamera([this](Shot shot) {
         shoot(std::move(shot));
     });
+    m_desktop.setKeeper([this](const Frame &frame, int width, int height) {
+        return keep(frame, width, height);
+    });
 }
 
 Engine::~Engine()
@@ -1149,6 +1152,29 @@ void Engine::shoot(Shot shot)
     exposure.sync = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     glFlush();
     exposure.shot = std::move(shot);
+    expose(std::move(exposure));
+}
+
+std::shared_ptr<Buffer> Engine::keep(const Frame &frame, int width, int height)
+{
+    if (!m_renderer || !m_backend.gpu().makeCurrent()) {
+        return {};
+    }
+    Texture picture(width, height, GL_RGBA8);
+    if (!picture.valid()) {
+        return {};
+    }
+    Exposure exposure;
+    exposure.buffers = m_renderer->draw(frame, picture.framebuffer(), width, height, {});
+    exposure.sync = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glFlush();
+    expose(std::move(exposure));
+    return m_renderer->keep(std::move(picture));
+}
+
+void Engine::expose(Exposure exposure)
+{
     m_exposures.push_back(std::move(exposure));
     if (!m_developTimer) {
         m_developTimer = m_loop.at(monotonicNow() + developInterval, [this] { develop(); });
@@ -1171,6 +1197,10 @@ void Engine::develop()
         m_developTimer = m_loop.at(monotonicNow() + developInterval, [this] { develop(); });
     }
     for (Exposure &exposure : ready) {
+        if (!exposure.shot.canvas) {
+            glDeleteSync(exposure.sync);
+            continue;
+        }
         SharedCanvas &canvas = *exposure.shot.canvas;
         const size_t bytes = size_t(canvas.width()) * canvas.height() * 4;
         glBindBuffer(GL_PIXEL_PACK_BUFFER, exposure.pixels);

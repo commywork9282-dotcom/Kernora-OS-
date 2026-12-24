@@ -130,6 +130,16 @@ struct AnimateCurve {
     Curve curve;
     Nanoseconds delay;
 };
+struct Veil {
+    std::shared_ptr<Buffer> picture;
+    Rect place;
+    Size whole;
+    Size body;
+    Nanoseconds from = 0;
+    Nanoseconds lasting = 0;
+
+    float gone(Nanoseconds now) const;
+};
 using Change = std::variant<SetParent, SetOrder, SetBuffer, SetCrop, SetColor, SetCorners, SetClip, SetInput, SetLooks, SetHold, SetPanes, SetOpaque, SetProperty, AnimateSpring, AnimateCurve>;
 
 struct Showing {
@@ -257,9 +267,12 @@ public:
     void setLoose(LayerId id, bool on);
     void setTrimmed(LayerId id, bool on);
     void setShowings(LayerId id, std::optional<std::vector<Showing>> showings);
+    void setVeil(LayerId id, Veil veil);
+    void fitVeil(LayerId id, Size body);
     void setBlurs(bool on);
     Frame frame(const View &view, Nanoseconds now, const Guard &guard = {});
     Frame picture(const std::vector<LayerId> &layers, const View &view, Nanoseconds now, bool bare = false) const;
+    Frame look(LayerId id, const View &view, Nanoseconds now, Point &corner) const;
     std::optional<Rect> bounds(LayerId id, Nanoseconds now) const;
     Rect reach(LayerId id, Nanoseconds now) const;
     std::optional<Point> inside(LayerId id, Point point, Nanoseconds now) const;
@@ -279,7 +292,8 @@ private:
     static void collect(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
     static void collectShowings(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
     static void collectPosed(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
-    static void collectPlain(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
+    static Rect collectPlain(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame);
+    static void cover(const Layer &layer, const Place &place, const Place &inside, const Rect &rect, size_t first, Nanoseconds now, Frame &frame);
     Layer *copyOf(const Layer &layer);
     static void finish(const Layer &layer, const Place &inside, size_t first, Frame &frame);
     static void trim(const Layer &layer, const Place &place, Nanoseconds now, size_t item, size_t clip, Frame &frame);

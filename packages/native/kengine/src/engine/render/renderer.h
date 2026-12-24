@@ -73,6 +73,7 @@ public:
     std::vector<std::shared_ptr<Buffer>> draw(const Frame &frame, GLuint framebuffer, int width, int height, const Color &background, const Region *region = nullptr);
     void tint(GLuint framebuffer, int width, int height, const Gains &gains, const Region *region = nullptr);
     void turn(const Texture &picture, GLuint framebuffer, Turn turn, const Region *region = nullptr);
+    std::shared_ptr<Buffer> keep(Texture picture);
 
 private:
     static constexpr int maxClips = 4;
@@ -122,6 +123,10 @@ private:
         SharedTexture texture;
         uint64_t revision = 0;
         Region stale;
+    };
+    struct Still {
+        std::weak_ptr<Buffer> buffer;
+        Texture picture;
     };
     struct Canvas {
         std::vector<Texture> levels;
@@ -191,5 +196,6 @@ private:
     std::optional<Shares> m_shares;
     std::vector<Canvas> m_canvases;
     std::unordered_map<const Buffer *, Kept> m_textures;
+    std::vector<Still> m_stills;
 };
 }

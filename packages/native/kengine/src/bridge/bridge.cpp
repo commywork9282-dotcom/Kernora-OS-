@@ -337,6 +337,13 @@ void Bridge::virtual_keyboard_visibility(uint32_t shown)
     }
 }
 
+void Bridge::touching(uint32_t on)
+{
+    if (m_inputMethod) {
+        m_inputMethod->setTouching(on != 0);
+    }
+}
+
 void Bridge::overhear()
 {
     constexpr std::array names{"None", "Modifiers", "Combinations", "All"};

@@ -3,9 +3,11 @@
 #include "virtual_keyboard.h"
 #include "accelerator.h"
 #include "actions.h"
+#include "blend.h"
 #include "camera.h"
 #include "charging.h"
 #include "colour_picker.h"
+#include "compositing.h"
 #include "decorations.h"
 #include "desk.h"
 #include "desktops.h"
@@ -14,11 +16,13 @@
 #include "keyboard_layouts.h"
 #include "keys.h"
 #include "launch.h"
+#include "locator.h"
 #include "message.h"
 #include "nightlight.h"
 #include "outline.h"
 #include "picker.h"
 #include "places.h"
+#include "runner.h"
 #include "scene.h"
 #include "screenshot.h"
 #include "scripting.h"
@@ -166,6 +170,14 @@ int main(int count, char **words)
     bus.registerObject(desk::NightLight::path(), &nightLight, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
     bus.registerObject(desk::Launch::path(), &launch, QDBusConnection::ExportAllSlots);
     bus.registerObject(desk::Charging::path(), &charging, QDBusConnection::ExportScriptableSlots);
+    desk::Blend blend(desk, effects);
+    bus.registerObject(desk::Blend::path(), &blend, QDBusConnection::ExportAllSlots);
+    desk::Locator locator(desk, effects, engine);
+    bus.registerObject(desk::Locator::path(), &locator, QDBusConnection::ExportAllSlots);
+    desk::Compositing compositing;
+    bus.registerObject(desk::Compositing::path(), &compositing, QDBusConnection::ExportAllProperties | QDBusConnection::ExportAllSignals);
+    desk::Runner runner(stage, desktops);
+    bus.registerObject(desk::Runner::path(), &runner, QDBusConnection::ExportAllSlots);
     desk::Session farewell(desk);
     bus.registerObject(desk::Session::path(), &farewell, QDBusConnection::ExportAllSlots);
     for (const QString &name : {QStringLiteral("org.kde.KWin"), QStringLiteral("org.kde.KWin.ScreenShot2"), desk::NightLight::service()}) {

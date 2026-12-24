@@ -379,6 +379,22 @@ void setUpSampling(GLenum wrap)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, static_cast<GLint>(wrap));
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, static_cast<GLint>(wrap));
 }
+
+class StillPicture final : public Buffer
+{
+public:
+    StillPicture(int width, int height)
+        : m_width(static_cast<uint32_t>(width))
+        , m_height(static_cast<uint32_t>(height))
+    {
+    }
+    uint32_t width() const override { return m_width; }
+    uint32_t height() const override { return m_height; }
+
+private:
+    uint32_t m_width;
+    uint32_t m_height;
+};
 }
 
 Texture::Texture(int width, int height, GLenum format)
@@ -795,6 +811,9 @@ GLuint Renderer::textureFor(const std::shared_ptr<Buffer> &buffer, Nanoseconds n
     if (!buffer) {
         return 0;
     }
+    if (const auto still = std::ranges::find_if(m_stills, [&](const Still &one) { return sameOwner(one.buffer, buffer); }); still != m_stills.end()) {
+        return still->picture.texture();
+    }
     if (!buffer->pixels()) {
         return DmaBufGraphics::name(buffer->dmaTexture());
     }
@@ -812,6 +831,13 @@ GLuint Renderer::textureFor(const std::shared_ptr<Buffer> &buffer, Nanoseconds n
     kept.revision = buffer->revision();
     kept.texture.used = now;
     return kept.texture.name;
+}
+
+std::shared_ptr<Buffer> Renderer::keep(Texture picture)
+{
+    auto buffer = std::make_shared<StillPicture>(picture.width(), picture.height());
+    m_stills.push_back({buffer, std::move(picture)});
+    return buffer;
 }
 
 void Renderer::recycle(Kept kept)
@@ -844,6 +870,7 @@ void Renderer::collect(Nanoseconds now)
             kept->levels.clear();
         }
     }
+    std::erase_if(m_stills, [](const Still &still) { return still.buffer.expired(); });
     std::erase_if(m_icons, [](const auto &entry) {
         if (!entry.second.buffer.expired()) {
             return false;

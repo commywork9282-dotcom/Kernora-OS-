@@ -144,3 +144,11 @@ target_link_libraries(test-desk-rules PRIVATE kengine_engine Qt6::Core Qt6::DBus
 add_test(NAME desk-rules COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-rules>
          $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins $<TARGET_FILE:test-window>)
 set_tests_properties(desk-rules PROPERTIES TIMEOUT 40 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=halt_on_error=1" PROCESSORS 2)
+
+add_executable(test-desk-services services.cpp)
+target_include_directories(test-desk-services PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../support)
+target_link_libraries(test-desk-services PRIVATE kengine_engine Qt6::Core Qt6::DBus Qt6::Gui)
+target_compile_options(test-desk-services PRIVATE -Wno-missing-field-initializers)
+add_test(NAME desk-services COMMAND dbus-run-session -- $<TARGET_FILE:test-desk-services>
+         $<TARGET_FILE:kdp-bridge> $<TARGET_FILE:kdp-desk> ${CMAKE_CURRENT_BINARY_DIR}/plugins $<TARGET_FILE:test-window>)
+set_tests_properties(desk-services PROPERTIES TIMEOUT 40 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=halt_on_error=1" PROCESSORS 2)

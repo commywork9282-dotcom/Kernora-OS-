@@ -257,6 +257,8 @@ struct Scene::Layer {
     bool loose = false;
     bool trimmed = false;
     std::optional<std::vector<Showing>> showings;
+    std::optional<Veil> veil;
+    LayerId veilId = 0;
     uint64_t drawn = 0;
     mutable uint64_t settledAt = 0;
     mutable float settledFor = 0;
@@ -284,8 +286,21 @@ struct Scene::Place {
     bool negative = false;
     bool blurs = true;
     bool trims = false;
+    bool veils = true;
     const Guard *guard = nullptr;
 };
+
+float Veil::gone(Nanoseconds now) const
+{
+    if (now <= from) {
+        return 0;
+    }
+    if (now - from >= lasting) {
+        return 1;
+    }
+    const double share = static_cast<double>(now - from) / static_cast<double>(lasting);
+    return static_cast<float>(share < 0.5 ? 4 * std::pow(share, 3) : 1 - 4 * std::pow(1 - share, 3));
+}
 
 Scene::Scene()
     : m_top(std::make_unique<Layer>(0))
@@ -334,6 +349,7 @@ Scene::Layer *Scene::copyOf(const Layer &layer)
     copy->children.clear();
     copy->input = Rect{};
     copy->showings.reset();
+    copy->veilId = copy->veil ? ++m_lastCopy : 0;
     m_layers.emplace(copy->id, std::move(made));
     for (const Layer *child : layer.children) {
         Layer *below = copyOf(*child);
@@ -394,6 +410,21 @@ void Scene::setShowings(LayerId id, std::optional<std::vector<Showing>> showings
 {
     if (Layer *layer = find(id)) {
         layer->showings = std::move(showings);
+    }
+}
+
+void Scene::setVeil(LayerId id, Veil veil)
+{
+    if (Layer *layer = find(id)) {
+        layer->veil = std::move(veil);
+        layer->veilId = ++m_lastCopy;
+    }
+}
+
+void Scene::fitVeil(LayerId id, Size body)
+{
+    if (Layer *layer = find(id); layer && layer->veil) {
+        layer->veil->body = body;
     }
 }
 
@@ -589,6 +620,10 @@ Frame Scene::frame(const View &view, Nanoseconds now, const Guard &guard)
     frame.scale = view.scale;
     frame.room = {view.area.width * view.scale, view.area.height * view.scale};
     for (const auto &[id, layer] : m_layers) {
+        if (layer->veil && now - layer->veil->from >= layer->veil->lasting) {
+            layer->veil.reset();
+        }
+        frame.moving = frame.moving || layer->veil;
         for (size_t i = 0; i < propertyCount; ++i) {
             Motion &motion = layer->properties[i];
             if (!motion.moving()) {
@@ -625,6 +660,7 @@ Frame Scene::picture(const std::vector<LayerId> &layers, const View &view, Nanos
     Place place = placeOf(view);
     place.bare = bare;
     place.blurs = m_blurs && !bare;
+    place.veils = false;
     for (const LayerId id : layers) {
         if (const Layer *layer = find(id)) {
             frame.tops.emplace_back(id, frame.items.size());
@@ -632,6 +668,28 @@ Frame Scene::picture(const std::vector<LayerId> &layers, const View &view, Nanos
             collectPlain(*layer, place, now, frame);
         }
     }
+    return frame;
+}
+
+Frame Scene::look(LayerId id, const View &view, Nanoseconds now, Point &corner) const
+{
+    Frame frame;
+    frame.scale = view.scale;
+    frame.room = {view.area.width * view.scale, view.area.height * view.scale};
+    const Layer *layer = find(id);
+    const float alpha = layer ? layer->value(Property::Alpha, now) : 0;
+    if (alpha <= 0 || layer->light <= 0) {
+        return frame;
+    }
+    Place place = placeOf(view);
+    place.alpha = 1 / alpha;
+    place.light = 1 / layer->light;
+    place.negative = layer->negative;
+    place.blurs = false;
+    place.trims = true;
+    place.veils = false;
+    const Rect shown = collectPlain(*layer, place, now, frame);
+    corner = {shown.x, shown.y};
     return frame;
 }
 
@@ -728,12 +786,12 @@ void Scene::collectPosed(const Layer &layer, const Place &place, Nanoseconds now
     group.bounds = {left, top, std::ceil(bounds.right()) + 1 - left, std::ceil(bounds.bottom()) + 1 - top};
 }
 
-void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame)
+Rect Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now, Frame &frame)
 {
     const float alpha = place.alpha * layer.value(Property::Alpha, now);
     const float own = layer.value(Property::Scale, now);
     if (alpha <= 0 || own <= 0) {
-        return;
+        return {};
     }
     const Rect box = layer.box(now, place.size);
     const Sight sight = place.guard ? (*place.guard)(layer.id) : Sight::Open;
@@ -852,6 +910,43 @@ void Scene::collectPlain(const Layer &layer, const Place &place, Nanoseconds now
     } else if (layer.trimmed && place.trims && inside.still) {
         trim(layer, place, now, firstItem, firstClip, frame);
     }
+    if (layer.veil && place.veils && sight != Sight::Hidden) {
+        cover(layer, place, inside, rect, firstItem, now, frame);
+    }
+    return rect;
+}
+
+void Scene::cover(const Layer &layer, const Place &place, const Place &inside, const Rect &rect, size_t first, Nanoseconds now, Frame &frame)
+{
+    const Veil &veil = *layer.veil;
+    const float gone = veil.gone(now);
+    if (gone >= 1 || veil.whole.width <= 0 || veil.whole.height <= 0) {
+        return;
+    }
+    if (gone <= 0) {
+        const auto start = frame.items.begin() + static_cast<std::ptrdiff_t>(first);
+        frame.items.erase(std::remove_if(start, frame.items.end(), [](const Item &item) { return item.blur <= 0; }), frame.items.end());
+        for (Item &item : std::span(frame.items).subspan(first)) {
+            item.buffer.reset();
+            item.color = {0, 0, 0, 0};
+            item.dim = 0;
+            item.opaque.clear();
+        }
+    }
+    const Size body{veil.body.width * inside.scale, veil.body.height * inside.scale};
+    const float across = (inside.still ? nearest(body.width) : body.width) / veil.whole.width;
+    const float along = (inside.still ? nearest(body.height) : body.height) / veil.whole.height;
+    Item item;
+    item.layer = layer.veilId;
+    item.rect = {rect.x + veil.place.x * across, rect.y + veil.place.y * along, veil.place.width * across, veil.place.height * along};
+    item.color = {0, 0, 0, 0};
+    item.buffer = veil.picture;
+    item.alpha = inside.alpha * (1 - gone);
+    item.clip = place.clip;
+    item.light = inside.light;
+    item.group = inside.group;
+    item.negative = inside.negative;
+    frame.items.push_back(std::move(item));
 }
 
 Rect Scene::onScreen(const Rect &area, const Place &place)

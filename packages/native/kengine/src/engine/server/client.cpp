@@ -56,6 +56,7 @@ constexpr size_t mostPanels = 64;
 constexpr size_t mostTiles = 1024;
 constexpr uint32_t longestGlow = 3600000;
 constexpr uint32_t longestZoom = 60000;
+constexpr uint32_t longestDelay = 60000;
 constexpr uint32_t longestShake = 60000;
 constexpr float farthest = 1 << 20;
 constexpr float mostTone = 100;
@@ -1862,6 +1863,17 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         }
         client.m_desktop.followPointer(*this, on);
     }
+    void blend(uint32_t delay) override
+    {
+        if (!client.allowed(shellRole, id)) {
+            return;
+        }
+        if (delay > longestDelay) {
+            client.fail(id, BadValue, "bad delay");
+            return;
+        }
+        client.m_desktop.blend(Nanoseconds{delay} * 1000000);
+    }
     void set_task_pictures(uint32_t window, kdp::UniqueFd memory, std::span<const std::byte> sizes) override
     {
         if (!client.allowed(shellRole, id)) {
@@ -3218,6 +3230,12 @@ void Client::report_input_method(uint32_t state)
     m_desktop.virtualKeyboardState(*this, state);
 }
 
+void Client::touching(bool on)
+{
+    kdp::connection_event::touching(m_channel, connectionId, on);
+    send();
+}
+
 void Client::showVirtualKeyboard(bool shown)
 {
     kdp::connection_event::virtual_keyboard_visibility(m_channel, connectionId, shown);
@@ -3283,7 +3301,7 @@ void Client::get_screens(uint32_t id)
     if (!allowed(shellRole, id)) {
         return;
     }
-    if (count(Kind::Screens) >= (m_roles & bridgeRole ? 2 : 1)) {
+    if (count(Kind::Screens) >= 2) {
         fail(id, TooMuch, "too many screen lists");
         return;
     }

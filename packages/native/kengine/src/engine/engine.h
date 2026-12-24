@@ -173,6 +173,8 @@ private:
     void pollRead(uint32_t id);
     void finishRead(uint32_t id);
     void shoot(Shot shot);
+    std::shared_ptr<Buffer> keep(const Frame &frame, int width, int height);
+    void expose(Exposure exposure);
     void develop();
 
     Loop &m_loop;

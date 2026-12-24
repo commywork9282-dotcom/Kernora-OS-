@@ -797,6 +797,14 @@ void InputMethod::report()
     }
 }
 
+void InputMethod::setTouching(bool on)
+{
+    static const char *const always = std::getenv("KWIN_IM_SHOW_ALWAYS");
+    m_touching = on || (always && std::atoi(always) != 0);
+    syncPanels();
+    report();
+}
+
 void InputMethod::showPanel(bool shown)
 {
     m_show = shown && m_active && !m_protected;

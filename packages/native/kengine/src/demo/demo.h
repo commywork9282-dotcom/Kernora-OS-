@@ -56,6 +56,7 @@ private:
     void output(uint32_t name, float x, float y, float width, float height, float scale, uint32_t refresh) override;
     void output_gone(uint32_t name) override;
     void virtual_keyboard_visibility(uint32_t) override {}
+    void touching(uint32_t) override {}
     void monitor_code(uint32_t, std::string_view) override {}
     void output_turn(uint32_t, uint32_t) override {}
     void overheard_key(uint32_t, uint64_t, uint32_t, uint32_t) override {}

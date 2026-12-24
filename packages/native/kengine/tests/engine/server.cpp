@@ -246,6 +246,13 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
         kdp::connection::create_shm_buffer(channel, home, id, memory(width, height, color, F_SEAL_SHRINK, colored.value_or(width)), 0, width, height, width * 4, format);
         return id;
     }
+    uint32_t buffer(kdp::UniqueFd file, uint32_t width, uint32_t height)
+    {
+        const uint32_t id = ++ids;
+        kinds.emplace(id, Kind::Buffer);
+        kdp::connection::create_shm_buffer(channel, home, id, std::move(file), 0, width, height, width * 4, xrgb);
+        return id;
+    }
     uint32_t dmaBuffer(uint32_t width, uint32_t height, uint32_t planes, uint64_t modifier = linear, uint32_t format = xrgb)
     {
         const uint32_t id = ++ids;
@@ -464,6 +471,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
         outputTurns[name] = turn;
     }
     void virtual_keyboard_visibility(uint32_t) override {}
+    void touching(uint32_t on) override
+    {
+        note({.what = "touching", .a = on});
+    }
     void monitor_code(uint32_t name, std::string_view code) override
     {
         codes[name] = code;
@@ -703,7 +714,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     void pointer_gesture(uint32_t, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, float, float, float, float) override {}
     void tablet_device(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, std::string_view, std::string_view, std::span<const std::byte>) override {}
     void tablet_removed(uint32_t) override {}
-    void virtual_keyboard_state(uint32_t) override {}
+    void virtual_keyboard_state(uint32_t mask) override
+    {
+        note({.what = "keyboard state", .a = mask});
+    }
     void keyboard_protected(uint32_t) override {}
     void tablet_tool(uint32_t, uint32_t, uint32_t, uint64_t, uint64_t, uint32_t) override {}
     void tablet_input(uint32_t, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, float, float, float, float, float, uint32_t,
@@ -3628,6 +3642,245 @@ CASE("brightness and night light change the screen and not the pictures taken of
     CHECK(taken[0] == 255 && taken[1] == 255 && taken[2] == 255);
 }
 
+CASE("a picture of one pixel shows that pixel of the screen")
+{
+    constexpr float scale = 1.05f;
+    constexpr uint32_t width = 700, height = 500;
+    World world({1920, 1080, 60000}, scale);
+    Trusted trusted(world);
+    Peer &peer = trusted.peer;
+    std::vector<uint32_t> pixels(size_t(width) * height);
+    for (size_t at = 0; at < pixels.size(); ++at) {
+        pixels[at] = 0xff000000 | static_cast<uint32_t>(at * 2654435761u >> 8);
+    }
+    kdp::UniqueFd file(memfd_create("noise", MFD_CLOEXEC | MFD_ALLOW_SEALING));
+    CHECK(write(file.get(), pixels.data(), pixels.size() * 4) == static_cast<ssize_t>(pixels.size() * 4));
+    fcntl(file.get(), F_ADD_SEALS, F_SEAL_SHRINK);
+    const uint32_t root = peer.layer(), window = peer.window(root), change = peer.transaction(), buffer = peer.buffer(std::move(file), width, height);
+    peer.talk();
+    peer.answer(window);
+    kdp::transaction::set_size(peer.channel, change, root, width / scale, height / scale);
+    kdp::transaction::set_buffer(peer.channel, change, root, buffer, scale);
+    kdp::transaction::commit(peer.channel, change, 1);
+    peer.talk();
+    world.rest();
+    const Rect place = *world.engine.desktop().place(newest(world));
+    const int left = static_cast<int>(std::lround(place.x * scale)), top = static_cast<int>(std::lround(place.y * scale));
+    const uint32_t camera = peer.capture();
+    for (int step = 0; step < 40; ++step) {
+        const int x = left + 3 + step * 17, y = top + 2 + step * 12;
+        kdp::UniqueFd memory(memfd_create("shot", MFD_CLOEXEC | MFD_ALLOW_SEALING));
+        CHECK(ftruncate(memory.get(), 4) == 0);
+        fcntl(memory.get(), F_ADD_SEALS, F_SEAL_SHRINK);
+        kdp::capture::area(peer.channel, camera, static_cast<uint32_t>(step), kdp::UniqueFd(fcntl(memory.get(), F_DUPFD_CLOEXEC, 0)), 1, 1, 4,
+                           static_cast<float>(x) / scale, static_cast<float>(y) / scale, scale, 0);
+        peer.channel.flush();
+        std::array<uint8_t, 4> taken{};
+        for (int i = 0; i < 200 && taken[3] == 0; ++i) {
+            world.loop.turn(5);
+            CHECK(pread(memory.get(), taken.data(), 4, 0) == 4);
+        }
+        CHECK(is(world, x, y, {taken[2], taken[1], taken[0]}));
+    }
+}
+
+CASE("the old look of the windows stays for a moment and then melts into the new one")
+{
+    World world;
+    Acting acting(world);
+    Trusted shell(world);
+    const uint32_t desk = shell.peer.desk();
+    Shown program(world, 100, 80);
+    const Rect place = *world.engine.desktop().place(newest(world));
+    const int x = static_cast<int>(place.x);
+    const int y = static_cast<int>(place.y);
+    const auto blend = [&](uint32_t delay) {
+        kdp::desk::blend(shell.peer.channel, desk, delay);
+        shell.peer.talk();
+    };
+    uint32_t serial = 1;
+    const auto paint = [&](Shown &shown, float width, float height, Color color) {
+        shown.peer.colored(shown.change, shown.root, width, height, color);
+        kdp::transaction::commit(shown.peer.channel, shown.change, ++serial);
+        shown.peer.talk();
+    };
+    const auto pass = [&](int milliseconds) {
+        for (const Nanoseconds end = world.now + Nanoseconds{milliseconds} * 1000000; world.now < end;) {
+            world.step();
+        }
+    };
+
+    world.screen.input().pointerPlaced(world.now, 0.99f, 0.99f);
+    pass(1000);
+    blend(200);
+    const Nanoseconds start = world.now;
+    paint(program, 100, 80, {0, 0, 1, 1});
+    pass(100);
+    CHECK(is(world, x + 50, y + 40, {255, 0, 0}) && is(world, x - 1, y + 40, {0, 0, 0}));
+    kdp::UniqueFd memory(memfd_create("shot", MFD_CLOEXEC | MFD_ALLOW_SEALING));
+    CHECK(ftruncate(memory.get(), 100 * 80 * 4) == 0);
+    fcntl(memory.get(), F_ADD_SEALS, F_SEAL_SHRINK);
+    CHECK(world.engine.desktop().takeWindow(SharedCanvas::map(memory, 100, 80, 400), newest(world), 1, [](bool, Nanoseconds) {}));
+    std::array<uint8_t, 4> taken{};
+    for (int i = 0; i < 200 && taken[3] == 0; ++i) {
+        world.loop.turn(5);
+        CHECK(pread(memory.get(), taken.data(), 4, 4 * (40 * 100 + 50)) == 4);
+    }
+    CHECK(taken[2] == 0 && taken[0] == 255);
+    acting.speed = 0;
+    Shown other(world, 20, 20, {0, 1, 0, 1});
+    acting.speed = 1;
+    const Rect beside = *world.engine.desktop().place(newest(world));
+    world.step();
+    CHECK(is(world, static_cast<int>(beside.x) + 10, static_cast<int>(beside.y) + 10, {0, 255, 0}));
+    other.peer.channel.close();
+    world.step();
+
+    std::map<int, int> reds;
+    while (world.step()) {
+        const auto passed = static_cast<int>((world.now - start) / 1000000);
+        const std::array<uint8_t, 4> pixel = world.screen.pixel(x + 5, y + 70);
+        CHECK(std::abs(pixel[0] + pixel[2] - 255) <= 2 && pixel[1] == 0);
+        reds[passed] = pixel[0];
+        CHECK(passed < 700);
+    }
+    const auto redAt = [&](int time) {
+        return reds.lower_bound(time)->second;
+    };
+    CHECK(redAt(150) == 255 && redAt(200) >= 254);
+    CHECK(std::abs(redAt(300) - 239) <= 6 && std::abs(redAt(400) - 127) <= 26 && std::abs(redAt(500) - 16) <= 6);
+    CHECK(reds.rbegin()->second == 0 && reds.rbegin()->first >= 600 && reds.rbegin()->first < 650);
+    CHECK(is(world, x + 50, y + 40, {0, 0, 255}));
+
+    blend(100);
+    paint(program, 100, 80, {0, 1, 0, 1});
+    pass(50);
+    blend(1000);
+    paint(program, 50, 40, {1, 1, 1, 1});
+    pass(20);
+    const Rect small = *world.engine.desktop().place(newest(world));
+    CHECK(small.width == 50 && small.height == 40);
+    CHECK(is(world, static_cast<int>(small.x) + 48, static_cast<int>(small.y) + 38, {0, 0, 255}) && is(world, static_cast<int>(small.x) + 52, static_cast<int>(small.y) + 38, {0, 0, 0}));
+    pass(500);
+    world.rest();
+    CHECK(!world.screen.waiting());
+    CHECK(is(world, static_cast<int>(small.x) + 48, static_cast<int>(small.y) + 38, {255, 255, 255}));
+
+    const auto keeps = [&](Color color, std::array<int, 3> before) {
+        blend(100);
+        paint(program, 50, 40, color);
+        pass(20);
+        const bool old = world.screen.pixel(static_cast<int>(small.x) + 5, static_cast<int>(small.y) + 5) == std::array<uint8_t, 4>{uint8_t(before[0]), uint8_t(before[1]), uint8_t(before[2]), 255};
+        pass(600);
+        return old;
+    };
+    CHECK(keeps({0, 0, 1, 1}, {255, 255, 255}));
+    acting.speed = 0;
+    CHECK(!keeps({1, 0, 0, 1}, {0, 0, 255}));
+    acting.speed = 1;
+    kdp::desk::hold_keys(shell.peer.channel, desk, 1);
+    CHECK(!keeps({0, 0, 1, 1}, {255, 0, 0}));
+    kdp::desk::hold_keys(shell.peer.channel, desk, 0);
+    CHECK(keeps({1, 0, 0, 1}, {0, 0, 255}));
+    kdp::window::set_opacity(program.peer.channel, program.window, 0.6f);
+    program.peer.talk();
+    pass(100);
+    CHECK(keeps({0, 0, 1, 1}, {153, 0, 0}));
+    kdp::window::set_opacity(program.peer.channel, program.window, 1);
+    CHECK(keeps({1, 0, 0, 1}, {0, 0, 255}));
+    kdp::desk::set_state(shell.peer.channel, desk, static_cast<uint32_t>(newest(world)), FullScreen, 1);
+    shell.peer.talk();
+    program.peer.talk();
+    program.peer.answer(program.window);
+    paint(program, 400, 300, {1, 0, 0, 1});
+    pass(600);
+    CHECK(is(world, 2, 2, {255, 0, 0}));
+    blend(100);
+    paint(program, 400, 300, {0, 0, 1, 1});
+    pass(20);
+    CHECK(is(world, 2, 2, {0, 0, 255}));
+    CHECK(shell.peer.count("error") == 0);
+
+    kdp::desk::blend(shell.peer.channel, desk, 60001);
+    shell.peer.talk();
+    CHECK(shell.peer.last("error").a == 5);
+    Trusted wrong(world, 2);
+    kdp::desk::blend(wrong.peer.channel, wrong.peer.desk(), 100);
+    wrong.peer.talk();
+    CHECK(wrong.peer.last("error").a == 6);
+}
+
+CASE("the old look is the look the screen had, also of framed and glass windows between pixels")
+{
+    constexpr int width = 640;
+    constexpr int height = 480;
+    World world({width, height, 60000}, 1.05f);
+    Acting acting(world);
+    acting.speed = 0;
+    Ornament ornament;
+    ornament.on = true;
+    ornament.looks.resting = {12, 1, {0, 1, 0, 0.6f}, 20, {0, 0, 0, 0.5f}};
+    ornament.looks.lit = ornament.looks.resting;
+    world.engine.desktop().setOrnament(ornament);
+    world.screen.input().pointerPlaced(world.now, 0.99f, 0.99f);
+    Trusted shell(world);
+    const uint32_t desk = shell.peer.desk();
+    constexpr std::array<Rect, 4> places{{{20.3f, 30.7f, 300, 220}, {180, 90.5f, 233, 171}, {250.9f, 200, 301, 180}, {40, 180.2f, 200, 201}}};
+    constexpr std::array<Color, 4> before{{{1, 1, 1, 1}, {1, 0, 0, 1}, {0.2f, 0.4f, 1, 0.4f}, {0.9f, 0.8f, 0.1f, 1}}};
+    std::vector<std::unique_ptr<Shown>> programs;
+    std::vector<uint32_t> panes;
+    for (size_t at = 0; at < places.size(); ++at) {
+        Shown &shown = *programs.emplace_back(std::make_unique<Shown>(world, places[at].width, places[at].height, before[at]));
+        const uint32_t pane = panes.emplace_back(shown.peer.layer());
+        kdp::transaction::set_parent(shown.peer.channel, shown.change, pane, shown.root);
+        kdp::transaction::set_property(shown.peer.channel, shown.change, pane, 1, 11.4f);
+        kdp::transaction::set_property(shown.peer.channel, shown.change, pane, 2, -7);
+        shown.peer.colored(shown.change, pane, 90, 60, {0.1f, 0.7f, 0.5f, 0.7f});
+        if (at == 2) {
+            kdp::transaction::set_property(shown.peer.channel, shown.change, shown.root, 5, 6);
+        }
+        kdp::transaction::commit(shown.peer.channel, shown.change, 2);
+        shown.peer.talk();
+        world.engine.desktop().setPlace(newest(world), {places[at].x, places[at].y});
+    }
+    world.rest();
+    acting.speed = 1;
+    const auto screen = [&] {
+        std::vector<std::array<uint8_t, 4>> pixels;
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                pixels.push_back(world.screen.pixel(x, y));
+            }
+        }
+        return pixels;
+    };
+    const auto differing = [](const auto &one, const auto &other, int allowed) {
+        int count = 0;
+        for (size_t at = 0; at < one.size(); ++at) {
+            count += std::abs(one[at][0] - other[at][0]) > allowed || std::abs(one[at][1] - other[at][1]) > allowed || std::abs(one[at][2] - other[at][2]) > allowed;
+        }
+        return count;
+    };
+    const auto old = screen();
+    kdp::desk::blend(shell.peer.channel, desk, 200);
+    shell.peer.talk();
+    for (size_t at = 0; at < programs.size(); ++at) {
+        Shown &shown = *programs[at];
+        shown.peer.colored(shown.change, shown.root, places[at].width, places[at].height, {0, 0, 0, at == 2 ? 0.4f : 1.0f});
+        shown.peer.colored(shown.change, panes[at], 90, 60, {1, 1, 1, 1});
+        kdp::transaction::commit(shown.peer.channel, shown.change, 3);
+        shown.peer.talk();
+    }
+    for (int i = 0; i < 6; ++i) {
+        world.step();
+    }
+    const auto kept = screen();
+    CHECK(differing(old, kept, 6) == 0 && differing(old, kept, 2) < 60);
+    while (world.step()) { }
+    CHECK(differing(old, screen(), 100) > 100000);
+    CHECK(shell.peer.count("error") == 0);
+}
+
 CASE("night light tints evenly over its time")
 {
     World world(severalModes, 1.0f);
@@ -3702,7 +3955,7 @@ CASE("wrong requests about the screens end the connection")
         {"an unknown backlight", 5, [](Peer &p, uint32_t id) { kdp::screens::set_backlight(p.channel, id, 1, 3, 0); }},
         {"a cold night", 5, [](Peer &p, uint32_t id) { kdp::screens::set_warmth(p.channel, id, 999, 0); }},
         {"a long night", 5, [](Peer &p, uint32_t id) { kdp::screens::set_warmth(p.channel, id, 4500, 3600001); }},
-        {"two lists", 7, [](Peer &p, uint32_t) { p.screens(); }},
+        {"three lists", 7, [](Peer &p, uint32_t) { p.screens(); p.screens(); }},
     };
     for (const Mistake &mistake : mistakes) {
         Trusted trusted(world);
@@ -3714,10 +3967,62 @@ CASE("wrong requests about the screens end the connection")
             check::fail(__FILE__, __LINE__, std::string(mistake.name) + ": error " + std::to_string(trusted.peer.last("error").a));
         }
     }
+    Trusted twice(world);
+    twice.peer.screens();
+    twice.peer.screens();
+    twice.peer.talk();
+    CHECK(twice.peer.open && twice.peer.count("screen") == 2);
     Trusted stranger(world, 2 | 4 | 8);
     stranger.peer.screens();
     stranger.peer.talk();
     CHECK(stranger.peer.last("error").a == 6);
+}
+
+CASE("the bridge and the desk hear whether fingers and pens or something else is used")
+{
+    World world;
+    Trusted desk(world), early(world, 1 | 2), late(world, 1 | 2);
+    desk.peer.seat();
+    desk.peer.desk();
+    kdp::connection::report_input_method(early.peer.channel, home, 9);
+    early.peer.talk();
+    desk.peer.talk();
+    CHECK(desk.peer.last("keyboard state").a == 9);
+    CHECK(early.peer.count("touching") == 0);
+
+    auto &input = world.screen.input();
+    const auto told = [&](uint32_t on, size_t times) {
+        world.rest();
+        early.peer.talk();
+        desk.peer.talk();
+        CHECK(early.peer.count("touching") == times && early.peer.last("touching").a == on);
+        CHECK(desk.peer.last("keyboard state").a == (on ? 25u : 9u));
+    };
+    input.touchDown(world.now, 1, 0.5f, 0.5f);
+    told(1, 1);
+    input.touchMoved(world.now, 1, 0.6f, 0.5f);
+    input.touchUp(world.now, 1);
+    told(1, 1);
+    input.pointerPlaced(world.now, 0.3f, 0.3f);
+    told(0, 2);
+    input.touchDown(world.now, 1, 0.5f, 0.5f);
+    input.touchUp(world.now, 1);
+    told(1, 3);
+    input.keyChanged(world.now, KEY_A, true);
+    input.keyChanged(world.now, KEY_A, false);
+    told(0, 4);
+    input.touchDown(world.now, 1, 0.5f, 0.5f);
+    input.touchUp(world.now, 1);
+    told(1, 5);
+
+    early.peer.channel.close();
+    world.rest();
+    kdp::connection::report_input_method(late.peer.channel, home, 1);
+    late.peer.talk();
+    CHECK(late.peer.last("touching").a == 1);
+    kdp::connection::report_input_method(late.peer.channel, home, 16);
+    late.peer.talk();
+    CHECK(late.peer.last("error").a == 6 && !late.peer.open);
 }
 
 CASE("a closed window is still seen while it leaves")

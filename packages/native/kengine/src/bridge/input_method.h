@@ -36,6 +36,7 @@ public:
     bool modifiers(Seat &seat, uint32_t serial, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group);
     void keymap(Seat &seat);
     void showPanel(bool shown);
+    void setTouching(bool on);
     void positionChanged(Surface &surface);
 
 private:
@@ -94,6 +95,7 @@ private:
     uint32_t m_contexts = 0;
     bool m_protected = false;
     bool m_show = false;
+    bool m_touching = false;
     std::deque<uint32_t> m_keySerials;
     std::set<uint32_t> m_keysSent;
     std::set<uint32_t> m_alreadyDown;

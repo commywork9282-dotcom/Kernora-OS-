@@ -41,7 +41,7 @@ down. Durations and delays are in microseconds, times in nanoseconds of the mono
   `keymap` and, with the role shell, `layouts`. Then, if the focused window is one of its own, it sends
   `keyboard_protected` and `keyboard_enter`. It also sends `pointer_enter` if the pointer is over one of its
   layers.
-* `get_screens` needs the role shell (error 6) and allows one object, or two on a bridge; one more is error 7.
+* `get_screens` needs the role shell (error 6) and allows two objects; one more is error 7.
   `get_idle` allows 256 objects per connection (error 7). `get_capture` needs the role capture (error 6) and
   allows one object; one more is error 7. `get_desk` needs the role shell or bridge (error 6) and allows one
   object; one more is error 7. `get_lock` needs the role lock (error 6); a second connection that asks is
@@ -62,6 +62,8 @@ down. Durations and delays are in microseconds, times in nanoseconds of the mono
   and no popup has the grab. `overheard_modifiers` follows each `overheard_key`.
 * `virtual_keyboard_visibility` goes to the connection that reported the input method when the shell desk
   shows or hides the virtual keyboard. It is not sent while the session is locked.
+* `touching` goes to the same connection. It says 1 when a finger or a pen of a tablet was used and 0 when a
+  pointer or a key was used after that. A connection that starts to report gets it at once if it is 1.
 
 ## Layers and transactions
 
@@ -570,7 +572,8 @@ pictures of one size are given at once and all of them are forgotten together wh
 * `keyboard_protected` comes before `keyboard_enter` with 1 while the session is locked and 0 otherwise.
 * `virtual_keyboard_state` gives shell desks the mask last reported with `report_input_method`: bit 0 the
   virtual keyboard is available, bit 1 an input area is active, bit 2 the panel is shown, bit 3 text input is
-  supported. It comes with `get_desk` and on each change.
+  supported. The engine adds bit 4 while the last thing used was a finger or a pen of a tablet. It comes with
+  `get_desk` and on each change.
 
 ## Idle and lock
 
@@ -634,8 +637,7 @@ pictures of one size are given at once and all of them are forgotten together wh
 
 ## Screens
 
-* `get_screens` needs the role shell (error 6) and gives at most one screens object, or two on a bridge (error
-  7).
+* `get_screens` needs the role shell (error 6) and gives at most two screens objects (error 7).
 * `screen` gives a screen: name, connector, maker, model, the EDID bytes, the size in millimetres and 1 for an
   internal screen. `mode` gives a mode index from 0, width, height, refresh in mHz and whether it is
   preferred. `state` gives whether the screen is enabled, its mode index, place in dp, scale, priority and

@@ -32,6 +32,7 @@ public:
 
 public Q_SLOTS:
     void forceActivate();
+    bool willShowOnActive() const { return available() && m_enabled && m_mask & 16; }
 
 Q_SIGNALS:
     void availableChanged();

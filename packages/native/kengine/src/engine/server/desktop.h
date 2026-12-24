@@ -251,6 +251,7 @@ public:
     virtual void tabletTool(const TabletTool &) {}
     virtual void tabletInput(uint32_t, LayerId, const TabletEvent &) {}
     virtual void showVirtualKeyboard(bool) {}
+    virtual void touching(bool) {}
     virtual void overheardKey(uint32_t, Nanoseconds, uint32_t, bool) {}
     virtual void overheardModifiers(uint32_t, const Modifiers &) {}
     virtual void overheardButton(uint32_t, Nanoseconds, uint32_t, bool) {}
@@ -432,6 +433,9 @@ public:
     void setReader(std::function<void()> reader);
     void reconfigure();
     void setCamera(std::function<void(Shot)> camera);
+    using Keeper = std::function<std::shared_ptr<Buffer>(const Frame &, int width, int height)>;
+    void setKeeper(Keeper keeper);
+    void blend(Nanoseconds delay);
     void setProjector(StreamKeeper *projector);
     StreamKeeper *projector() const;
     std::optional<Portrait> portrait(const StreamWish &wish, Nanoseconds now) const;
@@ -539,11 +543,12 @@ public:
     void showPointer(bool on);
     void setPointerThere(bool on);
     void resetTablets(Nanoseconds time);
-    uint32_t virtualKeyboardState() const { return m_virtualKeyboardState; }
+    uint32_t virtualKeyboardState() const;
     void virtualKeyboardState(WindowOwner &owner, uint32_t mask);
     void setSpecialKeys(std::function<bool(uint32_t)> special);
     void overhear(WindowOwner &owner, Overhear mode, bool buttons);
     void showVirtualKeyboard(bool shown);
+    void setTouching(bool on);
 
 private:
     friend class Drag;
@@ -708,6 +713,7 @@ private:
     bool within(WindowId window, WindowId above) const;
     bool belongs(WindowId window, WindowId above) const;
     const Screen *homeOf(const Window &window) const;
+    Veil oldLook(const Window &window, const Screen &screen, Nanoseconds now) const;
     const Screen *dockScreen(const Dock &dock) const;
     uint32_t levelOf(const Window &window) const;
     bool coversDocks(const Window &window) const;
@@ -894,6 +900,8 @@ private:
     std::vector<RuleChange> m_ruleChanges;
     Ornament m_ornament;
     std::function<void(Shot)> m_camera;
+    Keeper m_keeper;
+    Nanoseconds m_blended = 0;
     StreamKeeper *m_projector = nullptr;
     WindowOwner *m_keyHolder = nullptr;
     WindowId m_keyPopup = 0;
@@ -1075,5 +1083,6 @@ private:
     std::set<uint32_t> m_overheard;
     std::function<bool(uint32_t)> m_specialKey;
     uint32_t m_virtualKeyboardState = 0;
+    bool m_touching = false;
 };
 }

@@ -52,7 +52,9 @@ public:
 
     void applied() override
     {
-        if (!m_surface || !m_surface->content() || !m_positioned || !m_method.m_show) {
+        m_allowed = m_allowed || m_method.m_touching;
+        const bool wanted = m_overlay ? !m_method.m_protected : m_allowed && m_method.m_show;
+        if (!m_surface || !m_surface->content() || !m_positioned || !wanted) {
             shut();
             return;
         }
@@ -148,6 +150,7 @@ private:
     uint32_t m_output = 0;
     std::tuple<uint32_t, uint32_t, float, float> m_lastPlace;
     bool m_positioned = false;
+    bool m_allowed = false;
     bool m_overlay = false;
 };
 

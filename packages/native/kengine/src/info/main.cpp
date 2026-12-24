@@ -149,6 +149,7 @@ private:
         });
     }
     void virtual_keyboard_visibility(uint32_t) override {}
+    void touching(uint32_t) override {}
     void monitor_code(uint32_t, std::string_view) override {}
     void output_turn(uint32_t, uint32_t) override {}
     void overheard_key(uint32_t, uint64_t, uint32_t, uint32_t) override {}

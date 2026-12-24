@@ -198,7 +198,21 @@ void textInput(std::string_view version, const char *program)
     CHECK(input.keys == std::vector<std::pair<uint32_t, uint32_t>>{{KEY_A, 1}, {KEY_A, 0}, {KEY_B, 1}, {KEY_B, 0}});
 
     if (version == "3") {
-        world.until([&] { return world.screen.pixel(width / 2, height - 4) == blue; });
+        const auto covered = [&] { return world.screen.pixel(width / 2, height - 4) == blue; };
+        int turns = 0;
+        world.until([&] {
+            CHECK(!covered());
+            return ++turns == 40;
+        });
+        world.screen.input().touchDown(world.now, 3, 0.99f, 0.01f);
+        world.screen.input().touchUp(world.now, 3);
+        world.until(covered);
+        type(KEY_LEFTSHIFT);
+        turns = 0;
+        world.until([&] {
+            CHECK(covered());
+            return ++turns == 40;
+        });
         int sockets[2];
         CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sockets) == 0);
         CHECK(world.engine.server().adopt(kdp::UniqueFd(sockets[0]), 1));
