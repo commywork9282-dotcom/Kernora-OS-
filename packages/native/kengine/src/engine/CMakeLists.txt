@@ -10,7 +10,7 @@ target_include_directories(kengine_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 target_link_libraries(kengine_core PUBLIC kdp_wire)
 
-add_library(kengine_render STATIC render/gpu.cpp render/dmabuf.cpp render/renderer.cpp)
+add_library(kengine_render STATIC render/gpu.cpp render/dmabuf.cpp render/renderer.cpp render/shares.cpp)
 target_link_libraries(kengine_render PUBLIC kengine_core PkgConfig::EGL PRIVATE PkgConfig::DRM)
 
 add_library(kengine_server STATIC server/art.cpp server/client.cpp server/clipboard.cpp server/cursor.cpp server/xcursor.cpp server/desktop.cpp server/dock.cpp server/ornament.cpp server/panels.cpp server/popup.cpp server/server.cpp server/shared_image.cpp server/dmabuf_image.cpp server/submissions.cpp server/screen_edges.cpp)

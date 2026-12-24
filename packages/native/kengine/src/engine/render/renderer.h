@@ -6,6 +6,7 @@
 #include "../region.h"
 #include "../scene.h"
 #include "dmabuf.h"
+#include "shares.h"
 
 #include <GLES3/gl3.h>
 
@@ -179,6 +180,7 @@ private:
     GlassPlaces m_glassAt{};
     GLuint m_vertices = 0;
     const Region *m_region = nullptr;
+    std::optional<Shares> m_shares;
     std::vector<Canvas> m_canvases;
     std::unordered_map<const Buffer *, Kept> m_textures;
 };

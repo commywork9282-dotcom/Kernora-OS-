@@ -8,6 +8,7 @@
 #include "render/gpu.h"
 #include "render/kawase.h"
 #include "render/renderer.h"
+#include "render/shares.h"
 #include "vision.h"
 
 #include <algorithm>
@@ -875,6 +876,72 @@ CASE("every card can share its memory, also one that does not name its layouts")
     CHECK(modifiersToAllocate(offered, 2).empty());
 }
 
+CASE("what lies under a solid layer is left out")
+{
+    const Color solid{0.2f, 0.3f, 0.4f, 1};
+    const Box screen{0, 0, 200, 100};
+    const auto shares = [&](const Frame &frame) {
+        return sharesOf(frame, Region(screen), 200, 100);
+    };
+    const Item floor = box({0, 0, 200, 100}, solid);
+
+    Shares plain = shares(of({floor, box({50, 20, 60, 40}, solid)}));
+    CHECK(plain.ground.empty());
+    CHECK(plain.items[0].area() == 200 * 100 - 60 * 40);
+    CHECK(!plain.items[0].contains(50, 20) && !plain.items[0].contains(109, 59));
+    CHECK(plain.items[0].contains(49, 20) && plain.items[0].contains(110, 59));
+    CHECK(plain.items[1].covers({50, 20, 110, 60}));
+
+    Shares between = shares(of({floor, box({50.5f, 20.5f, 60, 40}, solid)}));
+    CHECK(between.items[0].contains(50, 30) && between.items[0].contains(110, 30));
+    CHECK(!between.items[0].contains(51, 21) && !between.items[0].contains(109, 59));
+
+    Shares round = shares(of({floor, box({50, 20, 60, 40}, solid, {8, 8, 8, 8})}));
+    CHECK(round.items[0].contains(50, 20) && round.items[0].contains(57, 27));
+    CHECK(!round.items[0].contains(58, 20) && !round.items[0].contains(50, 28));
+
+    Item thin = box({50, 20, 60, 40}, solid);
+    thin.alpha = 0.9f;
+    CHECK(shares(of({floor, thin})).items[0].area() == 200 * 100);
+    CHECK(shares(of({floor, box({50, 20, 60, 40}, {0, 0, 0, 0.9f})})).items[0].area() == 200 * 100);
+
+    const auto picture = std::make_shared<Picture>(6, 4);
+    Item pictured = box({50, 20, 60, 40}, {0, 0, 0, 0});
+    pictured.buffer = picture;
+    CHECK(shares(of({floor, pictured})).items[0].area() == 200 * 100);
+    picture->ignoreAlpha();
+    CHECK(shares(of({floor, pictured})).items[0].area() == 200 * 100 - 60 * 40);
+
+    Item clipped = box({50, 20, 60, 40}, solid);
+    clipped.clip = 0;
+    Shares cut = shares(of({floor, clipped}, {{{40, 10, 30, 80}, {}, -1}}));
+    CHECK(!cut.items[0].contains(69, 30) && cut.items[0].contains(70, 30));
+    clipped.clip = 1;
+    Shares nested = shares(of({floor, clipped}, {{{40, 10, 30, 80}, {}, -1}, {{40, 10, 90, 25}, {}, 0}}));
+    CHECK(!nested.items[0].contains(69, 34) && nested.items[0].contains(69, 35) && nested.items[0].contains(70, 30));
+
+    Item glass = box({80, 30, 10, 10}, {1, 1, 1, 0.2f});
+    glass.blur = 4;
+    Shares seen = shares(of({floor, box({40, 10, 120, 80}, solid), glass}));
+    CHECK(seen.items[1].covers({40, 10, 160, 90}));
+    CHECK(seen.items[2].covers({80, 30, 90, 40}));
+    Shares hidden = shares(of({floor, glass, box({40, 10, 120, 80}, solid)}));
+    CHECK(hidden.items[1].empty());
+    CHECK(hidden.items[0].area() == 200 * 100 - 120 * 80);
+    Shares through = shares(of({floor, box({85, 32, 3, 3}, solid), glass, box({86, 0, 20, 100}, solid)}));
+    CHECK(through.items[2].covers({80, 30, 86, 40}) && !through.items[2].contains(86, 35));
+    CHECK(through.items[1].covers({85, 32, 88, 35}));
+
+    Frame dressed = of({floor, box({50, 20, 60, 40}, solid)});
+    dressed.bodies.push_back({{50, 20, 60, 40}, look(8, 1, 0.16f, 20, 0.5f)});
+    dressed.items[1].body = 0;
+    Shares window = shares(dressed);
+    CHECK(window.items[0].contains(50, 20) && !window.items[0].contains(58, 20));
+    CHECK(window.items[1].area() > 60 * 40);
+    dressed.items[1].paint = Paint::Around;
+    CHECK(shares(dressed).items[0].area() == 200 * 100);
+}
+
 CASE("a picture drawn piece by piece is the picture drawn whole")
 {
     constexpr int width = 240;
@@ -919,7 +986,7 @@ CASE("a picture drawn piece by piece is the picture drawn whole")
         Damage damage;
         Sheet sheet{width, height, {0.1f, 0.2f, 0.3f, 1}, {1, 1, 1}};
         Frame frame;
-        frame.items.push_back(box({0, 0, float(width), float(height)}, {0.4f, 0.5f, 0.6f, 1}));
+        frame.items.push_back(box({0, 0, float(width), float(count == 2 ? height / 2 : height)}, {0.4f, 0.5f, 0.6f, 1}));
         frame.clips.push_back({{20, 15, 150, 100}, {20, 20, 20, 20}, -1});
         frame.clips.push_back({{50, 30, 170, 140}, {9, 0, 0, 9}, 0});
         frame.bodies.push_back({{30, 30, 100, 75}, look(12, 1, 0.16f, 40, 0.5f)});
@@ -928,6 +995,9 @@ CASE("a picture drawn piece by piece is the picture drawn whole")
         for (int i = 0; i < 6; ++i) {
             pictures.push_back(std::make_shared<Picture>(uint32_t(8 + below(40)), uint32_t(8 + below(40))));
             print(*pictures.back());
+            if (i % 2) {
+                pictures.back()->ignoreAlpha();
+            }
         }
         for (int turn = 0; turn < 160; ++turn) {
             for (int steps = below(4); steps > 0; --steps) {
@@ -977,6 +1047,9 @@ CASE("a picture drawn piece by piece is the picture drawn whole")
                         parts.add(Box{x, y, x + 1 + below(int(old->width()) - x), y + 1 + below(int(old->height()) - y)});
                     }
                     print(*next);
+                    if (old->pixels()->opaque) {
+                        next->ignoreAlpha();
+                    }
                     for (uint32_t y = 0; y < old->height(); ++y) {
                         for (uint32_t x = 0; x < old->width(); ++x) {
                             if (!parts.contains(int(x), int(y))) {

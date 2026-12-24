@@ -856,7 +856,14 @@ void Renderer::planCollection()
 
 void Renderer::paint(const Frame &frame, size_t first, size_t count, GLuint framebuffer, int width, int height, Nanoseconds now, std::vector<std::shared_ptr<Buffer>> &sampled)
 {
-    for (const Item &item : std::span(frame.items).subspan(first, count)) {
+    for (size_t at = first; at < first + count; ++at) {
+        const Item &item = frame.items[at];
+        if (m_shares) {
+            m_region = &m_shares->items[at];
+            if (m_region->empty()) {
+                continue;
+            }
+        }
         const ClipList clips = clipsFor(frame, item, width, height);
         if (clips.empty || !touched(clips.bounds)) {
             continue;
@@ -1136,6 +1143,8 @@ std::vector<std::shared_ptr<Buffer>> Renderer::draw(const Frame &frame, GLuint f
     glDisable(GL_DITHER);
     glClearColor(background.red * background.alpha, background.green * background.alpha, background.blue * background.alpha, background.alpha);
     if (m_region) {
+        m_shares = sharesOf(frame, *m_region, width, height);
+        m_region = &m_shares->ground;
         glEnable(GL_SCISSOR_TEST);
         for (const Box &box : m_region->boxes()) {
             glScissor(box.left, box.top, box.right - box.left, box.bottom - box.top);
@@ -1180,6 +1189,7 @@ std::vector<std::shared_ptr<Buffer>> Renderer::draw(const Frame &frame, GLuint f
     glBindTexture(GL_TEXTURE_2D, 0);
     glUseProgram(0);
     m_region = nullptr;
+    m_shares.reset();
     planCollection();
     return sampled;
 }

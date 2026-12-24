@@ -653,8 +653,8 @@ void Engine::liftPointer(Head &head, Frame &frame, const Gains &gains)
             pixel = (pixel & 0xff00ff00) | (pixel & 0xff) << 16 | (pixel >> 16 & 0xff);
         }
         const Point point = m_desktop.pointer();
-        const auto hot = [room](float place, float origin, float scale, int corner) {
-            return std::clamp(static_cast<int>(std::lround((place - origin) * scale)) - corner, 0, room - 1);
+        const auto hot = [room](float place, float origin, float scale, int start) {
+            return std::clamp(static_cast<int>(std::lround((place - origin) * scale)) - start, 0, room - 1);
         };
         if (!plane->showPointer(pixels, x, y, hot(point.x, head.screen.area.x, head.screen.scale, x), hot(point.y, head.screen.area.y, head.screen.scale, y))) {
             dropPointer(head);

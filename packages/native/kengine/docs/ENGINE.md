@@ -70,6 +70,11 @@ once nobody shows it, is taken over and only the parts are sent to the GPU.
 
 When nothing has changed and no program waits for a frame, the screen is not switched at all.
 
+What lies under a solid layer is not drawn. `sharesOf` (`src/engine/render/shares.h`) goes through the items from the
+top down and gives each only the part of the changed region that nothing solid covers; solid is what has no opacity of
+its own, an opaque colour or picture, and lies inside its rounded corners, its clips and its window. Glass gives the
+area it looks at back to everything below it.
+
 ## The pointer apart from the picture
 
 An output that is also a `PointerPlane` shows the pointer on a plane of the graphics card. The engine draws the
