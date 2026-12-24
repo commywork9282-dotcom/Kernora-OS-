@@ -47,6 +47,7 @@
 #include <xdg-decoration-unstable-v1-client.h>
 #include <xdg-activation-v1-client.h>
 #include <xdg-system-bell-v1-client.h>
+#include <idle-client.h>
 #include <xdg-dialog-v1-client.h>
 #include <xdg-foreign-unstable-v2-client.h>
 #include <xdg-output-unstable-v1-client.h>
@@ -300,6 +301,7 @@ struct Client {
                 self.bind(reg, name, interface, version, xdg_wm_base_interface, self.shell);
                 self.bind(reg, name, interface, version, xdg_activation_v1_interface, self.activation);
                 self.bind(reg, name, interface, version, xdg_system_bell_v1_interface, self.bell);
+                self.bind(reg, name, interface, version, org_kde_kwin_idle_interface, self.idle);
                 self.bind(reg, name, interface, version, xdg_toplevel_drag_manager_v1_interface, self.toplevelDrag);
                 self.bind(reg, name, interface, version, wp_viewporter_interface, self.viewporter);
                 self.bind(reg, name, interface, version, wp_alpha_modifier_v1_interface, self.alphaModifier);
@@ -428,6 +430,7 @@ struct Client {
     xdg_wm_base *shell = nullptr;
     xdg_activation_v1 *activation = nullptr;
     xdg_system_bell_v1 *bell = nullptr;
+    org_kde_kwin_idle *idle = nullptr;
     xdg_toplevel_drag_manager_v1 *toplevelDrag = nullptr;
     wp_viewporter *viewporter = nullptr;
     wp_alpha_modifier_v1 *alphaModifier = nullptr;
@@ -977,6 +980,8 @@ int main(int argc, char **argv)
         shortcutInhibitor();
     } else if (mode == "activation") {
         activationTest();
+    } else if (mode == "old-idle") {
+        oldIdleTest();
     } else if (mode == "bell") {
         bellTest();
     } else if (mode == "trusted-activation") {

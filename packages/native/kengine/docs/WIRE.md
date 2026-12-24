@@ -94,6 +94,8 @@ counting at creation, emits `idled` once, and emits `resumed` when activity
 returns. Normal notifications pause while a mapped inhibitor is visible.
 Input-only notifications ignore inhibitors. Destroying the object removes its
 notification or inhibitor. Layer destruction also deactivates its inhibitors.
+`poke` counts as activity for every notification of the session; the bridge
+sends it for `simulate_user_activity` of `org_kde_kwin_idle`.
 
 ## Lock
 

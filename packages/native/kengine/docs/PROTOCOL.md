@@ -56,6 +56,8 @@ down. Durations and delays are in microseconds, times in nanoseconds of the mono
   6. It names the connection that gets `virtual_keyboard_visibility` when the shell desk calls
   `seat.show_virtual_keyboard` while the session is not locked. A second connection that reports is ignored
   until the first one is gone.
+* `ring` rings the bell. With a layer it rings for the window that layer is in, without one for the window with
+  the focus, if it belongs to this connection. For any other window, or a layer that is not there, nothing happens.
 * `overhear` is for the bridge role only (error 6), with mode up to 3 and buttons up to 1. The first listener
   stays until its connection is gone. With buttons 1 and a mode other than 0, `overheard_button` gives a
   button above the middle one (codes above 0x112) that is pressed or released while the session is not locked
@@ -394,6 +396,12 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
 * `room` gives the part of a screen that docked windows leave free, for every screen and again when it
   changes. `outline` gives the window that is being dragged and the place it would tile into; window 0 says
   that there is none.
+* `blend` keeps the picture of every shown window and fades it into the new one: 400 ms, slow at both ends,
+  beginning `delay` ms after the pictures are taken. A hidden or minimised window keeps none. More than 60000 is
+  error 5. It needs the shell role.
+* `flood_window` 1 shows a window in one colour, 0 as it is. The parts of the colour are 0 to 1, anything else is
+  error 5, a window that is not there is no error. It needs the shell role.
+* `rung` comes to shell desks when a program rings (`connection.ring`), with the window it rang for.
 * `set_rect` puts a window with its frame at a place and gives it a size, 1 to 2^20. A new size is asked from
   the window first and the place changes together with it. A maximised, full screen, tiled or minimised window
   is moved too and stays in its state; the place it goes back to does not change. Docked windows, menus and a
@@ -586,6 +594,7 @@ pictures of one size are given at once and all of them are forgotten together wh
   connection (else error 2), and the object may watch or inhibit only once (a second is error 8). The layer is
   visible while it is on the current desktop in a shown window that accepts input and shows on a screen. When
   the layer is destroyed or the object is destroyed, the inhibition ends.
+* `poke` counts as input for all idle objects: those that are idle resume and start again.
 * `get_lock` needs the role lock (error 6). It makes the one lock object; a second connection that asks gets
   error 6. It sends `state` at once: 0 unlocked, 1 the outputs are being covered, 2 covered. `begin` gives 1,
   covering all outputs gives 2, `end` gives 0. A replacement lock object gets the state of the lock.

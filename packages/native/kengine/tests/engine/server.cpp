@@ -2095,6 +2095,13 @@ CASE("idle watches report one transition and only visible inhibitors apply")
     wait();
     CHECK(watch.count("idle") == before + 2);
     CHECK(watch.last("idle").object == id);
+    const auto resumed = watch.count("resume");
+    kdp::idle::poke(shown.peer.channel, hiddenInhibitor);
+    shown.peer.talk();
+    watch.talk();
+    CHECK(watch.count("resume") == resumed + 2);
+    wait();
+    CHECK(watch.count("idle") == before + 4);
 }
 
 CASE("DPMS preserves the output and window and consumes the wake key")

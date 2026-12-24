@@ -22,6 +22,7 @@
 #include "image.h"
 #include "layer.h"
 #include "manner.h"
+#include "old_drm.h"
 #include "palette.h"
 #include "seat.h"
 #include "pointer_extensions.h"
@@ -141,6 +142,7 @@ bool Bridge::start(const std::string &display, kdp::UniqueFd door)
     }
     if (m_dmabuf) {
         m_dmabuf->announce(m_wayland);
+        announceOldDrm(m_wayland, m_dmabuf->device());
     }
 
     m_xwayland = std::make_unique<x11::Server>(*this);

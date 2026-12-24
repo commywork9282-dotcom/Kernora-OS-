@@ -136,6 +136,14 @@ Added since: text input 1, 2 and 3, input method 1, pointer constraints, relativ
 gestures, tablets 2, idle inhibition and notification, shortcut inhibition, the output device and
 management protocols, and recording.
 
+`xdg_system_bell_v1` 1 passes the ring on to the engine, which looks for the window. `org_kde_kwin_idle` 1 is the idle
+protocol from before `ext_idle_notifier_v1` and uses the same idle objects. `wl_drm` 2 only names the graphics card for
+old Mesa in containers: it is there when the engine draws with one, answers `authenticate`, and refuses to make buffers,
+as under KWin.
+
+`org.kde.kwin.VirtualKeyboard` learns of a text field whether an input method is installed or not: `active` for any
+enabled text input on the surface with the keys, `activeClientSupportsTextInput` for text input 2 and 3 only.
+
 ## Recording
 
 `zkde_screencast_unstable_v1` 5 is there for programs whose desktop file asks for it in

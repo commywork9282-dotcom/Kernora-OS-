@@ -2274,6 +2274,7 @@ struct Client::IdleObject final : Object, kdp::IdleRequests {
 
     bool take(kdp::Reader &message) override { return kdp::dispatch(*this, message); }
     void destroy() override { client.remove(id); }
+    void poke() override { client.m_idle.activity(); }
 
     void watch(uint32_t timeout, uint32_t inputOnly) override
     {

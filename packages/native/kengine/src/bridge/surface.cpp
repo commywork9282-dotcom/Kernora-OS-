@@ -505,7 +505,7 @@ void Surface::announce(wl_display *display)
     wl_global_create(display, &wp_alpha_modifier_v1_interface, 1, nullptr, bindPlain<wp_alpha_modifier_v1_interface, alphaModifierCalls>);
     wl_global_create(display, &wp_fractional_scale_manager_v1_interface, 1, nullptr,
                      bindPlain<wp_fractional_scale_manager_v1_interface, fractionManagerCalls>);
-    wl_global_create(display, &wp_presentation_interface, 1, nullptr, [](wl_client *client, void *, uint32_t version, uint32_t id) {
+    wl_global_create(display, &wp_presentation_interface, 2, nullptr, [](wl_client *client, void *, uint32_t version, uint32_t id) {
         if (wl_resource *resource = makePlain(client, wp_presentation_interface, &presentationCalls, static_cast<int>(version), id)) {
             wp_presentation_send_clock_id(resource, CLOCK_MONOTONIC);
         }

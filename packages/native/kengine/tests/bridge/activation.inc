@@ -184,6 +184,33 @@ void activationTest()
     expectProtocolError(two.first, xdg_activation_token_v1_interface, XDG_ACTIVATION_TOKEN_V1_ERROR_ALREADY_USED);
 }
 
+void oldIdleTest()
+{
+    World world;
+    Client client(&world);
+    struct Heard {
+        int idle = 0;
+        int resumed = 0;
+    } heard, later;
+    static const org_kde_kwin_idle_timeout_listener listener{
+        .idle = [](void *data, org_kde_kwin_idle_timeout *) { ++static_cast<Heard *>(data)->idle; },
+        .resumed = [](void *data, org_kde_kwin_idle_timeout *) { ++static_cast<Heard *>(data)->resumed; },
+    };
+    auto *timeout = client.keep(org_kde_kwin_idle_get_idle_timeout(client.idle, client.seat, 40));
+    org_kde_kwin_idle_timeout_add_listener(timeout, &listener, &heard);
+    auto *patient = client.keep(org_kde_kwin_idle_get_idle_timeout(client.idle, client.seat, 600000));
+    org_kde_kwin_idle_timeout_add_listener(patient, &listener, &later);
+    client.wait([&] { return heard.idle == 1; });
+    CHECK(heard.resumed == 0);
+    world.aim(5, 5);
+    client.wait([&] { return heard.resumed == 1; });
+    client.wait([&] { return heard.idle == 2; });
+    org_kde_kwin_idle_timeout_simulate_user_activity(patient);
+    client.wait([&] { return heard.resumed == 2; });
+    client.wait([&] { return heard.idle == 3; });
+    CHECK(later.idle == 0 && later.resumed == 0);
+}
+
 void bellTest()
 {
     TwoPrograms two;

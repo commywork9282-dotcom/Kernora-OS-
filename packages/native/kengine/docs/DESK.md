@@ -35,3 +35,22 @@ empty object, screen edges are refused, entries for the window menu are ignored.
 Windows and the workspace have KWin's properties and the real virtual desktops.
 Setting `frameGeometry` without a new size counts at once, a new size when the
 window has it, as with KWin.
+
+## Small services of KWin
+
+Each of these has the object, the names and the answers KWin 6.3.6 has, so the settings, the launcher and the session
+manager do not know the difference.
+
+| Source | Object | What it does |
+| --- | --- | --- |
+| `session.cpp` | `/Session` | Tells the session manager which windows may close, asks them to, and closes them at logging out |
+| `picker.cpp`, `colour_picker.cpp` | `/ColorPicker` | Lets the user choose a window or a pixel |
+| `screenshot.cpp` | `/org/kde/KWin/ScreenShot2` | Pictures of windows, places and screens |
+| `blend.cpp` | `/org/kde/KWin/BlendChanges` | Fades the old colours of the desktop into the new ones (`desk.blend`) |
+| `locator.cpp` | `/org/kde/KWin/Effect/OutputLocator1` | Shows on every screen its name and size for 2.5 s |
+| `runner.cpp` | `/WindowsRunner` | Finds windows and their actions for the launcher |
+| `compositing.h` | `/Compositor` | Says that there is compositing with OpenGL |
+| `bell.cpp` | `/org/kde/KWin/Effect/SystemBell1` | Sound and flash of the bell, set up in `kaccessrc`, group Bell |
+
+The bell makes at most one sound in 100 ms and one flash in 700 ms. The sound is `bell` of the sound theme in
+`kdeglobals`, or the file that `kaccessrc` names.

@@ -46,11 +46,13 @@ set(protocols
 )
 list(TRANSFORM protocols PREPEND ${WAYLAND_PROTOCOLS}/)
 list(APPEND protocols
+  ${OWN_PROTOCOLS}/wayland-drm
   ${OWN_PROTOCOLS}/wlr-data-control-unstable-v1
   ${OWN_PROTOCOLS}/wlr-layer-shell-unstable-v1
   ${PLASMA_PROTOCOLS}/blur
   ${PLASMA_PROTOCOLS}/contrast
   ${PLASMA_PROTOCOLS}/dpms
+  ${PLASMA_PROTOCOLS}/idle
   ${PLASMA_PROTOCOLS}/kde-lockscreen-overlay-v1
   ${PLASMA_PROTOCOLS}/keystate
   ${PLASMA_PROTOCOLS}/kde-external-brightness-v1
@@ -106,6 +108,7 @@ add_library(kdp_bridge STATIC
   layer.cpp
   lock_overlay.cpp
   manner.cpp
+  old_drm.cpp
   output_brightness.cpp
   output_device.cpp
   output_management.cpp

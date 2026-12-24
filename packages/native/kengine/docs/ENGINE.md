@@ -64,6 +64,9 @@ item up, because the framebuffer holds the finished picture and not what is behi
 filters and the lens are drawn whole, and so is a new scale, size, background, brightness or warmth. After a failed
 `present` nothing is known, so the next frame is whole.
 
+`Desktop::blend` keeps a picture of each shown window (`Veil` in `scene.h`) and lays it over the window, thinner with every
+frame. `Item::flood` paints one colour in the shape of the window with its shadow. The bell uses it.
+
 Warmth is laid over the finished picture, and only over the parts that were drawn: they are copied aside and come back
 through a matrix. Brightness alone needs no copy, it is a factor of the blending.
 

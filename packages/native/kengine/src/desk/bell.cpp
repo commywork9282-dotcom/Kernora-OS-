@@ -43,11 +43,12 @@ Bell::Bell(Desk &desk, const Effects &effects)
     , m_watcher(KConfigWatcher::create(KSharedConfig::openConfig(QStringLiteral("kaccessrc"))))
     , m_player(nullptr, ca_context_destroy)
 {
-    m_loud.setSingleShot(true);
+    for (QTimer *timer : {&m_loud, &m_bright, &m_end}) {
+        timer->setSingleShot(true);
+        timer->setTimerType(Qt::PreciseTimer);
+    }
     m_loud.setInterval(betweenSounds);
-    m_bright.setSingleShot(true);
     m_bright.setInterval(betweenFlashes);
-    m_end.setSingleShot(true);
     connect(&m_end, &QTimer::timeout, this, &Bell::settle);
     connect(m_watcher.data(), &KConfigWatcher::configChanged, this, [this](const KConfigGroup &group) {
         if (group.name() == groupName) {
@@ -111,7 +112,7 @@ void Bell::sound()
             return;
         }
         m_player.reset(player);
-        ca_context_change_props(player, CA_PROP_APPLICATION_NAME, QGuiApplication::applicationDisplayName().toUtf8().constData(), CA_PROP_APPLICATION_ID,
+        ca_context_change_props(player, CA_PROP_APPLICATION_NAME, "KWin", CA_PROP_APPLICATION_ID,
                                 QGuiApplication::desktopFileName().toUtf8().constData(), nullptr);
     }
     if (!m_file.isEmpty()) {

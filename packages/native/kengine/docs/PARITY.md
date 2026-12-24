@@ -365,6 +365,8 @@ needs.
 * When the mouse decides the focus, Alt+Tab only raises the chosen window in KWin, and the keys come after the mouse has
   moved. Here it gets them at once.
 * Shading a window is not there, so the actions "Shade" and "Unshade" do nothing.
+* The windows of X11 programs do not come back after logging in again.
+* The virtual keyboard does not move the window it covers.
 * Below a maximised window KWin leaves one row of the wallpaper when the panel hides. Here the window reaches the edge.
 
 ## Different because we want it
@@ -386,6 +388,9 @@ needs.
   beside the point it stands for, because it rounds that place twice. Here the tip is at the point.
 * At a scale of 1.05 a pointer picture of 30 units is 31 pixels large in KWin, because 31.5 gets a little smaller in its
   numbers. Here it has 32, like the edges of windows in both.
+* The visible bell also shows for windows with rounded corners. Under KWin the effect that rounds them wins, and only
+  the wallpaper and the panel flash. The colour gets darker with the brightness of the screen, in KWin it does not.
+* The pipette takes exactly the pixel under the pointer.
 * The colour filter "Greyscale" of the settings is grey. KWin 6.3.6 does not know this number and shows the filter for
   protanopia.
 

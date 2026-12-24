@@ -15,6 +15,7 @@ class Dmabuf
 public:
     static std::unique_ptr<Dmabuf> read(uint64_t device, kdp::UniqueFd table, uint32_t count);
     void announce(wl_display *display);
+    uint64_t device() const { return m_device; }
     bool knows(uint32_t format, uint64_t modifier) const;
     void describe(wl_resource *feedback) const;
     void list(wl_resource *manager) const;

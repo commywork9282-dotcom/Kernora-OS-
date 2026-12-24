@@ -51,6 +51,7 @@ foreach(protocol_path
     ${PLASMA_PROTOCOLS}/kde-output-management-v2
     ${PLASMA_PROTOCOLS}/kde-output-order-v1
     ${PLASMA_PROTOCOLS}/keystate
+    ${PLASMA_PROTOCOLS}/idle
     ${PLASMA_PROTOCOLS}/plasma-window-management
     ${PLASMA_PROTOCOLS}/zkde-screencast-unstable-v1
     ${PLASMA_PROTOCOLS}/kde-screen-edge-v1
@@ -121,8 +122,9 @@ foreach(case cross same null escape source-gone target-gone touch icon modifiers
 endforeach()
 add_test(NAME bridge-activation COMMAND test-bridge activation)
 add_test(NAME bridge-bell COMMAND test-bridge bell)
+add_test(NAME bridge-old-idle COMMAND test-bridge old-idle)
 add_test(NAME bridge-trusted-activation COMMAND test-bridge trusted-activation)
-set_tests_properties(bridge-activation bridge-bell bridge-trusted-activation PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+set_tests_properties(bridge-activation bridge-bell bridge-old-idle bridge-trusted-activation PROPERTIES TIMEOUT 8 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 add_test(NAME bridge-xdnd-to-x COMMAND test-bridge xdnd to-x)
 add_test(NAME bridge-xdnd-from-x COMMAND test-bridge xdnd from-x)
 add_test(NAME bridge-xdnd-inline COMMAND test-bridge xdnd from-x-inline)

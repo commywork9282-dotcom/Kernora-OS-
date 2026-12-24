@@ -22,6 +22,11 @@ License: Apache-2.0
 Comment: The shader is ported from RippleShader in AOSP frameworks/libs/systemui
  (surfaceeffects).
 
+Files: protocol/wayland/wayland-drm.xml
+Copyright: 2008-2011 Kristian Høgsberg
+           2010-2011 Intel Corporation
+License: HPND-sell-variant
+
 Files: protocol/wayland/wlr-layer-shell-unstable-v1.xml
 Copyright: 2017 Drew DeVault
 License: HPND-sell-variant
