@@ -140,7 +140,7 @@ add_dependencies(test-bridge kdp-supervise)
 add_test(NAME bridge-door COMMAND test-bridge door $<TARGET_FILE:kdp-supervise> $<TARGET_FILE:kdp-bridge>)
 set_tests_properties(bridge-door PROPERTIES TIMEOUT 20 ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
-foreach(case returns gives_up cannot_start second_start_fails asked_to_end)
+foreach(case returns gives_up cannot_start second_start_fails asked_to_end never_ready pipe_kept)
   string(REPLACE _ - name ${case})
   add_test(NAME bridge-engine-${name}
     COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/engine_returns.py" ${case}

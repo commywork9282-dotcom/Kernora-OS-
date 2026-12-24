@@ -92,6 +92,9 @@ if [ "$1" = --user ]; then
         rm -f "$XDG_RUNTIME_DIR/unit.loaded"
       fi
       ;;
+    stop)
+      case " $* " in *" plasma-workspace.target "*" graphical-session.target "*) printf 'settled\n' >> "$KDP_TEST_EVENTS" ;; esac
+      ;;
     is-active)
       [ "$3" = plasma-kwin_wayland.service ] || exit 4
       if [ -f "$XDG_RUNTIME_DIR/unit.pid" ]; then

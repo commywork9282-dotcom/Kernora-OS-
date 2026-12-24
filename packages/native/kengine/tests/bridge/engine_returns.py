@@ -25,7 +25,7 @@ def until(what, wanted, seconds=20):
 
 
 class Session:
-    def __init__(self, directory, engine_script=None):
+    def __init__(self, directory, engine_script=None, patience=30):
         self.directory = directory
         self.path = os.path.join(directory, "wayland-0")
         self.pids = os.path.join(directory, "engines")
@@ -38,7 +38,7 @@ class Session:
         for name in ("WAYLAND_DISPLAY", "DISPLAY", "KDP_SOCKET", "KDP_DISPLAY"):
             environment.pop(name, None)
         self.log = open(os.path.join(directory, "log"), "w+")
-        self.process = subprocess.Popen([supervise, "--engine", os.path.join(directory, "engine"), "--announce", os.path.join(directory, "announcer"), bridge],
+        self.process = subprocess.Popen([supervise, "--patience", str(patience), "--engine", os.path.join(directory, "engine"), "--announce", os.path.join(directory, "announcer"), bridge],
                                         env=environment, stdout=self.log, stderr=subprocess.STDOUT)
 
     def script(self, name, text):
@@ -130,6 +130,24 @@ def cannot_start(directory):
     assert session.ended() == 69 and session.failed()
     assert len(session.lines(session.pids)) == 1 and not session.lines(session.starts)
     session.closed()
+
+
+def never_ready(directory):
+    session = Session(directory, "exec sleep 600", patience=2)
+    started = time.monotonic()
+    assert session.ended(12) == 69 and session.failed()
+    assert time.monotonic() - started > 1.5, "the engine had no time to get ready"
+    assert len(session.lines(session.pids)) == 1 and not os.path.exists(f"/proc/{session.engine(1)}")
+
+
+def pipe_kept(directory):
+    session = Session(directory, f'sleep 30 > /dev/null 2>&1 &\necho $! > "{directory}/other"\nexec "{engine}" --headless 320x240 "$@"')
+    try:
+        until("the start", lambda: session.lines(session.words), 15)
+    finally:
+        os.kill(int(session.lines(os.path.join(directory, "other"))[0]), signal.SIGTERM)
+    session.process.send_signal(signal.SIGTERM)
+    assert session.ended() == 0
 
 
 def second_start_fails(directory):

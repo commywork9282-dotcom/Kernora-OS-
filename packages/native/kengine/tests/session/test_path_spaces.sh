@@ -21,7 +21,7 @@ grep -Fxq plasma "$events" || fail "plasma did not start with spaces"
 printf '0\n' > "$state/attempts"
 : > "$events"
 KDP_FAKE_ENGINE=crash "$session_dir/kdp-session" || fail "session failed with spaces on crash"
-happened 'plasma\nengine\nplasma\nkwin --xwayland'
+happened 'plasma\nengine\nsettled\nplasma\nkwin --xwayland'
 clean
 [ "$(cat "$state/attempts")" = 1 ] || fail "attempt not counted with spaces"
 

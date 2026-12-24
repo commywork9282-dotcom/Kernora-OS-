@@ -131,12 +131,19 @@ struct Engine {
         }
         std::string name;
         std::array<char, 64> read;
-        for (ssize_t size; (size = ::read(reading.get(), read.data(), read.size())) != 0;) {
-            if (size > 0) {
-                name.append(read.data(), static_cast<size_t>(size));
-            } else if (errno != EINTR || stopping) {
+        while (!name.ends_with('\n') && !stopping) {
+            const auto left = std::chrono::ceil<std::chrono::milliseconds>(started + patience - Clock::now());
+            pollfd watch{reading.get(), POLLIN, 0};
+            const int told = left > 0ms ? poll(&watch, 1, static_cast<int>(left.count())) : 0;
+            if (!told) {
+                std::fputs("kdp-supervise: the display engine does not get ready\n", stderr);
                 break;
             }
+            const ssize_t size = told > 0 ? ::read(reading.get(), read.data(), read.size()) : -1;
+            if (!size || (size < 0 && errno != EINTR)) {
+                break;
+            }
+            name.append(read.data(), static_cast<size_t>(std::max<ssize_t>(size, 0)));
         }
         if (name.size() < 2 || name.back() != '\n') {
             return false;
@@ -157,6 +164,7 @@ struct Engine {
         return endOf(old, 5s);
     }
 
+    std::chrono::seconds patience = 30s;
     std::unique_ptr<kdp::Display> display;
     pid_t process = -1;
     Clock::time_point started;
@@ -281,11 +289,12 @@ void leaveMark()
     }
 }
 
-int runEngine(Keeper &keeper, char *program, char *announcer)
+int runEngine(Keeper &keeper, char *program, char *announcer, std::chrono::seconds patience)
 {
     int crashes = 0;
     while (true) {
         Engine engine;
+        engine.patience = patience;
         End end = End::EngineGone;
         if (engine.start(program)) {
             if (announcer && keeper.announcer.process < 0 && !keeper.announcer.start(announcer)) {
@@ -321,11 +330,14 @@ int main(int argc, char **argv)
 {
     char *engine = nullptr;
     char *announcer = nullptr;
+    std::chrono::seconds patience = 30s;
     for (; argc > 2; argc -= 2, argv += 2) {
         if (std::string_view(argv[1]) == "--announce") {
             announcer = argv[2];
         } else if (std::string_view(argv[1]) == "--engine") {
             engine = argv[2];
+        } else if (std::string_view(argv[1]) == "--patience") {
+            patience = std::chrono::seconds(std::clamp(std::atoi(argv[2]), 1, 3600));
         } else {
             break;
         }
@@ -354,7 +366,7 @@ int main(int argc, char **argv)
         return unavailable;
     }
     if (engine) {
-        return runEngine(keeper, engine, announcer);
+        return runEngine(keeper, engine, announcer, patience);
     }
     if (announcer && !keeper.announcer.start(announcer)) {
         return unavailable;

@@ -68,6 +68,8 @@ between KEngine and `startplasma-wayland`:
   Plasma clears the state of the service within half a second, so the file is what counts.
 * `kdp-failed` starts as a FIFO. Plasma does not end when its compositor is gone, so `kdp-session` listens on the
   FIFO: at the first line it puts a file in its place and ends Plasma.
+* The jobs of the Plasma that ends would go on in the next one: programs would start before KWin does and crash. So
+  `kdp-session` stops the targets of Plasma and waits for them, at most 15 s, before it starts Plasma with KWin.
 
 ## kdp-mode
 
@@ -82,14 +84,14 @@ until then.
 ## When the engine ends
 
 `kdp-supervise --engine kengine` is the first process of the session. It starts the engine with a trusted
-connection (`--trust`) and waits for the name of its display (`--ready`), then it starts the bridge. When the engine
+connection (`--trust`) and waits for the name of its display (`--ready`), at most 30 s (`--patience`), then it starts the bridge. When the engine
 crashes, it starts both again within a second and the session goes on: programs that can connect again keep their
 windows, X11 programs end, Plasma starts its panel again. All this is as with KWin. That is why the bridge
 lets go of its programs without an error when the engine is gone: Qt ends a program that was sent an error.
 It waits 100 ms before it does so. By then it has seen itself that the engine is gone and takes no more programs, and
 a program that connects again at once waits for the next bridge.
 
-After the fourth crash within a minute each, or when the engine cannot even start for the first time, it writes
+After the fourth crash within a minute each, or when the engine does not get ready the first time, it writes
 a line to `kdp-failed` and ends with 69. An engine that ends with 0 was asked to, and the session ends too.
 
 ## When the bridge ends

@@ -9,7 +9,7 @@ for how in crash sleep gives-up; do
   printf '0\n' > "$state/attempts"
   : > "$events"
   KDP_FAKE_ENGINE=$how KDP_FAKE_ENGINE_SECONDS=0.5 KDP_FAKE_ENGINE_STATUS=139 /usr/bin/timeout 10 "$session_dir/kdp-session" || fail "kdp-session failed"
-  happened 'plasma\nengine\nplasma\nkwin --xwayland'
+  happened 'plasma\nengine\nsettled\nplasma\nkwin --xwayland'
   [ "$(cat "$state/attempts")" = 1 ] || fail "attempt not counted"
   [ -e "$state/enabled" ] || fail "enabled removed on a single crash"
   clean

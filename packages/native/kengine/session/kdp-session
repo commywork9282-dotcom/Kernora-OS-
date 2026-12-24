@@ -58,6 +58,11 @@ unit_state() {
   "$systemctl" --user is-active "$unit" 2>/dev/null
 }
 
+settle() {
+  timeout 15 "$systemctl" --user stop plasma-workspace-wayland.target plasma-workspace.target plasma-core.target \
+    graphical-session.target graphical-session-pre.target
+}
+
 failed() {
   [ ! -f "$runtime/kdp-failed" ] || return 0
   n=0
@@ -123,6 +128,7 @@ if failed; then
     mode off crash
     exit 1
   fi
+  settle
   leave_place
   exec "$startplasma"
 fi
