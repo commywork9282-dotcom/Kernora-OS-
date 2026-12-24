@@ -1866,8 +1866,10 @@ CASE("idle watches report one transition and only visible inhibitors apply")
     const auto raw = watch.idle();
     kdp::idle::watch(watch.channel, raw, 25, 1);
     watch.talk();
+    CHECK(watch.count("idle") == watch.count("resume"));
+    const auto before = watch.count("idle");
     wait();
-    CHECK(watch.count("idle") == 2);
+    CHECK(watch.count("idle") == before + 1);
     CHECK(watch.last("idle").object == raw);
     const auto hidden = shown.peer.layer();
     const auto hiddenInhibitor = shown.peer.idle();
@@ -1875,7 +1877,7 @@ CASE("idle watches report one transition and only visible inhibitors apply")
     kdp::idle::destroy(shown.peer.channel, visible);
     shown.peer.talk();
     wait();
-    CHECK(watch.count("idle") == 3);
+    CHECK(watch.count("idle") == before + 2);
     CHECK(watch.last("idle").object == id);
 }
 

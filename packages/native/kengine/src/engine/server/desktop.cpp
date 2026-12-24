@@ -439,6 +439,7 @@ void Desktop::resetLockInput()
 
 void Desktop::beginLock()
 {
+    dropCovers();
     stopSlide();
     m_unlockedFocus = m_focused;
     m_lockState = 1;
@@ -753,6 +754,7 @@ void Desktop::addScreen(const Screen &screen)
     const std::optional<Rect> before = old == m_screens.end() ? std::nullopt : std::optional(old->second.area);
     m_screens.insert_or_assign(screen.name, screen);
     arrangeScreenEdges();
+    fitCovers();
     askForCursors();
     if (before && before->contains(m_pointer) && *before != screen.area) {
         movePointer(frameTime(), {screen.area.x + (m_pointer.x - before->x) * screen.area.width / before->width,
@@ -785,6 +787,7 @@ void Desktop::removeScreen(uint32_t name)
         change(*window, window->states & ~anyTile);
     }
     arrangeScreenEdges();
+    fitCovers();
     if (m_screens.empty()) {
         return;
     }
@@ -2005,6 +2008,9 @@ void Desktop::show(Window &window)
 {
     if (window.popup() && !find(window.parent)) {
         return;
+    }
+    if (!window.popup() && !(window.traits & Aside)) {
+        uncover();
     }
     const bool first = !window.listed;
     window.shown = true;

@@ -125,6 +125,7 @@ public:
     void settled(PlayerId id);
     void locking(bool locked);
     void quieten(bool on);
+    double pace() const;
     void ripple(const Color &color);
     const std::optional<Wave> &wave() const;
     bool farewell(LayerId layer) const;

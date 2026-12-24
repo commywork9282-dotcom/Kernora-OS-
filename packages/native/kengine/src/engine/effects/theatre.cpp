@@ -64,8 +64,13 @@ void Theatre::furnish(Props props)
 
 bool Theatre::plays()
 {
-    m_speed = m_props.speed ? m_props.speed() : 0;
+    m_speed = pace();
     return m_speed > 0 && !m_quiet;
+}
+
+double Theatre::pace() const
+{
+    return m_props.speed ? m_props.speed() : 0;
 }
 
 void Theatre::quieten(bool on)

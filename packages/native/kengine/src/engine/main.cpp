@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
@@ -18,6 +19,7 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <pwd.h>
 #include <string>
 #include <string_view>
 #include <sys/epoll.h>
@@ -194,6 +196,16 @@ std::string besideMe(const char *program)
     return !problem && access(beside.c_str(), X_OK) == 0 ? beside : std::string();
 }
 
+std::vector<kengine::Cover> coversOfGreeter(const std::string &runtime)
+{
+    const passwd *greeter = getpwnam("sddm");
+    if (!greeter) {
+        return {};
+    }
+    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch());
+    return kengine::takeCovers({"/var/lib/kernora/greeter-cover", runtime, greeter->pw_uid, now.count()});
+}
+
 std::string readDisplays()
 {
     const std::vector<std::string> places = kengine::Settings::places(displaysFile);
@@ -265,6 +277,7 @@ int main(int count, char **words)
     refresh(options);
     options.layout = {from("XKB_DEFAULT_RULES"), from("XKB_DEFAULT_MODEL"), from("XKB_DEFAULT_LAYOUT"), from("XKB_DEFAULT_VARIANT"), from("XKB_DEFAULT_OPTIONS")};
     options.displays = readDisplays();
+    options.covers = coversOfGreeter(directory);
     options.keepDisplays = keepDisplays;
     options.props = kengine::effects::taste();
     options.cursorPress = besideMe("kdp-cursors");

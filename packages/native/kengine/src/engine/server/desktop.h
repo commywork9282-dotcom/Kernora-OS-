@@ -11,6 +11,7 @@
 #include "gestures.h"
 #include "tablets.h"
 
+#include "../cover.h"
 #include "../effects/magnifier.h"
 #include "../effects/shaker.h"
 #include "../effects/theatre.h"
@@ -471,6 +472,9 @@ public:
     void setDesktopEdges(uint32_t mode, bool wrap, Nanoseconds delay, Nanoseconds cooldown, uint32_t pushback);
     bool setScreenEdges(DeskWatcher &watcher, uint32_t pointer, uint32_t touch, uint32_t drag, bool fullscreen, uint32_t offset);
     void clearScreenEdges(const DeskWatcher &watcher);
+    void cover(std::vector<Cover> covers);
+    void uncover();
+    void coverGone(const std::vector<Finished> &finished);
     void setScreenEdge(WindowId window, uint32_t edge);
     void desktopAction(uint32_t action, WindowId window, std::string_view id, uint32_t position, std::string_view name);
     Shortcuts &shortcuts();
@@ -770,6 +774,9 @@ private:
     Point constrainedDestination(Point to) const;
     void movePointer(Nanoseconds time, Point to, bool hardware = false);
     void arrangeScreenEdges();
+    const Cover *coverFor(const Screen &screen) const;
+    void fitCovers();
+    void dropCovers();
     Point screenEdge(Nanoseconds time, Point at);
     std::optional<size_t> desktopAcross(uint32_t sides) const;
     Point crossDesktop(Point at, uint32_t sides, size_t target, bool moving);
@@ -940,6 +947,9 @@ private:
         EdgePressure pressure;
     };
     std::vector<ScreenEdge> m_screenEdges;
+    std::vector<Cover> m_covers;
+    std::map<uint32_t, LayerId> m_coverLayers;
+    bool m_coversLeave = false;
     DeskWatcher *m_edgeWatcher = nullptr;
     uint32_t m_pointerEdges = 0;
     uint32_t m_touchEdges = 0;

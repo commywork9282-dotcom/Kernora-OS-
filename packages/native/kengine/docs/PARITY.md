@@ -71,6 +71,7 @@ from the eye. The engine runs them.
 | `kde_output_management_v2`, `kde_output_device_v2` | Settings, KScreen | engine; bridge | works |
 | Window rules of `kwinrulesrc` and `[Windows] Placement`: the file dialog, the groups of the dock, rules of the user | Settings, the window menu | engine; desk writes what a rule remembers | works, see below |
 | `kernora-android-place` | Android apps | engine rule for new windows | works |
+| The last picture of the login screen (`/var/lib/kernora/greeter-cover`), which lies over everything until the first window comes and then fades | every login | engine (`cover.cpp`, `server/covers.cpp`) | works |
 
 ## Everything else
 

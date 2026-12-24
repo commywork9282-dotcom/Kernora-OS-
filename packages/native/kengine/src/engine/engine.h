@@ -45,6 +45,7 @@ public:
         Ornament ornament{};
         Placing placing = Placing::Centred;
         std::function<RuleBook()> rules{};
+        std::vector<Cover> covers{};
         effects::Props props{};
         std::string displays{};
         std::function<void(const std::string &)> keepDisplays{};

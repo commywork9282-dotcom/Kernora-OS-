@@ -27,6 +27,7 @@ namespace
 {
 constexpr uint32_t colourMask = 0x00ffffff;
 constexpr Nanoseconds developInterval = 1000000;
+constexpr Nanoseconds longestCover = 10000000000;
 
 double plain(float value)
 {
@@ -220,6 +221,14 @@ bool Engine::start()
             m_recordedLock = true;
             m_desktop.beginLock();
         }
+    }
+    if (!m_options.covers.empty()) {
+        m_desktop.cover(std::move(m_options.covers));
+        m_loop.at(monotonicNow() + longestCover, [self = m_self] {
+            if (*self) {
+                (*self)->m_desktop.uncover();
+            }
+        });
     }
     if (!m_backend.start(m_loop, *this)) {
         return false;
@@ -874,6 +883,7 @@ void Engine::draw(uint32_t id)
     if (head.damage.quiet() && !head.dirty && !head.pointerLeaves && head.shown && head.pendingLock == epoch && !m_server.frameAwaited()) {
         head.damage.skip();
         m_server.animationsFinished(frame.finished);
+        m_desktop.coverGone(frame.finished);
         m_projector.wake();
         return;
     }
@@ -899,6 +909,7 @@ void Engine::draw(uint32_t id)
         pollRead(id);
     }
     m_server.animationsFinished(frame.finished);
+    m_desktop.coverGone(frame.finished);
     m_projector.wake();
     if (head.inFlight) {
         m_server.frameDrawn(id);
