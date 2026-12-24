@@ -213,6 +213,7 @@ void Frame::press(uint32_t serial, Qt::MouseButton button, Qt::MouseButtons butt
         m_decorations.titleBarPressedTwice(m_window);
         return;
     }
+    m_desk.activate(m_window);
     m_lastClick.start();
     m_pressed = {serial, m_at};
     m_hold.start(QGuiApplication::styleHints()->startDragTime(), this);

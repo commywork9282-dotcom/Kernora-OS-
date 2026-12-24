@@ -268,13 +268,18 @@ void Desktop::tabletInput(const TabletEvent &event)
         }
         focus.down = true;
         if (!focus.mouse) {
-            touchWindow(baseOf(focus.hit.window));
+            pressWindow(focus.hit.window);
         }
     } else if (event.phase == TabletPhase::Up) {
         if (!focus.down) {
             return;
         }
         focus.down = false;
+        if (!focus.mouse) {
+            letWindowGo(focus.hit.window);
+        }
+    } else if (event.phase == TabletPhase::Button && event.pressed && !focus.mouse) {
+        pressWindow(focus.hit.window);
     }
 
     if (focus.mouse) {

@@ -80,6 +80,32 @@ void shadows()
     const auto smaller = world.focused();
     pixel(world, static_cast<int>(smaller.x) + 1, static_cast<int>(smaller.y) - 6, blue);
 
+    Window low(client);
+    low.configure(client);
+    Buffer flat(client, 30, 6, redWord);
+    Buffer striped(client, 4, 8, blueWord, false);
+    for (const int row : {0, 1, 2, 5, 6, 7}) {
+        striped.row(row, greenWord);
+    }
+    auto *lowShadow = client.keep(org_kde_kwin_shadow_manager_create(manager, low.surface));
+    org_kde_kwin_shadow_attach_top_left(lowShadow, striped.proxy);
+    org_kde_kwin_shadow_attach_top_right(lowShadow, striped.proxy);
+    org_kde_kwin_shadow_attach_bottom_left(lowShadow, striped.proxy);
+    org_kde_kwin_shadow_attach_bottom_right(lowShadow, striped.proxy);
+    org_kde_kwin_shadow_attach_left(lowShadow, edge.proxy);
+    org_kde_kwin_shadow_attach_right(lowShadow, edge.proxy);
+    org_kde_kwin_shadow_set_left_offset(lowShadow, wl_fixed_from_int(2));
+    org_kde_kwin_shadow_set_right_offset(lowShadow, wl_fixed_from_int(2));
+    org_kde_kwin_shadow_commit(lowShadow);
+    painted(client, low.surface, flat);
+    const auto thin = world.focused();
+    const auto lowX = static_cast<int>(thin.x);
+    const auto lowY = static_cast<int>(thin.y);
+    for (const int column : {lowX - 2, lowX + 31}) {
+        for (int row = 0; row < 6; ++row) {
+            pixel(world, column, lowY + row, green);
+        }
+    }
     org_kde_kwin_shadow_manager_unset(manager, window.surface);
     client.sync();
     pixel(world, x - 3, y - 3, blue);

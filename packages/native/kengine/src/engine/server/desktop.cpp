@@ -5091,6 +5091,26 @@ void Desktop::touchWindow(WindowId id)
     giveKeys(id);
 }
 
+void Desktop::pressWindow(WindowId id)
+{
+    const Window *window = find(id);
+    if (!window || window->popup() || window->hints & x11Hints) {
+        return;
+    }
+    if (id == baseOf(m_focused)) {
+        touchWindow(id);
+    } else {
+        giveKeys(id);
+    }
+}
+
+void Desktop::letWindowGo(WindowId id)
+{
+    if (Window *window = find(id); window && !window->popup() && id == baseOf(m_focused)) {
+        raise(*window);
+    }
+}
+
 WindowId Desktop::modalOf(WindowId id) const
 {
     for (const auto &[other, window] : m_windows) {
@@ -5146,7 +5166,12 @@ void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
         return;
     }
     if (!pressed) {
-        if (!m_buttons.erase(button)) {
+        const bool known = m_buttons.erase(button);
+        if (button == leftButton && !m_grab && !locked() && !pointerHeld() && !(m_under && m_under->bar)) {
+            const std::optional<Hit> under = hit(m_pointer);
+            letWindowGo(under ? under->window : 0);
+        }
+        if (!known) {
             return;
         }
         if (m_heldGrip && !m_heldGrip->finger && m_buttons.empty()) {
@@ -5200,9 +5225,13 @@ void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
     }
     if (first && m_grip && !passed) {
         const Grip grip = *m_grip;
-        touchWindow(grip.window);
         if (button == leftButton) {
+            touchWindow(grip.window);
             holdGrip(grip, m_pointer, time, std::nullopt);
+        } else if (button == rightButton) {
+            for (DeskWatcher *watcher : m_watchers) {
+                watcher->menuWanted(grip.window, m_pointer);
+            }
         }
         return;
     }
@@ -5212,8 +5241,8 @@ void Desktop::pointerButton(Nanoseconds time, uint32_t button, bool pressed)
     if (!m_under) {
         return;
     }
-    if (first && !passed) {
-        touchWindow(baseOf(m_under->window));
+    if (!passed && !m_under->bar) {
+        pressWindow(m_under->window);
     }
     if (WindowOwner *owner = m_under ? ownerOf(*m_under) : nullptr) {
         if (Window *window = find(baseOf(m_under->window)); window && window->id == baseOf(m_focused)) {
@@ -5408,7 +5437,9 @@ void Desktop::touchDown(Nanoseconds time, int32_t finger, float across, float al
     if (!under) {
         return;
     }
-    touchWindow(baseOf(under->window));
+    if (m_fingers.empty() && !under->bar) {
+        pressWindow(under->window);
+    }
     const uint32_t number = serial();
     m_fingers.insert_or_assign(finger, std::pair{*under, number});
     if (WindowOwner *owner = ownerOf(*under)) {
@@ -5475,9 +5506,12 @@ void Desktop::touchUp(Nanoseconds time, int32_t finger)
     }
     const auto at = m_fingers.find(finger);
     if (at != m_fingers.end()) {
-        WindowOwner *owner = ownerOf(at->second.first);
-        m_fingers.erase(at);
-        if (owner) {
+        const Hit held = at->second.first;
+        if (!held.bar) {
+            letWindowGo(held.window);
+        }
+        m_fingers.erase(finger);
+        if (WindowOwner *owner = ownerOf(held)) {
             owner->touchUp(serial(), time, finger);
         }
     }

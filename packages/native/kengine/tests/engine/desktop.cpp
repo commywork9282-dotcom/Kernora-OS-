@@ -51,6 +51,64 @@ CASE("a click raises and focuses the window below it")
     CHECK(two.count("enter") == 0);
 }
 
+CASE("the left button gives the keys at once and raises when it is let go, the others only give the keys")
+{
+    constexpr uint32_t rightButton = 0x111;
+    constexpr uint32_t middleButton = 0x112;
+    Room room;
+    Watched watcher;
+    room.desktop.watch(watcher);
+    Owner owner;
+    const WindowId below = room.window(owner, room.layer(0, 0, 600, 400), 1);
+    const WindowId above = room.window(owner, room.layer(0, 0, 200, 200), 2);
+    room.desktop.setPlace(below, {0, 0});
+    room.desktop.setPlace(above, {300, 0});
+    const auto button = [&](uint32_t code, bool pressed) { room.desktop.pointerButton(room.now, code, pressed); };
+    const auto front = [&] {
+        room.desktop.publish();
+        return watcher.stack.back();
+    };
+    const auto start = [&] {
+        room.desktop.activate(above);
+        CHECK(front() == above);
+        room.point(50, 50);
+    };
+    for (const uint32_t code : {rightButton, middleButton}) {
+        start();
+        button(code, true);
+        button(code, false);
+        CHECK(room.desktop.focused() == below);
+        CHECK(front() == above);
+        button(code, true);
+        CHECK(front() == below);
+        button(code, false);
+    }
+    start();
+    room.press();
+    CHECK(room.desktop.focused() == below);
+    CHECK(front() == above);
+    room.release();
+    CHECK(front() == below);
+
+    start();
+    room.press();
+    room.point(700, 700);
+    room.release();
+    CHECK(room.desktop.focused() == below);
+    CHECK(front() == above);
+
+    start();
+    room.desktop.touchDown(room.now, 0, 0.05f, 0.05f);
+    CHECK(room.desktop.focused() == below);
+    CHECK(front() == above);
+    room.desktop.touchDown(room.now, 1, 0.35f, 0.05f);
+    CHECK(room.desktop.focused() == below);
+    room.desktop.touchUp(room.now, 1);
+    CHECK(front() == above);
+    room.desktop.touchUp(room.now, 0);
+    CHECK(front() == below);
+}
+
 CASE("the pointer enters the topmost layer and the place is inside that layer")
 {
     Room room;
@@ -327,11 +385,11 @@ CASE("each finger stays with the window it touched")
     Owner one;
     Owner two;
     const WindowId first = room.window(one, room.layer(0, 0, 600, 600));
-    room.window(two, room.layer(0, 0, 200, 200));
+    const WindowId second = room.window(two, room.layer(0, 0, 200, 200));
     room.desktop.touchDown(room.now, 0, 0.5f, 0.5f);
     room.desktop.touchDown(room.now, 1, 0.25f, 0.5f);
     CHECK(two.count("touch") == 1 && one.count("touch") == 1);
-    CHECK(room.desktop.focused() == first);
+    CHECK(room.desktop.focused() == second);
     room.desktop.touchMoved(room.now, 0, 0.1f, 0.1f);
     CHECK(two.last("slide").at.x == 100 - 400);
     CHECK(one.count("slide") == 0);
@@ -969,7 +1027,7 @@ CASE("the title bar belongs to the one who draws it, and can move the window")
     NEAR(room.framer.last("enter").at.y, 20, 0.01);
     CHECK(owner.count("enter") == 0);
     room.press();
-    CHECK(room.desktop.focused() == window);
+    CHECK(room.desktop.focused() == below);
     const uint32_t serial = room.framer.last("press").serial;
     CHECK(!room.desktop.beginMove(window, serial));
     CHECK(!room.desktop.beginMove(owner, window, serial));
@@ -1333,6 +1391,29 @@ CASE("a tall window that was moved aside stays there when it is small again")
     room.desktop.setState(room.window, Maximised, false);
     room.follow();
     CHECK((room.stands() == Rect{360, 286, 400, 348}));
+}
+
+CASE("beside the edge of a window the right button asks for its menu and the middle button does nothing")
+{
+    Filled room;
+    Watched watcher;
+    room.desktop.watch(watcher);
+    Owner other;
+    const WindowId front = static_cast<Room &>(room).window(other, room.layer(0, 0, 100, 100), 9);
+    const uint32_t aside = 0x112;
+    const uint32_t menu = 0x111;
+    room.point(705, 400);
+    CHECK(room.desktop.focused() == front);
+    room.desktop.pointerButton(room.now, aside, true);
+    room.desktop.pointerButton(room.now, aside, false);
+    CHECK(watcher.menus.empty());
+    room.desktop.pointerButton(room.now, menu, true);
+    room.desktop.pointerButton(room.now, menu, false);
+    CHECK(watcher.menus.size() == 1 && watcher.menus.front().first == room.window && watcher.menus.front().second.x == 705);
+    CHECK(room.desktop.focused() == front);
+    room.press();
+    room.release();
+    CHECK(room.desktop.focused() == room.window);
 }
 
 CASE("a resting pointer keeps its shape when the frame under it changes its size")

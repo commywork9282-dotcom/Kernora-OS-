@@ -410,6 +410,11 @@ bool Bridge::visible(const wl_client *client, const wl_global *global, void *dat
     if (interface == "zwp_input_method_v1" || interface == "zwp_input_panel_v1") {
         return sandbox.empty() && static_cast<Bridge *>(data)->inputMethod().allows(client);
     }
+    if (interface == ContrastManager::name) {
+        pid_t process = 0;
+        wl_client_get_credentials(const_cast<wl_client *>(client), &process, nullptr, nullptr);
+        return process != static_cast<Bridge *>(data)->m_desk;
+    }
     if (interface == lockOverlayName) {
         const auto &program = Client::of(const_cast<wl_client *>(client)).program();
         return sandbox.empty() && program && mayUseLockOverlay(*program);

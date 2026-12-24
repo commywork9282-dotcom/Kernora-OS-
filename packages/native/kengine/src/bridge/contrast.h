@@ -4,11 +4,15 @@
 
 #include "retired.h"
 
+#include <string_view>
+
 namespace bridge
 {
 class ContrastManager
 {
 public:
+    static constexpr std::string_view name = "org_kde_kwin_contrast_manager";
+
     void offer(wl_display *display, bool on);
     void clear();
 

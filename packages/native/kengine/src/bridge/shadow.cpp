@@ -20,12 +20,28 @@ constexpr uint32_t alphaProperty = 4;
 constexpr uint32_t joined = 16;
 constexpr float limit = 1 << 20;
 
-struct Tile {
-    float x;
-    float y;
-    float width;
-    float height;
+constexpr int smallest = 5;
+
+struct Span {
+    float from = 0;
+    float to = 0;
+    float length() const { return to - from; }
 };
+
+struct Tile {
+    Span across;
+    Span down;
+    bool visible() const { return across.length() > 0 && down.length() > 0; }
+};
+
+void shareOut(Span &first, Span &second)
+{
+    if (first.to > second.from) {
+        const float middle = (std::min(first.to, second.to) + std::max(first.from, second.from)) / 2;
+        first.to = middle;
+        second.from = middle;
+    }
+}
 
 std::array<Tile, Layout::SideCount> tiles(const Layout::State &state, const std::array<float, 4> &geometry)
 {
@@ -37,16 +53,50 @@ std::array<Tile, Layout::SideCount> tiles(const Layout::State &state, const std:
     const float bottom = y + height + bottomOffset;
     const auto w = [&](Layout::Side side) { return state.images[side] ? static_cast<float>(state.images[side]->width()) : 0.0f; };
     const auto h = [&](Layout::Side side) { return state.images[side] ? static_cast<float>(state.images[side]->height()) : 0.0f; };
-    return {{
-        {left, top + h(Layout::TopLeft), w(Layout::Left), bottom - top - h(Layout::TopLeft) - h(Layout::BottomLeft)},
-        {left, top, w(Layout::TopLeft), h(Layout::TopLeft)},
-        {left + w(Layout::TopLeft), top, right - left - w(Layout::TopLeft) - w(Layout::TopRight), h(Layout::Top)},
-        {right - w(Layout::TopRight), top, w(Layout::TopRight), h(Layout::TopRight)},
-        {right - w(Layout::Right), top + h(Layout::TopRight), w(Layout::Right), bottom - top - h(Layout::TopRight) - h(Layout::BottomRight)},
-        {right - w(Layout::BottomRight), bottom - h(Layout::BottomRight), w(Layout::BottomRight), h(Layout::BottomRight)},
-        {left + w(Layout::BottomLeft), bottom - h(Layout::Bottom), right - left - w(Layout::BottomLeft) - w(Layout::BottomRight), h(Layout::Bottom)},
-        {left, bottom - h(Layout::BottomLeft), w(Layout::BottomLeft), h(Layout::BottomLeft)},
-    }};
+    const float leftMargin = std::max({w(Layout::TopLeft), w(Layout::Left), w(Layout::BottomLeft)});
+    const float topMargin = std::max({h(Layout::TopLeft), h(Layout::Top), h(Layout::TopRight)});
+    const float rightMargin = std::max({w(Layout::TopRight), w(Layout::Right), w(Layout::BottomRight)});
+    const float bottomMargin = std::max({h(Layout::BottomRight), h(Layout::Bottom), h(Layout::BottomLeft)});
+    const auto across = [&](Layout::Side side, bool far) {
+        const float length = w(side);
+        if (!state.images[side]) {
+            const float at = far ? right - rightMargin : left + leftMargin;
+            return Span{at, at};
+        }
+        return far ? Span{right - length, right} : Span{left, left + length};
+    };
+    const auto down = [&](Layout::Side side, bool far) {
+        const float length = h(side);
+        if (!state.images[side]) {
+            const float at = far ? bottom - bottomMargin : top + topMargin;
+            return Span{at, at};
+        }
+        return far ? Span{bottom - length, bottom} : Span{top, top + length};
+    };
+    Tile topLeft{across(Layout::TopLeft, false), down(Layout::TopLeft, false)};
+    Tile topRight{across(Layout::TopRight, true), down(Layout::TopRight, false)};
+    Tile bottomRight{across(Layout::BottomRight, true), down(Layout::BottomRight, true)};
+    Tile bottomLeft{across(Layout::BottomLeft, false), down(Layout::BottomLeft, true)};
+    shareOut(topLeft.across, topRight.across);
+    shareOut(bottomLeft.across, bottomRight.across);
+    shareOut(topLeft.down, bottomLeft.down);
+    shareOut(topRight.down, bottomRight.down);
+    Tile middleTop{{topLeft.across.to, topRight.across.from}, {top, top + h(Layout::Top)}};
+    Tile middleRight{{right - w(Layout::Right), right}, {topRight.down.to, bottomRight.down.from}};
+    Tile middleBottom{{bottomLeft.across.to, bottomRight.across.from}, {bottom - h(Layout::Bottom), bottom}};
+    Tile middleLeft{{left, left + w(Layout::Left)}, {topLeft.down.to, bottomLeft.down.from}};
+    shareOut(middleLeft.across, middleRight.across);
+    shareOut(middleTop.down, middleBottom.down);
+    return {middleLeft, topLeft, middleTop, topRight, middleRight, bottomRight, middleBottom, bottomLeft};
+}
+
+std::array<float, 4> shown(Layout::Side side, const Tile &tile, float width, float height)
+{
+    const bool atRight = side == Layout::TopRight || side == Layout::Right || side == Layout::BottomRight;
+    const bool atBottom = side == Layout::BottomRight || side == Layout::Bottom || side == Layout::BottomLeft;
+    const float across = side == Layout::Top || side == Layout::Bottom ? width : std::min(tile.across.length(), width);
+    const float down = side == Layout::Left || side == Layout::Right ? height : std::min(tile.down.length(), height);
+    return {atRight ? width - across : 0, atBottom ? height - down : 0, across, down};
 }
 }
 
@@ -202,13 +252,20 @@ bool SurfaceShadow::apply()
         if (!m_active.images[i]) {
             continue;
         }
-        const auto [x, y, width, height] = slices[i];
-        const bool visible = m_surface.content() && width > 0 && height > 0 && width <= limit && height <= limit
+        const Tile &tile = slices[i];
+        const float x = tile.across.from;
+        const float y = tile.down.from;
+        const float width = tile.across.length();
+        const float height = tile.down.length();
+        const bool visible = m_surface.content() && size.width >= smallest && size.height >= smallest && tile.visible() && width <= limit && height <= limit
             && std::abs(x) <= limit && std::abs(y) <= limit;
         kdp::transaction::set_property(client.change(), transaction, m_layers[i], alphaProperty, visible ? 1 : 0);
         if (visible) {
+            const Image &image = *m_active.images[i];
+            const auto [cropX, cropY, cropWidth, cropHeight] = shown(static_cast<Side>(i), tile, static_cast<float>(image.width()), static_cast<float>(image.height()));
             kdp::transaction::set_property(client.change(), transaction, m_layers[i], xProperty, x);
             kdp::transaction::set_property(client.change(), transaction, m_layers[i], yProperty, y);
+            kdp::transaction::set_crop(client.change(), transaction, m_layers[i], cropX, cropY, cropWidth, cropHeight);
             kdp::transaction::set_size(client.change(), transaction, m_layers[i], width, height);
         }
     }

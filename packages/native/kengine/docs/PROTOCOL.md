@@ -461,7 +461,9 @@ pictures of one size are given at once and all of them are forgotten together wh
 
 * The pointer enters the topmost layer that has a colour or a buffer at that place. Coordinates are inside
   that layer. While a button is down the layer keeps the pointer. The same is true for each finger.
-* Keys go to the focused window. A click focuses a window. `keys` in `keyboard_enter` is an array of u32 key
+* Keys go to the focused window. A press focuses a window, and letting go of the left button, a finger or the tip of
+  a pen over the focused window raises it. A press on a window that is focused already raises it at once. The one
+  who draws a title bar decides about presses on it. `keys` in `keyboard_enter` is an array of u32 key
   codes. Codes are Linux input codes.
 * `capabilities` is a set of bits: 1 pointer, 2 keyboard, 4 touch. It can come again.
 * Application keys are repeated by the client. `repeat` gives the delay before the first repeat and the time

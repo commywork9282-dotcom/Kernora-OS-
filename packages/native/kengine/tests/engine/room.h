@@ -237,6 +237,10 @@ public:
     {
         rooms[screen] = room;
     }
+    void menuWanted(WindowId window, Point at) override
+    {
+        menus.emplace_back(window, at);
+    }
     void outlineChanged(WindowId window, const Rect &place) override
     {
         outline = {window, place};
@@ -274,6 +278,7 @@ public:
     std::pair<WindowId, Rect> outline;
     std::map<WindowId, WindowInfo> known;
     std::vector<WindowId> stack;
+    std::vector<std::pair<WindowId, Point>> menus;
     int opened = 0;
     uint32_t active = 0;
     bool desktop = false;

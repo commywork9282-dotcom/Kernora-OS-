@@ -264,6 +264,8 @@ CursorFrames readXcursor(const Path &path, float size, float scale)
         size_t end;
     };
     std::vector<Image> images;
+    constexpr float hair = 1e-3f;
+    const float wanted = std::floor(size * scale + hair);
     float distance = std::numeric_limits<float>::infinity();
     uint32_t nearest = 0;
     const size_t tableEnd = header + 12 * count;
@@ -293,7 +295,7 @@ CursorFrames readXcursor(const Path &path, float size, float scale)
             return {};
         }
         images.push_back({nominal, width, height, xhot, yhot, word(bytes, start + 32), start, pixels, pixels + size_t{width} * height * 4});
-        if (const float away = std::abs(size * scale - static_cast<float>(nominal)); away < distance) {
+        if (const float away = std::abs(wanted - static_cast<float>(nominal)); away < distance) {
             distance = away;
             nearest = nominal;
         }

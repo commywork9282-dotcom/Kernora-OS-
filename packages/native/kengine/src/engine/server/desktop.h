@@ -669,6 +669,8 @@ private:
     std::optional<bool> pressWithMeta(uint32_t button);
     void putUnderActive(Window &window);
     void touchWindow(WindowId window);
+    void pressWindow(WindowId window);
+    void letWindowGo(WindowId window);
     WindowId modalOf(WindowId window) const;
     void giveKeys(WindowId window);
     WindowOwner *ownerOf(WindowId window) const;

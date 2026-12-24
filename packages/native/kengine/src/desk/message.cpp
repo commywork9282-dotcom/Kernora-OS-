@@ -15,6 +15,7 @@
 #include <QUrl>
 #include <QWindow>
 
+#include <algorithm>
 #include <unistd.h>
 #include <utility>
 
@@ -126,8 +127,9 @@ void Message::place()
 {
     const auto *output = m_stage.activeOutput();
     if (auto *window = qobject_cast<QWindow *>(m_picture.get()); window && output) {
-        const QRect room = m_stage.desk().roomOf(output->number()).toRect();
-        window->setPosition(room.left() + (room.width() - window->width()) / 2, room.top() + (room.height() - window->height()) / 2);
+        const QRectF room = m_stage.desk().roomOf(output->number());
+        window->setPosition(static_cast<int>(room.left() + std::max(0.0, (room.width() - window->width()) / 2)),
+                            static_cast<int>(room.top() + std::max(0.0, (room.height() - window->height()) / 2)));
     }
 }
 }

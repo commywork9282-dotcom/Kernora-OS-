@@ -46,15 +46,32 @@ public:
     }
     void picture(const files::path &path, uint32_t nominal, uint32_t side, uint32_t pixel)
     {
+        pictures(path, {{nominal, side}}, pixel);
+    }
+    void pictures(const files::path &path, const std::vector<std::pair<uint32_t, uint32_t>> &sizes, uint32_t pixel)
+    {
         std::string text;
         const auto word = [&text](uint32_t value) {
             text.append(reinterpret_cast<const char *>(&value), 4);
         };
-        for (const uint32_t value : {0x72756358u, 16u, 0x10000u, 1u, 0xfffd0002u, nominal, 28u, 36u, 0xfffd0002u, nominal, 1u, side, side, 6u, 2u, 50u}) {
+        const auto count = static_cast<uint32_t>(sizes.size());
+        for (const uint32_t value : {0x72756358u, 16u, 0x10000u, count}) {
             word(value);
         }
-        for (uint32_t i = 0; i < side * side; ++i) {
-            word(pixel);
+        uint32_t at = 16 + 12 * count;
+        for (const auto &[nominal, side] : sizes) {
+            for (const uint32_t value : {0xfffd0002u, nominal, at}) {
+                word(value);
+            }
+            at += 36 + side * side * 4;
+        }
+        for (const auto &[nominal, side] : sizes) {
+            for (const uint32_t value : {36u, 0xfffd0002u, nominal, 1u, side, side, 6u, 2u, 50u}) {
+                word(value);
+            }
+            for (uint32_t i = 0; i < side * side; ++i) {
+                word(pixel);
+            }
         }
         write(path, text);
     }
@@ -124,6 +141,21 @@ CASE("a theme of drawings is drawn exactly for the screen")
     large.take(*grown, std::move(*pictures));
     NEAR(large.at(1, 1, 0)->buffer->width(), 64u, 0);
     NEAR(large.at(1, 1, 0)->hot.x, 9.0f, 0);
+}
+
+CASE("the size of a picture is looked for without the fraction")
+{
+    Shelf shelf;
+    shelf.pictures("t/cursors/default", {{24, 24}, {30, 32}, {36, 40}, {42, 48}}, blue);
+    const auto width = [](uint32_t size, float scale) {
+        CursorTheme theme("t", size);
+        return theme.at(1, scale, 0)->buffer->width();
+    };
+    NEAR(width(32, 1.05f), 32u, 0);
+    NEAR(width(34, 1.0f), 40u, 0);
+    NEAR(width(40, 1.05f), 48u, 0);
+    NEAR(width(24, 1.05f), 24u, 0);
+    NEAR(width(26, 1.05f), 24u, 0);
 }
 
 CASE("shapes are looked for the way KWin does it")

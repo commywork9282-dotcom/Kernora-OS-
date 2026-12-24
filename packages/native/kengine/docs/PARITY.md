@@ -204,8 +204,19 @@ needs.
   for the theme and `wayland` from then on, because KWindowSystem looks for that name.
 * **Qt drops a move of the mouse to the point it saw last.** KWin does not ask Qt there, so the
   desk tells it the point whenever the mouse enters one of its windows (`Places::eventFilter`).
+* **Dialogs of the desk itself** are drawn with the solid pictures of the Plasma theme: inside KWin Plasma does not find
+  the contrast effect when the theme starts. So the bridge does not offer it to the desk (`Bridge::visible`).
+* **The shadow of a small window.** Where two corners of a shadow would overlap they share the room and are cut
+  (`tiles` in `bridge/shadow.cpp`). Below 5 px there is no shadow.
+* **A pointer theme with pictures** (Adwaita) gives the picture nearest to size times scale without the fraction.
 * **Windows of the desk itself** (switcher, outline, messages) get no corners and no line,
   because the corners effect leaves out the windows of KWin.
+* **A click on a window behind** (`Desktop::pressWindow`, `letWindowGo`). Every button gives it the keys at once. Only
+  the left one raises it, and only when it is let go over the window, so a file can be pulled out of a window behind.
+  The other buttons raise it when it has the keys already. The second finger on the screen changes nothing.
+* **A press on a title bar** goes to the decoration first. What a button of the bar takes does not touch the window: the
+  close button of a window behind closes it without raising it. Beside the buttons left gives the keys and raises,
+  right opens the menu, middle does nothing; the same is true for the edges (`Frame::press`, `Desktop::pointerButton`).
 * **Meta and a button** (`Desktop::pressWithMeta`). Only Meta may be held, sticky and locked keys count too. Left
   pulls the window without giving it the keys, right stretches it at the nearest edges, middle raises or lowers it.
   Right over something that has no size to change does nothing at all. Left over the desktop, a panel or a menu goes to
@@ -273,6 +284,8 @@ needs.
 * An X11 program that hears Ctrl+D typed elsewhere hears the end of D also when Ctrl was let go first. Under KWin D
   stays pressed for it.
 * When the screen turns, the pointer gets the shape for what is now below it at once, in KWin only when it moves.
+* With a size or scale that puts the tip of the pointer between two pixels KWin draws the pointer up to one pixel
+  beside the point it stands for, because it rounds that place twice. Here the tip is at the point.
 * The colour filter "Greyscale" of the settings is grey. KWin 6.3.6 does not know this number and shows the filter for
   protanopia.
 

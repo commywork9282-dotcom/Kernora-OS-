@@ -146,7 +146,7 @@ struct DmaFeedback final : kengine::DmaBufImporter {
 #include "pretend.inc"
 
 struct World {
-    explicit World(bool dmaFeedback = false, std::string cursorTheme = "default", std::string lockProgram = {}, std::optional<float> fixedScale = 1.0f, uint32_t roles = 0, bool pretendsGpu = false, bridge::Forbearance forbearance = {})
+    explicit World(bool dmaFeedback = false, std::string cursorTheme = "default", std::string lockProgram = {}, std::optional<float> fixedScale = 1.0f, uint32_t roles = 0, bool pretendsGpu = false, bridge::Forbearance forbearance = {}, bool desk = false)
         : engine(loop, screen, checked({directory.path, {"evdev", "pc105", "us", "", ""}, fixedScale, {0, 0, 0, 1}, [this] { return now; }, std::move(cursorTheme)}))
     {
         CHECK(setenv("XDG_RUNTIME_DIR", directory.path.c_str(), 1) == 0);
@@ -166,12 +166,15 @@ struct World {
             pretender.emplace(kdp::UniqueFd(outer[0]), std::move(bridgeSocket));
             bridgeSocket = kdp::UniqueFd(outer[1]);
         }
-        worker = std::thread([this, socket = std::move(bridgeSocket), lockProgram = std::move(lockProgram), forbearance = std::move(forbearance)]() mutable {
+        worker = std::thread([this, socket = std::move(bridgeSocket), lockProgram = std::move(lockProgram), forbearance = std::move(forbearance), desk]() mutable {
             auto display = kdp::Display::use(std::move(socket), "bridge-test");
             CHECK(display);
             auto *engineDisplay = display.get();
             bridge::Bridge bridge(std::move(display));
             bridge.forbearance = std::move(forbearance);
+            if (desk) {
+                bridge.trust(getpid());
+            }
             CHECK(bridge.start("wayland-test"));
             if (!lockProgram.empty()) {
                 CHECK(bridge::startSessionLock(bridge, *engineDisplay, lockProgram));
@@ -944,6 +947,7 @@ int main(int argc, char **argv)
     } else if (mode == "blur") {
         blurs();
         contrasts();
+        deskHasNoContrast();
     } else if (mode == "screen-settings") {
         screenSettings();
     } else if (mode == "screen-turned") {

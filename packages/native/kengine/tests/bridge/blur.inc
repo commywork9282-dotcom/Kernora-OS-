@@ -19,6 +19,13 @@ bool offered(World &world, const wl_interface &interface)
     return search.found;
 }
 
+void deskHasNoContrast()
+{
+    World world(false, "default", {}, 1.0f, 0, false, {}, true);
+    CHECK(offered(world, org_kde_kwin_blur_manager_interface));
+    CHECK(!offered(world, org_kde_kwin_contrast_manager_interface));
+}
+
 void contrasts()
 {
     World world;
