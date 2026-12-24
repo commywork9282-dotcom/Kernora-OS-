@@ -28,6 +28,7 @@ namespace bridge::x11
 namespace
 {
 constexpr size_t mostWindows = 768;
+constexpr size_t mostBorn = 16384;
 constexpr size_t mostReplies = 16384;
 constexpr size_t mostAtOnce = 256;
 constexpr uint32_t allDesktops = UINT32_MAX;
@@ -262,7 +263,7 @@ bool Manager::dispatch()
 void Manager::event(const xcb_generic_event_t &raw)
 {
     const auto type = raw.response_type & 0x7f;
-    if ((raw.response_type & 0x80) && type != XCB_CLIENT_MESSAGE && type != XCB_SELECTION_NOTIFY) {
+    if ((raw.response_type & 0x80) && type != XCB_CLIENT_MESSAGE && type != XCB_SELECTION_NOTIFY && type != XCB_UNMAP_NOTIFY) {
         return;
     }
     if (type == XCB_CLIENT_MESSAGE && m_drag && m_drag->message(as<xcb_client_message_event_t>(raw))) {
@@ -272,9 +273,18 @@ void Manager::event(const xcb_generic_event_t &raw)
         return;
     }
     switch (type) {
+    case XCB_CREATE_NOTIFY:
+        if (const auto &notice = as<xcb_create_notify_event_t>(raw); notice.parent == m_root && !notice.override_redirect && m_born.size() < mostBorn) {
+            m_born.insert_or_assign(notice.window, timestamp());
+        }
+        break;
     case XCB_MAP_REQUEST:
         if (const auto &request = as<xcb_map_request_event_t>(raw); request.parent == m_root) {
-            mapped(request.window, false);
+            if (Window *window = find(request.window)) {
+                window->mapAgain();
+            } else {
+                mapped(request.window, false);
+            }
         }
         break;
     case XCB_MAP_NOTIFY: {
@@ -301,11 +311,18 @@ void Manager::event(const xcb_generic_event_t &raw)
         }
         break;
     }
-    case XCB_UNMAP_NOTIFY:
-        if (as<xcb_unmap_notify_event_t>(raw).event == m_root) {
-            gone(as<xcb_unmap_notify_event_t>(raw).window, false);
+    case XCB_UNMAP_NOTIFY: {
+        const auto &notice = as<xcb_unmap_notify_event_t>(raw);
+        const bool told = raw.response_type & 0x80;
+        const bool own = !told && m_unmaps.contains(raw.full_sequence);
+        if (!told) {
+            std::erase_if(m_unmaps, [&](uint32_t each) { return static_cast<int32_t>(each - raw.full_sequence) <= 0; });
+        }
+        if (notice.event == m_root && !own && (!told || find(notice.window))) {
+            gone(notice.window, false);
         }
         break;
+    }
     case XCB_DESTROY_NOTIFY:
         gone(as<xcb_destroy_notify_event_t>(raw).window, true);
         break;
@@ -387,9 +404,12 @@ void Manager::gone(xcb_window_t xid, bool destroyed)
     }
     m_adopting.erase(xid);
     m_serials.erase(xid);
+    if (destroyed) {
+        m_born.erase(xid);
+    }
     if (auto old = m_windows.extract(xid)) {
         if (!destroyed && !old.mapped()->unmanaged()) {
-            xcb_delete_property(m_xcb, xid, atom(Atom::WM_STATE));
+            old.mapped()->release();
         }
         old.mapped().reset();
         refreshParents();
@@ -404,11 +424,11 @@ void Manager::serial(xcb_window_t xid, uint64_t value)
         return;
     }
     const Window *window = find(xid);
-    if (window && window->surface()) {
+    if (window && window->surface() && window->unmanaged()) {
         return;
     }
     m_serials.insert_or_assign(xid, value);
-    if (window) {
+    if (window && !window->surface()) {
         for (Surface *surface : m_client.surfaces) {
             if (surface->kind() == RoleKind::Xwayland) {
                 auto &role = *static_cast<XSurface *>(surface->role());
@@ -451,7 +471,10 @@ void Manager::disassociate(XSurface &surface)
     std::erase_if(m_serials, [&](const auto &pair) { return pair.second == surface.serial(); });
     for (const auto &[xid, window] : m_windows) {
         if (window->surface() == &surface) {
-            window->unpair();
+            window->undress();
+            if (const auto next = m_serials.find(xid); next != m_serials.end()) {
+                serial(xid, next->second);
+            }
             return;
         }
     }
@@ -512,7 +535,7 @@ void Manager::message(const xcb_client_message_event_t &request)
     if (request.type == atom(Atom::_NET_WM_DESKTOP)) {
         moveToDesktop(window->global(), data[0]);
     } else if (request.type == atom(Atom::_NET_ACTIVE_WINDOW)) {
-        window->activate(data[1]);
+        window->activate(data[1], data[0] != 1);
     } else if (request.type == atom(Atom::_NET_CLOSE_WINDOW)) {
         window->close();
     } else if (request.type == atom(Atom::_NET_WM_STATE)) {
@@ -594,6 +617,20 @@ xcb_timestamp_t Manager::timestamp() const
 {
     return static_cast<xcb_timestamp_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+std::optional<xcb_timestamp_t> Manager::born(xcb_window_t window) const
+{
+    const auto known = m_born.find(window);
+    return known == m_born.end() ? std::nullopt : std::optional(known->second);
+}
+
+void Manager::unmap(xcb_window_t window)
+{
+    if (m_unmaps.size() >= mostWindows) {
+        m_unmaps.erase(m_unmaps.begin());
+    }
+    m_unmaps.insert(xcb_unmap_window(m_xcb, window).sequence);
 }
 
 void Manager::keyboard(uint32_t id)
@@ -828,6 +865,7 @@ void Manager::desktops_done(uint32_t rows, std::string_view current)
 
 void Manager::current_desktop(std::string_view id)
 {
+    m_currentDesktop = id;
     if (const auto number = desktopNumber(id); number && *number != allDesktops) {
         xcb_change_property(m_xcb, XCB_PROP_MODE_REPLACE, m_root, atom(Atom::_NET_CURRENT_DESKTOP), XCB_ATOM_CARDINAL, 32, 1, &*number);
     }

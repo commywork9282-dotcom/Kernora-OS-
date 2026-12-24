@@ -192,6 +192,8 @@ void Rule::each(Visitor &&visitor)
     visitor(closable, true);
     visitor(noShortcuts, true);
     visitor(level, true);
+    visitor(guard, true);
+    visitor(hold, true);
 }
 
 Rule::Rule(std::string name, const Settings &file)
@@ -258,6 +260,8 @@ Rule::Rule(std::string name, const Settings &file)
         placing.value = Placing::Centred;
     }
     level.value = std::min(level.value, 9u);
+    guard.value = std::min(guard.value, 4);
+    hold.value = std::min(hold.value, 4);
     opacityActive.value = std::min(opacityActive.value, 100);
     opacityInactive.value = std::min(opacityInactive.value, 100);
     m_more = std::ranges::any_of(file.keys(group), [&](std::string_view key) {

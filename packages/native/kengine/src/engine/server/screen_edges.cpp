@@ -2,12 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "desktop.h"
 
+#include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace kengine
 {
 namespace
 {
+constexpr float cornerReach = 15;
+constexpr float cornerCrossing = 2000;
 constexpr uint32_t borderSides[] = {TopEdge, TopEdge | RightEdge, RightEdge, RightEdge | BottomEdge,
                                     BottomEdge, BottomEdge | LeftEdge, LeftEdge, LeftEdge | TopEdge};
 
@@ -134,6 +138,53 @@ void Desktop::arrangeScreenEdges()
             m_screenEdges.push_back({id, border, pointer, touch, {}});
         }
     }
+}
+
+float Desktop::crossingAt(Point at, const Rect &area) const
+{
+    if (m_grab && !m_grab->finger) {
+        return 1.5f * m_manners.crossing;
+    }
+    const float across = std::min(at.x - area.x, area.right() - at.x);
+    const float along = std::min(at.y - area.y, area.bottom() - at.y);
+    if (m_manners.cornersHold && across + along <= cornerReach) {
+        return cornerCrossing;
+    }
+    const auto depth = static_cast<float>(m_cornerOffset);
+    const bool guarded = std::ranges::any_of(m_screenEdges, [&](const ScreenEdge &edge) {
+        const uint32_t sides = borderSides[edge.border];
+        const Rect &line = edge.pointer;
+        const Rect zone{sides & RightEdge ? line.right() - depth : line.x, sides & BottomEdge ? line.bottom() - depth : line.y,
+                        sides & (LeftEdge | RightEdge) ? depth : line.width, sides & (TopEdge | BottomEdge) ? depth : line.height};
+        return zone.contains(at);
+    });
+    return guarded ? 2 * m_manners.crossing : m_manners.crossing;
+}
+
+Point Desktop::holdBack(Point to)
+{
+    const Screen *here = screenAt(m_pointer);
+    const Screen *there = screenAt(to);
+    if (!here || here == there) {
+        m_crossed = {};
+        return to;
+    }
+    const Rect &area = here->area;
+    const Point kept{std::clamp(to.x, area.x, area.right() - 1 / here->scale), std::clamp(to.y, area.y, area.bottom() - 1 / here->scale)};
+    const float needed = crossingAt(kept, area);
+    if (std::exchange(m_crossing, needed) != needed) {
+        m_crossed = {};
+    }
+    m_crossed.x += to.x - kept.x;
+    m_crossed.y += to.y - kept.y;
+    const float walked = std::hypot(m_crossed.x, m_crossed.y);
+    if (walked <= needed) {
+        return kept;
+    }
+    const float rest = 1 - needed / walked;
+    const Point over = std::exchange(m_crossed, {});
+    const Point landed{kept.x + over.x * rest, kept.y + over.y * rest};
+    return screenAt(landed) ? landed : m_pointer;
 }
 
 Point Desktop::screenEdge(Nanoseconds time, Point at)

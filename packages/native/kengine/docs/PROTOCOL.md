@@ -195,6 +195,9 @@ down. Durations and delays are in microseconds, times in nanoseconds of the mono
   other state is error 5, and 16384 and 32768 need the role bridge (error 6). State 262144 (not responding)
   may come from any connection: it is only told in `states`, without a `configure`. Popups and docked windows
   ignore states.
+* Taking 16 (minimised) back shows the window where it stood in the stack and gives it no focus; activating it does
+  both. Dialogs are minimised and come back with their window, but a modal one stays; minimising a modal dialog
+  minimises its window. A window that asks for the state it has gets a `configure` and nothing else happens.
 * `begin_move` and `begin_resize` need the serial of a button press or touch on the content of the window that
   is still down. Edges are bits: 1 left, 2 top, 4 right, 8 bottom. Resize edges of 0, above 15 or with two
   opposite bits (3, 9, 6, 12) are error 5.
@@ -283,7 +286,7 @@ These need the role shell (error 6).
   forgotten, so it has to be asked for each time. 0 shows the window at once. It needs the role shell (error
   6); another kind of window or another number is error 5.
 * `activate` restores, raises and focuses the window. It needs the role bridge (error 6).
-* `request_x11_activation` needs the role bridge (error 6); see Activation.
+* `request_x11_activation` and `set_user_time` need the role bridge (error 6); see Activation.
 
 ## Activation
 
@@ -299,10 +302,16 @@ These need the role shell (error 6).
 * A token ends when a window with its app ID gets the focus, or a window that was used after its serial. It
   does not expire by time. A window that is shown for the first time takes the focus as usual, whatever its
   token.
-* The bridge may pass an X11 activation request with a server timestamp in monotonic milliseconds. The focused
-  window may activate itself. Other requests require a timestamp newer than the focused window's last input
-  and no later than the current time. Otherwise the target gets the desk state bit 8192 (demands attention).
-  Focus clears it.
+* `set_user_time` gives an X11 window the time its person last used it (`_NET_WM_USER_TIME`) and the time it was
+  made, both in monotonic milliseconds; 0xffffffff means unknown. With it the first show of the window follows the
+  rules for X11 windows, and it does not take the focus as a matter of course: without a time the first window of a
+  program counts from when it was made, a further one is not allowed; time 0 never is. It needs the role bridge
+  (error 6). The time of a window only goes forward, and an activation moves it to now.
+* `request_x11_activation` asks for the focus with a time in monotonic milliseconds; 0 stands for the time of the
+  window. It is granted when the window that has the focus was not used after that time, belongs to the same program
+  or is a Wayland window; the level of focus stealing prevention and window rules can say otherwise. `tool` 1 is a
+  request of a task bar or another tool, which is always granted. A window that may not have the focus gets the desk
+  state bit 8192 (demands attention). Focus clears it.
 
 ## The desk
 
@@ -380,8 +389,9 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
   changes. `outline` gives the window that is being dragged and the place it would tile into; window 0 says
   that there is none.
 * `set_rect` puts a window with its frame at a place and gives it a size, 1 to 2^20. A new size is asked from
-  the window first and the place changes together with it. Docked, maximised, full screen and tiled windows,
-  menus and a window that is being dragged ignore it. `set_skipping` keeps a window out of the task bar and
+  the window first and the place changes together with it. A maximised, full screen, tiled or minimised window
+  is moved too and stays in its state; the place it goes back to does not change. Docked windows, menus and a
+  window that is being dragged ignore it. `set_skipping` keeps a window out of the task bar and
   the switcher.
 * `pick_window` lets the user choose a window: until then the pointer has the shape `cursor`, windows and
   shortcuts get neither buttons nor keys nor touches. The left button, Enter and Space choose, the right

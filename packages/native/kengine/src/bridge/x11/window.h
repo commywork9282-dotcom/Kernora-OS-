@@ -7,6 +7,7 @@
 #include "manager.h"
 
 #include "../pictures.h"
+#include "../surface.h"
 
 namespace bridge::x11
 {
@@ -19,6 +20,9 @@ public:
     void property(xcb_atom_t name);
     void pair(XSurface &surface);
     void unpair();
+    void undress();
+    void release();
+    void mapAgain();
     void painted();
     void rescale();
     void configureRequest(const xcb_configure_request_event_t &request);
@@ -26,7 +30,7 @@ public:
     void moveResizeRequest(uint32_t flags, int32_t x, int32_t y, uint32_t width, uint32_t height);
     void geometry(const xcb_configure_notify_event_t &geometry);
     void focus();
-    void activate(uint32_t timestamp);
+    void activate(uint32_t timestamp, bool tool);
     void state(uint32_t action, xcb_atom_t first, xcb_atom_t second);
     void minimize();
     void moveResize(uint32_t direction, uint32_t serial);
@@ -45,6 +49,7 @@ public:
     bool configured() const { return m_configured; }
     bool hidden() const { return m_states & 16; }
     XSurface *surface() const { return m_surface; }
+    uint32_t root() const { return m_root; }
     xcb_window_t parent() const;
     void setParent();
     void setDesktop(std::string_view id);
@@ -52,11 +57,14 @@ public:
 
 private:
     void open();
+    void follow();
+    void dropRemains();
     void activateStartup();
     void got(xcb_atom_t name, const xcb_get_property_reply_t *reply);
     void setTitle();
     const std::string &title() const;
     std::string appName() const;
+    void sendUserTime();
     void setProcess();
     void setOpacity();
     uint32_t process() const;
@@ -113,6 +121,11 @@ private:
     XSurface *m_surface = nullptr;
     std::string m_startup;
     uint32_t m_window = 0;
+    uint32_t m_root = 0;
+    Surface::Remains m_remains;
+    wl_event_source *m_dropping = nullptr;
+    bool m_hung = false;
+    bool m_down = false;
     uint32_t m_global = 0;
     bool m_configured = false;
     bool m_loaded = false;
@@ -147,6 +160,9 @@ private:
     bool m_positioned = false;
     bool m_asked = false;
     bool m_polite = false;
+    uint32_t m_used = UINT32_MAX;
+    uint32_t m_timesAwaited = 0;
+    bool m_called = false;
     uint32_t m_gravity = 3;
     uint32_t m_serial = 0;
     wl_event_source *m_late = nullptr;

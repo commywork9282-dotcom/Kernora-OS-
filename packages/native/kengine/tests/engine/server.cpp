@@ -2874,8 +2874,18 @@ CASE("the desk puts a window where it wants it, once the window has its size")
     shown.peer.talk();
     const size_t large = shown.peer.count("configure");
     put({10, 10, 100, 60});
-    CHECK(shown.peer.count("configure") == large);
-    put({10, 10, 100, 60});
+    CHECK(shown.peer.count("configure") == large + 1 && shown.peer.last("configure").x == 100 && shown.peer.last("configure").y == 60);
+    CHECK(shown.peer.last("configure").b & Maximised);
+    put({10, 10, 0, 60});
+    CHECK(shown.peer.count("configure") == large + 1 && peer.count("error") == 1);
+}
+
+CASE("the desk places no window that is not there")
+{
+    World world;
+    Trusted shell(world, 1);
+    Peer &peer = shell.peer;
+    const uint32_t desk = peer.desk();
     kdp::desk::set_rect(peer.channel, desk, 987654, 0, 0, 10, 10);
     peer.talk();
     CHECK(peer.count("error") == 0);

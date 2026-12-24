@@ -24,6 +24,7 @@
 #include "manners.h"
 #include "ornament.h"
 #include "popup.h"
+#include "pulling.h"
 #include "rules.h"
 #include "../xcursor.h"
 
@@ -115,14 +116,6 @@ enum WindowHint : uint32_t {
 inline constexpr uint32_t allHints = NotInTaskBar | NotInSwitcher | UnderPointer | Bare | Outline;
 inline constexpr uint32_t x11Hints = X11Menu | X11Tooltip;
 
-struct Borders {
-    float left = 0;
-    float top = 0;
-    float right = 0;
-    float bottom = 0;
-    bool operator==(const Borders &) const = default;
-};
-
 enum AskedPart : uint32_t {
     AskedX = 1,
     AskedY = 2,
@@ -151,19 +144,6 @@ enum class StackAsker : uint32_t {
     Application,
     PoliteApplication,
     Tool,
-};
-
-struct Snapping {
-    bool tiles = true;
-    bool maximises = true;
-    float corner = 0.25f;
-    float screenZone = 10;
-    float windowZone = 10;
-    bool fillsFromEdge = true;
-    float pullDistance = 10;
-    Nanoseconds pullTime = 500'000'000;
-    Nanoseconds doubleClick = 400'000'000;
-    bool operator==(const Snapping &) const = default;
 };
 
 struct FreeTile {
@@ -462,7 +442,8 @@ public:
     bool beginResize(WindowId window, uint32_t serial, uint32_t edges);
     void activate(WindowId window);
     void activate(WindowId window, bool authorized);
-    void requestX11Activation(WindowId window, uint32_t timestamp);
+    void requestX11Activation(WindowId window, uint32_t timestamp, bool tool);
+    void setUserTime(WindowId window, const UserTime &time);
     std::string grantActivation(WindowId origin, uint32_t serial, std::string_view app, bool trusted);
     bool honoursActivation(std::string_view token);
     Drag &dataDrag() { return m_drag; }
@@ -606,6 +587,7 @@ private:
         uint32_t tile = 0;
         Target snap;
         std::optional<Nanoseconds> snapping;
+        bool astray = false;
     };
 
     std::optional<effects::Player> player(WindowId id) const override;
@@ -666,6 +648,12 @@ private:
     Size naturalSize(const Window &window) const;
     void tellPlace(Window &window);
     bool sameApplication(const Window &one, const Window &other) const;
+    int guardOf(const Window &window) const;
+    uint32_t openingTime(const Window &window) const;
+    bool mayTakeKeys(const Window &window, uint32_t time) const;
+    bool mayRise(const Window &window) const;
+    void welcomeX11(Window &window);
+    static void touchUserTime(Window &window, uint32_t time);
     void putBeside(const Window &window, WindowId sibling, bool above);
     void showOverdue();
     std::optional<Grip> gripAt(Point point, WindowId below, WindowId ignored = 0) const;
@@ -728,6 +716,7 @@ private:
     void put(Window &popup, Size size);
     void show(Window &window);
     void hide(Window &window);
+    void takeAlong(WindowId window, bool minimised);
     void unhide(Window &window);
     void leave(Window &window);
     void dropKept(Window &window);
@@ -749,10 +738,10 @@ private:
     bool choosingTile() const;
     void dress();
     void moveSplit(const Window &window, Point to);
-    Point snapped(const Window &window, Point corner) const;
-    Size snapped(const Window &window, const Rect &start, uint32_t edges, Size size) const;
-    std::vector<Rect> neighbours(const Window &window) const;
-    Point reachable(const Window &window, Point corner) const;
+    Surroundings surroundings(const Window &window, const Screen &screen) const;
+    Ground ground() const;
+    Point allowedMove(const Window &window, Point corner) const;
+    Rect allowedPull(const Window &window, const Rect &place, uint32_t edges) const;
     void chooseSnap(Point pointer);
     void snapOverdue();
     void showOutline(WindowId window, const Rect &place);
@@ -771,6 +760,7 @@ private:
     void overheard(Nanoseconds time, uint32_t code, bool pressed);
     void deliverKey(Nanoseconds time, uint32_t code, bool pressed);
     void focusNext();
+    bool reaches(const Window &window, const Screen *screen, bool wholly) const;
     WindowOwner *keyOwner() const;
     void noteUse();
     void outliveActivation(const Window &window);
@@ -803,6 +793,8 @@ private:
     void fitCovers();
     void dropCovers();
     Point screenEdge(Nanoseconds time, Point at);
+    Point holdBack(Point to);
+    float crossingAt(Point at, const Rect &area) const;
     std::optional<size_t> desktopAcross(uint32_t sides) const;
     Point crossDesktop(Point at, uint32_t sides, size_t target, bool moving);
     void moveAlong(WindowId window, const std::string &desktop);
@@ -848,6 +840,7 @@ private:
     std::vector<WindowId> m_order;
     std::vector<WindowId> m_used;
     std::map<uint32_t, Rect> m_rooms;
+    std::vector<Rect> m_struts;
     std::map<uint32_t, Rect> m_areas;
     std::map<std::string, std::map<WindowId, Kept>> m_places;
     std::map<WindowId, Kept> m_recalled;
@@ -969,6 +962,8 @@ private:
     std::optional<Grab> m_grab;
     uint32_t m_desktopEdgeMode = 0;
     bool m_desktopEdgeWrap = false;
+    Point m_crossed;
+    float m_crossing = 0;
     Nanoseconds m_edgeDelay = 75000000;
     Nanoseconds m_edgeCooldown = 350000000;
     float m_edgePushback = 1;

@@ -42,6 +42,10 @@ public:
     {
         return 0;
     }
+    virtual uint32_t root(uint32_t node) const
+    {
+        return node;
+    }
     virtual uint32_t number() const
     {
         return 0;
@@ -168,7 +172,13 @@ public:
     const std::optional<std::vector<Box>> &inputRegion() const { return m_input; }
     Client &client() const;
     uint32_t node() const;
+    uint32_t root() const;
     uint32_t picture() const;
+    struct Remains {
+        uint32_t node = 0;
+        uint32_t picture = 0;
+    };
+    Remains leave();
     State &pending();
     SurfaceShadow &shadow();
     SurfaceBlur &blur();

@@ -99,6 +99,11 @@ uint32_t XSurface::window() const
     return m_window ? m_window->window() : 0;
 }
 
+uint32_t XSurface::root(uint32_t node) const
+{
+    return m_window && m_window->root() ? m_window->root() : node;
+}
+
 void XSurface::paired(Window *window)
 {
     m_window = window;

@@ -897,10 +897,16 @@ struct Client::WindowObject final : Object, kdp::WindowRequests {
         }
     }
 
-    void request_x11_activation(uint32_t timestamp) override
+    void request_x11_activation(uint32_t timestamp, uint32_t tool) override
     {
         if (client.allowed(bridgeRole, id)) {
-            client.m_desktop.requestX11Activation(window, timestamp);
+            client.m_desktop.requestX11Activation(window, timestamp, tool != 0);
+        }
+    }
+    void set_user_time(uint32_t used, uint32_t created) override
+    {
+        if (client.allowed(bridgeRole, id)) {
+            client.m_desktop.setUserTime(window, {used, created});
         }
     }
     void set_process(uint32_t process) override

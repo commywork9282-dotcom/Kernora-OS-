@@ -34,7 +34,17 @@ uint32_t nearestEdges(Point point, const Rect &rect)
 
 void Desktop::setManners(const Manners &manners)
 {
-    m_manners = manners;
+    const Manners old = std::exchange(m_manners, manners);
+    if (old.bareWhenLarge && !m_manners.bareWhenLarge) {
+        for (const auto &[id, window] : m_windows) {
+            if (window->states & Maximised) {
+                setBare(id, false);
+            }
+        }
+    }
+    if (old.movable != m_manners.movable) {
+        changed();
+    }
     if (m_manners.focusing == Focusing::Click) {
         m_focusDue.reset();
         m_raiseDue.reset();

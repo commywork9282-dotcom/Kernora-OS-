@@ -11,6 +11,9 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
+#include <string>
+#include <unordered_map>
 #include <utility>
 #include <xcb/xcb.h>
 
@@ -58,6 +61,9 @@ public:
     bool alive() const;
     Window *find(xcb_window_t xid) const;
     xcb_timestamp_t timestamp() const;
+    std::optional<xcb_timestamp_t> born(xcb_window_t window) const;
+    void unmap(xcb_window_t window);
+    const std::string &currentDesktop() const { return m_currentDesktop; }
     void restack(bool force = false);
     void refreshParents();
     void moveToDesktop(uint32_t window, uint32_t number);
@@ -143,6 +149,9 @@ private:
     std::optional<std::pair<kengine::CursorChoice, float>> m_arrow;
     std::map<xcb_window_t, std::unique_ptr<Window>> m_windows;
     std::map<xcb_window_t, uint64_t> m_serials;
+    std::unordered_map<xcb_window_t, xcb_timestamp_t> m_born;
+    std::set<uint32_t> m_unmaps;
+    std::string m_currentDesktop;
     std::map<xcb_window_t, uint64_t> m_adopting;
     std::vector<xcb_window_t> m_xStack;
     bool m_checkingStack = false;

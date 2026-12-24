@@ -42,6 +42,7 @@ public:
     bool focused() const;
     bool focused(const Surface &surface) const;
     void surfaceGone(const Surface &surface);
+    void surfaceBack(uint32_t window);
     void overheardKey(uint32_t serial, uint64_t time, uint32_t key, uint32_t pressed);
     void overheardModifiers(uint32_t serial, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group);
     void overheardButton(uint32_t serial, uint64_t time, uint32_t button, uint32_t pressed);
@@ -65,6 +66,7 @@ private:
         Link<Surface> surface;
         uint32_t serial = 0;
         std::vector<uint32_t> keys;
+        uint32_t window = 0;
     };
     struct Modifiers {
         uint32_t serial = 0;

@@ -89,4 +89,18 @@ Rect roomBeside(const Dock &dock, const Rect &room)
     }
     return left;
 }
+
+Rect strutOf(const Dock &dock, const Rect &room, const Rect &place)
+{
+    const Rect left = roomBeside(dock, room);
+    const bool upright = left.width == room.width;
+    Rect strut = upright ? Rect{place.x, room.y, place.width, room.height - left.height} : Rect{room.x, place.y, room.width - left.width, place.height};
+    const uint32_t edge = reservingEdge(dock.edges);
+    if (edge == RightEdge) {
+        strut.x = left.right();
+    } else if (edge == BottomEdge) {
+        strut.y = left.bottom();
+    }
+    return strut;
+}
 }

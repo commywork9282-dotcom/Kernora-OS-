@@ -385,7 +385,7 @@ void Tablets::input(uint32_t serial, uint64_t time, uint32_t layer, uint32_t dev
         m_cursors.erase(toolId);
     }
     auto surface = m_seat.byPicture(layer);
-    if (use == TabletPhase::PadEnter && m_seat.m_focus && m_seat.m_focus->surface && m_seat.m_focus->surface->node() == layer) {
+    if (use == TabletPhase::PadEnter && m_seat.m_focus && m_seat.m_focus->surface && m_seat.m_focus->surface->root() == layer) {
         surface = m_seat.m_focus->surface;
     }
     const uint32_t ms = time / 1000000;

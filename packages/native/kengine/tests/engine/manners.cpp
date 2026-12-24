@@ -125,6 +125,12 @@ CASE("without settings everything is as usual, and nonsense changes nothing but 
     CHECK(odd.inside[0] == Act::ActivatePassRaiseLater && odd.inactiveBar[0] == Act::ActivateRaise);
 }
 
+CASE("the rules for large windows and for moving are read")
+{
+    const Manners read = from("[Windows]\nBorderlessMaximizedWindows=true\nInteractiveWindowMoveEnabled=false\n");
+    CHECK(read == (Manners{.bareWhenLarge = true, .movable = false}));
+}
+
 CASE("the acts of the mouse are read by the names of KWin in any case")
 {
     const Manners manners = from("[MouseBindings]\nCommandWindow1=Activate, raise and pass click\nCommandWindow2=ACTIVATE\nCommandWindow3=activate and raise\n"
@@ -647,6 +653,8 @@ CASE("a minimised window keeps its place in the stack")
     CHECK((stack() == std::vector<WindowId>{third, room.above, room.below}));
     room.desktop.setState(third, Minimised, true);
     room.desktop.setState(room.above, Minimised, false);
+    CHECK((stack() == std::vector<WindowId>{third, room.above, room.below}) && room.desktop.focused() == room.below);
+    room.desktop.activate(room.above);
     CHECK((stack() == std::vector<WindowId>{third, room.below, room.above}));
     room.point(350, 300);
     room.click();

@@ -205,6 +205,16 @@ void Seat::surfaceGone(const Surface &surface)
     }
 }
 
+void Seat::surfaceBack(uint32_t window)
+{
+    if (m_focus && !m_focus->surface && window && m_focus->window == window) {
+        m_focus->surface = byWindow(window);
+        for (wl_resource *keyboard : m_keyboards) {
+            enterKeyboard(keyboard);
+        }
+    }
+}
+
 void Seat::overheardKey(uint32_t serial, uint64_t time, uint32_t key, uint32_t pressed)
 {
     if (focused() || (pressed ? !m_overheard.insert(key).second : !m_overheard.erase(key))) {
@@ -492,7 +502,7 @@ void Seat::keyboard_enter(uint32_t serial, uint32_t window, std::span<const std:
             wl_keyboard_send_key(keyboard, serial, m_overheardTime, key, WL_KEYBOARD_KEY_STATE_RELEASED);
         }
     }
-    m_focus = Focus{byWindow(window), serial, std::vector<uint32_t>(keys.size() / sizeof(uint32_t))};
+    m_focus = Focus{byWindow(window), serial, std::vector<uint32_t>(keys.size() / sizeof(uint32_t)), window};
     if (!m_focus->keys.empty()) {
         std::memcpy(m_focus->keys.data(), keys.data(), m_focus->keys.size() * sizeof(uint32_t));
     }

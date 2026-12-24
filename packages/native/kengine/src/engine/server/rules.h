@@ -124,6 +124,8 @@ struct Rule {
     Ruling<std::string> app{"desktopfile"};
     Ruling<std::string> shortcut{"shortcut"};
     Ruling<uint32_t> level{"layer"};
+    Ruling<int> guard{"fsplevel"};
+    Ruling<int> hold{"fpplevel"};
 
 private:
     template<typename Visitor>

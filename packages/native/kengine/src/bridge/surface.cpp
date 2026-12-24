@@ -543,8 +543,11 @@ Surface::~Surface()
     }
     m_shadow.reset();
     m_blur.reset();
-    m_client.display().destroy(m_picture);
-    m_client.display().destroy(m_node);
+    for (const uint32_t layer : {m_picture, m_node}) {
+        if (layer) {
+            m_client.display().destroy(layer);
+        }
+    }
 }
 
 void Surface::attach(wl_resource *buffer, int32_t x, int32_t y)
@@ -926,9 +929,19 @@ uint32_t Surface::node() const
     return m_node;
 }
 
+uint32_t Surface::root() const
+{
+    return m_role ? m_role->root(m_node) : m_node;
+}
+
 uint32_t Surface::picture() const
 {
     return m_picture;
+}
+
+Surface::Remains Surface::leave()
+{
+    return {std::exchange(m_node, 0), std::exchange(m_picture, 0)};
 }
 
 SurfaceShadow &Surface::shadow()

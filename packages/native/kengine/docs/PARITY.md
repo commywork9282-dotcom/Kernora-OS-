@@ -184,8 +184,25 @@ needs.
   drawn and 59 in the picture. The picture is then put where the unrounded rectangle belongs.
 * **Scenes hear the mouse in whole units**, but the press keeps the exact place. A drag that needs
   no distance begins with the press because of that, a normal one after the usual distance.
-* **A window keeps the side opposite of the one it was last pulled by.** When it later takes
-  another size than it was given, it grows or shrinks at the pulled side (`Window::gravity`).
+* **A window keeps the side opposite of the one it was last pulled by**, but only while the pointer stays on the edge
+  when the button is let go. When it later takes another size than it was given, it grows or shrinks at the pulled side
+  (`Window::gravity`, `endGrab`).
+* **A pulled size is counted in pixels with the title bar**, then the bar is taken off and the rest is rounded to whole
+  units for the program (`Desktop::configure`). At 1.05 this gives 617 where rounding once gives 616.
+* **Snapping** (`server/pulling.cpp`). A pulled window catches 10 px from the edges of the room and of other windows it
+  is level with, at corners also in line with them, and in the middle only when `CenterSnapZone` says so. The nearest
+  line wins, and the first one of two that are equally near. Edges catch the same way when a window is stretched.
+  Compared with the functions of KWin itself on millions of random windows and screens: no difference.
+* **A title bar can always be reached.** 100 px of it stay on some screen and out of the panels. The mouse cannot pull it
+  off the lower end, nor the upper edge of a window under the panel at the top; a window that was out there already may
+  move freely. A window that the keyboard or a script moves may go anywhere.
+* **Between two screens** the pointer has to push 100 px against the edge (`EdgeBarrier`), 150 while it pulls something and
+  200 along an edge or corner with an action, and at the corners it does not get through (`CornerBarrier`). With
+  `SeparateScreenFocus` each screen keeps its own window for the keys (`Desktop::holdBack`, `focusNext`).
+* **`BorderlessMaximizedWindows`** takes the title bar off a maximised window and gives it back afterwards.
+  **`InteractiveWindowMoveEnabled=false`** stops moving with the mouse and the keyboard, not stretching.
+* **Scripts may place any window** (`Desktop::setRect`). A maximised, tiled or full screen one goes there and stays in its
+  state, a minimised one is there when it comes back, and the old place is still remembered.
 * **Places of windows are exact numbers in the desk.** The engine tells them as 32 bit numbers;
   the desk takes the whole unit or the whole pixel they stand for (`Desk::settled`). Without it
   two windows with the same centre changed sides in Present Windows.
@@ -260,7 +277,17 @@ needs.
   comes up after `AutoRaiseInterval`.
 * **A window taken to another desktop** keeps the keys if it had them. If not, nobody has them there. What the mouse
   holds goes along with every switch.
-* **A minimised window** keeps its place in the order of the windows, which the shell and scripts see.
+* **A minimised window** keeps its place in the order of the windows, which the shell and scripts see. When only the
+  state is taken back (a script, an X11 program that maps its window), it stands there again without the keys.
+  Activating it, as the task bar does, also raises it. Its dialogs go and come with it (`Desktop::takeAlong`). A modal one
+  stays when its window goes and has the keys; when the modal one is minimised, its window and the other dialogs go too,
+  and activating the window brings all of them back. Compared step by step (`_build/kdp-vm/xscene`).
+* **X11 programs do not take the keys as they like** (`server/x11_focus.cpp`). The time of the last use counts, of the window
+  and of the one that has the keys. A window that comes with an old time or 0 opens under the active one and asks for
+  attention; so does a second window of a program without a time. Windows of the active program, and all when a
+  Wayland window has the keys, are let through, and a task bar always is. `FocusStealingPreventionLevel` and the rules
+  "Focus stealing prevention" and "Focus protection" move the line; at the highest level new Wayland windows get no keys either.
+  Compared on 24 steps with splash screens, tool windows, docks, menus and dialogs.
 
 * Window rules (KWin 6.3.6). The rules are looked for when a window tells its first state, before it has a picture, and
   again when its class or a title that some rule minds changes. The first rule that says anything about a property
@@ -268,8 +295,7 @@ needs.
   initially" and "Remember" only for a new window. A place off every screen does not count. A forced place is not moved
   by the mouse, a forced size not resized, forced states ignore the program and the title bar, whose buttons go. Opacity
   comes with the focus. A rule for once is used up and leaves the file, a rule with nothing left goes altogether; what
-  a window was last is written a second later. Not used here: shading, activities, tab groups, tearing, adaptive sync,
-  focus stealing levels.
+  a window was last is written a second later. Not used here: shading, activities, tab groups, tearing, adaptive sync.
 * **Keys of a window** ("Set Window Shortcut…" in its menu, or from a rule): the keys are in its title, "Files {Meta+X}",
   also in the task bar, and activate it. Another global shortcut or window keeps its keys. Of a rule with several keys,
   "Meta+(XYZ)", each window takes the first free one. The question has the corners and the line of a window that is not
@@ -288,6 +314,15 @@ needs.
   to 1 px off there.
 * At a scale with a remainder KWin rounds the size of a window twice, with its title bar and without. Every pull at one
   edge can take 1 or 2 px from the other direction, so a maximised window pulled at its right edge no longer reaches the panel.
+  Here only the side that is pulled is rounded this way.
+
+* When several X11 windows go at the same moment, KWin sometimes gives the keys to one of them that is just going, and
+  then no window is active. Here the next one that stays gets them.
+* A window that is stretched catches at the edges of the screen where its own middle would be if the desktop began
+  at the corner of the window, which is mostly the first screen. Here it is the screen of the window.
+* The pointer that goes along with a window moved by the keyboard is held at the edge between two screens. Here not.
+* Times of X11 windows and Wayland windows are compared wrongly after 24.8 days without a restart.
+* A GTK window that hides and comes back with a place of its own walks by the width of its shadow. Here it stays.
 
 * The rule "Screen" does nothing for a new Wayland window in KWin. Here the window opens on that screen.
 * In the question for the keys of a window KWin takes a letter without a modifier, and nobody can type that letter any

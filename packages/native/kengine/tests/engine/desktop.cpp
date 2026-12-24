@@ -242,8 +242,56 @@ CASE("a minimised window hides, gives the focus on and comes back")
     CHECK(!room.desktop.place(second));
     room.desktop.setState(second, Minimised, false);
     CHECK(room.at(second, 420, 316, 300, 300));
+    CHECK(room.desktop.focused() == first && two.last("configure").states == 0);
+    room.desktop.setState(second, Minimised, true);
+    CHECK(!room.desktop.place(second));
+    room.desktop.activate(second);
+    CHECK(room.at(second, 420, 316, 300, 300));
     CHECK(room.desktop.focused() == second);
     CHECK(two.last("configure").states == Focused);
+}
+
+CASE("dialogs are minimised and restored with their window, and a modal one takes the window along")
+{
+    Room room;
+    Watched watch;
+    room.desktop.watch(watch);
+    Owner owner;
+    const auto open = [&](uint32_t object, WindowId parent, uint32_t traits) {
+        const WindowId id = room.desktop.open(owner, object, room.layer(0, 0, 200, 200), WindowKind::Normal);
+        room.desktop.setParent(id, parent);
+        room.desktop.setManner(id, parent ? WindowType::Dialog : WindowType::Normal, traits);
+        room.obey(owner, id);
+        return id;
+    };
+    const WindowId other = open(1, 0, 0);
+    const WindowId main = open(2, 0, 0);
+    const WindowId tool = open(3, main, 0);
+    const WindowId deep = open(4, tool, 0);
+    const WindowId modal = open(5, main, Modal);
+    const auto down = [&] {
+        room.desktop.publish();
+        std::vector<WindowId> all;
+        for (const auto &[id, info] : watch.known) {
+            if (info.states & Minimised) {
+                all.push_back(id);
+            }
+        }
+        return all;
+    };
+    using Windows = std::vector<WindowId>;
+    CHECK(down().empty() && room.desktop.focused() == modal);
+    room.desktop.setState(main, Minimised, true);
+    CHECK((down() == Windows{main, tool, deep}) && room.desktop.focused() == modal);
+    room.desktop.setState(main, Minimised, false);
+    CHECK(down().empty() && room.desktop.focused() == modal);
+    room.desktop.setState(modal, Minimised, true);
+    CHECK((down() == Windows{main, tool, deep, modal}) && room.desktop.focused() == other);
+    room.desktop.setState(tool, Minimised, false);
+    CHECK((down() == Windows{main, modal}) && room.desktop.focused() == other);
+    room.desktop.activate(main);
+    CHECK(down().empty() && room.desktop.focused() == modal);
+    room.desktop.unwatch(watch);
 }
 
 CASE("a click outside closes menus and does not go through")
@@ -465,6 +513,7 @@ CASE("windows of a lost screen move to the one that is left")
     Room room;
     Owner owner;
     room.desktop.addScreen({2, {1000, 0, 500, 500}, 2, 60000});
+    room.desktop.setManners({.crossing = 0});
     room.desktop.pointerMoved(room.now, 801, 0);
     CHECK(room.desktop.pointer().x == 1300);
     const WindowId window = room.window(owner, room.layer(0, 0, 200, 200));
@@ -931,7 +980,7 @@ CASE("a window that comes under a resting pointer is entered when the stack chan
     second.told.clear();
     room.desktop.setState(window, Minimised, true);
     CHECK((told(second) == std::array<size_t, 4>{0, 1, 0, 0} && told(first) == std::array<size_t, 4>{1, 0, 0, 0}));
-    room.desktop.setState(window, Minimised, false);
+    room.desktop.activate(window);
     CHECK(first.count("leave") == 1 && second.count("enter") == 1);
     room.desktop.closeWindow(window);
     CHECK(first.count("enter") == 2);
@@ -1885,6 +1934,70 @@ CASE("a listener hears shortcuts typed for others, but no text and nothing meant
     CHECK(stranger.count("hears down") == 1);
 }
 
+CASE("a maximised window goes without its bar when that is set, and only then")
+{
+    Tiles room;
+    Watched watch;
+    room.desktop.watch(watch);
+    const auto states = [&] {
+        room.desktop.publish();
+        return watch.known.at(room.window).states & (Framed | Undressed);
+    };
+    const Rect own = *room.desktop.place(room.window);
+    room.desktop.setManners({.bareWhenLarge = true});
+    CHECK(states() == Framed);
+    room.desktop.setState(room.window, Maximised, true);
+    room.follow();
+    CHECK(states() == Undressed && *room.desktop.place(room.window) == (Rect{0, 0, 1000, 800}));
+    room.desktop.setState(room.window, FullScreen, true);
+    room.follow();
+    room.desktop.setState(room.window, FullScreen, false);
+    room.follow();
+    CHECK(states() == Undressed);
+    room.desktop.setState(room.window, Maximised, false);
+    room.follow();
+    CHECK(states() == Framed && *room.desktop.place(room.window) == own);
+    room.desktop.setState(room.window, MaximisedAlong, true);
+    room.follow();
+    CHECK(states() == Framed);
+    room.desktop.setState(room.window, MaximisedAlong, false);
+    room.follow();
+    room.desktop.setTile(room.window, LeftEdge);
+    room.follow();
+    CHECK(states() == Framed);
+
+    room.desktop.setState(room.window, Maximised, true);
+    room.follow();
+    CHECK(states() == Undressed);
+    room.desktop.setManners({});
+    room.follow();
+    CHECK(states() == Framed && *room.desktop.place(room.window) == (Rect{0, 48, 1000, 752}));
+    room.desktop.unwatch(watch);
+}
+
+CASE("windows stay where they are when moving them is switched off, and still change their size")
+{
+    Tiles room;
+    Watched watch;
+    room.desktop.watch(watch);
+    const auto fixed = [&] {
+        room.desktop.publish();
+        return (watch.known.at(room.window).states & NotMovable) != 0;
+    };
+    CHECK(!fixed());
+    room.desktop.setManners({.movable = false});
+    CHECK(fixed());
+    room.point(500, 240);
+    room.press();
+    CHECK(!room.desktop.beginMove(room.framer, room.window, room.framer.last("press").serial));
+    room.release();
+    room.desktop.setManners({});
+    CHECK(!fixed());
+    room.grabBar();
+    room.release();
+    room.desktop.unwatch(watch);
+}
+
 CASE("a window loses its bar on demand and gets it back")
 {
     Tiles room;
@@ -2633,6 +2746,7 @@ CASE("screen edge reservations leave a corner offset and exclude shared sides")
     room.desktop.watch(watcher);
     room.desktop.watch(other);
     room.desktop.addScreen({2, {1000, 0, 600, 800}, 2, 60000});
+    room.desktop.setManners({.crossing = 0, .cornersHold = false});
     room.desktop.setDesktopEdges(0, false, 75000000, 350000000, 0);
     CHECK(room.desktop.setScreenEdges(watcher, 255, 0, 0, false, 40));
     CHECK(!room.desktop.setScreenEdges(other, 255, 0, 0, false, 40));
@@ -3657,6 +3771,7 @@ CASE("the pointer keeps its share of a screen that changes, and goes to the midd
 CASE("a pointer with places of its own reaches every screen")
 {
     Wall room;
+    room.desktop.setManners({.crossing = 0});
     room.desktop.pointerPlaced(room.now, 0.8f, 0.1f);
     CHECK(room.desktop.pointer().x == 1200 && room.desktop.pointer().y == 160);
     CHECK(room.desktop.activeScreen() == 2);
@@ -3832,4 +3947,70 @@ CASE("a window from a removed desktop gets the resting pointer when its place in
 
     CHECK(room.desktop.configureDesktops({{"one", "One"}}, 1, "one"));
     CHECK(lower.count("enter") == before + 1 && room.desktop.focused() == active);
+}
+
+CASE("a script places large and minimised windows, and what they go back to stays")
+{
+    for (const uint32_t state : std::array<uint32_t, 4>{Maximised, FullScreen, TiledLeft, Minimised}) {
+        FramedRoom room;
+        Watched watched;
+        room.desktop.watch(watched);
+        Owner owner;
+        const LayerId root = room.layer(0, 0, 400, 300);
+        const WindowId window = room.framed(owner, root);
+        room.bar(window);
+        const auto settle = [&] {
+            const Size asked = owner.last("configure").size;
+            room.size(root, asked.width, asked.height);
+            room.obey(owner, window);
+            room.desktop.publish();
+        };
+        const float title = state == FullScreen ? 0 : 48;
+        const auto turn = [&](bool on) {
+            state == TiledLeft ? room.desktop.setTile(window, on ? LeftEdge | TopEdge | BottomEdge : 0u) : room.desktop.setState(window, state, on);
+            settle();
+        };
+        room.desktop.setRect(window, {100, 80, 400, 348});
+        settle();
+        turn(true);
+        CHECK(watched.known.at(window).states & state);
+        room.desktop.setRect(window, {60, 100, 500, 350});
+        settle();
+        CHECK(watched.known.at(window).states & state);
+        CHECK((watched.known.at(window).place == Rect{60, 100, 500, 350}));
+        if (state != Minimised) {
+            CHECK(room.at(window, 60, 100 + title, 500, 350 - title));
+        }
+        turn(false);
+        CHECK(!(watched.known.at(window).states & state));
+        CHECK(state == Minimised ? room.at(window, 60, 148, 500, 302) : room.at(window, 100, 128, 400, 300));
+        room.desktop.unwatch(watched);
+    }
+}
+
+CASE("the side a window was pulled by holds only while the pointer stays on it")
+{
+    for (const bool stays : {true, false}) {
+        FramedRoom room;
+        Owner owner;
+        const LayerId root = room.layer(0, 0, 400, 300);
+        const WindowId window = room.framed(owner, root);
+        room.bar(window);
+        const auto settle = [&](float more) {
+            const Size asked = owner.last("configure").size;
+            room.size(root, asked.width, asked.height + more);
+            room.obey(owner, window);
+        };
+        room.point(500, 222);
+        room.press();
+        room.point(500, stays ? 182 : 560);
+        settle(0);
+        settle(0);
+        CHECK(room.at(window, 300, stays ? 234 : 526, 400, stays ? 340 : 48));
+        room.release();
+        settle(0);
+        room.desktop.setRect(window, {100, 100, 400, 348});
+        settle(10);
+        CHECK(room.at(window, 100, stays ? 138 : 148, 400, 310));
+    }
 }

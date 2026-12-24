@@ -85,7 +85,8 @@ Protocol errors of `xdg_wm_base` are sent as its description says.
 A window is asked for a sign of life (`xdg_wm_base.ping`, `_NET_WM_PING`) as KWin does it: a Wayland window when it
 gets the focus and when it has to close, an X11 window when it has to close. After 2.5 s of silence it is marked as not
 responding, and the desk adds that to its title. After 5 s, if it had to close, the bridge starts the same question as
-KWin (`kwin_killer_helper`, `KDP_KILL_PROMPT` in CMake); it goes away when the window answers or closes.
+KWin (`kwin_killer_helper`, `KDP_KILL_PROMPT` in CMake); it goes away when the window answers or closes. The 5 s are
+`[Windows] KillPingTimeout` in `kwinrc`, read when the bridge starts; 0 asks nobody.
 
 Titles come in one line: any run of spaces and line ends is one space. The title of an X11 window also loses the letters
 that cannot be printed.
@@ -159,8 +160,10 @@ screen sharing, the recorder.
 The bridge forwards the input serial, optional origin surface and app ID to
 the engine and returns its token to the requester. Applications pass
 `XDG_ACTIVATION_TOKEN` themselves. X11 startup IDs carried in `_NET_STARTUP_ID`
-use the same tokens. X11 `_NET_ACTIVE_WINDOW` forwards the request timestamp
-for the engine's focus check. The Plasma window list reports and clears
+use the same tokens. X11 `_NET_ACTIVE_WINDOW` forwards the request timestamp and
+whether a tool asks, `_NET_WM_USER_TIME` becomes `window.set_user_time`; the
+engine decides. Properties are read without waiting for Xwayland, so a request
+without a timestamp waits for a user time that is still on its way. The Plasma window list reports and clears
 `DEMANDS_ATTENTION` with the engine's state.
 
 ## X11
@@ -188,6 +191,17 @@ for the engine's focus check. The Plasma window list reports and clears
   passes `connection.overheard_*` on to Xwayland, and releases these keys before Xwayland gets the keyboard itself.
 * The root window has the arrow of the pointer theme (`src/bridge/x11/arrow.cpp`). Without it Xwayland
   shows no pointer over programs that name none. The theme is read again when a window is opened.
+* An X11 window has a root layer of its own, and the surface that Xwayland makes for it hangs below. A minimised window
+  is unmapped, as under KWin with its usual settings: the program gets `UnmapNotify`, `WM_STATE` is iconic, and it may
+  come back with `XMapWindow`. Xwayland takes the surface away then. The last picture stays below the root layer, so
+  the animation, the switcher and the overview have something to show, and goes 200 ms after the first picture of the
+  new surface. The empty surface that comes before this picture says nothing about the size. The window of the engine
+  ends with the X window only: when it is withdrawn or destroyed. The number of each `XUnmapWindow` of the bridge is
+  kept, so an `UnmapNotify` that belongs to one is not taken for a withdrawal.
+* A window that is withdrawn gives back what the bridge put on it: `_NET_WM_STATE` is empty, `WM_STATE`,
+  `_NET_WM_DESKTOP` and the frame properties are gone, and it stands where its program would have to ask for the same
+  frame again. So a program that hides in the tray and comes back is not maximised or kept above any more, and does
+  not walk down by its title bar each time.
 * Override-redirect windows use their X positions and sit above normal windows. Menus
   and tooltips use the engine’s popup handling. A tooltip leaves input with the window
   underneath. An outside press dismisses menus and can focus the clicked window.

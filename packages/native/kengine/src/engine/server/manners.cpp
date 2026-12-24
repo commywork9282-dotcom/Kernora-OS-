@@ -14,6 +14,7 @@ namespace kengine
 namespace
 {
 constexpr double longestDelay = 60'000;
+constexpr double longestCrossing = 10000;
 
 constexpr std::array<std::pair<std::string_view, Act>, 21> acts{{
     {"raise", Act::Raise},
@@ -102,6 +103,13 @@ Manners Manners::read(const Settings &kwinrc)
     manners.raiseAfter = delay("AutoRaiseInterval", manners.raiseAfter);
     manners.clickRaises = manners.raisesItself || kwinrc.flag("Windows", "ClickRaise", manners.clickRaises);
     manners.elsewhere = choice(elsewheres, kwinrc, "ActivationDesktopPolicy", manners.elsewhere);
+    manners.screensApart = kwinrc.flag("Windows", "SeparateScreenFocus", manners.screensApart);
+    const double crossing = kwinrc.number("EdgeBarrier", "EdgeBarrier", manners.crossing);
+    manners.crossing = crossing >= 0 && crossing <= longestCrossing ? static_cast<float>(crossing) : manners.crossing;
+    manners.cornersHold = kwinrc.flag("EdgeBarrier", "CornerBarrier", manners.cornersHold);
+    manners.bareWhenLarge = kwinrc.flag("Windows", "BorderlessMaximizedWindows", manners.bareWhenLarge);
+    manners.movable = kwinrc.flag("Windows", "InteractiveWindowMoveEnabled", manners.movable);
+    manners.guard = static_cast<uint32_t>(std::clamp(kwinrc.number("Windows", "FocusStealingPreventionLevel", manners.guard), 0.0, double{strongestGuard}));
     buttons("CommandWindow", manners.inside);
     manners.insideWheel = named(acts, kwinrc.text("MouseBindings", "CommandWindowWheel"), manners.insideWheel);
     manners.heldByAlt = kwinrc.text("MouseBindings", "CommandAllKey", "Meta") != "Meta";

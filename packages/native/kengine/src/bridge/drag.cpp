@@ -267,7 +267,7 @@ void Drag::windowChanged(Surface &surface)
 
 void Drag::enter(uint32_t number, uint32_t serial, uint32_t layer, float x, float y, uint32_t sourced, uint32_t actions, std::string_view types)
 {
-    const auto hit = std::ranges::find_if(m_client.surfaces, [&](const Surface *surface) { return surface->node() == layer; });
+    const auto hit = std::ranges::find_if(m_client.surfaces, [&](const Surface *surface) { return surface->root() == layer; });
     if (hit != m_client.surfaces.end()) {
         const float scale = m_client.bridge().xscale(m_client.wayland());
         m_shiftX = static_cast<float>((*hit)->originX()) / scale;

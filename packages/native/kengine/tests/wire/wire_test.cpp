@@ -189,7 +189,8 @@ struct WindowListener : WindowRequests {
     void set_icon(std::string_view) override { ++calls; }
     void set_icon_pictures(UniqueFd, std::span<const std::byte>) override { ++calls; }
     void activate() override { ++calls; }
-    void request_x11_activation(uint32_t) override { ++calls; }
+    void request_x11_activation(uint32_t, uint32_t) override { ++calls; }
+    void set_user_time(uint32_t, uint32_t) override { ++calls; }
     void set_manner(uint32_t, uint32_t) override { ++calls; }
     void set_colours(std::string_view) override { ++calls; }
     void set_screen_edge(uint32_t) override { ++calls; }

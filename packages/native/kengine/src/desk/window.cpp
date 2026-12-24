@@ -550,7 +550,7 @@ void Window::setFrameGeometry(const QRectF &place)
         return;
     }
     m_desk->setPlace(*this, place);
-    if (place.size() == m_place.size() && !isSpecialWindow() && !isMaximized() && !isFullScreen() && !tileEdges()) {
+    if (place.size() == m_place.size() && !isSpecialWindow()) {
         setPlace(place);
     }
 }

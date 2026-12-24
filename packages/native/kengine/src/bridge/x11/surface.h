@@ -22,6 +22,7 @@ public:
     bool hidden() const override;
     void surfaceGone() override;
     uint32_t window() const override;
+    uint32_t root(uint32_t node) const override;
     void paired(Window *window);
     uint64_t serial() const { return m_serial; }
     Surface &surface() const { return m_surface; }

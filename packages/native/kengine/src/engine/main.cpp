@@ -168,7 +168,9 @@ kengine::Snapping readSnapping(const kengine::Settings &settings, const kengine:
             number("ElectricBorderCornerRatio", usual.corner, 1),
             number("BorderSnapZone", usual.screenZone, 1000),
             number("WindowSnapZone", usual.windowZone, 1000),
-            settings.flag("Windows", "DoubleClickBorderToMaximize", usual.fillsFromEdge),
+            number("CenterSnapZone", usual.middleZone, 1000),
+            settings.flag("Windows", "SnapOnlyWhenOverlapping", usual.onlyOverlapping),
+            settings.flag("MouseBindings", "DoubleClickBorderToMaximize", usual.fillsFromEdge),
             static_cast<float>(habit("StartDragDist", usual.pullDistance)),
             milliseconds("StartDragTime", usual.pullTime),
             milliseconds("DoubleClickInterval", usual.doubleClick)};

@@ -85,7 +85,7 @@ struct Desktop::Window {
     Rulings rulings;
     bool ruled = false;
     bool invited = false;
-    uint32_t lastInput = 0;
+    std::optional<UserTime> userTime;
     uint32_t usedAt = 0;
     std::optional<bool> suits;
     float scale = 1;

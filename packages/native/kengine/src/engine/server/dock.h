@@ -24,4 +24,5 @@ struct Dock {
 Size dockSize(const Dock &dock, const Rect &room);
 Point dockPlace(const Dock &dock, const Rect &room, Size size);
 Rect roomBeside(const Dock &dock, const Rect &room);
+Rect strutOf(const Dock &dock, const Rect &room, const Rect &place);
 }

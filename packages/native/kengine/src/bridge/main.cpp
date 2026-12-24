@@ -4,6 +4,9 @@
 #include "helper.h"
 #include "x11/server.h"
 
+#include "../engine/settings.h"
+
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -67,6 +70,13 @@ int childChanged(int, void *data)
     }
     return 0;
 }
+
+std::chrono::milliseconds patienceOf(const kengine::Settings &kwinrc, std::chrono::milliseconds usual)
+{
+    constexpr double longest = 3'600'000;
+    const double value = kwinrc.number("Windows", "KillPingTimeout", static_cast<double>(usual.count()));
+    return value >= 0 && value <= longest ? std::chrono::milliseconds(static_cast<int64_t>(value)) : usual;
+}
 }
 
 int main(int count, char **words)
@@ -99,6 +109,7 @@ int main(int count, char **words)
         return cannotStart;
     }
     bridge::Bridge bridge(std::move(engine));
+    bridge.forbearance.limit = patienceOf(kengine::Settings::read(kengine::Settings::places("kwinrc")), bridge.forbearance.limit);
     Running running{bridge, nullptr, program, bridge::inherited("KDP_ANNOUNCE")};
     wl_event_source *signals[] = {
         wl_event_loop_add_signal(bridge.loop(), SIGTERM, stopped, &running),

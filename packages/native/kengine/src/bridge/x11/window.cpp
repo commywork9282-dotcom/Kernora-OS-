@@ -7,6 +7,7 @@
 #include "../patience.h"
 #include "../pictures.h"
 #include "../programs.h"
+#include "../seat.h"
 #include "../text.h"
 #include "surface.h"
 
@@ -132,8 +133,10 @@ Window::Window(Manager &manager, xcb_window_t xid, bool unmanaged, uint64_t gene
 Window::~Window()
 {
     unpair();
-    if (m_late) {
-        wl_event_source_remove(m_late);
+    for (wl_event_source *timer : {m_late, m_dropping}) {
+        if (timer) {
+            wl_event_source_remove(timer);
+        }
     }
 }
 
@@ -205,8 +208,10 @@ void Window::property(xcb_atom_t name)
         return;
     }
     const auto query = xcb_get_property(m_manager.connection(), 0, m_xid, name, XCB_GET_PROPERTY_TYPE_ANY, 0, icon ? longestIcon : desktop ? 1 : 1024);
+    const bool timed = name == atom(Atom::_NET_WM_USER_TIME);
     m_iconPending |= icon;
-    m_manager.await(query.sequence, [manager = &m_manager, xid = m_xid, generation = m_generation, name, icon](const void *data) {
+    m_timesAwaited += timed;
+    m_manager.await(query.sequence, [manager = &m_manager, xid = m_xid, generation = m_generation, name, icon, timed](const void *data) {
         auto *window = manager->find(xid);
         if (!window || window->generation() != generation) {
             return;
@@ -220,6 +225,9 @@ void Window::property(xcb_atom_t name)
         }
         if (data) {
             window->got(name, static_cast<const xcb_get_property_reply_t *>(data));
+        }
+        if (timed && !--window->m_timesAwaited && std::exchange(window->m_called, false)) {
+            window->activate(0, false);
         }
     });
 }
@@ -330,6 +338,10 @@ void Window::got(xcb_atom_t name, const xcb_get_property_reply_t *data)
         setFraming();
     } else if (name == atom(Atom::_NET_WM_USER_TIME) || name == atom(Atom::_NET_WM_USER_TIME_WINDOW)) {
         m_polite = m_polite || reply.type != XCB_ATOM_NONE;
+        if (const auto value = words(reply, XCB_ATOM_CARDINAL); name == atom(Atom::_NET_WM_USER_TIME) && !value.empty()) {
+            m_used = value.front();
+            sendUserTime();
+        }
     } else if (name == atom(Atom::_GTK_FRAME_EXTENTS)) {
         const auto value = words(reply, XCB_ATOM_CARDINAL);
         const Margins before = margins();
@@ -365,8 +377,83 @@ void Window::got(xcb_atom_t name, const xcb_get_property_reply_t *data)
 void Window::pair(XSurface &surface)
 {
     m_surface = &surface;
+    m_hung = false;
     surface.paired(this);
-    open();
+    if (m_window) {
+        activateStartup();
+        surface.surface().applyCached();
+        m_manager.client().seat().surfaceBack(m_window);
+    } else {
+        open();
+    }
+}
+
+void Window::release()
+{
+    xcb_connection_t *xcb = m_manager.connection();
+    for (const Atom name : {Atom::WM_STATE, Atom::_NET_WM_DESKTOP, Atom::_NET_FRAME_EXTENTS, Atom::_KDE_NET_WM_FRAME_STRUT}) {
+        xcb_delete_property(xcb, m_xid, m_manager.atom(name));
+    }
+    xcb_change_property(xcb, XCB_PROP_MODE_REPLACE, m_xid, m_manager.atom(Atom::_NET_WM_STATE), XCB_ATOM_ATOM, 32, 0, nullptr);
+    const auto shift = [&](uint32_t near, uint32_t far, float before, float after) {
+        const auto pixels = [&](float border) { return m_contentPlace ? static_cast<int32_t>(std::lround(std::max(border * m_manager.scale(), 0.f))) : 0; };
+        return m_gravity & near ? pixels(before) : m_gravity & far ? -pixels(after) : m_gravity ? 0 : (pixels(before) - pixels(after)) / 2;
+    };
+    const int32_t x = m_x - shift(1, 4, m_borders[0], m_borders[2]);
+    const int32_t y = m_y - shift(2, 8, m_borders[1], m_borders[3]);
+    xcb_reparent_window(xcb, m_xid, m_manager.root(), coordinate(static_cast<float>(x)), coordinate(static_cast<float>(y)));
+}
+
+void Window::undress()
+{
+    if (m_unmanaged || !m_window || !m_manager.alive()) {
+        unpair();
+        return;
+    }
+    XSurface *surface = std::exchange(m_surface, nullptr);
+    surface->paired(nullptr);
+    if (m_hung) {
+        dropRemains();
+        m_remains = surface->surface().leave();
+    }
+}
+
+void Window::dropRemains()
+{
+    const Surface::Remains old = std::exchange(m_remains, {});
+    for (const uint32_t layer : {old.picture, old.node}) {
+        if (layer && m_manager.alive()) {
+            m_manager.client().display().destroy(layer);
+        }
+    }
+}
+
+void Window::follow()
+{
+    if (m_unmanaged || m_down == hidden()) {
+        return;
+    }
+    m_down = hidden();
+    if (m_down) {
+        m_manager.unmap(m_xid);
+    } else {
+        xcb_map_window(m_manager.connection(), m_xid);
+    }
+}
+
+void Window::mapAgain()
+{
+    if (m_unmanaged) {
+        return;
+    }
+    if (!m_down) {
+        xcb_map_window(m_manager.connection(), m_xid);
+        return;
+    }
+    setState(minimised, false);
+    if (m_desktop && !m_desktop->empty() && *m_desktop != m_manager.currentDesktop()) {
+        activate(0, false);
+    }
 }
 
 void Window::unpair()
@@ -374,11 +461,19 @@ void Window::unpair()
     if (XSurface *surface = std::exchange(m_surface, nullptr)) {
         surface->paired(nullptr);
     }
-    if (m_window && m_manager.alive()) {
-        m_manager.client().display().destroy(m_window);
+    if (m_manager.alive()) {
+        for (const uint32_t object : {m_window, m_root}) {
+            if (object) {
+                m_manager.client().display().destroy(object);
+            }
+        }
     }
+    dropRemains();
     m_patience.reset();
     m_window = 0;
+    m_root = 0;
+    m_hung = false;
+    m_down = false;
     if (const uint32_t global = std::exchange(m_global, 0)) {
         m_manager.client().bridge().callWindow(global, {});
     }
@@ -395,13 +490,15 @@ void Window::open()
         return;
     }
     Client &client = m_manager.client();
-    m_window = client.display().allocate_id(kdp::ObjectType::window);
+    m_root = client.makeLayer();
+    m_window = m_root ? client.display().allocate_id(kdp::ObjectType::window) : 0;
     if (!m_window) {
         client.fail("too many X windows");
         return;
     }
     client.display().listen(m_window, static_cast<kdp::WindowEvents *>(this));
-    kdp::connection::create_window(client.channel(), Client::home, m_window, m_surface->surface().node(), 1);
+    kdp::connection::create_window(client.channel(), Client::home, m_window, m_root, 1);
+    sendUserTime();
     setTitle();
     setClass();
     setApp();
@@ -434,6 +531,9 @@ void Window::painted()
 {
     Client &client = m_manager.client();
     const Extent dimensions = m_surface->surface().size();
+    if (!m_hung && (dimensions.width <= 0 || dimensions.height <= 0)) {
+        return;
+    }
     const float factor = m_manager.scale();
     if (dimensions.width == m_width && dimensions.height == m_height) {
         m_drawn = margins();
@@ -443,7 +543,22 @@ void Window::painted()
         return static_cast<float>(std::max(length - static_cast<int32_t>(margin), std::min(length, 1))) / factor;
     };
     m_surface->surface().setOrigin(m_drawn.left, m_drawn.top);
-    kdp::transaction::set_size(client.change(), client.transaction(), m_surface->surface().node(), inner(dimensions.width, m_drawn.across()), inner(dimensions.height, m_drawn.along()));
+    if (!std::exchange(m_hung, true)) {
+        kdp::transaction::set_parent(client.change(), client.transaction(), m_surface->surface().node(), m_root);
+        if (m_remains.node) {
+            kdp::transaction::set_parent(client.change(), client.transaction(), m_remains.node, 0);
+            if (!m_dropping) {
+                m_dropping = wl_event_loop_add_timer(client.bridge().loop(), [](void *data) {
+                    static_cast<Window *>(data)->dropRemains();
+                    return 0;
+                }, this);
+            }
+            if (m_dropping) {
+                wl_event_source_timer_update(m_dropping, longestRedraw);
+            }
+        }
+    }
+    kdp::transaction::set_size(client.change(), client.transaction(), m_root, inner(dimensions.width, m_drawn.across()), inner(dimensions.height, m_drawn.along()));
 }
 
 void Window::acknowledge()
@@ -960,6 +1075,7 @@ void Window::state(uint32_t action, xcb_atom_t first, xcb_atom_t second)
 
 void Window::minimize()
 {
+    m_called = false;
     setState(minimised, true);
 }
 
@@ -976,6 +1092,7 @@ void Window::publishState()
     add(fullscreen, Atom::_NET_WM_STATE_FULLSCREEN);
     add(minimised, Atom::_NET_WM_STATE_HIDDEN);
     add(above, Atom::_NET_WM_STATE_ABOVE);
+    add(above, Atom::_NET_WM_STATE_STAYS_ON_TOP);
     add(below, Atom::_NET_WM_STATE_BELOW);
     add(focused, Atom::_NET_WM_STATE_FOCUSED);
     add(demandsAttention, Atom::_NET_WM_STATE_DEMANDS_ATTENTION);
@@ -1059,10 +1176,21 @@ void Window::focus()
     }
 }
 
-void Window::activate(uint32_t timestamp)
+void Window::activate(uint32_t timestamp, bool tool)
 {
+    m_called = !tool && !timestamp && m_timesAwaited;
+    if (m_called) {
+        return;
+    }
     if (m_window) {
-        kdp::window::request_x11_activation(m_manager.client().channel(), m_window, timestamp);
+        kdp::window::request_x11_activation(m_manager.client().channel(), m_window, timestamp, tool);
+    }
+}
+
+void Window::sendUserTime()
+{
+    if (m_window && !m_unmanaged) {
+        kdp::window::set_user_time(m_manager.client().channel(), m_window, m_used, m_manager.born(m_xid).value_or(UINT32_MAX));
     }
 }
 
@@ -1091,7 +1219,7 @@ void Window::setOpacity()
 void Window::activateStartup()
 {
     if (m_window && m_surface && !m_startup.empty()) {
-        kdp::connection::activate_layer(m_manager.client().channel(), Client::home, m_surface->surface().node(), std::exchange(m_startup, {}));
+        kdp::connection::activate_layer(m_manager.client().channel(), Client::home, m_root, std::exchange(m_startup, {}));
     }
 }
 
@@ -1305,6 +1433,7 @@ void Window::configure(uint32_t serial, float width, float height, uint32_t stat
         if (std::exchange(m_asked, false) && !mask) {
             notifyGeometry();
         }
+        follow();
         publishState();
         publishActions();
         if (resigned) {
@@ -1329,7 +1458,9 @@ void Window::configure(uint32_t serial, float width, float height, uint32_t stat
         }
     }
     kdp::window::ack_configure(client.channel(), m_window, serial);
-    m_surface->surface().applyCached();
+    if (m_surface) {
+        m_surface->surface().applyCached();
+    }
     client.change();
     client.commit({}, hidden());
 }

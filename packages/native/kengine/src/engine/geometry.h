@@ -86,6 +86,14 @@ struct Rect {
     bool operator==(const Rect &) const = default;
 };
 
+struct Borders {
+    float left = 0;
+    float top = 0;
+    float right = 0;
+    float bottom = 0;
+    bool operator==(const Borders &) const = default;
+};
+
 using Corners = std::array<float, 4>;
 
 struct Color {

@@ -256,6 +256,17 @@ struct X {
         xcb_flush(connection);
     }
 
+    void withdraw(xcb_window_t window)
+    {
+        xcb_unmap_window(connection, window);
+        xcb_unmap_notify_event_t notice{};
+        notice.response_type = XCB_UNMAP_NOTIFY;
+        notice.event = root;
+        notice.window = window;
+        xcb_send_event(connection, 0, root, XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY, reinterpret_cast<const char *>(&notice));
+        xcb_flush(connection);
+    }
+
     void message(xcb_window_t window, xcb_atom_t type, uint32_t first = 0, uint32_t second = 0, uint32_t third = 0)
     {
         xcb_client_message_event_t event{};
@@ -1101,6 +1112,35 @@ void places(World &world, X &x)
         stands(wide, {63, 90, 90, 60});
         gone(wide, "Wide");
     }
+    for (uint32_t gravity = 1; gravity <= XCB_GRAVITY_STATIC; ++gravity) {
+        const auto id = wishing(x, "Hiding", {.at = {60, 60, 90, 60}, .flags = 1, .gravity = gravity, .framed = true});
+        const auto first = shown("Hiding");
+        world.until([&] { return numbers(id, "_NET_FRAME_EXTENTS").size() == 4 && numbers(id, "_NET_WM_DESKTOP").size() == 1 && now(id) != Pixels{}; });
+        world.until([&] { return std::ranges::find(world.watch.stack, first) != world.watch.stack.end(); });
+        const Pixels before = frame(first);
+        if (gravity == XCB_GRAVITY_STATIC) {
+            desktop.setState(first, kengine::KeptAbove, true);
+            world.until([&] {
+                const auto states = x.property(id, x.atom("_NET_WM_STATE"));
+                const std::span names(static_cast<const xcb_atom_t *>(xcb_get_property_value(states.get())), states->value_len);
+                return std::ranges::count(names, x.atom("_NET_WM_STATE_ABOVE")) == 1 && std::ranges::count(names, x.atom("_NET_WM_STATE_STAYS_ON_TOP")) == 1;
+            });
+        }
+        x.withdraw(id);
+        world.until([&] { return !world.watch.title("Hiding"); });
+        stands(id, {60, 60, 90, 60});
+        const auto kept = x.property(id, x.atom("_NET_WM_STATE"));
+        CHECK(kept && kept->type == XCB_ATOM_ATOM && !kept->value_len);
+        for (const auto each : {"WM_STATE", "_NET_WM_DESKTOP", "_NET_FRAME_EXTENTS", "_KDE_NET_WM_FRAME_STRUT"}) {
+            const auto left = x.property(id, x.atom(each));
+            CHECK(left && left->type == XCB_ATOM_NONE);
+        }
+        x.map(id);
+        const auto second = shown("Hiding");
+        world.until([&] { return std::ranges::find(world.watch.stack, second) != world.watch.stack.end(); });
+        CHECK(second != first && frame(second) == before && !(world.watch.windows.at(second).states & kengine::KeptAbove));
+        gone(id, "Hiding");
+    }
     {
         const auto id = wishing(x, "Framed", {.at = {60, 60, 90, 60}, .flags = 1, .framed = true});
         const auto window = shown("Framed");
@@ -1862,6 +1902,126 @@ void ruled(World &world, X &x)
     world.until([&] { return !world.watch.title("Chosen") && !world.watch.title("Plain"); });
 }
 
+void folds(World &world, X &x)
+{
+    using Color = std::array<uint8_t, 4>;
+    constexpr Color orange{0xe0, 0x90, 0x10, 0xff};
+    constexpr Color blue{0x20, 0x40, 0xc0, 0xff};
+    constexpr uint32_t orangePixel = 0xe09010;
+    constexpr uint32_t bluePixel = 0x2040c0;
+    auto &desktop = world.engine.desktop();
+    const auto id = window(x, "Folding");
+    world.until([&] { return world.watch.title("Folding") != 0; });
+    const auto known = world.watch.title("Folding");
+    const auto place = desktop.place(known);
+    CHECK(place);
+    const auto shows = [&](const Color &color) {
+        return world.screen.pixel(static_cast<uint32_t>(std::lround((place->x + 20) * 1.5f)), static_cast<uint32_t>(std::lround((place->y + 20) * 1.5f))) == color;
+    };
+    const auto small = [&] { return bool(world.watch.windows.at(known).states & kengine::Minimised); };
+    const auto rest = [&](int milliseconds) {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
+        while (std::chrono::steady_clock::now() < end) {
+            world.turn();
+            std::this_thread::sleep_for(1ms);
+        }
+    };
+    const auto fold = [&] {
+        desktop.setState(known, kengine::Minimised, true);
+        x.wait<xcb_unmap_notify_event_t>(XCB_UNMAP_NOTIFY, [&](const auto &event) { return event.window == id; });
+    };
+    const auto stateOf = [&] {
+        const auto reply = x.property(id, x.atom("WM_STATE"));
+        return reply && reply->value_len == 2 ? static_cast<const uint32_t *>(xcb_get_property_value(reply.get()))[0] : 0;
+    };
+    desktop.pointerPlaced(world.time, 0, 0);
+    xcb_change_window_attributes(x.connection, id, XCB_CW_BACK_PIXEL, &orangePixel);
+    xcb_clear_area(x.connection, 0, id, 0, 0, 0, 0);
+    xcb_flush(x.connection);
+    world.until([&] { return shows(orange) && desktop.focused() == known; });
+
+    fold();
+    world.until([&] { return small() && !shows(orange) && stateOf() == 3; });
+    rest(60);
+    CHECK(world.watch.windows.contains(known) && small());
+    xcb_change_window_attributes(x.connection, id, XCB_CW_BACK_PIXEL, &bluePixel);
+    x.map(id);
+    x.wait<xcb_map_notify_event_t>(XCB_MAP_NOTIFY, [&](const auto &event) { return event.window == id; });
+    world.until([&] { return !small() && shows(blue) && stateOf() == 1; });
+    CHECK(desktop.focused() != known);
+
+    fold();
+    desktop.activate(known);
+    x.wait<xcb_map_notify_event_t>(XCB_MAP_NOTIFY, [&](const auto &event) { return event.window == id; });
+    world.until([&] { return !small() && shows(blue) && stateOf() == 1; });
+    CHECK(desktop.focused() == known);
+    rest(100);
+    world.screen.input().keyChanged(world.time, KEY_A, true);
+    world.screen.input().keyChanged(world.time, KEY_A, false);
+    x.wait<xcb_key_press_event_t>(XCB_KEY_PRESS, [&](const auto &event) { return event.event == id; });
+
+    for (int i = 0; i < 24; ++i) {
+        desktop.setState(known, kengine::Minimised, i % 2 == 0);
+        rest(i % 5);
+    }
+    world.until([&] { return !small() && shows(blue); });
+    rest(60);
+    CHECK(world.watch.windows.contains(known) && !small() && shows(blue) && stateOf() == 1);
+
+    fold();
+    x.withdraw(id);
+    world.until([&] { return !world.watch.windows.contains(known); });
+    x.map(id);
+    world.until([&] { return world.watch.title("Folding") != 0 && shows(blue); });
+    const auto again = world.watch.title("Folding");
+    CHECK(again != known);
+    x.withdraw(id);
+    desktop.setState(again, kengine::Minimised, true);
+    world.until([&] { return !world.watch.windows.contains(again); });
+    xcb_destroy_window(x.connection, id);
+    xcb_flush(x.connection);
+}
+
+void politely(World &world, X &x)
+{
+    auto &desktop = world.engine.desktop();
+    const auto open = [&](std::string_view title, std::string_view name, std::optional<uint32_t> time) {
+        const auto id = x.make(0, 0, 60, 48);
+        xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, x.atom("_NET_WM_NAME"), x.atom("UTF8_STRING"), 8, title.size(), title.data());
+        const std::string both = std::string(name) + '\0' + std::string(name) + '\0';
+        xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, XCB_ATOM_WM_CLASS, XCB_ATOM_STRING, 8, both.size(), both.data());
+        if (time) {
+            xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, id, x.atom("_NET_WM_USER_TIME"), XCB_ATOM_CARDINAL, 32, 1, &*time);
+        }
+        x.map(id);
+        world.until([&] { return world.watch.title(title) != 0 && std::ranges::find(world.watch.stack, world.watch.title(title)) != world.watch.stack.end(); });
+        return id;
+    };
+    const auto calls = [&](std::string_view title) { return bool(world.watch.windows.at(world.watch.title(title)).states & kengine::DemandsAttention); };
+    const uint32_t now = kengine::activationTimestamp();
+    const auto used = open("Used", "used", now);
+    CHECK(desktop.focused() == world.watch.title("Used"));
+    const auto silent = open("Silent", "silent", 0);
+    CHECK(desktop.focused() == world.watch.title("Used") && calls("Silent") && world.watch.stack.back() == world.watch.title("Used"));
+    const auto late = open("Late", "late", now - 100);
+    CHECK(desktop.focused() == world.watch.title("Used") && calls("Late"));
+    const auto plain = open("Plain", "plain", std::nullopt);
+    CHECK(desktop.focused() == world.watch.title("Plain") && !calls("Plain"));
+    x.message(late, x.atom("_NET_ACTIVE_WINDOW"), 1, now - 50);
+    x.message(silent, x.atom("_NET_ACTIVE_WINDOW"), 2, 0);
+    world.until([&] { return desktop.focused() == world.watch.title("Silent"); });
+    CHECK(!calls("Silent") && calls("Late"));
+    const uint32_t soon = kengine::activationTimestamp() + 5000;
+    xcb_change_property(x.connection, XCB_PROP_MODE_REPLACE, late, x.atom("_NET_WM_USER_TIME"), XCB_ATOM_CARDINAL, 32, 1, &soon);
+    x.message(late, x.atom("_NET_ACTIVE_WINDOW"), 1, 0);
+    world.until([&] { return desktop.focused() == world.watch.title("Late"); });
+    for (const auto id : {used, silent, late, plain}) {
+        xcb_destroy_window(x.connection, id);
+    }
+    xcb_flush(x.connection);
+    world.until([&] { return !world.watch.title("Used") && !world.watch.title("Silent") && !world.watch.title("Late") && !world.watch.title("Plain"); });
+}
+
 int main()
 {
     std::signal(SIGPIPE, SIG_IGN);
@@ -1871,6 +2031,8 @@ int main()
     places(world, x);
     announces(world, x);
     legacyIcons(world, x);
+    folds(world, x);
+    politely(world, x);
     pointers(world, x);
     overhears(world, x);
     hangs(world, x);

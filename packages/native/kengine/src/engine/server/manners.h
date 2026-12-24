@@ -58,6 +58,8 @@ enum class Elsewhere : uint32_t {
     Stay,
 };
 
+inline constexpr uint32_t strongestGuard = 4;
+
 struct Manners {
     using Buttons = std::array<Act, 3>;
 
@@ -72,6 +74,12 @@ struct Manners {
     bool raisesItself = false;
     Nanoseconds raiseAfter = 750'000'000;
     Elsewhere elsewhere = Elsewhere::SwitchThere;
+    bool screensApart = true;
+    float crossing = 100;
+    bool cornersHold = true;
+    bool bareWhenLarge = false;
+    bool movable = true;
+    uint32_t guard = 1;
     Buttons inside{Act::ActivatePassRaiseLater, Act::ActivatePass, Act::ActivatePass};
     Act insideWheel = Act::Nothing;
     bool heldByAlt = false;

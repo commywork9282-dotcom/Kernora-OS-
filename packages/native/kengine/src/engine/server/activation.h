@@ -15,6 +15,13 @@ struct ActivationToken {
     bool trusted = false;
 };
 
+inline constexpr uint32_t noUserTime = UINT32_MAX;
+
+struct UserTime {
+    uint32_t used = noUserTime;
+    uint32_t created = noUserTime;
+};
+
 uint32_t activationTimestamp();
 std::string activationText();
 }
