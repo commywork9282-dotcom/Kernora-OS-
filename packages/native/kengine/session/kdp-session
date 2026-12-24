@@ -39,6 +39,7 @@ attempts() {
 }
 
 take_place() {
+  rm -f "$runtime/kdp-failed"
   mkdir -p "$place" &&
     printf '%s\n' "${XDG_SESSION_ID:-}" > "$runtime/kdp-session" &&
     printf '[Service]\nExecStart=\nExecStart=/usr/libexec/kernora/kdp-start\nSyslogIdentifier=kengine\n' > "$place/kdp.conf" &&
@@ -46,7 +47,7 @@ take_place() {
 }
 
 leave_place() {
-  rm -f "$place/kdp.conf" "$runtime/kdp-session"
+  rm -f "$place/kdp.conf" "$runtime/kdp-session" "$runtime/kdp-failed"
   rmdir "$place" 2>/dev/null
   "$systemctl" --user daemon-reload
 }
@@ -56,6 +57,7 @@ unit_state() {
 }
 
 failed() {
+  [ ! -e "$runtime/kdp-failed" ] || return 0
   n=0
   while [ "$n" -lt 50 ]; do
     case "$(unit_state)" in

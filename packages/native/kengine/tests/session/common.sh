@@ -63,11 +63,12 @@ esac
 exec "$program" "$@"
 EOF
 
-cat > "$fakebin/kengine" <<'EOF'
+cat > "$fakebin/kdp-supervise" <<'EOF'
 #!/bin/sh
 printf 'engine\n' >> "$KDP_TEST_EVENTS"
 case "${KDP_FAKE_ENGINE:-ok}" in
   crash) exit 1 ;;
+  gives-up) : > "$XDG_RUNTIME_DIR/kdp-failed"; exit 1 ;;
   sleep)
     sleep "${KDP_FAKE_ENGINE_SECONDS:-3}"
     exit "${KDP_FAKE_ENGINE_STATUS:-0}"
@@ -92,7 +93,7 @@ if [ "$1" = --user ]; then
       [ "$3" = plasma-kwin_wayland.service ] || exit 4
       if [ -f "$XDG_RUNTIME_DIR/unit.pid" ]; then
         echo active
-      elif [ -f "$XDG_RUNTIME_DIR/unit.failed" ]; then
+      elif [ -f "$XDG_RUNTIME_DIR/unit.failed" ] && [ "${KDP_FAKE_ENGINE:-ok}" != gives-up ]; then
         echo failed; exit 3
       else
         echo inactive; exit 3
@@ -158,6 +159,7 @@ chmod +x "$fakebin"/*
 clean() {
   [ ! -e "$unit" ] || fail "the service of KWin is still replaced"
   [ ! -e "$mark" ] || fail "the mark of the session is still there"
+  [ ! -e "$XDG_RUNTIME_DIR/kdp-failed" ] || fail "the mark of the failure is still there"
   [ ! -e "$XDG_RUNTIME_DIR/unit.loaded" ] || fail "the services were not read again"
 }
 

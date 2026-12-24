@@ -6,6 +6,7 @@
 
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <sys/wait.h>
@@ -105,6 +106,8 @@ int main(int count, char **words)
         wl_event_loop_add_signal(bridge.loop(), SIGCHLD, childChanged, &running),
     };
     int code = cannotStart;
+    const bool returns = std::getenv("KDP_ENGINE_RETURNS") != nullptr;
+    unsetenv("KDP_ENGINE_RETURNS");
     bridge::Door door;
     if (door.take() ? bridge.start(door.name(), door.socket()) : bridge.start(display)) {
         std::printf("%s\n", bridge.name().c_str());
@@ -118,8 +121,10 @@ int main(int count, char **words)
             running.desk->start();
         }
         code = bridge.run();
-        if (door) {
-            code == 0 ? door.shut() : door.awaitShut(farewell);
+        if (door && code == 0) {
+            door.shut();
+        } else if (door && !returns) {
+            door.awaitShut(farewell);
         }
     }
     running.desk.reset();

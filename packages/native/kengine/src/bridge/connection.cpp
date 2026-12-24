@@ -260,7 +260,7 @@ void Client::read()
     const bool open = m_display->dispatch();
     m_seat->finishFrames();
     if (!open) {
-        fail(m_why.empty() ? "the display engine closed the connection" : m_why.c_str());
+        lost();
     }
 }
 
@@ -271,7 +271,7 @@ void Client::flush()
     }
     if (!m_display->flush()) {
         read();
-        fail("the display engine closed the connection");
+        lost();
         return;
     }
     const bool writing = channel().pending();
@@ -281,16 +281,31 @@ void Client::flush()
     }
 }
 
+void Client::lost()
+{
+    if (!m_why.empty()) {
+        fail(m_why.c_str());
+    } else if (!m_ending) {
+        std::fputs("kdp-bridge: a client is disconnected: the display engine closed the connection\n", stderr);
+        end();
+    }
+}
+
 void Client::fail(const char *why)
 {
     if (m_ending) {
         return;
     }
     std::fprintf(stderr, "kdp-bridge: a client is disconnected: %s\n", why);
+    wl_client_post_implementation_error(m_client, "%s", why);
+    end();
+}
+
+void Client::end()
+{
     if (m_source) {
         wl_event_source_remove(std::exchange(m_source, nullptr));
     }
-    wl_client_post_implementation_error(m_client, "%s", why);
     m_ending = wl_event_loop_add_idle(
         m_bridge.loop(),
         [](void *data) {

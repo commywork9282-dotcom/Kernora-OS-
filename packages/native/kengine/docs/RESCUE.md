@@ -63,8 +63,9 @@ between KEngine and `startplasma-wayland`:
 * `enabled` missing: `exec startplasma-wayland`.
 * `attempts` is 2 or more: ask `kdp-mode off crash` and `exec startplasma-wayland`.
 * Otherwise count the attempt, start KEngine, reset the counter after 60 s.
-  When KEngine ends with an error, start `startplasma-wayland` in the same login
-  so that the user is never left with a black screen.
+  When KEngine cannot stay, start `startplasma-wayland` in the same login so that the user is never left
+  with a black screen. It cannot stay when `$XDG_RUNTIME_DIR/kdp-failed` is there or its service has failed;
+  Plasma clears the state of the service within half a second, so the file is what counts.
 
 ## kdp-mode
 
@@ -75,6 +76,17 @@ besides `kernora-rescue`. `on` enables and starts `kernora-rescue.service` first
 refuses to turn the mode on if the service is not running; it also sets `attempts`
 to 0, and the login screen starts the experimental session next. `off` disables the service for the next start of the computer and lets it run
 until then.
+
+## When the engine ends
+
+`kdp-supervise --engine kengine` is the first process of the session. It starts the engine with a trusted
+connection (`--trust`) and waits for the name of its display (`--ready`), then it starts the bridge. When the engine
+crashes, it starts both again within a second and the session goes on: programs that can connect again keep their
+windows, X11 programs end, Plasma starts its panel again. All this is as with KWin. That is why the bridge
+lets go of its programs without an error when the engine is gone: Qt ends a program that was sent an error.
+
+After the fourth crash within a minute each, or when the engine cannot even start for the first time, it writes
+`kdp-failed` and ends with 69. An engine that ends with 0 was asked to, and the session ends too.
 
 ## When the bridge ends
 
@@ -92,8 +104,7 @@ nobody has this name. The bridge writes its displays to it (`KDP_ANNOUNCE`: line
 
 ## Recovery when locked
 
-`kdp-start` runs the bridge under `kdp-supervise`. The supervisor keeps its
-inherited KDP connection and delegates roles to each replacement bridge.
+The supervisor keeps its KDP connection and delegates roles to each replacement bridge.
 When the old bridge or greeter disconnects, KEngine retains its lock and
 covers the outputs until the replacement attaches a greeter. The replacement
 starts in immediate lock mode, which requires authentication.

@@ -76,6 +76,8 @@ private:
     static int killTick(void *data);
     static void end(void *data);
     void read();
+    void lost();
+    void end();
 
     void welcome(uint32_t version, uint32_t roles, uint32_t capabilities) override;
     void done(uint32_t serial) override;

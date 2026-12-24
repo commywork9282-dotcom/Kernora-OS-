@@ -4,7 +4,7 @@
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 . "$here/common.sh"
 
-for how in crash sleep; do
+for how in crash sleep gives-up; do
   : > "$state/enabled"
   printf '0\n' > "$state/attempts"
   : > "$events"

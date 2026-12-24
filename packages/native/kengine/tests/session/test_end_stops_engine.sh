@@ -4,7 +4,7 @@
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 . "$here/common.sh"
 
-cat > "$fakebin/kengine" <<'EOS'
+cat > "$fakebin/kdp-supervise" <<'EOS'
 #!/bin/sh
 printf '%s\n' "$*" > "$KDP_TEST_EVENTS"
 echo $$ > "$KDP_TEST_EVENTS.pid"
@@ -20,7 +20,7 @@ while [ ! -s "$events.pid" ] && [ "$i" -lt 50 ]; do
   i=$((i + 1))
 done
 engine=$(cat "$events.pid")
-[ "$(cat "$events")" = '-- kdp-supervise --announce kdp-announce kdp-bridge --desk kdp-desk' ] || fail "the engine got the wrong arguments: $(cat "$events")"
+[ "$(cat "$events")" = '--engine kengine --announce kdp-announce kdp-bridge --desk kdp-desk' ] || fail "the engine got the wrong arguments: $(cat "$events")"
 [ -f "$unit" ] && [ "$(cat "$mark")" = 5 ] || fail "the place of KWin is not taken"
 kill "$session"
 wait "$session" || fail "the session did not end cleanly"

@@ -3,28 +3,55 @@
 #include "door.h"
 
 #include <algorithm>
+#include <array>
+#include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <fcntl.h>
+#include <memory>
 #include <poll.h>
 #include <string>
 #include <string_view>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
+#include <thread>
 #include <unistd.h>
+#include <utility>
 
 namespace
 {
 using namespace std::chrono_literals;
+using Clock = std::chrono::steady_clock;
 constexpr int unavailable = 69;
+constexpr int mostCrashes = 3;
+constexpr auto calm = 60s;
 volatile sig_atomic_t stopping = 0;
 
 void stop(int)
 {
     stopping = 1;
+}
+
+int endOf(pid_t process, std::chrono::milliseconds patience)
+{
+    const auto end = Clock::now() + patience;
+    int status = 0;
+    while (true) {
+        const pid_t ended = waitpid(process, &status, WNOHANG);
+        if (ended == process) {
+            return status;
+        }
+        if (ended < 0 && errno != EINTR) {
+            return 0;
+        }
+        if (Clock::now() >= end) {
+            kill(process, SIGKILL);
+        }
+        std::this_thread::sleep_for(5ms);
+    }
 }
 
 struct Announcer {
@@ -66,7 +93,76 @@ struct Announcer {
     pid_t process = -1;
 };
 
-pid_t start(kdp::Display &engine, const bridge::Door &door, const kdp::UniqueFd &words, char **program)
+struct Engine {
+    ~Engine()
+    {
+        end();
+    }
+    bool start(char *program)
+    {
+        int pair[2];
+        int ends[2];
+        if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, pair) != 0) {
+            return false;
+        }
+        kdp::UniqueFd ours(pair[0]);
+        kdp::UniqueFd theirs(pair[1]);
+        if (pipe2(ends, O_CLOEXEC) != 0) {
+            return false;
+        }
+        const kdp::UniqueFd reading(ends[0]);
+        kdp::UniqueFd writing(ends[1]);
+        const std::string trusted = std::to_string(theirs.get());
+        const std::string ready = std::to_string(writing.get());
+        const pid_t parent = getpid();
+        started = Clock::now();
+        process = fork();
+        if (!process) {
+            prctl(PR_SET_PDEATHSIG, SIGTERM);
+            if (getppid() == parent && fcntl(theirs.get(), F_SETFD, 0) == 0 && fcntl(writing.get(), F_SETFD, 0) == 0) {
+                execlp(program, program, "--trust", trusted.c_str(), "--ready", ready.c_str(), static_cast<char *>(nullptr));
+            }
+            _exit(unavailable);
+        }
+        theirs = {};
+        writing = {};
+        if (process < 0) {
+            return false;
+        }
+        std::string name;
+        std::array<char, 64> read;
+        for (ssize_t size; (size = ::read(reading.get(), read.data(), read.size())) != 0;) {
+            if (size > 0) {
+                name.append(read.data(), static_cast<size_t>(size));
+            } else if (errno != EINTR || stopping) {
+                break;
+            }
+        }
+        if (name.size() < 2 || name.back() != '\n') {
+            return false;
+        }
+        name.pop_back();
+        setenv("KDP_DISPLAY", name.c_str(), 1);
+        display = kdp::Display::use(std::move(ours), "kdp-supervise");
+        return display && display->roundtrip(5s);
+    }
+    int end()
+    {
+        display.reset();
+        if (process <= 0) {
+            return 0;
+        }
+        const pid_t old = std::exchange(process, -1);
+        kill(old, SIGTERM);
+        return endOf(old, 5s);
+    }
+
+    std::unique_ptr<kdp::Display> display;
+    pid_t process = -1;
+    Clock::time_point started;
+};
+
+pid_t start(kdp::Display &engine, const bridge::Door &door, const kdp::UniqueFd &words, bool returns, char **program)
 {
     int pair[2];
     if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, pair) != 0) {
@@ -86,6 +182,9 @@ pid_t start(kdp::Display &engine, const bridge::Door &door, const kdp::UniqueFd 
         if (words) {
             fcntl(words.get(), F_SETFD, 0);
             setenv("KDP_ANNOUNCE", std::to_string(words.get()).c_str(), 1);
+        }
+        if (returns) {
+            setenv("KDP_ENGINE_RETURNS", "1", 1);
         }
         execv(program[0], program);
         _exit(unavailable);
@@ -112,63 +211,149 @@ bool engineAlive(kdp::Display &engine, int milliseconds)
     }
     return (!(watch.revents & POLLIN) || engine.dispatch()) && (!(watch.revents & POLLOUT) || engine.flush());
 }
+
+enum class End {
+    Done,
+    Failed,
+    EngineGone,
+};
+
+struct Keeper {
+    End serve(kdp::Display &engine)
+    {
+        int failures = 0;
+        while (!stopping) {
+            const pid_t child = start(engine, door, announcer.words, returns, program);
+            if (child < 0) {
+                return stopping ? End::Done : returns ? End::EngineGone : End::Failed;
+            }
+            const auto started = Clock::now();
+            int status = 0;
+            pid_t ended = 0;
+            while ((ended = waitpid(child, &status, WNOHANG)) == 0 || (ended < 0 && errno == EINTR)) {
+                const bool alive = engineAlive(engine, 100);
+                if (stopping || announcer.ended()) {
+                    door.shut();
+                    kill(child, SIGTERM);
+                    return stopping ? End::Done : End::Failed;
+                }
+                if (!alive) {
+                    if (returns) {
+                        endOf(child, 1s);
+                    } else {
+                        door.shut();
+                        kill(child, SIGTERM);
+                    }
+                    return End::EngineGone;
+                }
+            }
+            if (ended == child && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+                return End::Done;
+            }
+            if (Clock::now() - started > 10s) {
+                failures = 0;
+            }
+            const int pause = 250 << std::min(failures, 4);
+            if (failures < 4) {
+                ++failures;
+            }
+            if (!engineAlive(engine, pause)) {
+                return stopping ? End::Done : End::EngineGone;
+            }
+        }
+        return End::Done;
+    }
+
+    bridge::Door door;
+    Announcer announcer;
+    char **program = nullptr;
+    bool returns = false;
+};
+
+void leaveMark()
+{
+    if (const char *directory = std::getenv("XDG_RUNTIME_DIR"); directory && *directory == '/') {
+        const kdp::UniqueFd mark(open((std::string(directory) + "/kdp-failed").c_str(), O_CREAT | O_CLOEXEC | O_WRONLY | O_NOFOLLOW, 0600));
+    }
+}
+
+int runEngine(Keeper &keeper, char *program, char *announcer)
+{
+    int crashes = 0;
+    while (true) {
+        Engine engine;
+        End end = End::EngineGone;
+        if (engine.start(program)) {
+            if (announcer && keeper.announcer.process < 0 && !keeper.announcer.start(announcer)) {
+                return unavailable;
+            }
+            end = keeper.serve(*engine.display);
+        } else if (!crashes && !stopping) {
+            end = End::Failed;
+        }
+        if (stopping || end == End::Done) {
+            keeper.door.shut();
+            return 0;
+        }
+        const bool calmBefore = Clock::now() - engine.started > calm;
+        const int status = engine.end();
+        if (end == End::EngineGone && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+            keeper.door.shut();
+            return 0;
+        }
+        crashes = calmBefore ? 1 : crashes + 1;
+        if (end == End::Failed || crashes > mostCrashes) {
+            std::fputs("kdp-supervise: the display engine cannot stay, giving up\n", stderr);
+            leaveMark();
+            return unavailable;
+        }
+        std::fputs("kdp-supervise: the display engine has gone, it starts again\n", stderr);
+        std::this_thread::sleep_for(100ms * crashes);
+    }
+}
 }
 
 int main(int argc, char **argv)
 {
-    char *program = nullptr;
-    if (argc > 2 && std::string_view(argv[1]) == "--announce") {
-        program = argv[2];
-        argc -= 2;
-        argv += 2;
+    char *engine = nullptr;
+    char *announcer = nullptr;
+    for (; argc > 2; argc -= 2, argv += 2) {
+        if (std::string_view(argv[1]) == "--announce") {
+            announcer = argv[2];
+        } else if (std::string_view(argv[1]) == "--engine") {
+            engine = argv[2];
+        } else {
+            break;
+        }
     }
     if (argc < 2) {
         return unavailable;
     }
-    std::signal(SIGTERM, stop);
-    std::signal(SIGINT, stop);
-    auto engine = kdp::Display::connect("kdp-supervise");
-    if (!engine || !engine->roundtrip(5s)) {
-        return unavailable;
+    struct sigaction action{};
+    action.sa_handler = stop;
+    sigaction(SIGTERM, &action, nullptr);
+    sigaction(SIGINT, &action, nullptr);
+    std::signal(SIGPIPE, SIG_IGN);
+
+    Keeper keeper;
+    keeper.program = argv + 1;
+    keeper.returns = engine != nullptr;
+    std::unique_ptr<kdp::Display> given;
+    if (!engine) {
+        given = kdp::Display::connect("kdp-supervise");
+        if (!given || !given->roundtrip(5s)) {
+            return unavailable;
+        }
     }
-    bridge::Door door;
-    if (!door.open()) {
+    if (!keeper.door.open()) {
         std::fputs("kdp-supervise: no place for the Wayland socket\n", stderr);
         return unavailable;
     }
-    Announcer announcer;
-    if (program && !announcer.start(program)) {
+    if (engine) {
+        return runEngine(keeper, engine, announcer);
+    }
+    if (announcer && !keeper.announcer.start(announcer)) {
         return unavailable;
     }
-    int failures = 0;
-    while (!stopping) {
-        const pid_t child = start(*engine, door, announcer.words, argv + 1);
-        if (child < 0) {
-            return unavailable;
-        }
-        const auto started = std::chrono::steady_clock::now();
-        int status = 0;
-        pid_t ended = 0;
-        while ((ended = waitpid(child, &status, WNOHANG)) == 0 || (ended < 0 && errno == EINTR)) {
-            if (!engineAlive(*engine, 100) || stopping || announcer.ended()) {
-                door.shut();
-                kill(child, SIGTERM);
-                return stopping ? 0 : unavailable;
-            }
-        }
-        if (ended == child && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
-            return 0;
-        }
-        if (std::chrono::steady_clock::now() - started > 10s) {
-            failures = 0;
-        }
-        const int pause = 250 << std::min(failures, 4);
-        if (failures < 4) {
-            ++failures;
-        }
-        if (!engineAlive(*engine, pause)) {
-            return stopping ? 0 : unavailable;
-        }
-    }
-    return 0;
+    return keeper.serve(*given) == End::Done ? 0 : unavailable;
 }

@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -39,6 +40,8 @@ struct Arguments {
     std::optional<kengine::Headless::Shape> headless;
     std::string picture;
     std::optional<float> scale;
+    kdp::UniqueFd trusted;
+    kdp::UniqueFd ready;
     char **program = nullptr;
 };
 
@@ -47,6 +50,13 @@ bool parse(std::string_view text, Number &value)
 {
     const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
     return error == std::errc{} && end == text.data() + text.size();
+}
+
+kdp::UniqueFd given(std::string_view text)
+{
+    int fd = -1;
+    const bool good = parse(text, fd) && fd > STDERR_FILENO && fcntl(fd, F_SETFD, FD_CLOEXEC) == 0;
+    return kdp::UniqueFd(good ? fd : -1);
 }
 
 bool parseShape(std::string_view text, kengine::Headless::Shape &shape)
@@ -86,6 +96,14 @@ std::optional<Arguments> parseArguments(int count, char **words)
             arguments.picture = value;
         } else if (word == "--scale") {
             if (!parse(value, arguments.scale.emplace()) || !(*arguments.scale >= 0.5f && *arguments.scale <= 8)) {
+                return std::nullopt;
+            }
+        } else if (word == "--trust") {
+            if (!(arguments.trusted = given(value))) {
+                return std::nullopt;
+            }
+        } else if (word == "--ready") {
+            if (!(arguments.ready = given(value))) {
                 return std::nullopt;
             }
         } else {
@@ -209,9 +227,9 @@ void keepDisplays(const std::string &text)
 
 int main(int count, char **words)
 {
-    const std::optional<Arguments> arguments = parseArguments(count, words);
+    std::optional<Arguments> arguments = parseArguments(count, words);
     if (!arguments) {
-        std::fputs("usage: kengine [--headless WIDTHxHEIGHT[@HERTZ]] [--picture FILE] [--scale FACTOR] [-- PROGRAM [ARGUMENT...]]\n", stderr);
+        std::fputs("usage: kengine [--headless WIDTHxHEIGHT[@HERTZ]] [--picture FILE] [--scale FACTOR] [--trust FD] [--ready FD] [-- PROGRAM [ARGUMENT...]]\n", stderr);
         return badUse;
     }
     const std::string directory = from("XDG_RUNTIME_DIR");
@@ -292,6 +310,17 @@ int main(int count, char **words)
             if (child < 0 || !engine.server().adopt(std::move(ours), sessionRoles)) {
                 return cannotStart;
             }
+        }
+
+        if (arguments->trusted && !engine.server().adopt(std::move(arguments->trusted), sessionRoles)) {
+            return cannotStart;
+        }
+        if (arguments->ready) {
+            const std::string line = engine.server().display() + '\n';
+            if (write(arguments->ready.get(), line.data(), line.size()) != static_cast<ssize_t>(line.size())) {
+                return cannotStart;
+            }
+            arguments->ready = {};
         }
 
         code = loop.run();
