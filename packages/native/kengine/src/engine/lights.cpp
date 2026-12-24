@@ -15,6 +15,20 @@ constexpr float brightestNits = 200;
 constexpr double changePerSecond = 3;
 constexpr double coldestExact = 5000;
 constexpr double least = 1000;
+constexpr double dimmest = 0.0152;
+
+using Matrix = std::array<double, 9>;
+
+Matrix times(const Matrix &left, const Matrix &right)
+{
+    Matrix result{};
+    for (size_t at = 0; at < result.size(); ++at) {
+        for (size_t i = 0; i < 3; ++i) {
+            result[at] += left[at / 3 * 3 + i] * right[i * 3 + at % 3];
+        }
+    }
+    return result;
+}
 
 double lobe(double wave, double height, double middle, double below, double above)
 {
@@ -49,6 +63,9 @@ std::array<double, 3> ember(double kelvin)
     constexpr double blueFull = 2000;
     constexpr double blueTrue = 2900;
     constexpr double greenTrue = 1800;
+    constexpr double greenGood = 2700;
+    constexpr double blueMiddle = 4200;
+    constexpr double blueReach = 1300;
     std::array<double, 3> color = glow(std::max(kelvin, blueFull));
     const double lack = std::clamp((blueTrue - kelvin) / (blueTrue - blueFull), 0.0, 1.0);
     const double blue = (color[2] - 0.0223 * lack * lack) * std::clamp((kelvin - blueFrom) / (blueFull - blueFrom), 0.0, 1.0);
@@ -58,8 +75,12 @@ std::array<double, 3> ember(double kelvin)
     if (kelvin < greenTrue) {
         const double over = (kelvin - least) / 1000;
         color[1] += -0.0182 + over * (0.1645 + over * (-0.3132 + over * 0.1667));
+    } else {
+        const double much = std::clamp((greenGood - kelvin) / (greenGood - blueFrom), 0.0, 1.0);
+        color[1] -= 0.0063 * much * much * std::min((kelvin - greenTrue) / (blueFrom - greenTrue), 1.0);
     }
-    color[2] = blue;
+    const double away = (kelvin - blueMiddle) / blueReach;
+    color[2] = blue + 0.0048 * std::max(0.0, 1 - away * away);
     return color;
 }
 }
@@ -75,9 +96,31 @@ Gains warmGains(float kelvin)
     const double toNeutral = std::max(0.0, (warm - coldestExact) / (neutralKelvin - coldestExact));
     Gains gains{};
     for (size_t i = 0; i < gains.size(); ++i) {
-        gains[i] = static_cast<float>(std::clamp(color[i] + (1 - neutral[i]) * toNeutral, 0.0, 1.0));
+        gains[i] = static_cast<float>(std::clamp(color[i] + (1 - neutral[i]) * toNeutral, dimmest, 1.0));
     }
     return gains;
+}
+
+Tint tintOf(const Gains &gains)
+{
+    static const Matrix cones = times({0.8951, 0.2664, -0.1614, -0.7502, 1.7135, 0.0367, 0.0389, -0.0685, 1.0296},
+                                      {0.4124564, 0.3575761, 0.1804375, 0.2126729, 0.7151522, 0.0721750, 0.0193339, 0.1191920, 0.9503041});
+    static const Matrix colours = times({3.2404542, -1.5371385, -0.4985314, -0.9692660, 1.8760108, 0.0415560, 0.0556434, -0.2040259, 1.0572252},
+                                        {0.9869929, -0.1470543, 0.1599627, 0.4323053, 0.5183603, 0.0492912, -0.0085287, 0.0400428, 0.9684867});
+    Tint tint{};
+    for (size_t i = 0; i < gains.size(); ++i) {
+        tint.most[i] = static_cast<float>(std::pow(static_cast<double>(gains[i]), gamma));
+    }
+    Matrix light{};
+    for (size_t row = 0; row < gains.size(); ++row) {
+        const double *cone = &cones[row * 3];
+        const double seen = (cone[0] * tint.most[0] + cone[1] * tint.most[1] + cone[2] * tint.most[2]) / (cone[0] + cone[1] + cone[2]);
+        for (size_t column = 0; column < gains.size(); ++column) {
+            light[row * 3 + column] = seen * cone[column];
+        }
+    }
+    std::ranges::transform(times(colours, light), tint.mix.begin(), [](double value) { return static_cast<float>(value); });
+    return tint;
 }
 
 void Light::set(float brightness, bool soft)

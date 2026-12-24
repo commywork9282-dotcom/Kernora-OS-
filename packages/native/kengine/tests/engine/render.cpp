@@ -725,6 +725,64 @@ CASE("the negative and the colour filters look like in KWin, and leave the curso
     }
 }
 
+CASE("at night every colour is the one of KWin, and only where it is asked for")
+{
+    struct Known {
+        std::array<int, 3> day;
+        std::array<int, 3> night;
+        std::array<int, 3> ember;
+    };
+    const std::vector<Known> known{{{53, 86, 111}, {64, 68, 63}, {71, 38, 3}},
+                                   {{159, 203, 242}, {171, 159, 136}, {182, 88, 3}},
+                                   {{14, 51, 75}, {30, 40, 43}, {38, 23, 3}},
+                                   {{20, 25, 30}, {21, 19, 17}, {23, 11, 3}},
+                                   {{192, 192, 192}, {192, 150, 105}, {192, 81, 1}}};
+    constexpr int side = 8;
+    const int width = side * int(known.size());
+    std::vector<Item> items;
+    for (size_t i = 0; i < known.size(); ++i) {
+        const auto &[red, green, blue] = known[i].day;
+        items.push_back(box({float(int(i) * side), 0, side, side}, {float(red) / 255, float(green) / 255, float(blue) / 255, 1}));
+    }
+    items.push_back(box({0, side, float(width), side}, {1, 1, 1, 0.5f}));
+    const Frame frame = of(std::move(items));
+    Renderer renderer(gpu());
+    const Texture target(width, side * 2, GL_RGBA8);
+    const auto read = [&] {
+        Shot shot{width, side * 2, std::vector<uint8_t>(size_t(width) * side * 2 * 4)};
+        glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer());
+        glReadPixels(0, 0, width, side * 2, GL_RGBA, GL_UNSIGNED_BYTE, shot.data.data());
+        return shot;
+    };
+    renderer.draw(frame, target.framebuffer(), width, side * 2, {0, 0, 0, 0});
+    const Region left = Box{0, 0, side, side};
+    renderer.tint(target.framebuffer(), width, side * 2, warmGains(3500), &left);
+    const Shot part = read();
+    CHECK(part.at(4, 4)[0] > 60);
+    CHECK(std::abs(part.at(side + 4, 4)[0] - 159) <= 1 && std::abs(part.at(4, side + 4)[1] - 128) <= 1);
+    renderer.draw(frame, target.framebuffer(), width, side * 2, {0, 0, 0, 0});
+    renderer.tint(target.framebuffer(), width, side * 2, warmGains(3500));
+    const Shot whole = read();
+    CHECK(whole.at(4, 4) == part.at(4, 4));
+    for (size_t i = 0; i < known.size(); ++i) {
+        const auto seen = whole.at(int(i) * side + 4, 4);
+        for (size_t channel = 0; channel < 3; ++channel) {
+            CHECK(std::abs(seen[channel] - known[i].night[channel]) <= 1);
+        }
+        CHECK(seen[3] == 255);
+    }
+    renderer.draw(frame, target.framebuffer(), width, side * 2, {0, 0, 0, 0});
+    renderer.tint(target.framebuffer(), width, side * 2, warmGains(1500));
+    const Shot ember = read();
+    for (size_t i = 0; i < known.size(); ++i) {
+        for (size_t channel = 0; channel < 3; ++channel) {
+            CHECK(std::abs(ember.at(int(i) * side + 4, 4)[channel] - known[i].ember[channel]) <= 1);
+        }
+    }
+    const auto glass = whole.at(4, side + 4);
+    CHECK(std::abs(glass[3] - 128) <= 1 && std::abs(glass[0] - 128) <= 1 && std::abs(glass[1] - 100) <= 1 && std::abs(glass[2] - 70) <= 1);
+}
+
 CASE("one window can be turned into its negative")
 {
     Renderer renderer(gpu());

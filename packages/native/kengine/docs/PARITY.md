@@ -202,6 +202,10 @@ needs.
   scales, so styles asked for icons twice as large and shrank them. The desk brings its own small
   platform (`src/desk/platform.cpp`) over the one of Qt; it is called `wayland-kdp` until Qt asks
   for the theme and `wayland` from then on, because KWindowSystem looks for that name.
+* **Night light turns the colours, it does not only dim them.** KWin moves the white of the screen to the colour of the
+  temperature with the Bradford matrix in linear light, so blue also shines into red: 53, 86, 111 becomes 64, 68, 63 at
+  3500 K. No channel gets above the new white, no channel of the white goes below 0.0001, and a black of 0.01 nit out of
+  200 is taken off (`tintOf`, `Renderer::tint`). Compared from 1000 to 5000 K: at most one step of 255 apart.
 * **Qt drops a move of the mouse to the point it saw last.** KWin does not ask Qt there, so the
   desk tells it the point whenever the mouse enters one of its windows (`Places::eventFilter`).
 * **Dialogs of the desk itself** are drawn with the solid pictures of the Plasma theme: inside KWin Plasma does not find
@@ -260,7 +264,8 @@ needs.
 ## Seen in KWin and left out on purpose
 
 * The row of pixels between a maximised window and the panel gets darker with every repaint.
-* KWin draws its own windows (outline, switcher) one pixel higher when the scale is not whole.
+* KWin draws its own windows (outline, switcher, the question which window to end) one row higher when their height in
+  pixels is odd: the first row is lost and the last one is there twice.
 * The absolute pointer of a virtual machine is stretched over one unit too much, so it is up
   to 1 px off there.
 * At a scale with a remainder KWin rounds the size of a window twice, with its title bar and without. Every pull at one
@@ -286,6 +291,8 @@ needs.
 * When the screen turns, the pointer gets the shape for what is now below it at once, in KWin only when it moves.
 * With a size or scale that puts the tip of the pointer between two pixels KWin draws the pointer up to one pixel
   beside the point it stands for, because it rounds that place twice. Here the tip is at the point.
+* At a scale of 1.05 a pointer picture of 30 units is 31 pixels large in KWin, because 31.5 gets a little smaller in its
+  numbers. Here it has 32, like the edges of windows in both.
 * The colour filter "Greyscale" of the settings is grey. KWin 6.3.6 does not know this number and shows the filter for
   protanopia.
 

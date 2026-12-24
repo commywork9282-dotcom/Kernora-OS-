@@ -16,6 +16,12 @@ constexpr int neutralKelvin = 6500;
 
 Gains warmGains(float kelvin);
 
+struct Tint {
+    std::array<float, 9> mix;
+    std::array<float, 3> most;
+};
+Tint tintOf(const Gains &gains);
+
 enum class Backlight {
     None,
     Jumps,

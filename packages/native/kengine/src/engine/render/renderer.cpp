@@ -298,6 +298,7 @@ uniform bool bent;
 uniform bool grid;
 uniform bool filtered;
 uniform mat3 tone;
+uniform vec3 most;
 uniform bool negative;
 out vec4 result;
 
@@ -309,7 +310,9 @@ vec4 at(ivec2 p)
     }
     vec3 seen = clamp(color.rgb / color.a, 0.0, 1.0);
     if (filtered) {
-        seen = pow(clamp(tone * pow(seen, vec3(2.2)), 0.0, 1.0), vec3(1.0 / 2.2));
+        vec3 light = clamp(tone * pow(seen, vec3(2.2)), vec3(0.0), most);
+        vec3 lost = 5e-5 * (1.0 - most / max(most.r, max(most.g, most.b)));
+        seen = pow(max(light - lost, 0.0), vec3(1.0 / 2.2));
     }
     if (negative) {
         seen = turned(seen);
@@ -483,7 +486,7 @@ Renderer::Renderer(const Gpu &gpu, Loop *loop)
         m_waveAt = {wave("area"),     wave("center"),   wave("diameter"), wave("time"),    wave("radial"), wave("across"),  wave("fadeSparkle"),
                     wave("fadeFill"), wave("fadeRing"), wave("blurring"), wave("density"), wave("tint"),   wave("strength")};
         m_lensAt = {m_lens.place("area"), m_lens.place("extent"),   m_lens.place("place"), m_lens.place("bent"),
-                    m_lens.place("grid"), m_lens.place("filtered"), m_lens.place("tone"),  m_lens.place("negative")};
+                    m_lens.place("grid"), m_lens.place("filtered"), m_lens.place("tone"),  m_lens.place("most"), m_lens.place("negative")};
         m_turnAt = {m_turn.place("area"), m_turn.place("start"), m_turn.place("across"), m_turn.place("along")};
     }
 }
@@ -1140,6 +1143,7 @@ void Renderer::develop(const Frame &frame, const Texture &picture, GLuint frameb
     glUniform1i(m_lensAt.filtered, frame.tone.filter.has_value());
     if (frame.tone.filter) {
         glUniformMatrix3fv(m_lensAt.tone, 1, GL_TRUE, frame.tone.filter->data());
+        glUniform3f(m_lensAt.most, 1, 1, 1);
     }
     glUniform1i(m_lensAt.negative, frame.tone.negative);
     glBindTexture(GL_TEXTURE_2D, picture.texture());
@@ -1231,20 +1235,47 @@ std::vector<std::shared_ptr<Buffer>> Renderer::draw(const Frame &frame, GLuint f
 
 void Renderer::tint(GLuint framebuffer, int width, int height, const Gains &gains, const Region *region)
 {
+    const Rect all{0, 0, static_cast<float>(width), static_cast<float>(height)};
+    const bool grey = gains[0] == gains[1] && gains[1] == gains[2];
+    const Texture *picture = grey ? nullptr : stage(m_picture, width, height, monotonicNow());
     m_region = region;
-    Item all;
-    all.rect = {0, 0, static_cast<float>(width), static_cast<float>(height)};
-    ClipList clips;
-    clips.bounds = all.rect;
     glBindVertexArray(m_vertices);
     glActiveTexture(GL_TEXTURE0);
+    glDisable(GL_SCISSOR_TEST);
+    if (picture) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, picture->framebuffer());
+        const Region whole = Box{0, 0, width, height};
+        for (const Box &box : (region ? *region : whole).boxes()) {
+            glBlitFramebuffer(box.left, box.top, box.right, box.bottom, box.left, box.top, box.right, box.bottom, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        }
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     glViewport(0, 0, width, height);
-    glDisable(GL_SCISSOR_TEST);
-    glEnable(GL_BLEND);
-    glBlendColor(gains[0], gains[1], gains[2], 1);
-    glBlendFunc(GL_ZERO, GL_CONSTANT_COLOR);
-    fill(all, clips, {0, 0, 0, 1}, 0, nullptr);
+    if (picture) {
+        const Tint tint = tintOf(gains);
+        glDisable(GL_BLEND);
+        glUseProgram(m_lens.id);
+        glUniform2f(m_lensAt.extent, all.width, all.height);
+        glUniform1i(m_lensAt.bent, false);
+        glUniform1i(m_lensAt.filtered, true);
+        glUniformMatrix3fv(m_lensAt.tone, 1, GL_TRUE, tint.mix.data());
+        glUniform3fv(m_lensAt.most, 1, tint.most.data());
+        glUniform1i(m_lensAt.negative, false);
+        glBindTexture(GL_TEXTURE_2D, picture->texture());
+        cover(m_lensAt.area, all, width, height);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glEnable(GL_BLEND);
+    } else {
+        Item item;
+        item.rect = all;
+        ClipList clips;
+        clips.bounds = all;
+        glEnable(GL_BLEND);
+        glBlendColor(gains[0], gains[1], gains[2], 1);
+        glBlendFunc(GL_ZERO, GL_CONSTANT_COLOR);
+        fill(item, clips, {0, 0, 0, 1}, 0, nullptr);
+    }
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glUseProgram(0);
     m_region = nullptr;

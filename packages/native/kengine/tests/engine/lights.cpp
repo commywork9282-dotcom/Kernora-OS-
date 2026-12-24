@@ -22,17 +22,42 @@ CASE("warm light has the colours of KWin")
         double green;
         double blue;
     };
-    for (const Known &known : {Known{1000, 0.18172716, 0}, {2000, 0.54360078, 0.08679949}, {2700, 0.67645822, 0.34786758}, {3500, 0.77987699, 0.54642268},
+    for (const Known &known : {Known{1000, 0.18172716, 0.0152}, {1900, 0.51943421, 0.0152}, {2000, 0.54360078, 0.08679949}, {2700, 0.67645822, 0.34786758}, {3500, 0.77987699, 0.54642268},
                                {4500, 0.86860704, 0.73688797}, {5000, 0.90198230, 0.81465502}, {5500, 0.93853986, 0.88130458}, {6000, 0.97107439, 0.94305985},
                                {6400, 0.99448139, 0.98899179}}) {
         const Gains gains = warmGains(known.kelvin);
         CHECK(gains[0] == 1);
-        CHECK(near(gains[1], known.green, 1.6 / 255));
-        CHECK(near(gains[2], known.blue, 1.6 / 255));
+        CHECK(near(gains[1], known.green, 0.6 / 255));
+        CHECK(near(gains[2], known.blue, 0.6 / 255));
     }
     CHECK((warmGains(6500) == Gains{1, 1, 1}));
     CHECK((warmGains(9000) == Gains{1, 1, 1}));
     CHECK(warmGains(10) == warmGains(1000));
+}
+
+CASE("warm light turns white into its own colour, lets blue shine into red and never goes above it")
+{
+    const auto lit = [](const Tint &tint, std::array<float, 3> light) {
+        std::array<float, 3> seen{};
+        for (size_t i = 0; i < 3; ++i) {
+            seen[i] = tint.mix[i * 3] * light[0] + tint.mix[i * 3 + 1] * light[1] + tint.mix[i * 3 + 2] * light[2];
+        }
+        return seen;
+    };
+    for (const float kelvin : {1000.0f, 2000.0f, 3500.0f, 5000.0f, 6400.0f}) {
+        const Gains gains = warmGains(kelvin);
+        const Tint tint = tintOf(gains);
+        const auto white = lit(tint, {1, 1, 1});
+        for (size_t i = 0; i < 3; ++i) {
+            CHECK(near(tint.most[i], std::pow(gains[i], 2.2), 1e-5));
+            CHECK(near(white[i], tint.most[i], 1e-3));
+        }
+        CHECK(lit(tint, {0, 1, 1})[0] > 0.001f);
+    }
+    const Tint half = tintOf({0.5f, 0.5f, 0.5f});
+    for (size_t i = 0; i < 9; ++i) {
+        CHECK(near(half.mix[i], i % 4 ? 0 : std::pow(0.5, 2.2), 1e-4));
+    }
 }
 
 CASE("brightness without a backlight is a gain between five and two hundred nits")

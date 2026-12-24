@@ -99,7 +99,7 @@ private:
         int area, center, diameter, time, radial, across, fadeSparkle, fadeFill, fadeRing, blurring, density, tint, strength;
     };
     struct LensPlaces {
-        int area, extent, place, bent, grid, filtered, tone, negative;
+        int area, extent, place, bent, grid, filtered, tone, most, negative;
     };
     struct TurnPlaces {
         int area, start, across, along;
