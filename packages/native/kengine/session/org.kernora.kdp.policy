@@ -56,4 +56,17 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/kernora/kdp-mode</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">healthy</annotate>
   </action>
+  <action id="org.kernora.kdp.mode.crashed">
+    <description>Save the logs of the experimental Kernora display engine</description>
+    <description xml:lang="ru">Сохранить журналы экспериментального движка дисплея Kernora</description>
+    <message>Authentication is required to save the logs of the experimental Kernora display engine</message>
+    <message xml:lang="ru">Требуется проверка подлинности для сохранения журналов экспериментального движка дисплея Kernora</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/kernora/kdp-mode</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">crashed</annotate>
+  </action>
 </policyconfig>

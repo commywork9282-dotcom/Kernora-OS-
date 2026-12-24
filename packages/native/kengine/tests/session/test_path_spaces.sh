@@ -26,7 +26,7 @@ clean
 [ "$(cat "$state/attempts")" = 1 ] || fail "attempt not counted with spaces"
 
 "$session_dir/kdp-collect-logs" keys || fail "collect failed with spaces"
-dir=$(ls -1 "$logdir")
+dir=$(ls -1 "$logdir" | grep -e "-keys$")
 [ -e "$logdir/$dir/packages" ] || fail "collect output missing with spaces"
 
 "$session_dir/kdp-mode" off crash || fail "off failed with spaces"

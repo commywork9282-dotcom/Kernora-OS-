@@ -6,6 +6,7 @@ set -u
 if [ -n "${KDP_TEST_ROOT:-}" ] && [ "$(id -u)" -ne 0 ]; then
   prefix=$KDP_TEST_ROOT
   systemctl_cmd=systemctl
+  collect_cmd=kdp-collect-logs
 else
   if [ "$(id -u)" -ne 0 ] && [ "${1:-}" != status ]; then
     echo "kdp-mode must be run as root" >&2
@@ -13,6 +14,7 @@ else
   fi
   prefix=
   systemctl_cmd=/usr/bin/systemctl
+  collect_cmd=/usr/libexec/kernora/kdp-collect-logs
 fi
 
 umask 022
@@ -167,6 +169,9 @@ Session=kernora-kdp
 "
     write_state "$state/attempts" || exit 1
     ;;
+  crashed)
+    exec "$collect_cmd" crash
+    ;;
   status)
     if [ -e "$state/enabled" ]; then
       echo "on"
@@ -184,7 +189,7 @@ Session=kernora-kdp
     fi
     ;;
   *)
-    echo "usage: kdp-mode on|off|attempt|healthy|status [REASON]" >&2
+    echo "usage: kdp-mode on|off|attempt|healthy|crashed|status [REASON]" >&2
     exit 2
     ;;
 esac

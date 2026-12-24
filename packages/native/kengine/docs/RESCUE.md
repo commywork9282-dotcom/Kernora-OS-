@@ -70,10 +70,11 @@ between KEngine and `startplasma-wayland`:
   FIFO: at the first line it puts a file in its place and ends Plasma.
 * The jobs of the Plasma that ends would go on in the next one: programs would start before KWin does and crash. So
   `kdp-session` stops the targets of Plasma and waits for them, at most 15 s, before it starts Plasma with KWin.
+* Every time KEngine could not stay, `kdp-mode crashed` saves the logs as `<UTC time>-crash`.
 
 ## kdp-mode
 
-`session/kdp-mode on|off|attempt|healthy|status [REASON]`, POSIX sh, runs as root
+`session/kdp-mode on|off|attempt|healthy|crashed|status [REASON]`, POSIX sh, runs as root
 through polkit (`org.kernora.kdp.mode.*`); `status` needs no rights. It prints `on` or `off`, `attempts N`, `running`
 when the session of the caller runs on KEngine, and `last` with the line of `last-rescue`. The only program that writes the state
 besides `kernora-rescue`. `on` enables and starts `kernora-rescue.service` first and
@@ -115,13 +116,10 @@ When the old bridge or greeter disconnects, KEngine retains its lock and
 covers the outputs until the replacement attaches a greeter. The replacement
 starts in immediate lock mode, which requires authentication.
 
-The session engine records an acquired lock in
-`$XDG_RUNTIME_DIR/kdp-protected` and removes the marker on clean unlock.
-A new login forgets a marker that an earlier session left.
-A restarted KEngine reads the marker before bringing up outputs. If the
-engine cannot restart in the same session, the launcher ends the failed
-login while the marker is set. The next login starts KWin after display
-manager authentication. An in-place KWin handoff would need to consume the
-marker and establish KWin's lock before its first desktop frame or client
-input. Sending a D-Bus lock request after starting a visible KWin desktop
-would leave an exposure window.
+The session engine records an acquired lock in `$XDG_RUNTIME_DIR/kdp-protected` and removes the marker on
+clean unlock. A new login forgets a marker that an earlier session left. A restarted KEngine reads the marker
+before bringing up outputs. If the engine cannot restart in the same session, the launcher ends the failed
+login while the marker is set. It ends with 2: SDDM takes 1 for a wrong password and would leave a black
+screen. The next login starts KWin after display manager authentication. An in-place KWin handoff would need
+to consume the marker and establish KWin's lock before its first desktop frame or client input. Sending a
+D-Bus lock request after starting a visible KWin desktop would leave an exposure window.

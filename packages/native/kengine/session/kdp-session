@@ -122,11 +122,14 @@ kill "$timer" "$listener" 2>/dev/null
 wait "$listener"
 trap - TERM INT HUP
 if failed; then
+  mode crashed &
+  collector=$!
   if [ -e "$runtime/kdp-protected" ]; then
     leave_place
     rm -f "$runtime/kdp-protected"
+    wait "$collector"
     mode off crash
-    exit 1
+    exit 2
   fi
   settle
   leave_place
