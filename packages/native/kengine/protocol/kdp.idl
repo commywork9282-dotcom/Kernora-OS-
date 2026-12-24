@@ -288,6 +288,7 @@ interface desk {
   event task_icon(window: u32, name: string);
   event task_pictures(window: u32, memory: fd, sizes: bytes);
   event task_title(window: u32, title: string);
+  event active_screen(output: u32);
 }
 
 interface capture {

@@ -1363,7 +1363,9 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
         if (!client.allowed(shellRole, id)) {
             return;
         }
-        if (command < 1 || command > 8) {
+        const uint32_t kind = command < 64 ? command : command - 64;
+        const bool screens = kind == 5 || kind == 6 || (kind >= 9 && kind <= 12) || (kind >= 32 && kind <= 39);
+        if (!screens && (command < 1 || command > 8)) {
             client.fail(id, BadValue, "bad shortcut window command");
             return;
         }
@@ -1949,6 +1951,11 @@ struct Client::DeskObject final : Object, DeskWatcher, kdp::DeskRequests {
     void desktopShown(bool on) override
     {
         kdp::desk_event::desktop_shown(client.m_channel, id, on ? 1 : 0);
+        client.send();
+    }
+    void activeScreenChanged(uint32_t screen) override
+    {
+        kdp::desk_event::active_screen(client.m_channel, id, screen);
         client.send();
     }
     void launching(std::string_view app) override

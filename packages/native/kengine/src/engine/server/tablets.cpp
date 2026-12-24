@@ -167,7 +167,7 @@ std::optional<std::string_view> Desktop::tabletName(uint32_t device) const
 void Desktop::tabletMouse(Nanoseconds time, Point point)
 {
     if (!m_screens.empty() && std::isfinite(point.x) && std::isfinite(point.y)) {
-        const Rect area = m_screens.begin()->second.area;
+        const Rect area = m_screens.at(m_activeScreen).area;
         m_tabletCursorMode = false;
         movePointer(time, {area.x + std::clamp(point.x, 0.0f, 1.0f) * area.width,
                            area.y + std::clamp(point.y, 0.0f, 1.0f) * area.height});
@@ -205,7 +205,7 @@ void Desktop::tabletInput(const TabletEvent &event)
     if (m_screens.empty() || !std::isfinite(event.point.x) || !std::isfinite(event.point.y)) {
         return;
     }
-    const Screen &screen = m_screens.begin()->second;
+    const Screen &screen = m_screens.at(m_activeScreen);
     const Point point{screen.area.x + std::clamp(event.point.x, 0.0f, 1.0f) * screen.area.width,
                       screen.area.y + std::clamp(event.point.y, 0.0f, 1.0f) * screen.area.height};
     if (m_picking) {

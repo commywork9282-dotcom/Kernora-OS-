@@ -22,6 +22,7 @@ public:
     virtual void relativePointer(Nanoseconds time, float dx, float dy, float rawX, float rawY) = 0;
     virtual void tabletActivity() = 0;
     virtual void lidOpened() = 0;
+    virtual void touchPanel(float millimetresWide, float millimetresHigh) = 0;
     virtual void invertedPointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source) = 0;
     virtual void pointerGesture(const Gesture &event) = 0;
     virtual void tabletDevice(const TabletDevice &device) = 0;

@@ -270,7 +270,7 @@ int main(int argc, char **argv)
     runs(QStringLiteral("slotWindowMaximize"));
     CHECK(session.until([&] { return info().states & kengine::Maximised; }));
     runs(QStringLiteral("slotWindowMaximize"));
-    CHECK(session.until([&] { return !(info().states & kengine::Maximised); }));
+    CHECK(session.until([&] { return !(info().states & kengine::Maximised) && info().place.width == kept.width && info().place.height == kept.height; }));
     const auto filled = [&](uint32_t state, const kengine::Rect &place) {
         return session.until([&] { return (info().states & kengine::anyMaximised) == state && info().place == place; });
     };
@@ -421,6 +421,36 @@ int main(int argc, char **argv)
     script(QStringLiteral("loadScript"), {places});
     script(QStringLiteral("start"));
     CHECK(noted(QStringLiteral("place 95.23809523809524 73.33333333333333 200 140")));
+
+    kengine::Screen beside;
+    beside.name = screen.name + 1;
+    beside.area = {381, 0, 300, 200};
+    beside.connector = "TEST-2";
+    session.engine.desktop().addScreen(beside);
+    session.engine.server().showOutput(beside);
+    put(places, "const note = text => callDBus('org.kernora.Test', '/notes', 'org.kernora.Test', 'note', text);\n"
+                "const window = workspace.windowList().find(window => window.caption === 'Test');\n"
+                "note('screens ' + workspace.screens.length + ' ' + (window.output === workspace.screens[0]));\n"
+                "workspace.activeWindow = window; workspace.sendClientToScreen(window, workspace.screens[1]);");
+    session.until([] { return false; }, 200);
+    script(QStringLiteral("loadScript"), {places, QStringLiteral("sends")});
+    script(QStringLiteral("start"));
+    CHECK(noted(QStringLiteral("screens 2 true")));
+    const auto stands = [&](bool aside) {
+        return session.until([&] { return (watch.windows.at(second).place.x >= 381) == aside && session.engine.desktop().activeScreen() == (aside ? beside.name : screen.name); });
+    };
+    CHECK(stands(true));
+    const auto walks = [&](const QString &slot) {
+        put(places, "const name = workspace.activeScreen.name; workspace." + slot.toUtf8() + "(); callDBus('org.kernora.Test', '/notes', 'org.kernora.Test', 'note', '" + slot.toUtf8() + " ' + name);");
+        CHECK(script(QStringLiteral("loadScript"), {places, slot}).toInt() >= 0);
+        script(QStringLiteral("start"));
+    };
+    walks(QStringLiteral("slotWindowToLeftScreen"));
+    CHECK(noted(QStringLiteral("slotWindowToLeftScreen TEST-2")) && stands(false));
+    walks(QStringLiteral("slotSwitchToRightScreen"));
+    CHECK(session.until([&] { return session.engine.desktop().activeScreen() == beside.name; }) && watch.windows.at(second).place.x < 381);
+    walks(QStringLiteral("slotSwitchToNextScreen"));
+    CHECK(noted(QStringLiteral("slotSwitchToNextScreen TEST-2")) && stands(false));
     session.engine.desktop().unwatch(watch);
     return check::failures != 0;
 }

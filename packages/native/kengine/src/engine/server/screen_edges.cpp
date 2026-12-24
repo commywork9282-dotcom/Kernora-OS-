@@ -274,7 +274,7 @@ bool Desktop::panelTouchDown(int32_t finger, Point point)
     if (locked() || m_picking || m_grab || m_drag.active() || m_fingerPlaces.size() != 1) {
         return false;
     }
-    const Screen &screen = m_screens.begin()->second;
+    const Screen &screen = *screenNear(point);
     const Rect &area = screen.area;
     const float pixel = 1 / screen.scale;
     point = {std::clamp(point.x, area.x, area.right() - pixel), std::clamp(point.y, area.y, area.bottom() - pixel)};

@@ -113,6 +113,7 @@ private:
     void screen_edge(uint32_t, uint32_t) override {}
     void tile(uint32_t, uint32_t) override {}
     void tile_pulled(uint32_t, uint32_t, float, float) override {}
+    void active_screen(uint32_t) override {}
 
     kdp::Display &m_engine;
     Programs &m_programs;

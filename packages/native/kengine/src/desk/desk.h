@@ -91,6 +91,7 @@ public:
     QMarginsF frame() const;
     void setFrame(const QMarginsF &frame);
     bool desktopShown() const;
+    uint32_t activeScreen() const { return m_activeScreen; }
     void setDesktopShown(bool on);
     QRectF roomOf(uint32_t output) const;
 
@@ -187,6 +188,7 @@ private:
     void screen_edge(uint32_t border, uint32_t touch) override;
     void tile(uint32_t window, uint32_t tile) override;
     void tile_pulled(uint32_t tile, uint32_t edges, float x, float y) override;
+    void active_screen(uint32_t output) override { m_activeScreen = output; }
     void removeScreenEdgeCallbacks(QObject *owner);
     void publishScreenEdges();
 
@@ -246,6 +248,7 @@ private:
     bool m_lost = false;
     QMarginsF m_frame;
     bool m_desktopShown = false;
+    uint32_t m_activeScreen = 0;
     std::map<uint32_t, Entry> m_windows;
     QList<uint32_t> m_stack;
     std::map<uint32_t, Screen> m_screens;

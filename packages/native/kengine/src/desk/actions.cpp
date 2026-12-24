@@ -29,6 +29,7 @@ constexpr uint32_t fullscreen = 4, minimised = 16, demandsAttention = 8192;
 constexpr uint32_t wheelUp = 1, wheelDown = 2, control = 2, meta = 8;
 constexpr uint32_t crosshairCursor = 8, pirateCursor = 35;
 constexpr uint32_t raise = 1, lower = 2, above = 3, below = 4, nextScreen = 5, previousScreen = 6, focusPointer = 7, centerPointer = 8;
+constexpr uint32_t leftScreen = 9, rightScreen = 10, upperScreen = 11, lowerScreen = 12, firstScreen = 32, switching = 64;
 struct Action {
     const char *name;
     const char *keys;
@@ -336,6 +337,16 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
         {"Switch Window Right", [this] { switchWindow(1, 0); }},
         {"Window to Next Screen", [this] { command(nextScreen); }},
         {"Window to Previous Screen", [this] { command(previousScreen); }},
+        {"Window One Screen to the Left", [this] { command(leftScreen); }},
+        {"Window One Screen to the Right", [this] { command(rightScreen); }},
+        {"Window One Screen Up", [this] { command(upperScreen); }},
+        {"Window One Screen Down", [this] { command(lowerScreen); }},
+        {"Switch to Next Screen", [this] { command(switching + nextScreen); }},
+        {"Switch to Previous Screen", [this] { command(switching + previousScreen); }},
+        {"Switch to Screen to the Left", [this] { command(switching + leftScreen); }},
+        {"Switch to Screen to the Right", [this] { command(switching + rightScreen); }},
+        {"Switch to Screen Above", [this] { command(switching + upperScreen); }},
+        {"Switch to Screen Below", [this] { command(switching + lowerScreen); }},
         {"MoveMouseToFocus", [this] { command(focusPointer); }},
         {"MoveMouseToCenter", [this] { command(centerPointer); }},
         {"Activate Window Demanding Attention", [this] { attention(); }},
@@ -402,8 +413,8 @@ Actions::Actions(KWin::Stage &stage, NightLight &nightLight, KWin::TabBox &tabBo
     }
     for (int number = 0; number < 8; ++number) {
         const QString to = QStringLiteral("Switch to Screen %1").arg(number);
-        add(to, {}, to);
-        add(QStringLiteral("Window to Screen %1").arg(number), {}, QStringLiteral("Move Window to Screen %1").arg(number));
+        add(to, {}, to, [this, number] { command(switching + firstScreen + number); });
+        add(QStringLiteral("Window to Screen %1").arg(number), {}, QStringLiteral("Move Window to Screen %1").arg(number), [this, number] { command(firstScreen + number); });
     }
     connect(&effects, &Effects::loaded, this, &Actions::offer);
     for (const QString &effect : effects.loadedEffects()) {
@@ -582,7 +593,7 @@ void Actions::moveWindowToDesktop(KWin::Window &window, int desktop, bool follow
 void Actions::command(uint32_t command)
 {
     const auto *window = m_workspace.activeWindow();
-    if (window || command == centerPointer) {
+    if (window || command == centerPointer || command >= switching) {
         kdp::desk::shortcut_window_command(m_desk.channel(), m_desk.id(), window ? window->number() : 0, command);
         m_desk.flushLater();
     }

@@ -119,6 +119,20 @@ needs.
   the shortcuts, X11 programs and scripts fill only the width or the height. Each direction remembers its own old
   place. Pulling the free direction keeps the state, pulling the filled one ends it; stretching an edge of a maximised
   window gives up only that direction. A window that opens too long in one direction is maximised in it.
+* **The active screen** follows the pointer, the first finger and the window that gets the focus. New windows, messages
+  and surfaces without a screen of their own open there. "Switch to Screen" only chooses it, the focus stays
+  (`SeparateScreenFocus` is off in Plasma).
+* **Next and previous screen** go from left to right and row by row. Left, right, up and down take only screens that share
+  a part of the row or the column, sorted by their middle, and start again at the other end (`Desktop::otherScreen`).
+* **A window sent to another screen** keeps its share of the way from the middle, and is kept inside only if it was
+  inside before (`carried`). Its dialogs go with it. A maximised or tiled window is so on the new screen at once.
+* **Screens that come and go** move all windows once for the whole change, also minimised ones
+  (`Desktop::changeScreens`). The place for each set of screens is remembered: when a screen comes back, its
+  windows go back too, but not those that the user has pulled or changed since then (`Desktop::recall`). A set is known by the
+  names and places of its screens.
+* **A panel without a wish** opens on the active screen and stays on that one. When its screen goes, it is closed.
+* **A touch panel** belongs to the screen with the same size in millimetres, else to the built-in one, else to the first.
+  A pointer with places of its own, as in a virtual machine, reaches all screens together.
 * **An edge has to be pulled 10 px or held for half a second** (`StartDragDist`, `StartDragTime` in `kdeglobals`)
   before the size changes, so a click on it does nothing (`Desktop::holdGrip`).
 * **Rooms end where the pixels end.** With a scale of 1.05 a screen of 1920x1080 is

@@ -8,6 +8,7 @@
 #include <cmath>
 #include <iterator>
 #include <limits>
+#include <numeric>
 #include <utility>
 
 namespace kengine
@@ -40,6 +41,14 @@ constexpr float hair = 0.01f;
 constexpr float maximisedHold = 16;
 constexpr float leastSplit = 0.15f;
 constexpr float leastBar = 100;
+constexpr uint32_t nextScreen = 5;
+constexpr uint32_t previousScreen = 6;
+constexpr uint32_t leftScreen = 9;
+constexpr uint32_t rightScreen = 10;
+constexpr uint32_t upperScreen = 11;
+constexpr uint32_t lowerScreen = 12;
+constexpr uint32_t firstScreen = 32;
+constexpr uint32_t switching = 64;
 constexpr int32_t aboveAll = 1 << 28;
 constexpr float farthestPart = 256;
 constexpr uint32_t typeShift = 16;
@@ -187,6 +196,16 @@ Span held(const Span &old, float shift, const Span &before, const Span &now, con
     return span;
 }
 
+Rect carried(const Rect &place, const Rect &from, const Rect &to)
+{
+    if (from.empty() || to.empty()) {
+        return place;
+    }
+    const Point centre{to.x + to.width / 2 + (place.x + place.width / 2 - from.x - from.width / 2) * to.width / from.width,
+                       to.y + to.height / 2 + (place.y + place.height / 2 - from.y - from.height / 2) * to.height / from.height};
+    return {centre.x - place.width / 2, centre.y - place.height / 2, place.width, place.height};
+}
+
 bool holds(const Rect &outer, const Rect &inner)
 {
     constexpr float loose = 0.01f;
@@ -295,6 +314,7 @@ struct Desktop::Window {
     uint32_t states = 0;
     uint32_t tile = 0;
     Rect normal;
+    uint32_t pulls = 0;
     Size least{1, 1};
     Size most{unlimited, unlimited};
     uint32_t sent = 0;
@@ -712,8 +732,129 @@ Rect Desktop::room(uint32_t screen) const
     return at == m_rooms.end() ? Rect{} : at->second;
 }
 
+void Desktop::changeScreens(const std::function<void()> &change)
+{
+    if (m_changingScreens) {
+        change();
+        return;
+    }
+    m_changingScreens = true;
+    const std::string before = screenSet();
+    std::map<WindowId, Kept> &places = m_places[before];
+    for (const auto &[id, window] : m_windows) {
+        if (keepsPlace(*window)) {
+            places.insert_or_assign(id, keptOf(*window));
+        }
+    }
+    change();
+    m_changingScreens = false;
+    arrangeDocks();
+    if (const std::string now = screenSet(); now != before && !m_screens.empty()) {
+        recall(before, now);
+    }
+    refreshPointer(frameTime());
+}
+
+std::string Desktop::screenSet() const
+{
+    std::set<std::string> each;
+    for (const auto &[name, screen] : m_screens) {
+        const Rect &area = screen.area;
+        each.insert(nameOf(screen) + ' ' + std::to_string(area.x) + ' ' + std::to_string(area.y) + ' ' + std::to_string(area.width) + ' ' + std::to_string(area.height) + '\n');
+    }
+    return std::accumulate(each.begin(), each.end(), std::string());
+}
+
+std::string Desktop::nameOf(const Screen &screen)
+{
+    return !screen.code.empty() ? screen.code : !screen.connector.empty() ? screen.connector : std::to_string(screen.name);
+}
+
+bool Desktop::keepsPlace(const Window &window)
+{
+    return window.kind == WindowKind::Normal && window.level != DesktopLevel && !(window.hints & Bare) && (window.shown || window.listed);
+}
+
+Desktop::Kept Desktop::keptOf(const Window &window) const
+{
+    const Rect place = aimOf(window);
+    const Screen *screen = screenNear({place.x + place.width / 2, place.y + place.height / 2});
+    return {screen ? nameOf(*screen) : std::string(), place, ownPlace(window), window.states & (anyMaximised | anyTile | FullScreen), window.tile, window.pulls};
+}
+
+void Desktop::recall(const std::string &before, const std::string &now)
+{
+    const std::map<WindowId, Kept> &old = m_places[before];
+    std::map<WindowId, Kept> &places = m_places[now];
+    for (const auto &[id, window] : m_windows) {
+        if (!keepsPlace(*window)) {
+            continue;
+        }
+        const auto known = places.find(id);
+        const Kept is = keptOf(*window);
+        const auto untouched = [&](const Kept &then) {
+            return is.pulls == then.pulls && is.states == then.states;
+        };
+        if (known != places.end()) {
+            const Kept to = known->second;
+            const auto last = m_recalled.find(id);
+            const auto was = old.find(id);
+            const bool lost = was != old.end() && std::ranges::none_of(m_screens, [&](const auto &each) { return nameOf(each.second) == was->second.screen; });
+            if (untouched(to) || (last != m_recalled.end() && untouched(last->second) && is.screen == last->second.screen) || lost) {
+                window->tile = to.states & TiledFree && freeTile(to.tile).tile ? to.tile : 0;
+                const uint32_t states = window->tile ? to.states : to.states & ~TiledFree;
+                if (states || is.states) {
+                    change(*window, (window->states & ~(anyMaximised | anyTile | FullScreen)) | states, screenNear({to.place.x + to.place.width / 2, to.place.y + to.place.height / 2}),
+                           states ? to.own : to.place);
+                } else {
+                    aim(*window, to.place, window->gravity);
+                }
+                m_recalled.insert_or_assign(id, keptOf(*window));
+            }
+        }
+        places.insert_or_assign(id, keptOf(*window));
+    }
+}
+
+uint32_t Desktop::activeScreen() const
+{
+    return m_activeScreen;
+}
+
+void Desktop::useScreen(uint32_t name)
+{
+    if (m_screens.contains(name) && std::exchange(m_activeScreen, name) != name) {
+        changed();
+    }
+}
+
+void Desktop::switchScreen(const Screen &to)
+{
+    const auto wanted = [&](WindowId id) {
+        const Window *window = find(id);
+        return window && window->shown && window->level != DesktopLevel && !window->dock && onCurrentDesktop(*window) && takesKeys(*window, Keys::OnClick);
+    };
+    const auto last = std::ranges::find_if(m_used.rbegin(), m_used.rend(), wanted);
+    if (last != m_used.rend()) {
+        focus(*last);
+    } else {
+        const auto desktop = std::ranges::find_if(m_windows, [&](const auto &each) {
+            const Window &window = *each.second;
+            return window.shown && window.level == DesktopLevel && screenOf(window) == &to;
+        });
+        if (desktop != m_windows.end()) {
+            focus(desktop->first);
+        }
+    }
+    useScreen(to.name);
+}
+
 void Desktop::addScreen(const Screen &screen)
 {
+    if (!m_changingScreens) {
+        changeScreens([&] { addScreen(screen); });
+        return;
+    }
     stopSlide();
     const bool first = m_screens.empty();
     const auto old = m_screens.find(screen.name);
@@ -721,12 +862,12 @@ void Desktop::addScreen(const Screen &screen)
     m_screens.insert_or_assign(screen.name, screen);
     arrangeScreenEdges();
     askForCursors();
-    arrangeDocks();
     if (before && before->contains(m_pointer) && *before != screen.area) {
         movePointer(frameTime(), {screen.area.x + (m_pointer.x - before->x) * screen.area.width / before->width,
                                   screen.area.y + (m_pointer.y - before->y) * screen.area.height / before->height});
     }
     if (first) {
+        m_activeScreen = screen.name;
         m_pointer = {screen.area.x + screen.area.width / 2, screen.area.y + screen.area.height / 2};
         placeCursor();
     }
@@ -735,6 +876,10 @@ void Desktop::addScreen(const Screen &screen)
 
 void Desktop::removeScreen(uint32_t name)
 {
+    if (!m_changingScreens) {
+        changeScreens([&] { removeScreen(name); });
+        return;
+    }
     stopSlide();
     std::vector<Window *> tiled;
     for (const auto &[id, window] : m_windows) {
@@ -751,6 +896,9 @@ void Desktop::removeScreen(uint32_t name)
     if (m_screens.empty()) {
         return;
     }
+    if (m_activeScreen == name) {
+        m_activeScreen = m_screens.begin()->first;
+    }
     std::vector<WindowId> homeless;
     for (const auto &[id, window] : m_windows) {
         if (window->dock && window->dock->output == name) {
@@ -765,7 +913,6 @@ void Desktop::removeScreen(uint32_t name)
             window->owner->close(window->object);
         }
     }
-    arrangeDocks();
     movePointer(frameTime(), m_pointer);
 }
 
@@ -796,6 +943,19 @@ const Screen *Desktop::screenNear(Point point) const
         }
     }
     return best;
+}
+
+const Screen &Desktop::screenOfPanel(Size millimetres) const
+{
+    const auto fits = [&](const auto &each) {
+        const Screen &screen = each.second;
+        return screen.millimetresWide > 0 && std::lround(millimetres.width) == screen.millimetresWide && std::lround(millimetres.height) == screen.millimetresHigh;
+    };
+    auto found = std::ranges::find_if(m_screens, fits);
+    if (found == m_screens.end()) {
+        found = std::ranges::find_if(m_screens, [](const auto &each) { return each.second.internal; });
+    }
+    return (found == m_screens.end() ? m_screens.begin() : found)->second;
 }
 
 const Screen *Desktop::screenOf(const Window &window) const
@@ -830,10 +990,10 @@ const Screen *Desktop::homeOf(const Window &window) const
     } else if (window.shown) {
         screen = screenOf(window);
     }
-    if (!screen) {
-        screen = screenAt(m_pointer);
+    if (screen || m_screens.empty()) {
+        return screen;
     }
-    return screen || m_screens.empty() ? screen : &m_screens.begin()->second;
+    return &m_screens.at(m_activeScreen);
 }
 
 Size Desktop::contentOf(const Window &window) const
@@ -1123,6 +1283,8 @@ void Desktop::closeWindow(WindowId id)
         m_scene.setNegative(m_cursorSpace, turnsEach());
     }
     std::erase(m_used, id);
+    std::erase_if(m_places, [&](auto &each) { return each.second.erase(id) && each.second.empty(); });
+    m_recalled.erase(id);
     if (m_grip && m_grip->window == id) {
         m_grip.reset();
     }
@@ -1364,8 +1526,12 @@ void Desktop::setDock(WindowId id, const Dock &dock)
     if (!window || window->kind != WindowKind::Docked) {
         return;
     }
+    const uint32_t before = window->dock ? window->dock->output : 0;
     window->dock = dock;
-    if (!dockScreen(dock)) {
+    if (!dock.output) {
+        window->dock->output = m_screens.contains(before) ? before : m_activeScreen;
+    }
+    if (!dockScreen(*window->dock)) {
         leave(*window);
         hide(*window);
         window->owner->close(window->object);
@@ -1458,6 +1624,9 @@ void Desktop::setIconPlace(WindowId id, WindowId panel, std::optional<Rect> plac
 
 void Desktop::arrangeDocks()
 {
+    if (m_changingScreens) {
+        return;
+    }
     std::vector<Window *> docks;
     for (const auto &[id, window] : m_windows) {
         if (window->dock) {
@@ -1510,7 +1679,7 @@ void Desktop::arrangeDocks()
     const std::map<uint32_t, Rect> oldRooms = std::exchange(m_rooms, std::move(rooms));
     const std::map<uint32_t, Rect> oldAreas = std::exchange(m_areas, std::move(areas));
     for (const auto &[id, window] : m_windows) {
-        if (window->shown && window->kind == WindowKind::Normal && !window->dock) {
+        if ((window->shown || window->listed) && window->kind == WindowKind::Normal && !window->dock) {
             refit(*window, oldAreas, oldRooms);
         }
     }
@@ -1518,8 +1687,7 @@ void Desktop::arrangeDocks()
 
 void Desktop::refit(Window &window, const std::map<uint32_t, Rect> &areas, const std::map<uint32_t, Rect> &rooms)
 {
-    const Size size = sizeOf(window);
-    const Rect old{window.at.x, window.at.y, size.width, size.height};
+    const Rect old = aimOf(window);
     const auto shared = [&old](const std::pair<const uint32_t, Rect> &entry) {
         const Rect both = old.intersected(entry.second);
         return both.width * both.height;
@@ -1533,23 +1701,35 @@ void Desktop::refit(Window &window, const std::map<uint32_t, Rect> &areas, const
     const Point shift{screen.area.x - home->second.x, screen.area.y - home->second.y};
     const bool moved = shift.x != 0 || shift.y != 0;
     if (window.states & (anyMaximised | anyTile | FullScreen)) {
-        window.normal.x += shift.x;
-        window.normal.y += shift.y;
-        if (moved) {
-            move(window, {old.x + shift.x, old.y + shift.y});
+        if (home->second != screen.area) {
+            const Rect own = carried(window.normal, home->second, screen.area);
+            window.normal = holds(home->second, window.normal) ? keptIn(window, own, screen.area, window.gravity) : own;
         }
-        if (window.states & partlyMaximised && !(window.states & FullScreen)) {
-            const Rect place = keptIn(window, *largePlace(window, &screen), room(screen.name), window.gravity);
+        if (moved) {
+            move(window, {window.at.x + shift.x, window.at.y + shift.y});
+        }
+        if (!(window.states & FullScreen) || home->second != screen.area) {
+            Rect place = *largePlace(window, &screen);
+            if (window.states & partlyMaximised && !(window.states & FullScreen)) {
+                place = keptIn(window, place, room(screen.name), window.gravity);
+            }
+            window.wanted.reset();
             configure(window, {place.width, place.height});
             window.next = {window.gravity, place, window.sent};
-        } else if (!(window.states & FullScreen) || home->second != screen.area) {
-            settle(window);
         }
         return;
     }
+    const auto put = [&](Point to) {
+        if (window.next) {
+            window.next->start.x = to.x;
+            window.next->start.y = to.y;
+        } else {
+            move(window, to);
+        }
+    };
     if (window.level == DesktopLevel || (window.spot && window.hints & Bare) || (m_grab && m_grab->window == window.id)) {
         if (moved) {
-            move(window, {old.x + shift.x, old.y + shift.y});
+            put({old.x + shift.x, old.y + shift.y});
         }
         return;
     }
@@ -1563,7 +1743,7 @@ void Desktop::refit(Window &window, const std::map<uint32_t, Rect> &areas, const
         configure(window, fits);
         window.next = {window.gravity, {to.x, to.y, fits.width, fits.height}, window.sent};
     } else if (to.x != old.x || to.y != old.y) {
-        move(window, to);
+        put(to);
     }
 }
 
@@ -2268,6 +2448,9 @@ void Desktop::focus(WindowId id)
             base->states = (base->states | Focused) & ~DemandsAttention;
             settle(*base);
             outliveActivation(*base);
+            if (const Screen *home = screenOf(*base)) {
+                useScreen(home->name);
+            }
         }
         arrangeStack();
     }
@@ -2627,6 +2810,69 @@ void Desktop::pushTile(WindowId id, uint32_t sides)
         }
     }
     setTile(id, edgesOf(wanted), screen);
+}
+
+const Screen *Desktop::otherScreen(const Screen &own, uint32_t command) const
+{
+    if (command >= firstScreen) {
+        const uint32_t number = command - firstScreen;
+        return number < m_screens.size() ? &std::next(m_screens.begin(), number)->second : nullptr;
+    }
+    const bool level = command == leftScreen || command == rightScreen;
+    const bool upright = command == upperScreen || command == lowerScreen;
+    std::vector<const Screen *> row;
+    for (const auto &[name, other] : m_screens) {
+        const bool beside = other.area.y < own.area.bottom() && other.area.bottom() > own.area.y;
+        const bool above = other.area.x < own.area.right() && other.area.right() > own.area.x;
+        if ((!level || beside) && (!upright || above)) {
+            row.push_back(&other);
+        }
+    }
+    std::ranges::stable_sort(row, [&](const Screen *one, const Screen *two) {
+        const Rect &a = one->area;
+        const Rect &b = two->area;
+        if (level) {
+            return a.x + a.width / 2 < b.x + b.width / 2;
+        }
+        if (upright) {
+            return a.y + a.height / 2 < b.y + b.height / 2;
+        }
+        return a.bottom() <= b.y || (a.y < b.bottom() && a.x < b.x);
+    });
+    const auto at = std::ranges::find(row, own.name, &Screen::name);
+    if (at == row.end()) {
+        return nullptr;
+    }
+    const bool forward = command == nextScreen || command == rightScreen || command == lowerScreen;
+    return row[(static_cast<size_t>(at - row.begin()) + (forward ? 1 : row.size() - 1)) % row.size()];
+}
+
+void Desktop::send(Window &window, const Screen &to)
+{
+    const Screen *from = screenOf(window);
+    if (baseOf(m_focused) == window.id) {
+        useScreen(to.name);
+    }
+    if (!from || from->name == to.name) {
+        return;
+    }
+    const Rect before = room(from->name);
+    const Rect now = room(to.name);
+    const auto moved = [&](const Rect &place) {
+        const Rect next = carried(place, before, now);
+        return holds(before, place) ? keptIn(window, next, now, window.gravity) : next;
+    };
+    if (window.states & (anyMaximised | FullScreen | anyTile)) {
+        change(window, window.states & ~TiledFree, &to, moved(ownPlace(window)));
+    } else {
+        aim(window, moved(aimOf(window)), window.gravity);
+    }
+    for (const WindowId id : std::vector(m_order)) {
+        if (Window *child = find(id); child && child->parent == window.id && child->kind == WindowKind::Normal) {
+            send(*child, to);
+        }
+    }
+    arrangeStack();
 }
 
 const Screen *Desktop::beside(const Screen &screen, uint32_t side) const
@@ -3682,6 +3928,13 @@ void Desktop::setOpacity(WindowId id, float opacity, const DeskWatcher *setter)
 
 void Desktop::shortcutWindowCommand(WindowId id, uint32_t command)
 {
+    if (command >= switching) {
+        const Screen *from = m_screens.empty() ? nullptr : &m_screens.at(m_activeScreen);
+        if (const Screen *to = from ? otherScreen(*from, command - switching) : nullptr) {
+            switchScreen(*to);
+        }
+        return;
+    }
     if (command == 8) {
         const Screen *screen = screenAt(m_pointer);
         if (screen) {
@@ -3691,6 +3944,13 @@ void Desktop::shortcutWindowCommand(WindowId id, uint32_t command)
     }
     Window *window = find(id);
     if (!window || !window->shown || window->kind != WindowKind::Normal) {
+        return;
+    }
+    if (command == nextScreen || command == previousScreen || command >= leftScreen) {
+        const Screen *from = screenOf(*window);
+        if (const Screen *to = from ? otherScreen(*from, command) : nullptr) {
+            send(*window, *to);
+        }
         return;
     }
     switch (command) {
@@ -3716,37 +3976,6 @@ void Desktop::shortcutWindowCommand(WindowId id, uint32_t command)
             keep(*window, KeptBelow);
         }
         break;
-    case 5:
-    case 6: {
-        const Screen *screen = screenOf(*window);
-        if (!screen || m_screens.size() < 2) {
-            break;
-        }
-        auto next = m_screens.find(screen->name);
-        if (command == 5) {
-            if (++next == m_screens.end()) {
-                next = m_screens.begin();
-            }
-        } else {
-            if (next == m_screens.begin()) {
-                next = m_screens.end();
-            }
-            --next;
-        }
-        const Rect from = room(screen->name);
-        const Rect to = room(next->first);
-        const Point shift{to.x - from.x, to.y - from.y};
-        const Rect own = ownPlace(*window);
-        window->anchor.reset();
-        if (window->states & (anyMaximised | FullScreen | anyTile)) {
-            change(*window, window->states, &next->second, Rect{own.x + shift.x, own.y + shift.y, own.width, own.height});
-        } else {
-            move(*window, {window->at.x + shift.x, window->at.y + shift.y});
-            configure(*window, sizeOf(*window));
-            arrangeStack();
-        }
-        break;
-    }
     case 7: {
         const Size size = sizeOf(*window);
         movePointer(frameTime(), {window->at.x + size.width / 2, window->at.y + size.height / 2});
@@ -4130,6 +4359,7 @@ void Desktop::watch(DeskWatcher &watcher)
         m_published.clear();
         m_publishedStack.clear();
         m_publishedDesktop = false;
+        m_publishedActive = 0;
         m_publishedLaunch = {};
         m_publishedRooms.clear();
         m_publishedOutline = {};
@@ -4147,6 +4377,7 @@ void Desktop::watch(DeskWatcher &watcher)
     }
     watcher.stackChanged(m_publishedStack);
     watcher.desktopShown(m_publishedDesktop);
+    watcher.activeScreenChanged(m_publishedActive);
     if (!m_publishedLaunch.second.empty()) {
         watcher.launching(m_publishedLaunch.second);
     }
@@ -4267,6 +4498,12 @@ void Desktop::publish()
         m_publishedDesktop = m_desktopShown;
         for (DeskWatcher *watcher : m_watchers) {
             watcher->desktopShown(m_desktopShown);
+        }
+    }
+    if (m_publishedActive != m_activeScreen) {
+        m_publishedActive = m_activeScreen;
+        for (DeskWatcher *watcher : m_watchers) {
+            watcher->activeScreenChanged(m_activeScreen);
         }
     }
     if (m_publishedLaunch != m_launch) {
@@ -4551,7 +4788,11 @@ void Desktop::endGrab()
 {
     const Grab grab = *std::exchange(m_grab, std::nullopt);
     changed();
-    if (Window *window = find(grab.window); window && grab.edges) {
+    Window *window = find(grab.window);
+    if (window) {
+        ++window->pulls;
+    }
+    if (window && grab.edges) {
         window->states &= ~Resizing;
         settle(*window);
         if (window->anchor) {
@@ -4772,6 +5013,9 @@ void Desktop::movePointer(Nanoseconds time, Point to, bool hardware)
         return;
     }
     m_pointer = best;
+    if (const Screen *under = screenAt(m_pointer)) {
+        useScreen(under->name);
+    }
     if (m_picking) {
         m_picking->pen.reset();
         m_picking->moved = true;
@@ -4816,7 +5060,10 @@ void Desktop::pointerPlaced(Nanoseconds time, float across, float along)
 {
     if (!m_screens.empty()) {
         m_tabletCursorMode = false;
-        const Rect area = m_screens.begin()->second.area;
+        Rect area;
+        for (const auto &[name, screen] : m_screens) {
+            area = area.united(screen.area);
+        }
         movePointer(time, {area.x + across * area.width, area.y + along * area.height}, true);
         noticeShake(time);
     }
@@ -5105,15 +5352,20 @@ void Desktop::setModifiers(const Modifiers &modifiers)
     }
 }
 
-void Desktop::touchDown(Nanoseconds time, int32_t finger, float across, float along)
+void Desktop::touchDown(Nanoseconds time, int32_t finger, float across, float along, Size panel)
 {
     noteUse();
     m_shortcuts.interrupt();
     if (m_screens.empty() || m_fingerPlaces.contains(finger)) {
         return;
     }
-    const Rect area = m_screens.begin()->second.area;
+    const Screen &screen = screenOfPanel(panel);
+    const Rect &area = screen.area;
+    m_fingerScreens.insert_or_assign(finger, screen.name);
     const Point point{area.x + across * area.width, area.y + along * area.height};
+    if (m_fingerPlaces.empty()) {
+        useScreen(screen.name);
+    }
     m_fingerPlaces.insert_or_assign(finger, point);
     if (panelTouchDown(finger, point)) {
         return;
@@ -5156,7 +5408,8 @@ void Desktop::touchMoved(Nanoseconds time, int32_t finger, float across, float a
     if (m_screens.empty() || place == m_fingerPlaces.end()) {
         return;
     }
-    const Rect area = m_screens.begin()->second.area;
+    const auto screen = m_screens.find(m_fingerScreens[finger]);
+    const Rect area = (screen == m_screens.end() ? m_screens.begin() : screen)->second.area;
     place->second = {area.x + across * area.width, area.y + along * area.height};
     if (m_panelSwipe && m_panelSwipe->finger == finger) {
         return;
@@ -5184,6 +5437,7 @@ void Desktop::touchMoved(Nanoseconds time, int32_t finger, float across, float a
 void Desktop::touchUp(Nanoseconds time, int32_t finger)
 {
     const auto last = m_fingerPlaces.extract(finger);
+    m_fingerScreens.erase(finger);
     if (m_panelSwipe && m_panelSwipe->finger == finger && panelTouchUp(finger, last ? std::optional(last.mapped()) : std::nullopt)) {
         return;
     }
@@ -5222,6 +5476,7 @@ void Desktop::touchCancelled()
     }
     m_fingers.clear();
     m_fingerPlaces.clear();
+    m_fingerScreens.clear();
     m_drag.touchCancelled();
     if (m_grab && m_grab->finger) {
         endGrab();
@@ -5501,11 +5756,7 @@ Point Desktop::spotlight() const
 
 effects::Box Desktop::home() const
 {
-    const Screen *screen = screenAt(m_pointer);
-    if (!screen && !m_screens.empty()) {
-        screen = &m_screens.begin()->second;
-    }
-    return effects::Box(screen ? room(screen->name) : Rect{});
+    return effects::Box(room(m_activeScreen));
 }
 
 effects::Box Desktop::placeFor(effects::Extent size) const

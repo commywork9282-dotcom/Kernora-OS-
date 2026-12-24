@@ -744,6 +744,11 @@ void Input::event(libinput_event *event)
             break;
         }
         if (type == LIBINPUT_EVENT_TOUCH_DOWN && m_touches.insert(slot).second) {
+            double wide = 0;
+            double high = 0;
+            if (auto *activity = dynamic_cast<SeatActivity *>(&m_events); activity && !libinput_device_get_size(libinput_event_get_device(event), &wide, &high)) {
+                activity->touchPanel(static_cast<float>(wide), static_cast<float>(high));
+            }
             m_events.touchDown(time, slot, std::clamp(x, 0.0, 1.0), std::clamp(y, 0.0, 1.0));
         } else if (type == LIBINPUT_EVENT_TOUCH_MOTION && m_touches.contains(slot)) {
             m_events.touchMoved(time, slot, std::clamp(x, 0.0, 1.0), std::clamp(y, 0.0, 1.0));

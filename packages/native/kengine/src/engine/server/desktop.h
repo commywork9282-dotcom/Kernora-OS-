@@ -199,6 +199,7 @@ struct Screen {
     uint32_t rank = 0;
     Size whole{};
     std::string code{};
+    bool internal = false;
 
     bool operator==(const Screen &) const = default;
     Rect exact() const
@@ -297,6 +298,7 @@ public:
     virtual void windowClosed(WindowId window) = 0;
     virtual void stackChanged(const std::vector<WindowId> &stack) = 0;
     virtual void desktopShown(bool on) = 0;
+    virtual void activeScreenChanged(uint32_t) {}
     virtual void roomChanged(uint32_t screen, const Rect &room) = 0;
     virtual void outlineChanged(WindowId window, const Rect &place) = 0;
     virtual void launching(std::string_view) {}
@@ -358,6 +360,9 @@ public:
 
     void addScreen(const Screen &screen);
     void removeScreen(uint32_t name);
+    void changeScreens(const std::function<void()> &change);
+    uint32_t activeScreen() const;
+    void useScreen(uint32_t name);
     const std::map<uint32_t, Screen> &screens() const;
 
     WindowId open(WindowOwner &owner, uint32_t object, LayerId root, WindowKind kind);
@@ -485,7 +490,7 @@ public:
     void pointerAxis(Nanoseconds time, bool horizontal, float value, int32_t steps, uint32_t source, bool inverted = false);
     void key(Nanoseconds time, uint32_t code, bool pressed);
     void setModifiers(const Modifiers &modifiers);
-    void touchDown(Nanoseconds time, int32_t finger, float across, float along);
+    void touchDown(Nanoseconds time, int32_t finger, float across, float along, Size panel = {});
     void touchMoved(Nanoseconds time, int32_t finger, float across, float along);
     void touchUp(Nanoseconds time, int32_t finger);
     void touchCancelled();
@@ -584,6 +589,7 @@ private:
     LayerId engineLayer();
     const Screen *screenAt(Point point) const;
     const Screen *screenNear(Point point) const;
+    const Screen &screenOfPanel(Size millimetres) const;
     const Screen *screenOf(const Window &window) const;
     void setTile(WindowId window, uint32_t edges, const Screen *screen);
     const Screen *beside(const Screen &screen, uint32_t side) const;
@@ -630,6 +636,22 @@ private:
     Point cascaded(const Rect &wanted, const Rect &space) const;
     WindowInfo infoOf(const Window &window) const;
     void arrangeDocks();
+    struct Kept {
+        std::string screen;
+        Rect place;
+        Rect own;
+        uint32_t states = 0;
+        uint32_t tile = 0;
+        uint32_t pulls = 0;
+    };
+    std::string screenSet() const;
+    static std::string nameOf(const Screen &screen);
+    static bool keepsPlace(const Window &window);
+    Kept keptOf(const Window &window) const;
+    void recall(const std::string &before, const std::string &now);
+    const Screen *otherScreen(const Screen &own, uint32_t command) const;
+    void send(Window &window, const Screen &to);
+    void switchScreen(const Screen &to);
     void refit(Window &window, const std::map<uint32_t, Rect> &areas, const std::map<uint32_t, Rect> &rooms);
     void arrangeStack();
     void dismissX11Popups(WindowId under);
@@ -754,6 +776,12 @@ private:
     std::vector<WindowId> m_used;
     std::map<uint32_t, Rect> m_rooms;
     std::map<uint32_t, Rect> m_areas;
+    std::map<std::string, std::map<WindowId, Kept>> m_places;
+    std::map<WindowId, Kept> m_recalled;
+    bool m_changingScreens = false;
+    uint32_t m_activeScreen = 0;
+    std::map<int32_t, uint32_t> m_fingerScreens;
+    uint32_t m_publishedActive = 0;
     std::map<uint32_t, Rect> m_publishedRooms;
     std::map<uint32_t, Point> m_splits;
     std::map<uint32_t, std::vector<FreeTile>> m_freeTiles;

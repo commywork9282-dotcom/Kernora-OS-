@@ -270,32 +270,34 @@ void Engine::arrange()
     const auto spots = m_displays.spots(monitorsOf(m_offers), false);
     float right = 0;
     uint32_t rank = 0;
-    for (auto &[id, head] : m_heads) {
-        const Monitor &monitor = head.output->monitor();
-        const float scale = scaleFor(*head.output);
-        uint32_t place = rank++;
-        const Size whole{static_cast<float>(head.output->width()) / scale, static_cast<float>(head.output->height()) / scale};
-        Rect area{right, 0, std::round(whole.width), std::round(whole.height)};
-        for (size_t i = 0; spots && i < m_offers.size(); ++i) {
-            if (m_offers[i].monitor.connector == monitor.connector) {
-                area.x = static_cast<float>((*spots)[i].x);
-                area.y = static_cast<float>((*spots)[i].y);
-                place = static_cast<uint32_t>((*spots)[i].priority);
+    m_desktop.changeScreens([&] {
+        for (auto &[id, head] : m_heads) {
+            const Monitor &monitor = head.output->monitor();
+            const float scale = scaleFor(*head.output);
+            uint32_t place = rank++;
+            const Size whole{static_cast<float>(head.output->width()) / scale, static_cast<float>(head.output->height()) / scale};
+            Rect area{right, 0, std::round(whole.width), std::round(whole.height)};
+            for (size_t i = 0; spots && i < m_offers.size(); ++i) {
+                if (m_offers[i].monitor.connector == monitor.connector) {
+                    area.x = static_cast<float>((*spots)[i].x);
+                    area.y = static_cast<float>((*spots)[i].y);
+                    place = static_cast<uint32_t>((*spots)[i].priority);
+                }
             }
+            right = area.right();
+            const Screen screen{id, area, scale, head.output->refreshMillihertz(), monitor.connector, monitor.maker, monitor.model, monitor.millimetresWide, monitor.millimetresHigh, place, whole,
+                                screenCode(monitor.connector, monitor.model, Edid::read(monitor.edid)), monitor.internal};
+            if (head.screen == screen) {
+                continue;
+            }
+            head.screen = screen;
+            std::fprintf(stderr, "kengine: screen %s (%s %s) %dx%d at %.0f,%.0f scale %.2f, %.3f Hz\n", monitor.connector.c_str(), monitor.maker.c_str(), monitor.model.c_str(),
+                         head.output->width(), head.output->height(), static_cast<double>(area.x), static_cast<double>(area.y), static_cast<double>(scale),
+                         head.output->refreshMillihertz() / 1000.0);
+            m_desktop.addScreen(head.screen);
+            m_server.showOutput(head.screen);
         }
-        right = area.right();
-        const Screen screen{id, area, scale, head.output->refreshMillihertz(), monitor.connector, monitor.maker, monitor.model, monitor.millimetresWide, monitor.millimetresHigh, place, whole,
-                            screenCode(monitor.connector, monitor.model, Edid::read(monitor.edid))};
-        if (head.screen == screen) {
-            continue;
-        }
-        head.screen = screen;
-        std::fprintf(stderr, "kengine: screen %s (%s %s) %dx%d at %.0f,%.0f scale %.2f, %.3f Hz\n", monitor.connector.c_str(), monitor.maker.c_str(), monitor.model.c_str(),
-                     head.output->width(), head.output->height(), static_cast<double>(area.x), static_cast<double>(area.y), static_cast<double>(scale),
-                     head.output->refreshMillihertz() / 1000.0);
-        m_desktop.addScreen(head.screen);
-        m_server.showOutput(head.screen);
-    }
+    });
     showPanels();
 }
 
@@ -342,8 +344,10 @@ void Engine::outputRemoved(Output &output)
     }
     m_heads.erase(at);
     m_server.hideOutput(output.id(), m_options.clock());
-    m_desktop.removeScreen(output.id());
-    arrange();
+    m_desktop.changeScreens([this, &output] {
+        m_desktop.removeScreen(output.id());
+        arrange();
+    });
     checkLockCoverage();
 }
 
@@ -1276,7 +1280,12 @@ void Engine::touchDown(Nanoseconds time, int32_t finger, float across, float alo
         m_seat.capabilities |= HasTouch;
         m_server.seatChanged();
     }
-    m_desktop.touchDown(time, finger, across, along);
+    m_desktop.touchDown(time, finger, across, along, std::exchange(m_touchPanel, {}));
+}
+
+void Engine::touchPanel(float millimetresWide, float millimetresHigh)
+{
+    m_touchPanel = {millimetresWide, millimetresHigh};
 }
 
 void Engine::touchMoved(Nanoseconds time, int32_t finger, float across, float along)

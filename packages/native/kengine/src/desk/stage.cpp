@@ -148,9 +148,8 @@ Output *Stage::outputAt(const QPointF &point) const
 
 Output *Stage::activeOutput() const
 {
-    const Window *window = activeWindow();
-    Output *found = window ? outputAt(window->frameGeometry().center()) : nullptr;
-    return found || m_outputs.isEmpty() ? found : m_outputs.first();
+    const auto found = std::ranges::find(m_outputs, m_desk.activeScreen(), &Output::number);
+    return found != m_outputs.end() ? *found : m_outputs.isEmpty() ? nullptr : m_outputs.first();
 }
 
 void Stage::activate(Window &window)

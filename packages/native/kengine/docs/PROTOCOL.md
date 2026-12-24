@@ -231,7 +231,14 @@ The list of windows. `get_desk` needs the shell or bridge role (error 6). A conn
   lower, toggle above, toggle below, send to the next screen and send to the
   previous screen. Command 7 moves the pointer to the window center, and
   command 8 moves it to the center of the screen under the pointer. Command 8
-  ignores the window argument.
+  ignores the window argument. Commands 9 through 12 send the window one screen
+  to the left, to the right, up and down, 32 through 39 to screen 0 through 7.
+  A window keeps its place relative to the middle of the room, and its dialogs
+  follow. 64 more than one of these screen commands does not touch the window:
+  it makes that screen the active one, counted from the one that was active.
+* `active_screen` names the screen where new windows open: the one the pointer
+  was moved to last, a finger has touched, a window has been focused on, or that a
+  command has chosen. It comes with the first news and on every change.
 * `room` gives the part of a screen that docked windows leave free, for every screen and again when
   it changes. `outline` gives the window that is being dragged and the place it would tile into;
   window 0 says that there is none.

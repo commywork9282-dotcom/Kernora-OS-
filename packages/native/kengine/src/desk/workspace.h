@@ -112,6 +112,17 @@ public Q_SLOTS:
     void slotSwitchDesktopDown();
     void slotWindowToNextScreen();
     void slotWindowToPrevScreen();
+    void slotWindowToRightScreen();
+    void slotWindowToLeftScreen();
+    void slotWindowToAboveScreen();
+    void slotWindowToBelowScreen();
+    void slotSwitchToNextScreen();
+    void slotSwitchToPrevScreen();
+    void slotSwitchToRightScreen();
+    void slotSwitchToLeftScreen();
+    void slotSwitchToAboveScreen();
+    void slotSwitchToBelowScreen();
+    void sendClientToScreen(KWin::Window *window, KWin::Output *output);
     void slotToggleShowDesktop();
     void slotWindowMaximize();
     void slotWindowMaximizeVertical();

@@ -372,6 +372,10 @@ struct Peer final : kdp::ConnectionEvents, kdp::BufferEvents, kdp::TransactionEv
     {
         note({.what = "tile pulled", .a = tile, .b = edges, .x = x, .y = y});
     }
+    void active_screen(uint32_t output) override
+    {
+        note({.what = "active screen", .a = output});
+    }
     void colours(uint32_t window_id, std::string_view scheme) override
     {
         note({.what = "colours", .text = std::string(scheme), .a = window_id});
@@ -2562,6 +2566,32 @@ CASE("only the bridge names processes, and only the desk has windows killed")
     kdp::window::set_process(plain.peer.channel, plain.window, 1);
     plain.peer.talk();
     CHECK(plain.peer.count("error") == 1);
+}
+
+CASE("the desk hears which screen is the active one and chooses another")
+{
+    World world;
+    Trusted shell(world);
+    const uint32_t desk = shell.peer.desk();
+    shell.peer.talk();
+    const uint32_t first = world.engine.desktop().screens().begin()->first;
+    CHECK(shell.peer.count("active screen") == 1 && shell.peer.last("active screen").a == first);
+    kengine::Screen beside = world.engine.desktop().screens().begin()->second;
+    beside.name = first + 1;
+    beside.area.x = beside.area.right();
+    world.engine.desktop().addScreen(beside);
+    for (const auto &[command, active] : {std::pair{64u + 33, first + 1}, std::pair{64u + 9, first}, std::pair{64u + 5, first + 1}}) {
+        kdp::desk::shortcut_window_command(shell.peer.channel, desk, 0, command);
+        shell.peer.talk();
+        CHECK(shell.peer.last("active screen").a == active);
+    }
+    CHECK(shell.peer.count("active screen") == 4 && shell.peer.open);
+    for (const uint32_t command : {0u, 13u, 31u, 40u, 64u, 65u, 64u + 7, 64u + 13, 64u + 40, 128u, ~0u}) {
+        Trusted wrong(world);
+        kdp::desk::shortcut_window_command(wrong.peer.channel, wrong.peer.desk(), 0, command);
+        wrong.peer.talk();
+        CHECK(wrong.peer.last("error").a == 5);
+    }
 }
 
 CASE("the desk hides a window from the task bar and the switcher")

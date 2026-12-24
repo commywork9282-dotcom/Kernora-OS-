@@ -9,6 +9,7 @@
 #include "tilings.h"
 #include "windowmodel.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace KWin
@@ -17,6 +18,8 @@ namespace
 {
 constexpr int combineTime = 1000;
 constexpr uint32_t raiseCommand = 1;
+constexpr uint32_t firstScreen = 32;
+constexpr qsizetype namedScreens = 8;
 constexpr uint32_t leftEdge = 1;
 constexpr uint32_t topEdge = 2;
 constexpr uint32_t rightEdge = 4;
@@ -358,6 +361,65 @@ void Workspace::slotWindowToNextScreen()
 void Workspace::slotWindowToPrevScreen()
 {
     run("Window to Previous Screen");
+}
+
+void Workspace::slotWindowToRightScreen()
+{
+    run("Window One Screen to the Right");
+}
+
+void Workspace::slotWindowToLeftScreen()
+{
+    run("Window One Screen to the Left");
+}
+
+void Workspace::slotWindowToAboveScreen()
+{
+    run("Window One Screen Up");
+}
+
+void Workspace::slotWindowToBelowScreen()
+{
+    run("Window One Screen Down");
+}
+
+void Workspace::slotSwitchToNextScreen()
+{
+    run("Switch to Next Screen");
+}
+
+void Workspace::slotSwitchToPrevScreen()
+{
+    run("Switch to Previous Screen");
+}
+
+void Workspace::slotSwitchToRightScreen()
+{
+    run("Switch to Screen to the Right");
+}
+
+void Workspace::slotSwitchToLeftScreen()
+{
+    run("Switch to Screen to the Left");
+}
+
+void Workspace::slotSwitchToAboveScreen()
+{
+    run("Switch to Screen Above");
+}
+
+void Workspace::slotSwitchToBelowScreen()
+{
+    run("Switch to Screen Below");
+}
+
+void Workspace::sendClientToScreen(Window *window, Output *output)
+{
+    const qsizetype number = std::ranges::count_if(m_stage.outputs(), [output](const Output *other) { return output && other->number() < output->number(); });
+    if (window && output && number < namedScreens) {
+        kdp::desk::shortcut_window_command(m_stage.desk().channel(), m_stage.desk().id(), window->number(), firstScreen + static_cast<uint32_t>(number));
+        m_stage.desk().flushLater();
+    }
 }
 
 void Workspace::slotToggleShowDesktop()

@@ -4,6 +4,7 @@
 #include "server/desktop.h"
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <sstream>
 
@@ -175,7 +176,11 @@ struct Room {
     }
     void point(float x, float y)
     {
-        desktop.pointerPlaced(now, x / 1000, y / 800);
+        Rect all;
+        for (const auto &[name, screen] : desktop.screens()) {
+            all = all.united(screen.area);
+        }
+        desktop.pointerPlaced(now, (x - all.x) / all.width, (y - all.y) / all.height);
     }
     void press()
     {
@@ -819,6 +824,10 @@ public:
     {
         desktop = on;
     }
+    void activeScreenChanged(uint32_t screen) override
+    {
+        active = screen;
+    }
     void roomChanged(uint32_t screen, const Rect &room) override
     {
         rooms[screen] = room;
@@ -856,6 +865,7 @@ public:
     std::map<WindowId, WindowInfo> known;
     std::vector<WindowId> stack;
     int opened = 0;
+    uint32_t active = 0;
     bool desktop = false;
 };
 }
@@ -1402,8 +1412,11 @@ CASE("a window that is already there keeps the size of its content when it gets 
 namespace
 {
 struct Tiles : FramedRoom {
-    explicit Tiles(float width = 400, float height = 300)
+    explicit Tiles(float width = 400, float height = 300, float scale = 1)
     {
+        if (scale != 1) {
+            desktop.addScreen({.name = 1, .area = {0, 0, 1000, 800}, .scale = scale, .whole = {std::round(1000 * scale) / scale, std::round(800 * scale) / scale}});
+        }
         root = layer(0, 0, width, height);
         window = framed(owner, root);
         FramedRoom::bar(window);
@@ -1431,6 +1444,7 @@ struct Tiles : FramedRoom {
 namespace
 {
 struct Filled : Tiles {
+    using Tiles::Tiles;
     void pull(float x, float y)
     {
         point(x, y);
@@ -1537,22 +1551,75 @@ CASE("a window that fills the width moves up and down, and comes off when it is 
     CHECK(room.stands().height == 348 && room.stands().x == 423);
 }
 
-CASE("at a scale with a remainder a tall window stays tall while it moves aside")
+CASE("at a scale with a remainder a tall window beside panels stays tall while it moves aside")
 {
-    constexpr float scale = 1.05f;
+    for (const float height : {799.0f, 800.0f, 801.0f}) {
+        Filled room(400, 300, 1.05f);
+        room.desktop.addScreen({.name = 1, .area = {0, 0, 1000, height}, .scale = 1.05f, .whole = {1000, std::round(height * 1.05f) / 1.05f}});
+        Owner shell;
+        for (const uint32_t edge : {TopEdge, BottomEdge}) {
+            const uint32_t object = edge + 1;
+            const WindowId panel = room.desktop.open(shell, object, room.layer(0, 0, 1000, 36), WindowKind::Docked);
+            room.desktop.setDock(panel, {.edges = LeftEdge | RightEdge | edge, .size = {0, 36}, .reserve = 36});
+            room.obey(shell, panel);
+        }
+        room.desktop.setState(room.window, MaximisedAlong, true);
+        room.follow();
+        const Rect tall = room.stands();
+        CHECK(room.filling() == MaximisedAlong && std::abs(tall.y - 36) < 1 && std::abs(tall.height - (height - 72)) < 1.5f);
+        for (const float down : {0.5f, 2.0f, 30.0f, -2.0f, -10.0f}) {
+            room.pull(500, 50);
+            room.point(560, 50 + down);
+            CHECK(room.filling() == MaximisedAlong && room.stands().y == tall.y && std::abs(room.stands().x - tall.x - 60) < 1);
+            room.point(500, 50);
+            room.release();
+        }
+    }
+}
+
+CASE("a tall window that was moved aside stays there when it is small again")
+{
     Filled room;
-    room.desktop.addScreen({.name = 1, .area = {0, 0, 1000, 800}, .scale = scale, .whole = {1050 / scale, 841 / scale}});
     room.desktop.setState(room.window, MaximisedAlong, true);
     room.follow();
-    const Rect tall = room.stands();
-    CHECK(room.filling() == MaximisedAlong && tall.y == 0 && std::abs(tall.height - 800) < 2);
-    for (const float down : {2.0f, 40.0f, -10.0f}) {
-        room.pull(500, 20);
-        room.point(560, 20 + down);
-        CHECK(room.filling() == MaximisedAlong && room.stands().y == 0 && std::abs(room.stands().x - tall.x - 60) < 1);
-        room.point(500, 20);
+    room.pull(500, 20);
+    room.point(560, 20);
+    room.release();
+    room.desktop.setState(room.window, Maximised, false);
+    room.follow();
+    CHECK((room.stands() == Rect{360, 226, 400, 348}));
+    room.desktop.setState(room.window, MaximisedAcross, true);
+    room.follow();
+    room.pull(500, 240);
+    room.point(500, 300);
+    room.release();
+    room.desktop.setState(room.window, Maximised, true);
+    room.follow();
+    room.desktop.setState(room.window, Maximised, false);
+    room.follow();
+    CHECK((room.stands() == Rect{360, 286, 400, 348}));
+}
+
+CASE("clicks on the edges of two windows are not two clicks")
+{
+    Filled room;
+    Owner other;
+    const LayerId root = room.layer(0, 0, 200, 100);
+    const WindowId second = room.framed(other, root, 2);
+    room.FramedRoom::bar(second);
+    room.obey(other, second);
+    room.desktop.setPlace(second, {20, 500});
+    room.desktop.setPlace(room.window, {300, 200});
+    room.now += 1'000'000'000;
+    for (const Point at : {Point{296, 400}, Point{16, 560}}) {
+        room.point(at.x, at.y);
+        room.press();
         room.release();
     }
+    CHECK(room.filling() == 0 && !(other.last("configure").states & anyMaximised));
+    room.press();
+    room.release();
+    CHECK(room.filling() == 0 && (other.last("configure").states & anyMaximised) == MaximisedAcross);
 }
 
 CASE("pulling an edge of a maximised window gives up only that direction")
@@ -3237,4 +3304,272 @@ CASE("at a scale with a remainder a large window ends where the last pixel ends"
     CHECK(popup.last("placed").at.x == std::round(wide - 200) && popup.last("placed").at.y == 10);
     room.obey(popup, menu);
     CHECK(room.at(menu, wide - 200, 10, 200, 100));
+}
+
+namespace
+{
+struct Wall : Room {
+    Wall()
+    {
+        desktop.addScreen({2, {1000, 0, 500, 400}, 1, 60000});
+        desktop.addScreen({3, {0, 800, 1000, 800}, 1, 60000});
+    }
+    void to(float x, float y)
+    {
+        desktop.pointerMoved(now, x - desktop.pointer().x, y - desktop.pointer().y);
+    }
+    void follow(Owner &owner, LayerId root, WindowId window)
+    {
+        const auto asked = owner.last("configure").size;
+        size(root, asked.width, asked.height);
+        obey(owner, window);
+    }
+};
+
+constexpr uint32_t next = 5, previous = 6, left = 9, right = 10, up = 11, down = 12, number = 32, switching = 64;
+}
+
+CASE("a window goes to the screen on each side and keeps its place relative to the middle")
+{
+    Wall room;
+    Owner owner;
+    const LayerId root = room.layer(0, 0, 200, 200);
+    const WindowId window = room.window(owner, root);
+    CHECK(room.at(window, 400, 300, 200, 200));
+    const auto goes = [&](uint32_t command, float x, float y) {
+        room.desktop.shortcutWindowCommand(window, command);
+        room.follow(owner, root, window);
+        return room.at(window, x, y, 200, 200);
+    };
+    CHECK(goes(right, 1150, 100) && goes(left, 400, 300) && goes(down, 400, 1100) && goes(up, 400, 300));
+    CHECK(goes(number + 2, 400, 1100) && goes(number, 400, 300) && goes(number + 3, 400, 300));
+    CHECK(goes(next, 1150, 100) && goes(next, 400, 1100) && goes(next, 400, 300) && goes(previous, 400, 1100) && goes(previous, 1150, 100));
+    CHECK(goes(right, 400, 300) && goes(left, 1150, 100) && goes(up, 1150, 100));
+
+    room.desktop.shortcutWindowCommand(window, left);
+    room.desktop.setPlace(window, {0, 0});
+    CHECK(goes(right, 1000, 0));
+    CHECK(goes(left, 100, 100));
+    room.desktop.setPlace(window, {-50, 10});
+    CHECK(goes(right, 925, -45));
+}
+
+CASE("a maximised window fills the other screen and its dialog follows")
+{
+    Wall room;
+    Owner owner;
+    Owner child;
+    const LayerId root = room.layer(0, 0, 600, 200);
+    const WindowId window = room.window(owner, root);
+    const LayerId leaf = room.layer(0, 0, 100, 100);
+    const WindowId dialog = room.desktop.open(child, 2, leaf, WindowKind::Normal);
+    room.desktop.setParent(dialog, window);
+    room.obey(child, dialog);
+    CHECK(room.at(dialog, 450, 350, 100, 100));
+    room.desktop.setState(window, Maximised, true);
+    room.follow(owner, root, window);
+    CHECK(room.at(window, 0, 0, 1000, 800));
+    room.desktop.shortcutWindowCommand(window, right);
+    room.follow(owner, root, window);
+    CHECK(room.at(window, 1000, 0, 500, 400) && owner.last("configure").states & Maximised);
+    CHECK(room.at(dialog, 1200, 150, 100, 100));
+    room.desktop.setState(window, Maximised, false);
+    room.follow(owner, root, window);
+    CHECK(room.at(window, 1000, 100, 500, 200));
+}
+
+CASE("new windows open on the active screen: under the pointer, the finger, the focus or as chosen")
+{
+    Wall room;
+    Watched watcher;
+    room.desktop.watch(watcher);
+    Owner owner;
+    std::vector<WindowId> windows;
+    const auto opens = [&] {
+        windows.push_back(room.window(owner, room.layer(0, 0, 100, 100), static_cast<uint32_t>(windows.size()) + 1));
+        const Rect place = *room.desktop.place(windows.back());
+        return place.x >= 1000 ? 2 : place.y >= 800 ? 3 : 1;
+    };
+    CHECK(room.desktop.activeScreen() == 1 && opens() == 1);
+    room.to(1200, 100);
+    CHECK(room.desktop.activeScreen() == 2 && opens() == 2);
+    room.desktop.activate(windows[0], true);
+    CHECK(room.desktop.focused() == windows[0] && room.desktop.activeScreen() == 1 && opens() == 1);
+    room.to(1210, 100);
+    CHECK(room.desktop.activeScreen() == 2);
+    const WindowId focused = room.desktop.focused();
+    room.desktop.shortcutWindowCommand(0, switching + left);
+    CHECK(room.desktop.activeScreen() == 1 && room.desktop.focused() == focused && room.desktop.pointer().x == 1210);
+    room.desktop.shortcutWindowCommand(0, switching + number + 2);
+    CHECK(room.desktop.activeScreen() == 3 && opens() == 3);
+    room.desktop.shortcutWindowCommand(0, switching + number + 5);
+    CHECK(room.desktop.activeScreen() == 3);
+    room.desktop.publish();
+    CHECK(watcher.active == 3);
+    room.desktop.touchDown(room.now, 0, 0.5f, 0.5f);
+    CHECK(room.desktop.activeScreen() == 1);
+    room.desktop.publish();
+    CHECK(watcher.active == 1);
+    room.desktop.shortcutWindowCommand(windows[0], right);
+    CHECK(room.desktop.activeScreen() == 1);
+    room.desktop.shortcutWindowCommand(room.desktop.focused(), next);
+    CHECK(room.desktop.activeScreen() == 2);
+
+    Owner shell;
+    room.to(1200, 100);
+    const WindowId bar = room.desktop.open(shell, 1, room.layer(0, 0, 500, 40), WindowKind::Docked);
+    room.desktop.setDock(bar, {.edges = LeftEdge | RightEdge | TopEdge, .size = {0, 40}, .reserve = 40});
+    room.obey(shell, bar);
+    CHECK(room.at(bar, 1000, 0, 500, 40));
+    room.to(100, 100);
+    room.desktop.setDock(bar, {.edges = LeftEdge | RightEdge | BottomEdge, .size = {0, 40}, .reserve = 40});
+    CHECK(room.at(bar, 1000, 360, 500, 40));
+    room.to(1200, 100);
+    room.desktop.removeScreen(2);
+    CHECK(room.desktop.activeScreen() == 1 && shell.count("close") == 1);
+}
+
+CASE("windows come back to the screen that was gone, unless they were moved meanwhile")
+{
+    Wall room;
+    room.to(1200, 100);
+    struct One {
+        Owner owner;
+        LayerId root = 0;
+        WindowId window = 0;
+    };
+    std::array<One, 4> all;
+    for (One &one : all) {
+        one.root = room.layer(0, 0, 200, 100);
+        one.window = room.window(one.owner, one.root);
+        CHECK(room.desktop.place(one.window)->x >= 1000);
+    }
+    auto &[free, large, pulled, small] = all;
+    room.desktop.setPlace(free.window, {1290, 20});
+    room.desktop.setPlace(pulled.window, {1050, 250});
+    room.desktop.setPlace(small.window, {1270, 280});
+    room.desktop.setState(large.window, Maximised, true);
+    room.follow(large.owner, large.root, large.window);
+    CHECK(room.at(large.window, 1000, 0, 500, 400));
+    room.desktop.setState(small.window, Minimised, true);
+
+    room.desktop.removeScreen(2);
+    room.follow(large.owner, large.root, large.window);
+    CHECK(room.at(large.window, 0, 0, 1000, 800));
+    for (One *one : {&free, &pulled}) {
+        const Rect place = *room.desktop.place(one->window);
+        CHECK(place.x >= 0 && place.right() <= 1000 && place.y >= 0 && place.bottom() <= 800);
+    }
+    const Rect at = *room.desktop.place(pulled.window);
+    room.desktop.activate(pulled.window, true);
+    room.to(at.x + 50, at.y + 50);
+    room.press();
+    CHECK(room.desktop.beginMove(pulled.window, pulled.owner.last("press").serial));
+    room.to(at.x + 250, at.y + 150);
+    room.release();
+    const Rect moved = *room.desktop.place(pulled.window);
+    CHECK(moved.x == at.x + 200 && moved.y == at.y + 100);
+
+    room.desktop.addScreen({2, {1000, 0, 500, 400}, 1, 60000});
+    room.follow(large.owner, large.root, large.window);
+    CHECK(room.at(free.window, 1290, 20, 200, 100));
+    CHECK(room.at(large.window, 1000, 0, 500, 400));
+    CHECK(room.at(pulled.window, moved.x, moved.y, 200, 100));
+    room.desktop.setState(large.window, Maximised, false);
+    room.follow(large.owner, large.root, large.window);
+    CHECK(room.desktop.place(large.window)->x >= 1000 && room.desktop.place(large.window)->width == 200);
+
+    room.desktop.removeScreen(2);
+    room.desktop.setState(small.window, Minimised, false);
+    const Rect place = *room.desktop.place(small.window);
+    CHECK(place.x >= 0 && place.right() <= 1000);
+    room.desktop.addScreen({2, {1000, 0, 500, 400}, 1, 60000});
+    CHECK(room.at(small.window, 1270, 280, 200, 100));
+}
+
+CASE("screens that change together move the windows once")
+{
+    Room room;
+    Owner owner;
+    const WindowId window = room.window(owner, room.layer(0, 0, 200, 100));
+    room.desktop.setPlace(window, {700, 600});
+    room.desktop.changeScreens([&] {
+        room.desktop.addScreen({1, {800, 0, 1000, 800}, 1, 60000});
+        room.desktop.addScreen({2, {0, 0, 800, 600}, 1, 60000});
+    });
+    CHECK(room.at(window, 1500, 600, 200, 100));
+    room.desktop.changeScreens([&] {
+        room.desktop.removeScreen(2);
+        room.desktop.addScreen({1, {0, 0, 1000, 800}, 1, 60000});
+    });
+    CHECK(room.at(window, 700, 600, 200, 100));
+    room.desktop.addScreen({2, {1000, 0, 1000, 800}, 1, 60000});
+    room.desktop.changeScreens([&] {
+        room.desktop.changeScreens([&] { room.desktop.removeScreen(1); });
+        room.desktop.addScreen({3, {0, 0, 1000, 800}, 1, 60000});
+    });
+    CHECK(room.at(window, 700, 600, 200, 100));
+}
+
+CASE("a maximised window whose screen goes is small again in the same part of the other one")
+{
+    Wall room;
+    Owner owner;
+    const LayerId root = room.layer(0, 0, 200, 200);
+    const WindowId window = room.window(owner, root);
+    room.desktop.shortcutWindowCommand(window, right);
+    room.obey(owner, window);
+    room.desktop.setPlace(window, {1300, 100});
+    room.desktop.setState(window, Maximised, true);
+    room.follow(owner, root, window);
+    CHECK(room.at(window, 1000, 0, 500, 400));
+    room.desktop.removeScreen(2);
+    room.follow(owner, root, window);
+    CHECK(room.at(window, 0, 0, 1000, 800));
+    room.desktop.setState(window, Maximised, false);
+    room.follow(owner, root, window);
+    CHECK(room.at(window, 700, 300, 200, 200));
+}
+
+CASE("a touch panel belongs to the screen of its size, else to the built-in one")
+{
+    Room room;
+    const auto screen = [&](uint32_t name, float x, int wide, int high, bool internal) {
+        Screen one{.name = name, .area = {x, 0, 1000, 800}};
+        one.millimetresWide = wide;
+        one.millimetresHigh = high;
+        one.internal = internal;
+        room.desktop.addScreen(one);
+    };
+    screen(1, 0, 600, 340, false);
+    screen(2, 1000, 310, 170, true);
+    screen(3, 2000, 520, 290, false);
+    const auto touched = [&](Size panel) {
+        room.desktop.touchDown(room.now, 4, 0.5f, 0.5f, panel);
+        const uint32_t active = room.desktop.activeScreen();
+        room.desktop.touchUp(room.now, 4);
+        return active;
+    };
+    CHECK(touched({520.4f, 289.6f}) == 3 && touched({600, 340}) == 1 && touched({310, 170}) == 2);
+    CHECK(touched({600, 290}) == 2 && touched({}) == 2);
+    screen(2, 1000, 310, 170, false);
+    CHECK(touched({600, 290}) == 1 && touched({}) == 1);
+
+    Owner owner;
+    const WindowId window = room.window(owner, room.layer(0, 0, 200, 200));
+    room.desktop.setPlace(window, {2400, 300});
+    room.desktop.touchDown(room.now, 4, 0.5f, 0.5f, {520, 290});
+    CHECK(owner.last("touch").at.x == 100 && owner.last("touch").at.y == 100);
+    room.desktop.touchDown(room.now, 5, 0.1f, 0.1f, {600, 340});
+    CHECK(room.desktop.activeScreen() == 3);
+    room.desktop.touchMoved(room.now, 4, 0.55f, 0.5f);
+    CHECK(owner.last("slide").at.x == 150 && owner.last("slide").at.y == 100);
+}
+
+CASE("a pointer with places of its own reaches every screen")
+{
+    Wall room;
+    room.desktop.pointerPlaced(room.now, 0.8f, 0.1f);
+    CHECK(room.desktop.pointer().x == 1200 && room.desktop.pointer().y == 160);
+    CHECK(room.desktop.activeScreen() == 2);
 }
