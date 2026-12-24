@@ -153,7 +153,8 @@ needs.
 * **A window under a resting pointer** gets it only when the order of the windows changes, one
   is minimised or closed, the desktop, a screen or the lock changes, a grab ends, or anything
   comes from the pointer, a wheel too. A window that moves or grows under it gets nothing;
-  its title bar does (`Desktop::refreshPointer`).
+  its title bar does (`Desktop::refreshPointer`). The shape of the pointer stays until it moves when it rests over the title bar or
+  the edge of the same window before and after (`m_shownGrip`).
 * **The line around a window is counted over whole units.** The corners effect stretches its
   shape over the frame together with the surface, and the surface of a Wayland window has whole
   units. Where these are more than the frame has, the line ends up to half a pixel further in
@@ -207,6 +208,8 @@ needs.
 * KWin draws its own windows (outline, switcher) one pixel higher when the scale is not whole.
 * The absolute pointer of a virtual machine is stretched over one unit too much, so it is up
   to 1 px off there.
+* At a scale with a remainder KWin rounds the size of a window twice, with its title bar and without. Every pull at one
+  edge can take 1 or 2 px from the other direction, so a maximised window pulled at its right edge no longer reaches the panel.
 
 ## Different because we want it
 

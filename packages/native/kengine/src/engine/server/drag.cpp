@@ -145,6 +145,7 @@ bool Drag::start(WindowOwner &owner, uint32_t source, uint32_t serial, LayerId o
         m_desktop.m_under.reset();
     }
     m_desktop.m_grip.reset();
+    m_desktop.m_shownGrip.reset();
     std::vector<WindowOwner *> touches;
     for (const auto &[id, held] : m_desktop.m_fingers) {
         if (WindowOwner *under = m_desktop.ownerOf(held.first); under && std::ranges::find(touches, under) == touches.end()) {

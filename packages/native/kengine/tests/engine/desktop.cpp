@@ -1167,6 +1167,14 @@ CASE("a window that comes under a resting pointer is entered when the stack chan
     room.desktop.activate(window);
     room.desktop.committed(second);
     CHECK(first.count("leave") == 1 && second.count("enter") == 1);
+    first.told.clear();
+    second.told.clear();
+    room.desktop.setState(window, Minimised, true);
+    CHECK((told(second) == std::array<size_t, 4>{0, 1, 0, 0} && told(first) == std::array<size_t, 4>{1, 0, 0, 0}));
+    room.desktop.setState(window, Minimised, false);
+    CHECK(first.count("leave") == 1 && second.count("enter") == 1);
+    room.desktop.closeWindow(window);
+    CHECK(first.count("enter") == 2);
 }
 
 CASE("a window does not wait for ever when nobody draws its title bar")
@@ -1598,6 +1606,38 @@ CASE("a tall window that was moved aside stays there when it is small again")
     room.desktop.setState(room.window, Maximised, false);
     room.follow();
     CHECK((room.stands() == Rect{360, 286, 400, 348}));
+}
+
+CASE("a resting pointer keeps its shape when the frame under it changes its size")
+{
+    Filled room;
+    room.point(705, 400);
+    const uint32_t aside = room.desktop.cursorShape();
+    room.point(690, 240);
+    CHECK(aside != 1 && room.desktop.cursorShape() == 1);
+    const auto wide = [&](float width) {
+        room.size(room.root, width, 300);
+        room.desktop.committed(room.owner);
+    };
+    wide(385);
+    CHECK(room.framer.count("leave") == 1 && room.desktop.cursorShape() == 1);
+    room.point(690, 241);
+    const uint32_t corner = room.desktop.cursorShape();
+    CHECK(corner != 1 && corner != aside);
+    wide(400);
+    CHECK(room.framer.count("enter") == 2 && room.desktop.cursorShape() == corner);
+    room.point(690, 240);
+    CHECK(room.desktop.cursorShape() == 1);
+
+    Owner other;
+    wide(385);
+    room.point(690, 241);
+    CHECK(room.desktop.cursorShape() == corner);
+    const LayerId cover = room.layer(0, 0, 1000, 800);
+    const WindowId above = room.Room::window(other, cover, 2);
+    CHECK(room.desktop.cursorShape() == 1);
+    room.desktop.setState(above, Minimised, true);
+    CHECK(room.desktop.cursorShape() == corner);
 }
 
 CASE("clicks on the edges of two windows are not two clicks")

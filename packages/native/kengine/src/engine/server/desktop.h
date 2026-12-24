@@ -470,6 +470,7 @@ public:
     float lens() const { return m_magnifier.zoom(); }
     void watchShakes(std::optional<effects::Shaking> wish);
     float cursorGrowth() const { return m_shaker.size(); }
+    uint32_t cursorShape() const { return m_shownShape; }
     uint32_t behind() const { return m_behind; }
     bool blurs() const { return m_behind & BlurBehind; }
     View roomFor(const View &view, bool lens) const;
@@ -827,6 +828,7 @@ private:
     WindowOwner *m_framer = nullptr;
     std::optional<FrameOffer> m_offer;
     std::optional<Grip> m_grip;
+    std::optional<Grip> m_shownGrip;
     std::optional<HeldGrip> m_heldGrip;
     std::optional<std::pair<WindowId, Nanoseconds>> m_gripClick;
     WindowId m_lastWindow = 0;
@@ -857,6 +859,7 @@ private:
     LayerId m_ownCursor = 0;
     LayerId m_clientCursorSpace = 0;
     uint32_t m_cursorShape = 1;
+    uint32_t m_shownShape = 1;
     CursorTheme m_cursorTheme;
     CursorPainter m_cursorPainter;
     std::shared_ptr<Buffer> m_arrow;

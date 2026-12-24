@@ -536,6 +536,7 @@ void Desktop::resetLockInput()
         m_under.reset();
     }
     m_grip.reset();
+    m_shownGrip.reset();
     m_heldGrip.reset();
     m_gripClick.reset();
     dropCursor();
@@ -651,7 +652,7 @@ bool Desktop::idleVisible(LayerId layer) const
 
 void Desktop::changed()
 {
-    if (m_constrainedPointer) {
+    if (m_constrainedPointer || m_restacked) {
         refreshPointer(frameTime());
     }
     if (m_visibilityChanged) {
@@ -1285,8 +1286,10 @@ void Desktop::closeWindow(WindowId id)
     std::erase(m_used, id);
     std::erase_if(m_places, [&](auto &each) { return each.second.erase(id) && each.second.empty(); });
     m_recalled.erase(id);
-    if (m_grip && m_grip->window == id) {
-        m_grip.reset();
+    for (std::optional<Grip> *grip : {&m_grip, &m_shownGrip}) {
+        if (*grip && (*grip)->window == id) {
+            grip->reset();
+        }
     }
     if (docked) {
         arrangeDocks();
@@ -4955,12 +4958,18 @@ void Desktop::aimPointer(Nanoseconds time)
     if (grip) {
         now.reset();
     }
-    if (m_grip != grip) {
-        m_grip = grip;
-        placeCursor();
-    }
     const Point told = std::exchange(m_toldPointer, m_pointer);
     const bool walked = told.x != m_pointer.x || told.y != m_pointer.y;
+    const auto framed = [](const std::optional<Grip> &beside, const std::optional<Hit> &over) {
+        return beside ? beside->window : over && over->bar ? over->window : 0;
+    };
+    const WindowId frame = framed(grip, now);
+    const bool rests = !walked && frame && frame == framed(m_grip, m_under);
+    m_grip = grip;
+    if (!rests && m_shownGrip != grip) {
+        m_shownGrip = grip;
+        placeCursor();
+    }
     if (m_under && now && m_under->layer == now->layer) {
         updatePointerConstraint();
         if (m_under->at.x != now->at.x || m_under->at.y != now->at.y) {
@@ -5626,10 +5635,10 @@ bool Desktop::advanceCursor(Nanoseconds time)
     const TabletFocus *pen = tool != m_tabletFocus.end() && !tool->second.mouse ? &tool->second : nullptr;
     const bool visible = !tablet || tool != m_tabletFocus.end();
     const float growth = pen || m_picking ? 1 : m_shaker.size();
-    const uint32_t edges = m_grab ? m_grab->edges : m_grip && !pen ? m_grip->edges : 0;
+    const uint32_t edges = m_grab ? m_grab->edges : m_shownGrip && !pen ? m_shownGrip->edges : 0;
     const Point at = pen ? pen->point : m_picking ? m_picking->pen.value_or(m_pointer) : m_pointer;
     const auto picture = pen ? pen->cursor : m_clientCursor;
-    const bool custom = picture && visible && !dragged && !m_grab && (!m_grip || pen) && !m_picking && growth == 1;
+    const bool custom = picture && visible && !dragged && !m_grab && (!m_shownGrip || pen) && !m_picking && growth == 1;
     const LayerId imageLayer = custom ? *picture : 0;
     if (imageLayer != m_cursorPicture) {
         if (m_scene.exists(m_cursorPicture)) {
@@ -5644,7 +5653,8 @@ bool Desktop::advanceCursor(Nanoseconds time)
     if (visible && !custom) {
         const auto *screen = screenAt(at);
         const float scale = screen ? screen->scale : 1;
-        const uint32_t shape = growth != 1 ? 1 : dragged ? *dragged : m_picking ? m_picking->cursor : m_grab || edges ? resizeCursorShape(edges) : m_grip || pen ? 1 : m_cursorShape;
+        const uint32_t shape = growth != 1 ? 1 : dragged ? *dragged : m_picking ? m_picking->cursor : m_grab || edges ? resizeCursorShape(edges) : m_shownGrip || pen ? 1 : m_cursorShape;
+        m_shownShape = shape;
         const CursorFrame *frame = m_cursorTheme.at(shape, growth != 1 ? m_shaker.largest() : scale, time);
         const auto &image = frame ? frame->buffer : m_arrow;
         const float bufferScale = (frame ? frame->density : arrowPictureScale) / growth;
